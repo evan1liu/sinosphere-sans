@@ -20,6 +20,7 @@ import {
   renderSessionCardBlob,
 } from '../utils/shareSession.js';
 import GlyphSvg from './GlyphSvg.jsx';
+import { getAnonIdSync } from '../utils/identity.js';
 
 function shortRomanization(reading) {
   if (!reading) return '';
@@ -120,12 +121,7 @@ export default function DrawingSessionModal({
       }
 
       if (mode === 'beacon' && typeof navigator !== 'undefined' && navigator.sendBeacon) {
-        let anonId = 'guest_beacon';
-        try {
-          anonId = window.localStorage.getItem('sinosphere_anon_id') || anonId;
-        } catch {
-          // ignore
-        }
+        const anonId = getAnonIdSync();
         const nick = String(nicknameRef.current || '').trim() || undefined;
         for (const it of ready) {
           const payload = JSON.stringify({

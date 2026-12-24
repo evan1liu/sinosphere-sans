@@ -2,7 +2,7 @@
 
 A crowdsourced East Asian typeface and living stroke-order dataset drawn by hands across China (🇨🇳), Japan (🇯🇵), Korea (🇰🇷), Taiwan (🇹🇼), and Hong Kong (🇭🇰).
 
-**Live Demo:** [sinosphere-sans.pages.dev](https://sinosphere-sans.pages.dev)
+**Live Demo:** [sinosphere-sans.com](https://sinosphere-sans.com)
 
 Inspired by [Community Sans](https://github.com/clementrog/community-sans) by Clément Rog, reimagined for multi-stroke East Asian writing systems where **both character shape and stroke order** vary across regions and individuals.
 

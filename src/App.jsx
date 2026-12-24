@@ -10,6 +10,7 @@ import {
 import { detectInitialLanguage, t } from '../shared/i18n.js';
 import { ORIGIN_BY_ID, decodeReplayPayload } from './utils/shareSession.js';
 import { decodeLetterPayload } from './utils/letterShare.js';
+import { adoptAnonId, getAnonIdSync, hydrateAnonId, ownerIdFromAnon } from './utils/identity.js';
 import Header from './components/Header.jsx';
 import GlyphSvg from './components/GlyphSvg.jsx';
 import SpecimenHero from './components/SpecimenHero.jsx';
@@ -17,20 +18,6 @@ import DrawStudioModal from './components/DrawStudioModal.jsx';
 import DrawingSessionModal from './components/DrawingSessionModal.jsx';
 import HistoryViews from './components/HistoryViews.jsx';
 import LetterView from './components/LetterView.jsx';
-
-function getOrCreateAnonId() {
-  if (typeof window === 'undefined') return 'guest_ssr';
-  try {
-    let id = window.localStorage.getItem('sinosphere_anon_id');
-    if (!id || id.length < 6) {
-      id = `g_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-      window.localStorage.setItem('sinosphere_anon_id', id);
-    }
-    return id;
-  } catch {
-    return `g_${Math.random().toString(36).slice(2, 12)}`;
-  }
-}
 
 function loadStoredNickname() {
   if (typeof window === 'undefined') return '';
@@ -109,7 +96,20 @@ export default function App() {
       return false;
     }
   });
-  const currentOwnerId = useMemo(() => `anon_${getOrCreateAnonId()}`, []);
+  const [anonId, setAnonId] = useState(() => getAnonIdSync());
+  const currentOwnerId = useMemo(() => ownerIdFromAnon(anonId), [anonId]);
+  const handleAdoptAnonId = useCallback((nextId) => {
+    const clean = adoptAnonId(nextId);
+    setAnonId((prev) => (prev === clean ? prev : clean));
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    hydrateAnonId().then((resolved) => {
+      if (!cancelled && resolved) setAnonId((prev) => (prev === resolved ? prev : resolved));
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   const handleDismissQr = useCallback(() => {
     setQrDismissed(true);
@@ -336,7 +336,7 @@ export default function App() {
         await fetch('/api/contributor-name', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ anonId: getOrCreateAnonId(), displayName: clean }),
+          body: JSON.stringify({ anonId: getAnonIdSync(), displayName: clean }),
         });
         refreshBootstrap();
       } catch {
@@ -356,7 +356,7 @@ export default function App() {
           strokes,
           region,
           sessionId: sessionId || undefined,
-          anonId: getOrCreateAnonId(),
+          anonId: getAnonIdSync(),
           displayName: contributorName.trim() || undefined,
         }),
       });
@@ -364,6 +364,7 @@ export default function App() {
       if (!response.ok || !data.ok) {
         return { ok: false, error: data.error || 'Drawing could not be saved.' };
       }
+      if (data.anonId) handleAdoptAnonId(data.anonId);
 
       if (data.atlasEntry) {
         setAtlas((prev) => ({ ...prev, [glyphId]: data.atlasEntry }));
@@ -661,6 +662,7 @@ export default function App() {
           lang={lang}
           stats={stats}
           currentOwnerId={currentOwnerId}
+          onAdoptAnonId={handleAdoptAnonId}
           onStartDrawing={handleStartDrawing}
           onOpenGlyph={handleOpenGlyph}
           onReplayRun={handleReplayRun}

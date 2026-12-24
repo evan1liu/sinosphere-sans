@@ -204,7 +204,7 @@ test('buildTrueTypeFont emits spec-compliant SFNT tables, checksums, cmap 4+12, 
   for (const bag of [mac, win]) {
     assert.deepEqual([bag[1], bag[2], bag[4], bag[5], bag[11], bag[13]], [
       'Sinosphere Sans', 'Regular', 'Sinosphere Sans', 'Version 1.000',
-      'https://sinosphere-sans.pages.dev', 'CC0 1.0 Universal (Public Domain)',
+      'https://sinosphere-sans.com', 'CC0 1.0 Universal (Public Domain)',
     ]);
   }
 });

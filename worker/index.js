@@ -32,6 +32,31 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
+const UID_COOKIE = 'ss_uid';
+const VALID_ANON = /^[a-zA-Z0-9_-]{6,48}$/;
+const cleanOptAnon = (v) => { const s = String(v || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48); return VALID_ANON.test(s) ? s : null; };
+const parseCookieUid = (req) => {
+  const hit = String(req.headers.get('cookie') || '').split(';').map((s) => s.trim()).find((s) => s.startsWith(`${UID_COOKIE}=`));
+  return hit ? cleanOptAnon(decodeURIComponent(hit.slice(UID_COOKIE.length + 1))) : null;
+};
+const uidCookie = (id, req) => {
+  const clean = cleanOptAnon(id);
+  return clean ? { 'Set-Cookie': `${UID_COOKIE}=${encodeURIComponent(clean)}; Path=/; Max-Age=34560000; SameSite=Lax${req?.url?.startsWith('https://') ? '; Secure' : ''}` } : {};
+};
+async function resolveAnonId(db, req, suppliedRaw, force = false) {
+  const sup = cleanOptAnon(suppliedRaw), ck = parseCookieUid(req);
+  if (force && sup) return sup;
+  if (ck && (!sup || sup === ck)) return ck;
+  if (ck && sup && ck !== sup && db) {
+    try {
+      const rows = (await db.prepare('SELECT id, drawing_count FROM wall_credits WHERE id IN (?, ?)').bind(`anon_${sup}`, `anon_${ck}`).all()).results || [];
+      const byId = new Map(rows.map((r) => [r.id, Number(r.drawing_count) || 0]));
+      return (byId.get(`anon_${sup}`) || 0) > (byId.get(`anon_${ck}`) || 0) ? sup : ck;
+    } catch { return ck; }
+  }
+  return sup || sanitizeAnonId(suppliedRaw || `g_${Date.now().toString(36)}_${crypto.randomUUID().slice(0, 8)}`);
+}
+
 const jsonRes = (payload, status = 200, headers = {}) =>
   new Response(JSON.stringify(payload), {
     status,
@@ -177,13 +202,29 @@ export async function handleApiRequest(request, env, ctx = null) {
         queryTopContributors(env.DB, 100)
       );
     }
+    if (pathname === '/api/identity' && method === 'GET') {
+      const resolved = await resolveAnonId(env.DB, request, url.searchParams.get('anonId') || '', url.searchParams.get('force') === '1');
+      return jsonRes({ ok: true, anonId: resolved, ownerId: `anon_${resolved}` }, 200, { 'Cache-Control': 'no-store', ...uidCookie(resolved, request) });
+    }
     if (pathname === '/api/rank' && method === 'GET') {
       const rawOwnerId = url.searchParams.get('ownerId');
-      const ownerId = typeof rawOwnerId === 'string' ? rawOwnerId.trim() : '';
-      if (!ownerId || rawOwnerId.length > 64) {
-        return jsonRes({ ok: false, error: 'Invalid contributor.' }, 400);
+      const cookieUid = parseCookieUid(request);
+      let ownerId = typeof rawOwnerId === 'string' ? rawOwnerId.trim() : '';
+      if (!ownerId && cookieUid) ownerId = `anon_${cookieUid}`;
+      if (!ownerId || ownerId.length > 64) return jsonRes({ ok: false, error: 'Invalid contributor.' }, 400);
+      let res = await queryContributorRank(env.DB, ownerId);
+      let resolvedOwnerId = ownerId;
+      let recovered = false;
+      if (!res.ranked && cookieUid && `anon_${cookieUid}` !== ownerId) {
+        const ckRes = await queryContributorRank(env.DB, `anon_${cookieUid}`);
+        if (ckRes.ranked) { res = ckRes; resolvedOwnerId = `anon_${cookieUid}`; recovered = true; }
       }
-      return jsonRes(await queryContributorRank(env.DB, ownerId), 200, { 'Cache-Control': 'no-store' });
+      const resolvedAnonId = resolvedOwnerId.startsWith('anon_') ? cleanOptAnon(resolvedOwnerId.slice(5)) : null;
+      return jsonRes(
+        recovered ? { ...res, resolvedOwnerId, ...(resolvedAnonId ? { resolvedAnonId } : {}) } : res,
+        200,
+        { 'Cache-Control': 'no-store', ...(resolvedAnonId ? uidCookie(resolvedAnonId, request) : {}) }
+      );
     }
     if (pathname.startsWith('/api/contributors/') && method === 'GET') {
       const ownerId = decodeURIComponent(pathname.slice('/api/contributors/'.length));
@@ -205,7 +246,8 @@ export async function handleApiRequest(request, env, ctx = null) {
 
       const cleanRegion = sanitizeRegion(region);
       const nowIso = new Date().toISOString();
-      const anonKey = `anon_${sanitizeAnonId(anonId)}`;
+      const effectiveAnon = await resolveAnonId(env.DB, request, anonId);
+      const anonKey = `anon_${effectiveAnon}`;
       const cleanSessionId = String(sessionId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || null;
       const trimmedName = String(displayName || '').replace(/[\r\n\t<>]/g, ' ').trim().slice(0, 48);
       const publicName = trimmedName || 'Anonymous';
@@ -265,17 +307,19 @@ export async function handleApiRequest(request, env, ctx = null) {
             updatedAt: nowIso,
           },
           drawingId,
+          anonId: effectiveAnon,
           contributorName: publicName,
         },
-        201
+        201,
+        uidCookie(effectiveAnon, request)
       );
     }
     if (pathname === '/api/contributor-name' && method === 'POST') {
       if (!checkAnonRateLimit(request)) return jsonRes({ ok: false, error: 'Too many requests.' }, 429);
       const { anonId, displayName } = (await request.json().catch(() => null)) || {};
-      const cleanedAnon = String(anonId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+      const cleanedAnon = await resolveAnonId(env.DB, request, anonId);
       const cleanedName = String(displayName || '').replace(/[\r\n\t<>]/g, ' ').trim().slice(0, 32);
-      if (cleanedAnon.length < 6 || !cleanedName) return jsonRes({ ok: false, error: 'Valid nickname required.' }, 400);
+      if (!cleanOptAnon(cleanedAnon) || !cleanedName) return jsonRes({ ok: false, error: 'Valid nickname required.' }, 400);
       const anonKey = `anon_${cleanedAnon}`;
       const nowIso = new Date().toISOString();
       await env.DB.batch([
@@ -287,7 +331,7 @@ export async function handleApiRequest(request, env, ctx = null) {
         env.DB.prepare('UPDATE drawings SET contributor_name = ? WHERE owner_id = ?').bind(cleanedName, anonKey),
       ]);
       isoCache.delete('/api/bootstrap');
-      return jsonRes({ ok: true, displayName: cleanedName });
+      return jsonRes({ ok: true, displayName: cleanedName, anonId: cleanedAnon }, 200, uidCookie(cleanedAnon, request));
     }
     if (pathname === '/api/admin/import' && method === 'POST') {
       const auth = request.headers.get('authorization') || '';

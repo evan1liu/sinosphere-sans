@@ -5,7 +5,7 @@
   "type": "module",
   "license": "MIT",
   "description": "Sinosphere Sans (漢字圈共書) — a crowdsourced East Asian typeface tracking averaged CJKV character shapes and stroke order over time.",
-  "homepage": "https://sinosphere-sans.pages.dev",
+  "homepage": "https://sinosphere-sans.com",
   "repository": {
     "type": "git",
     "url": "https://github.com/evan1liu/sinosphere-sans.git"

@@ -542,7 +542,7 @@ export async function renderSessionCardBlob({
   ctx.fillText(t(lang, 'drawYourOwnTen'), W / 2, 1237);
   ctx.fillStyle = '#ffffff';
   ctx.font = '700 22px "JetBrains Mono", monospace';
-  const host = typeof window !== 'undefined' ? window.location.host : 'sinosphere-sans.pages.dev';
+  const host = typeof window !== 'undefined' ? window.location.host : 'sinosphere-sans.com';
   ctx.fillText(host, W / 2, 1268);
 
   return new Promise((resolve) => {

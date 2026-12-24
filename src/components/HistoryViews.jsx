@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, ChevronRight, PenTool } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Link2, Check, PenTool } from 'lucide-react';
 import { t } from '../../shared/i18n.js';
 import { ORIGIN_BY_ID } from '../utils/shareSession.js';
+import { buildSyncUrl } from '../utils/identity.js';
 import RunCard, { REGION_FLAG_MAP, formatRelativeTime } from './RunCard.jsx';
 import '../history.css';
 
@@ -12,6 +13,7 @@ export default function HistoryViews({
   lang,
   stats,
   currentOwnerId,
+  onAdoptAnonId,
   onStartDrawing,
   onOpenGlyph,
   onReplayRun,
@@ -19,6 +21,7 @@ export default function HistoryViews({
   const [recentRuns, setRecentRuns] = useState([]);
   const [topContributors, setTopContributors] = useState([]);
   const [myRank, setMyRank] = useState(null);
+  const [syncCopied, setSyncCopied] = useState(false);
   const [selectedContributor, setSelectedContributor] = useState(null);
   const [contributorRuns, setContributorRuns] = useState([]);
   const [loadingRuns, setLoadingRuns] = useState(false);
@@ -61,15 +64,18 @@ export default function HistoryViews({
       })
       .catch((err) => console.error(err));
     if (currentOwnerId) {
-      fetch(`/api/rank?ownerId=${encodeURIComponent(currentOwnerId)}`)
+      fetch(`/api/rank?ownerId=${encodeURIComponent(currentOwnerId)}`, { credentials: 'same-origin' })
         .then((r) => r.json())
         .then((data) => {
-          if (!cancelled && data.ok) setMyRank(data);
+          if (!cancelled && data.ok) {
+            setMyRank(data);
+            if (data.resolvedAnonId && onAdoptAnonId) onAdoptAnonId(data.resolvedAnonId);
+          }
         })
         .catch(() => {});
     }
     return () => { cancelled = true; };
-  }, [view, currentOwnerId, stats.totalDrawings]);
+  }, [view, currentOwnerId, stats.totalDrawings, onAdoptAnonId]);
 
   const handleOpenContributor = useCallback(
     (c) => {
@@ -164,39 +170,59 @@ export default function HistoryViews({
         <>
           {myRank && (
             myRank.ranked && myRank.contributor ? (
-              <button
-                type="button"
-                id="my-ranking-card"
-                className="my-rank-card is-ranked"
-                onClick={() => handleOpenContributor(myRank.contributor)}
-              >
-                <div className="my-rank-left">
-                  <span className="my-rank-eyebrow">{t(lang, 'yourRanking')}</span>
-                  <div className="my-rank-headline">
-                    <span className="my-rank-pos">
-                      {t(lang, 'rankOf', {
-                        rank: myRank.rank.toLocaleString(),
-                        total: (myRank.totalRanked || stats.totalContributors || myRank.rank).toLocaleString(),
-                      })}
-                    </span>
-                    <span className="you-badge">{t(lang, 'youBadge')}</span>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <button
+                  type="button"
+                  id="my-ranking-card"
+                  className="my-rank-card is-ranked"
+                  onClick={() => handleOpenContributor(myRank.contributor)}
+                >
+                  <div className="my-rank-left">
+                    <span className="my-rank-eyebrow">{t(lang, 'yourRanking')}</span>
+                    <div className="my-rank-headline">
+                      <span className="my-rank-pos">
+                        {t(lang, 'rankOf', {
+                          rank: myRank.rank.toLocaleString(),
+                          total: (myRank.totalRanked || stats.totalContributors || myRank.rank).toLocaleString(),
+                        })}
+                      </span>
+                      <span className="you-badge">{t(lang, 'youBadge')}</span>
+                    </div>
                   </div>
+                  <div className="my-rank-right">
+                    <div className="my-rank-count">
+                      <strong>{myRank.drawingCount.toLocaleString()}</strong>{' '}
+                      <span>{myRank.drawingCount === 1 ? t(lang, 'drawingSingular') : t(lang, 'drawings')}</span>
+                    </div>
+                    <div className="my-rank-delta">
+                      {myRank.rank === 1
+                        ? t(lang, 'topRankBadge')
+                        : myRank.drawingsToNextRank
+                        ? t(lang, 'toNextRank', { n: myRank.drawingsToNextRank.toLocaleString(), next: (myRank.rank - 1).toLocaleString() })
+                        : null}
+                    </div>
+                  </div>
+                  <ChevronRight size={16} style={{ color: 'var(--seal)', flexShrink: 0 }} />
+                </button>
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <button
+                    type="button"
+                    id="copy-sync-link-btn"
+                    className="btn-ghost"
+                    style={{ fontSize: '12px', padding: '5px 10px', borderRadius: '999px' }}
+                    onClick={() => {
+                      const rawId = String(myRank.resolvedAnonId || currentOwnerId || '').replace(/^anon_/, '');
+                      const url = buildSyncUrl(rawId);
+                      navigator.clipboard?.writeText?.(url).catch(() => {});
+                      setSyncCopied(true);
+                      setTimeout(() => setSyncCopied(false), 2200);
+                    }}
+                  >
+                    {syncCopied ? <Check size={13} /> : <Link2 size={13} />}
+                    <span>{syncCopied ? t(lang, 'syncCopied') : t(lang, 'syncBrowser')}</span>
+                  </button>
                 </div>
-                <div className="my-rank-right">
-                  <div className="my-rank-count">
-                    <strong>{myRank.drawingCount.toLocaleString()}</strong>{' '}
-                    <span>{myRank.drawingCount === 1 ? t(lang, 'drawingSingular') : t(lang, 'drawings')}</span>
-                  </div>
-                  <div className="my-rank-delta">
-                    {myRank.rank === 1
-                      ? t(lang, 'topRankBadge')
-                      : myRank.drawingsToNextRank
-                      ? t(lang, 'toNextRank', { n: myRank.drawingsToNextRank.toLocaleString(), next: (myRank.rank - 1).toLocaleString() })
-                      : null}
-                  </div>
-                </div>
-                <ChevronRight size={16} style={{ color: 'var(--seal)', flexShrink: 0 }} />
-              </button>
+              </div>
             ) : (
               <div id="my-ranking-card" className="my-rank-card">
                 <div className="my-rank-left">

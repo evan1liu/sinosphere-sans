@@ -137,7 +137,7 @@ export function buildNameTable(opts = {}) {
   const version = rawVer.startsWith('Version ') ? rawVer : `Version ${rawVer}`;
   const psName = (`${family}-${subfamily}`.replace(/[^A-Za-z0-9_-]/g, '') || 'SinosphereSans-Regular').slice(0, 63);
   const vendorId = String(opts.vendorId || 'SINO').padEnd(4, ' ').slice(0, 4);
-  const url = String(opts.url || 'https://sinosphere-sans.pages.dev');
+  const url = String(opts.url || 'https://sinosphere-sans.com');
   const entries = [
     [0, String(opts.copyright || 'CC0 1.0 Universal - Sinosphere Sans Community Contributors')],
     [1, family], [2, subfamily], [3, `${version.replace(/^Version\s+/, '')};${vendorId};${psName}`],

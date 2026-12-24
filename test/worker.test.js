@@ -430,16 +430,28 @@ test('Admin import enforces auth, seeds snapshot with exact group weights, and d
   assert.equal(r2.skipped, 1);
 });
 
-test('worker default.fetch redirects page visits to CANONICAL_ORIGIN while keeping /api/* working', async () => {
+test('worker default.fetch redirects to CANONICAL_ORIGIN and ss_uid cookie restores identity across wipes', async () => {
+  resetWorkerCachesForTest();
   const db = createMockD1();
-  const env = { DB: db, CANONICAL_ORIGIN: 'https://sinosphere-sans.pages.dev' };
+  const env = { DB: db, CANONICAL_ORIGIN: 'https://sinosphere-sans.com' };
   const pageRes = await workerDefault.fetch(new Request('https://old.workers.dev/?lang=ja'), env);
   assert.equal(pageRes.status, 302);
-  assert.equal(pageRes.headers.get('location'), 'https://sinosphere-sans.pages.dev/?lang=ja');
+  assert.equal(pageRes.headers.get('location'), 'https://sinosphere-sans.com/?lang=ja');
+  assert.equal((await (await workerDefault.fetch(new Request('https://old.workers.dev/api/health'), env)).json()).ok, true);
 
-  const apiRes = await workerDefault.fetch(new Request('https://old.workers.dev/api/health'), env);
-  assert.equal(apiRes.status, 200);
-  assert.equal((await apiRes.json()).ok, true);
+  const d1 = await handleApiRequest(new Request('https://sinosphere-sans.com/api/drawings', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ glyphId: 'U+5C71', strokes: SAMPLE_SHAN, region: 'tw', anonId: 'orig_user_01' }),
+  }), env);
+  assert.equal(d1.status, 201);
+  assert.match(d1.headers.get('set-cookie') || '', /ss_uid=orig_user_01;.*Max-Age=34560000;.*SameSite=Lax;.*Secure/);
+
+  const idRes = await (await handleApiRequest(new Request('https://sinosphere-sans.com/api/identity?anonId=fresh_wiped_99', { headers: { Cookie: 'ss_uid=orig_user_01' } }), env)).json();
+  assert.equal(idRes.anonId, 'orig_user_01');
+
+  const rankRes = await (await handleApiRequest(new Request('https://sinosphere-sans.com/api/rank?ownerId=anon_fresh_wiped_99', { headers: { Cookie: 'ss_uid=orig_user_01' } }), env)).json();
+  assert.equal(rankRes.ranked, true);
+  assert.equal(rankRes.resolvedAnonId, 'orig_user_01');
 });
 
 test('/api/bootstrap returns lightweight counts + top atlas and /api/atlas serves on-demand glyph batches', async () => {
