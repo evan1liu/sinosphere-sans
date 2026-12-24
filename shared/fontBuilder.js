@@ -107,7 +107,7 @@ function recordUnicodeRange(cp, ur, state) {
   else if (cp >= 0xac00 && cp <= 0xd7af) { set(56); state.cp1 |= 1 << 19; }
   else if (
     (cp >= 0x4e00 && cp <= 0x9fff) || (cp >= 0x3400 && cp <= 0x4dbf) ||
-    (cp >= 0x20000 && cp <= 0x2ebef) || (cp >= 0x30000 && cp <= 0x323af)
+    (cp >= 0x20000 && cp <= 0x2ee5d) || (cp >= 0x30000 && cp <= 0x323af)
   ) { set(59); if (cp > 0xffff) set(57); state.cp1 |= (1 << 17) | (1 << 18) | (1 << 20); }
   else if (cp >= 0xf900 && cp <= 0xfaff) set(61);
   else if (cp >= 0xff00 && cp <= 0xffef) set(68);
@@ -224,4 +224,85 @@ export function buildTrueTypeFont(glyphEntries = [], opts = {}) {
     ['head', fixed.head], ['hhea', fixed.hhea], ['hmtx', hmtx.toUint8Array()],
     ['loca', loca.toUint8Array()], ['maxp', fixed.maxp], ['name', buildNameTable(opts)], ['post', fixed.post],
   ]);
+}
+
+const DEFAULT_MAX_GLYPHS_PER_FONT = 65000;
+
+function extractValidCodepoint(entry) {
+  if (!entry) return -1;
+  const cp = Number.isInteger(entry.codepoint)
+    ? entry.codepoint
+    : typeof entry.char === 'string' && entry.char.length > 0 ? entry.char.codePointAt(0) : -1;
+  if (cp < 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) || cp === 0xffff) return -1;
+  return cp;
+}
+
+/**
+ * Builds one or more spec-compliant `.ttf` font files, automatically partitioning
+ * when mapped glyphs exceed the OpenType `uint16` `maxp.numGlyphs` budget (`<= 65,000`
+ * per font file, leaving headroom for `.notdef` and `U+0020`).
+ *
+ * - `<= maxGlyphsPerFont`: returns `[{ filename: 'SinosphereSans-Regular.ttf', bytes }]`.
+ * - `> maxGlyphsPerFont`: keeps all BMP + top entries in `SinosphereSans-Regular.ttf`
+ *   (family `'Sinosphere Sans'`) and remaining Extension glyphs in `SinosphereSans-Ext.ttf`
+ *   (family `'Sinosphere Sans Ext'`, plus `-Ext2.ttf` etc. if ever > 2× budget).
+ */
+export function buildFontBundle(glyphEntries = [], opts = {}) {
+  const { maxGlyphsPerFont: rawMax, ...fontOpts } = opts || {};
+  const maxGlyphsPerFont = Number.isInteger(rawMax)
+    ? Math.max(1, Math.min(65533, rawMax))
+    : DEFAULT_MAX_GLYPHS_PER_FONT;
+  const baseFamily = String(fontOpts.familyName || 'Sinosphere Sans');
+  const filePrefix = baseFamily.replace(/[^A-Za-z0-9]/g, '') || 'SinosphereSans';
+
+  const uniqueByCp = new Map();
+  if (glyphEntries && typeof glyphEntries[Symbol.iterator] === 'function') {
+    for (const entry of glyphEntries) {
+      const cp = extractValidCodepoint(entry);
+      if (cp < 0) continue;
+      uniqueByCp.set(cp, entry);
+    }
+  }
+
+  if (uniqueByCp.size <= maxGlyphsPerFont) {
+    return [
+      {
+        filename: `${filePrefix}-Regular.ttf`,
+        familyName: baseFamily,
+        bytes: buildTrueTypeFont(Array.from(uniqueByCp.values()), { ...fontOpts, familyName: baseFamily }),
+      },
+    ];
+  }
+
+  // Partition with BMP first, then supplementary Extension entries preserving priority order
+  const bmpEntries = [];
+  const extEntries = [];
+  for (const [cp, entry] of uniqueByCp.entries()) {
+    if (cp <= 0xffff) bmpEntries.push(entry);
+    else extEntries.push(entry);
+  }
+  const ordered = [...bmpEntries, ...extEntries];
+
+  const bundle = [];
+  for (let start = 0, partIdx = 0; start < ordered.length; start += maxGlyphsPerFont, partIdx++) {
+    const chunk = ordered.slice(start, start + maxGlyphsPerFont);
+    const filename =
+      partIdx === 0
+        ? `${filePrefix}-Regular.ttf`
+        : partIdx === 1
+          ? `${filePrefix}-Ext.ttf`
+          : `${filePrefix}-Ext${partIdx}.ttf`;
+    const familyName =
+      partIdx === 0
+        ? baseFamily
+        : partIdx === 1
+          ? `${baseFamily} Ext`
+          : `${baseFamily} Ext ${partIdx}`;
+    bundle.push({
+      filename,
+      familyName,
+      bytes: buildTrueTypeFont(chunk, { ...fontOpts, familyName }),
+    });
+  }
+  return bundle;
 }

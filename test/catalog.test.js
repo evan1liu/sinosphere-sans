@@ -5,6 +5,10 @@ import {
   CATALOG,
   CATALOG_BY_CHAR,
   CATALOG_BY_ID,
+  EXTENDED_CJK_BLOCKS,
+  TOTAL_CATALOG_COUNT,
+  lookupGlyphByChar,
+  lookupGlyphById,
   sortFlagsByPopulation,
   getCatalogByGroup,
   getGroupCounts,
@@ -12,7 +16,8 @@ import {
 } from '../shared/catalog.js';
 import { getRegionalReadings } from '../shared/regionalReadings.js';
 import { LANGUAGES, STRINGS } from '../shared/i18n.js';
-import { pickCrossRegionRound } from '../src/utils/shareSession.js';
+import { pickCrossRegionRound, sampleExtendedCjkGlyph } from '../src/utils/shareSession.js';
+import { canRenderGlyph } from '../src/utils/tofuGuard.js';
 
 function makeSeededRng(initial = 20261224) {
   let seed = initial >>> 0;
@@ -374,12 +379,122 @@ test('getRegionalReadings works on common Hanzi and newly added UnihanCore2020 c
   const mang = CATALOG_BY_CHAR['尨']; // Tier-2 UnihanCore2020 Hanzi
   assert.ok(mang && mang.tier === 2 && getRegionalReadings(mang).length >= 2);
 
-  const tier2Hanzi = CATALOG.filter((g) => g.tier === 2 && g.scriptType !== 'hangul_syllable');
+  const tier2UnihanHanzi = CATALOG.filter(
+    (g) => g.tier === 2 && g.scriptType !== 'hangul_syllable' && !g.originNote.startsWith('Unicode CJK')
+  );
   let covered = 0;
   let sampled = 0;
-  for (let i = 0; i < tier2Hanzi.length; i += Math.max(1, Math.floor(tier2Hanzi.length / 200))) {
+  for (let i = 0; i < tier2UnihanHanzi.length; i += Math.max(1, Math.floor(tier2UnihanHanzi.length / 200))) {
     sampled++;
-    if (getRegionalReadings(tier2Hanzi[i]).length > 0) covered++;
+    if (getRegionalReadings(tier2UnihanHanzi[i]).length > 0) covered++;
   }
-  assert.ok(covered / sampled >= 0.9, `Expected >=90% Tier-2 Hanzi reading coverage, got ${covered}/${sampled}`);
+  assert.ok(covered / sampled >= 0.9, `Expected >=90% Tier-2 UnihanCore2020 Hanzi reading coverage, got ${covered}/${sampled}`);
+  assert.deepEqual(getRegionalReadings(CATALOG_BY_CHAR['囏']), []);
+  assert.deepEqual(getRegionalReadings(CATALOG_BY_CHAR['𰻞']), []);
+});
+
+test('109k Unicode 16.0 catalog covers 100% URO + Ext A–I, excludes U+F900..U+FAFF from CATALOG, and resolves Ext B–I in O(1)', () => {
+  assert.ok(TOTAL_CATALOG_COUNT >= 109000, `Expected TOTAL_CATALOG_COUNT >= 109,000, got ${TOTAL_CATALOG_COUNT}`);
+  assert.ok(CATALOG.length >= 40900 && CATALOG.length <= 42000, `Unexpected materialized CATALOG.length: ${CATALOG.length}`);
+
+  // 100% of URO (0x4E00..0x9FFF = 20,992) and Ext A (0x3400..0x4DBF = 6,592) are materialized in CATALOG
+  const materializedIds = new Set(CATALOG.map((g) => g.id));
+  assert.ok(materializedIds.has('U+56CF'), '囏 (U+56CF) must be materialized in CATALOG');
+  assert.equal(CATALOG_BY_CHAR['囏']?.id, 'U+56CF');
+  assert.equal(CATALOG_BY_ID['U+56CF']?.char, '囏');
+
+  for (let cp = 0x4E00; cp <= 0x9FFF; cp++) {
+    const id = 'U+' + cp.toString(16).toUpperCase().padStart(4, '0');
+    assert.ok(materializedIds.has(id), `Missing URO codepoint ${id}`);
+  }
+  for (let cp = 0x3400; cp <= 0x4DBF; cp++) {
+    const id = 'U+' + cp.toString(16).toUpperCase().padStart(4, '0');
+    assert.ok(materializedIds.has(id), `Missing Ext A codepoint ${id}`);
+  }
+
+  // Zero CJK Compatibility Ideographs (U+F900..U+FAFF) in active CATALOG, yet legacy lazy lookup still resolves
+  for (const g of CATALOG) {
+    const cp = g.char.codePointAt(0);
+    assert.ok(!(cp >= 0xF900 && cp <= 0xFAFF), `Compat ideograph ${g.id} (${g.char}) should be excluded from CATALOG`);
+  }
+  assert.equal(CATALOG_BY_ID['U+F905']?.char, '串');
+  assert.equal(CATALOG_BY_CHAR['串']?.id, 'U+F905');
+  assert.equal(lookupGlyphById('U+F92D')?.char, '來');
+
+  // Verify exact Unicode 16.0 Extensions B–I block totals (70,084; + 20,992 URO + 6,592 Ext A = 97,668)
+  const extBlockTotal = EXTENDED_CJK_BLOCKS.reduce((s, b) => s + (b.end - b.start + 1), 0);
+  assert.equal(extBlockTotal, 70084);
+  assert.equal(extBlockTotal + 20992 + 6592, 97668);
+
+  // O(1) Proxy & helper resolution across Ext B, Ext G, Ext H, Ext I
+  const samples = [
+    ['U+20000', '𠀀', 'Ext B'],
+    ['U+30EDE', '𰻞', 'Ext G'],
+    ['U+31350', '𱍐', 'Ext H'],
+    ['U+2EE5D', String.fromCodePoint(0x2EE5D), 'Ext I'],
+  ];
+  const t0 = performance.now();
+  for (const [id, ch, blockName] of samples) {
+    const byId = CATALOG_BY_ID[id];
+    const byChar = CATALOG_BY_CHAR[ch];
+    assert.ok(byId && byChar, `Failed to resolve ${blockName} ${id} (${ch})`);
+    assert.equal(byId, byChar, `Expected memoized identical object for ${id}`);
+    assert.equal(byId.id, id);
+    assert.equal(byId.char, ch);
+    assert.equal(byId.tier, 3);
+    assert.equal(byId.flags, '🇨🇳🇯🇵🇹🇼🇭🇰');
+    assert.equal(lookupGlyphById(id), byId);
+    assert.equal(lookupGlyphByChar(ch), byId);
+    assert.ok(id in CATALOG_BY_ID);
+    assert.ok(ch in CATALOG_BY_CHAR);
+  }
+  assert.ok(performance.now() - t0 < 5, 'O(1) lazy Ext B–I lookups should take <5ms');
+
+  // Invalid / unassigned / prototype keys must return undefined
+  for (const badId of ['U+2FFFF', 'U+0041', 'INVALID', 'toString', 'constructor', 'U+056CF']) {
+    assert.equal(CATALOG_BY_ID[badId], undefined, `Expected undefined for ${badId}`);
+    assert.equal(lookupGlyphById(badId), undefined);
+  }
+  for (const badCh of ['A', '1', String.fromCodePoint(0x2FFFF), '𰻞extra', '']) {
+    assert.equal(CATALOG_BY_CHAR[badCh], undefined, `Expected undefined for ${badCh}`);
+    assert.equal(lookupGlyphByChar(badCh), undefined);
+  }
+});
+
+test('progressive Tier-3 Extension B–I sampling respects ownMinN>=2, tofuGuard, and <20ms speed', () => {
+  const rng = makeSeededRng(20261231);
+  assert.equal(canRenderGlyph('愛'), true);
+  assert.equal(canRenderGlyph('𰻞'), true); // Node (non-DOM) returns true
+
+  const extSample = sampleExtendedCjkGlyph({ rng });
+  assert.ok(extSample && extSample.tier === 3, 'Expected Tier-3 Ext B–I glyph from sampleExtendedCjkGlyph');
+  assert.equal(sampleExtendedCjkGlyph({ rng, renderCheck: () => false }), null, 'Tofu guard false must block Ext B–I draw');
+
+  // Saturate all CN pool glyphs to n=3 so ownMinN>=2 triggers a Tier-3 Ext B–I frontier draw
+  const cnPool = CATALOG.filter((g) => g.groups.includes('cn'));
+  const atlas = Object.fromEntries(cnPool.map((g) => [g.id, 3]));
+
+  const t0 = performance.now();
+  const round = pickCrossRegionRound('cn', { atlas, rng, canRenderGlyph: () => true });
+  const dt = performance.now() - t0;
+  assert.ok(dt < 20, `pickCrossRegionRound with Ext B–I took ${dt.toFixed(2)}ms (>=20ms)`);
+  assert.equal(round.length, 10);
+  assert.equal(new Set(round.map((g) => g.id)).size, 10);
+  const extPicks = round.filter((g) => g.tier === 3);
+  assert.equal(extPicks.length, 1, 'Expected 1 Tier-3 Ext B–I frontier pick when ownMinN>=2 and device renders Ext B–I');
+  assert.equal(extPicks[0].isCrossRegion, false);
+
+  // If device cannot render supplementary glyphs (tofu guard returns false), round falls back cleanly with 0 tofu boxes
+  const mobileRound = pickCrossRegionRound('cn', { atlas, rng, canRenderGlyph: () => false });
+  assert.equal(mobileRound.length, 10);
+  assert.equal(mobileRound.filter((g) => g.tier === 3).length, 0, 'Tofu-guarded device must receive 0 Tier-3 Ext B–I glyphs');
+
+  // Drawn Tier-3 glyph ranks ahead of undrawn Tier-2 glyphs in rankCatalogForView while keeping Tier-1 first
+  const biang = CATALOG_BY_ID['U+30EDE'];
+  const ranked = rankCatalogForView([CATALOG_BY_CHAR['囏'], biang, CATALOG_BY_CHAR['愛']], 'all', {
+    [biang.id]: { n: 3 },
+  });
+  assert.equal(ranked[0].char, '愛');
+  assert.equal(ranked[1].id, 'U+30EDE');
+  assert.equal(ranked[2].char, '囏');
 });

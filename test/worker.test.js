@@ -516,3 +516,69 @@ test('POST/GET /api/letters persists short-URL letters and tracks letter/font me
   assert.equal(m.metrics.letterViews, 1);
   assert.equal(m.metrics.fontDownloads, 1);
 });
+
+test('POST /api/drawings and GET endpoints accept full Unicode 16.0 URO (囏 U+56CF) and Ext G (𰻞 U+30EDE)', async () => {
+  resetWorkerCachesForTest();
+  const db = createMockD1();
+  const env = { DB: db };
+
+  // 1. Newly materialized BMP URO character 囏 (U+56CF)
+  const uroRes = await handleApiRequest(
+    new Request('https://test.local/api/drawings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '10.0.0.1' },
+      body: JSON.stringify({ glyphId: 'U+56CF', strokes: SAMPLE_SHAN, region: 'tw', anonId: 'ext_tester1' }),
+    }),
+    env
+  );
+  assert.equal(uroRes.status, 201);
+  const uroData = await uroRes.json();
+  assert.equal(uroData.ok, true);
+  assert.equal(uroData.glyph.glyphId, 'U+56CF');
+  assert.equal(uroData.glyph.char, '囏');
+
+  // 2. Lazily synthesized Extension G character 𰻞 (U+30EDE)
+  const extGRes = await handleApiRequest(
+    new Request('https://test.local/api/drawings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '10.0.0.2' },
+      body: JSON.stringify({ glyphId: 'U+30EDE', strokes: SAMPLE_SHAN, region: 'cn', anonId: 'ext_tester2' }),
+    }),
+    env
+  );
+  assert.equal(extGRes.status, 201);
+  const extGData = await extGRes.json();
+  assert.equal(extGData.ok, true);
+  assert.equal(extGData.glyph.glyphId, 'U+30EDE');
+  assert.equal(extGData.glyph.char, '𰻞');
+
+  // 3. GET /api/glyphs/:id, /api/atlas?ids=..., /api/font-pack all serve both cleanly
+  resetWorkerCachesForTest();
+  const getExtG = await (await handleApiRequest(new Request('https://test.local/api/glyphs/U%2B30EDE'), env)).json();
+  assert.equal(getExtG.ok, true);
+  assert.equal(getExtG.glyph.char, '𰻞');
+  assert.equal(getExtG.glyph.drawingCount, 1);
+
+  const atlasBatch = await (
+    await handleApiRequest(new Request('https://test.local/api/atlas?ids=U%2B56CF,U%2B30EDE'), env)
+  ).json();
+  assert.equal(atlasBatch.atlas['U+56CF']?.n, 1);
+  assert.equal(atlasBatch.atlas['U+30EDE']?.n, 1);
+
+  const fontPack = await (await handleApiRequest(new Request('https://test.local/api/font-pack'), env)).json();
+  assert.ok(fontPack.glyphs.some((g) => g.id === 'U+56CF' && g.c === '囏'));
+  assert.ok(fontPack.glyphs.some((g) => g.id === 'U+30EDE' && g.c === '𰻞'));
+
+  // 4. Legacy CJK Compatibility Ideograph query does not 404, while unassigned U+2FFFF is rejected
+  const legacyCompat = await handleApiRequest(new Request('https://test.local/api/glyphs/U%2BF905'), env);
+  assert.equal(legacyCompat.status, 200);
+  const unassigned = await handleApiRequest(
+    new Request('https://test.local/api/drawings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '10.0.0.3' },
+      body: JSON.stringify({ glyphId: 'U+2FFFF', strokes: SAMPLE_SHAN, region: 'cn', anonId: 'ext_tester3' }),
+    }),
+    env
+  );
+  assert.equal(unassigned.status, 400);
+});

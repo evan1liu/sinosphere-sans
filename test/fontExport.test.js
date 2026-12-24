@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  expandStrokesToContours, buildTrueTypeFont,
+  expandStrokesToContours, buildTrueTypeFont, buildFontBundle,
   FONT_UNITS_PER_EM, FONT_ASCENDER, FONT_DESCENDER,
 } from '../shared/fontBuilder.js';
 import { buildStarterSeedStates } from '../shared/starterSeeds.js';
@@ -247,4 +247,81 @@ test('buildTrueTypeFont auto-aliases Unicode CJK Compatibility Ideographs (U+F90
   assert.equal(cmap.lookup12(0xf905), cmap.lookup12('串'.codePointAt(0)));
   assert.equal(cmap.lookup4(0xf92d), cmap.lookup4('來'.codePointAt(0)));
   assert.equal(cmap.lookup12(0xf92d), cmap.lookup12('來'.codePointAt(0)));
+});
+
+test('buildFontBundle emits 1 file for <=maxGlyphsPerFont and splits cleanly into 2 valid .ttf files above limit', () => {
+  const sample = [[[200, 300], [800, 300]], [[500, 180], [500, 820]]];
+  const smallEntries = [
+    { char: '愛', strokes: sample },
+    { char: '囏', codepoint: 0x56cf, strokes: sample },
+    { char: '𰻞', codepoint: 0x30ede, strokes: sample },
+  ];
+
+  // Single-font path (<= 65000 default)
+  const single = buildFontBundle(smallEntries, { timestamp: 1735689600000 });
+  assert.equal(single.length, 1);
+  assert.equal(single[0].filename, 'SinosphereSans-Regular.ttf');
+  assert.equal(readChecksum(single[0].bytes), 0xb1b0afba);
+  const singleCmap = parseCmap(parseSfnt(single[0].bytes).tables.cmap.data);
+  assert.ok(singleCmap.lookup4(0x56cf) > 1 && singleCmap.lookup12(0x30ede) > 1);
+
+  // Multi-font split path via maxGlyphsPerFont (10 BMP + 10 Extension B–I, limit 12 -> 12 in Regular, 8 in Ext)
+  const splitEntries = [
+    ...Array.from({ length: 10 }, (_, i) => ({ codepoint: 0x56c8 + i, strokes: sample })), // includes U+56CF 囏
+    { codepoint: 0x20000, strokes: sample }, // Ext B
+    { codepoint: 0x2a700, strokes: sample }, // Ext C
+    { codepoint: 0x2b740, strokes: sample }, // Ext D
+    { codepoint: 0x2b820, strokes: sample }, // Ext E
+    { codepoint: 0x2ceb0, strokes: sample }, // Ext F
+    { codepoint: 0x2ee5d, strokes: sample }, // Ext I
+    { codepoint: 0x30ede, strokes: sample }, // Ext G 𰻞
+    { codepoint: 0x31350, strokes: sample }, // Ext H 𱍐
+    { codepoint: 0x31351, strokes: sample }, // Ext H
+    { codepoint: 0x323af, strokes: sample }, // Ext H end
+  ];
+
+  const bundle = buildFontBundle(splitEntries, {
+    familyName: 'Sinosphere Sans',
+    maxGlyphsPerFont: 12,
+    timestamp: 1735689600000,
+  });
+  assert.equal(bundle.length, 2);
+  assert.equal(bundle[0].filename, 'SinosphereSans-Regular.ttf');
+  assert.equal(bundle[1].filename, 'SinosphereSans-Ext.ttf');
+
+  const readWinFamily = (sfnt) => {
+    const nv = sfnt.tables.name.view, nd = sfnt.tables.name.data, strOff = nv.getUint16(4, false);
+    for (let i = 0; i < nv.getUint16(2, false); i++) {
+      const p = 6 + i * 12;
+      if (nv.getUint16(p, false) === 3 && nv.getUint16(p + 6, false) === 1) {
+        const sl = nd.subarray(strOff + nv.getUint16(p + 10, false), strOff + nv.getUint16(p + 10, false) + nv.getUint16(p + 8, false));
+        return Array.from({ length: sl.length / 2 }, (_, j) => String.fromCharCode((sl[j * 2] << 8) | sl[j * 2 + 1])).join('');
+      }
+    }
+    return '';
+  };
+
+  const sfnt0 = parseSfnt(bundle[0].bytes);
+  const sfnt1 = parseSfnt(bundle[1].bytes);
+  assert.equal(readChecksum(bundle[0].bytes), 0xb1b0afba);
+  assert.equal(readChecksum(bundle[1].bytes), 0xb1b0afba);
+  assert.equal(readWinFamily(sfnt0), 'Sinosphere Sans');
+  assert.equal(readWinFamily(sfnt1), 'Sinosphere Sans Ext');
+  assert.equal(sfnt0.tables.maxp.view.getUint16(4, false), 14); // 12 + .notdef + space
+  assert.equal(sfnt1.tables.maxp.view.getUint16(4, false), 10); // 8 + .notdef + space
+
+  const cmap0 = parseCmap(sfnt0.tables.cmap.data);
+  const cmap1 = parseCmap(sfnt1.tables.cmap.data);
+  // All 10 BMP entries + first 2 Ext entries are in Part 0
+  assert.ok(cmap0.lookup4(0x56cf) > 1 && cmap0.lookup12(0x20000) > 1 && cmap0.lookup12(0x2a700) > 1);
+  assert.equal(cmap1.lookup4(0x56cf), 0);
+  // Remaining 8 Ext entries (including Ext I, Ext G, Ext H) are in Part 1
+  for (const cp of [0x2b740, 0x2b820, 0x2ceb0, 0x2ee5d, 0x30ede, 0x31350, 0x31351, 0x323af]) {
+    assert.equal(cmap0.lookup12(cp), 0, `U+${cp.toString(16)} should only be in Ext font`);
+    assert.ok(cmap1.lookup12(cp) > 1, `U+${cp.toString(16)} missing from Ext font`);
+  }
+  // OS/2 Unicode Range bit 59 (CJK) & bit 57 (Non-Plane 0) set in Ext font
+  const ur1 = sfnt1.tables['OS/2'].view.getUint32(46, false);
+  assert.ok((ur1 & (1 << (59 - 32))) !== 0, 'Ext font must set OS/2 CJK bit 59');
+  assert.ok((ur1 & (1 << (57 - 32))) !== 0, 'Ext font must set OS/2 Non-Plane 0 bit 57');
 });

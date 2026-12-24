@@ -4,7 +4,10 @@ import { ArrowLeft, Download, X, PenTool } from 'lucide-react';
 import {
   CATALOG,
   CATALOG_BY_ID,
+  TOTAL_CATALOG_COUNT,
   getCatalogByGroup,
+  lookupGlyphByChar,
+  lookupGlyphById,
   rankCatalogForView,
 } from '../shared/catalog.js';
 import { detectInitialLanguage, t } from '../shared/i18n.js';
@@ -317,7 +320,7 @@ export default function App() {
     if (downloadingFont) return;
     setDownloadingFont(true);
     try {
-      const [res, { buildTrueTypeFont }] = await Promise.all([
+      const [res, { buildFontBundle }] = await Promise.all([
         fetch('/api/font-pack?download=1').then((r) => r.json()),
         import('../shared/fontBuilder.js'),
       ]);
@@ -327,19 +330,25 @@ export default function App() {
         codepoint: g.c.codePointAt(0),
         strokes: g.s,
       }));
-      const ttfBytes = buildTrueTypeFont(entries, {
+      const bundle = buildFontBundle(entries, {
         familyName: 'Sinosphere Sans',
         version: `Version 1.${res.glyphs.length}`,
       });
-      const blob = new Blob([ttfBytes], { type: 'font/ttf' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'SinosphereSans.ttf';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      for (let i = 0; i < bundle.length; i++) {
+        const { filename, bytes } = bundle[i];
+        const blob = new Blob([bytes], { type: 'font/ttf' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        if (i + 1 < bundle.length) {
+          await new Promise((r) => setTimeout(r, 250));
+        }
+      }
     } catch (err) {
       console.error('Font export error:', err);
     } finally {
@@ -427,16 +436,44 @@ export default function App() {
 
   const filteredCatalog = useMemo(() => {
     const base = getCatalogByGroup(activeGroup);
-    const q = searchQuery.trim().toLowerCase();
-    const matched = !q
-      ? base
-      : base.filter(
-          (g) =>
-            g.char.includes(q) ||
-            (g.reading && g.reading.toLowerCase().includes(q)) ||
-            (g.meaning && g.meaning.toLowerCase().includes(q))
-        );
-    return rankCatalogForView(matched, activeGroup, atlas);
+    const rawQ = searchQuery.trim();
+    if (!rawQ) {
+      let list = base;
+      if (activeGroup === 'all' && atlas && typeof atlas === 'object') {
+        const drawnExt = [];
+        for (const [id, entry] of Object.entries(atlas)) {
+          const n = typeof entry === 'number' ? entry : entry?.n || 0;
+          if (n <= 0) continue;
+          const meta = lookupGlyphById(id);
+          if (meta && meta.tier === 3) drawnExt.push(meta);
+        }
+        if (drawnExt.length > 0) list = [...base, ...drawnExt];
+      }
+      return rankCatalogForView(list, activeGroup, atlas);
+    }
+    const q = rawQ.toLowerCase();
+    const matched = base.filter(
+      (g) =>
+        g.char.includes(rawQ) ||
+        (g.reading && g.reading.toLowerCase().includes(q)) ||
+        (g.meaning && g.meaning.toLowerCase().includes(q))
+    );
+    const seenIds = new Set(matched.map((g) => g.id));
+    const extras = [];
+    const byId = lookupGlyphById(rawQ.toUpperCase());
+    if (byId && !seenIds.has(byId.id) && (activeGroup === 'all' || byId.groups.includes(activeGroup))) {
+      seenIds.add(byId.id);
+      extras.push(byId);
+    }
+    for (const ch of rawQ) {
+      const meta = lookupGlyphByChar(ch);
+      if (meta && !seenIds.has(meta.id) && (activeGroup === 'all' || meta.groups.includes(activeGroup))) {
+        seenIds.add(meta.id);
+        extras.push(meta);
+      }
+    }
+    const combined = extras.length > 0 ? [...extras, ...matched] : matched;
+    return rankCatalogForView(combined, activeGroup, atlas);
   }, [activeGroup, searchQuery, atlas]);
 
   useEffect(() => {
@@ -603,7 +640,7 @@ export default function App() {
         atlas={atlas}
         totalDrawings={stats.totalDrawings}
         uniqueDrawn={stats.uniqueDrawn || Object.keys(atlas).length}
-        totalCatalog={CATALOG.length}
+        totalCatalog={TOTAL_CATALOG_COUNT}
         onDownloadFont={handleDownloadFont}
         downloadingFont={downloadingFont}
       />

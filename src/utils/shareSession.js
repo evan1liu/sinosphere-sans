@@ -7,10 +7,11 @@
  *   native mobile Share (iMessage / LINE / Instagram / WeChat) or desktop download.
  */
 
-import { CATALOG, CATALOG_BY_ID } from '../../shared/catalog.js';
+import { CATALOG, CATALOG_BY_ID, EXTENDED_CJK_BLOCKS, lookupGlyphById } from '../../shared/catalog.js';
 import { fitBox, simplify } from '../../shared/averaging.js';
 import { traceSmoothStroke } from '../../shared/strokePath.js';
 import { t } from '../../shared/i18n.js';
+import { canRenderGlyph } from './tofuGuard.js';
 
 export const ORIGIN_CHOICES = [
   { id: 'cn', backendRegion: 'cn', flag: '🇨🇳', label: 'China', native: '中国' },
@@ -62,8 +63,53 @@ const SATURATION_N = 20;
 const SATURATION_TAPER_EXP = 3.0;
 const MAX_SATURATED_PER_ROUND = 2;
 const FRONTIER_TARGET_N = 20;
+const EXT_FRONTIER_MIN_N = 2;
 const SURPLUS_HANDOFF_MIN_N = 5;
 const SURPLUS_HANDOFF_LEAD = 1;
+const EXT_BLOCK_TOTAL_SPAN = EXTENDED_CJK_BLOCKS.reduce((sum, b) => sum + (b.end - b.start + 1), 0);
+
+/**
+ * Samples a single renderable Tier-3 Extension B–I glyph from EXTENDED_CJK_BLOCKS in O(1),
+ * trying up to `maxAttempts` (default 12) random draws while skipping materialized CATALOG
+ * glyphs, excluded IDs, already-drawn glyphs (>= maxExistingN), and unrenderable tofu boxes.
+ */
+export function sampleExtendedCjkGlyph({
+  rng = Math.random,
+  atlas = null,
+  excludeIds = null,
+  maxAttempts = 12,
+  maxExistingN = 1,
+  renderCheck = canRenderGlyph,
+} = {}) {
+  if (EXT_BLOCK_TOTAL_SPAN <= 0) return null;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    let offset = Math.floor(rng() * EXT_BLOCK_TOTAL_SPAN);
+    let cp = -1;
+    for (let i = 0; i < EXTENDED_CJK_BLOCKS.length; i++) {
+      const b = EXTENDED_CJK_BLOCKS[i];
+      const span = b.end - b.start + 1;
+      if (offset < span) {
+        cp = b.start + offset;
+        break;
+      }
+      offset -= span;
+    }
+    if (cp < 0) continue;
+    const id = 'U+' + cp.toString(16).toUpperCase().padStart(4, '0');
+    if (GLYPH_IDX_BY_ID.has(id)) continue;
+    if (excludeIds && excludeIds.has(id)) continue;
+    if (atlas && typeof atlas === 'object') {
+      const raw = atlas[id];
+      const existingN = raw ? (typeof raw === 'number' ? raw : raw.n || 0) : 0;
+      if (existingN >= maxExistingN) continue;
+    }
+    const meta = lookupGlyphById(id);
+    if (!meta) continue;
+    if (renderCheck && !renderCheck(meta.char)) continue;
+    return meta;
+  }
+  return null;
+}
 const FREQ_WEIGHTS = Float64Array.from(
   { length: CATALOG.length },
   (_, rank) => Math.pow(rank + RANK_OFFSET, RANK_EXP)
@@ -137,6 +183,7 @@ export function pickCrossRegionRound(originId = 'other', optsOrRng = {}) {
   const rng = opts.rng || Math.random;
   const atlas = opts.atlas;
   const seenIds = Array.isArray(opts.seenIds) && opts.seenIds.length > 0 ? opts.seenIds : null;
+  const renderCheck = typeof opts.canRenderGlyph === 'function' ? opts.canRenderGlyph : canRenderGlyph;
   const origin = ORIGIN_BY_ID[originId] || ORIGIN_BY_ID.other;
   const userGroup = origin.backendRegion;
 
@@ -537,6 +584,37 @@ export function pickCrossRegionRound(originId = 'other', optsOrRng = {}) {
     return neighborChars;
   };
 
+  const pickExtFrontierChars = (ownMinN, maxSlots) => {
+    if (ownMinN < EXT_FRONTIER_MIN_N || maxSlots <= 0) return [];
+    const want = ownMinN >= FRONTIER_TARGET_N ? maxSlots : 1;
+    const excludeIds = new Set(seenIds || []);
+    const picked = [];
+    for (let i = 0; i < want; i++) {
+      let g = sampleExtendedCjkGlyph({
+        rng,
+        atlas,
+        excludeIds,
+        maxAttempts: 12,
+        maxExistingN: 1,
+        renderCheck,
+      });
+      if (!g && ownMinN >= FRONTIER_TARGET_N) {
+        g = sampleExtendedCjkGlyph({
+          rng,
+          atlas,
+          excludeIds,
+          maxAttempts: 12,
+          maxExistingN: FRONTIER_TARGET_N,
+          renderCheck,
+        });
+      }
+      if (!g) break;
+      excludeIds.add(g.id);
+      picked.push({ ...g, isCrossRegion: false });
+    }
+    return picked;
+  };
+
   if (ALL_REGION_GROUPS.includes(userGroup)) {
     const ownPool = OWN_POOL_BY_GROUP[userGroup] || CATALOG_POOL;
     const otherGroups = ALL_REGION_GROUPS.filter((g) => g !== userGroup);
@@ -558,18 +636,34 @@ export function pickCrossRegionRound(originId = 'other', optsOrRng = {}) {
     const neighborTotal = surplusHandoff ? 5 : 4;
     const neighborFrontier = surplusHandoff ? 3 : 2;
 
-    const ownChars = pickBalancedWeighted(ownPool, ownTotal, ownFrontier).map((g) => ({
+    // Korean ownPool is purely Hangul (syllables + Jamo); Ext B–I Hanzi belong to CN/JP/TW/HK pools
+    const extChars = userGroup === 'kr' ? [] : pickExtFrontierChars(ownMinN, ownFrontier);
+    const bmpOwnChars = pickBalancedWeighted(
+      ownPool,
+      ownTotal - extChars.length,
+      ownMinN >= FRONTIER_TARGET_N ? 0 : ownFrontier
+    ).map((g) => ({
       ...g,
       isCrossRegion: false,
     }));
+    const ownChars = [...bmpOwnChars, ...extChars];
     const neighborChars = pickNeighborChars(otherGroups, userGroup, neighborTotal, neighborFrontier);
     return shuffleArray([...ownChars, ...neighborChars], rng);
   }
 
-  const ownChars = pickBalancedWeighted(CATALOG_POOL, 6, 3).map((g) => ({
-    ...g,
-    isCrossRegion: false,
-  }));
+  const catalogMinN = poolMinN(CATALOG_POOL);
+  const extChars = pickExtFrontierChars(catalogMinN, 3);
+  const ownChars = [
+    ...pickBalancedWeighted(
+      CATALOG_POOL,
+      6 - extChars.length,
+      catalogMinN >= FRONTIER_TARGET_N ? 0 : 3
+    ).map((g) => ({
+      ...g,
+      isCrossRegion: false,
+    })),
+    ...extChars,
+  ];
   const neighborChars = pickNeighborChars(ALL_REGION_GROUPS, null, 4, 2);
   return shuffleArray([...ownChars, ...neighborChars], rng);
 }

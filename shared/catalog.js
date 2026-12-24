@@ -550,6 +550,9 @@ function decodeHanziExtras(existingChars, startPriority) {
       const maskChar = chunk[i++];
       const rawIdx = seqIdx++;
       if (!char || existingChars.has(char)) continue;
+      // Skip CJK Compatibility Ideographs (U+F900..U+FAFF): auto-aliased in fontBuilder.js,
+      // kept lazily resolvable via lookupGlyphById/CATALOG_BY_ID for legacy D1 rows/URLs.
+      if (cp >= 0xF900 && cp <= 0xFAFF) continue;
       const rawMask = B64_MASK_INV[maskChar];
       if (rawMask === undefined) continue;
       const flagMask = rawMask & 31;
@@ -821,9 +824,48 @@ const SEEN_CHAR_SET = new Set([
 const hanziExtra = decodeHanziExtras(SEEN_CHAR_SET, 600);
 const hangulExtra = buildAllHangulSyllables(SEEN_CHAR_SET, hanziExtra.nextPriority);
 
+// Programmatically materialize ALL remaining BMP CJK Unified Ideographs (URO + Ext A)
+const BMP_EXT_GROUPS = ['cn', 'jp', 'tw', 'hk'];
+const BMP_EXT_FLAGS = '🇨🇳🇯🇵🇹🇼🇭🇰';
+const LEGACY_COMPAT_GROUPS = ['cn', 'jp', 'kr', 'tw', 'hk'];
+const LEGACY_COMPAT_FLAGS = '🇨🇳🇯🇵🇰🇷🇹🇼🇭🇰';
+const EMPTY_COGNATES = [];
+
+function buildRemainingBmpCjk(existingChars, startPriority) {
+  const out = [];
+  let p = startPriority;
+  const ranges = [
+    [0x4E00, 0x9FFF, 'Unicode CJK Unified Ideographs (URO)'],
+    [0x3400, 0x4DBF, 'Unicode CJK Unified Ideographs Extension A'],
+  ];
+  for (const [start, end, originNote] of ranges) {
+    for (let cp = start; cp <= end; cp++) {
+      const char = String.fromCharCode(cp);
+      if (existingChars.has(char)) continue;
+      existingChars.add(char);
+      out.push({
+        id: 'U+' + cp.toString(16).toUpperCase().padStart(4, '0'),
+        char,
+        flags: BMP_EXT_FLAGS,
+        groups: BMP_EXT_GROUPS,
+        scriptType: 'hanzi_shared',
+        originNote,
+        reading: '',
+        meaning: '',
+        cognates: EMPTY_COGNATES,
+        strokeOrderNote: '',
+        priority: p++,
+        tier: 2,
+      });
+    }
+  }
+  return out;
+}
+
 let tier2Priority = hangulExtra.nextPriority;
 for (const g of hanziExtra.tier2) g.priority = tier2Priority++;
 for (const g of hangulExtra.tier2) g.priority = tier2Priority++;
+const bmpCjkExtra = buildRemainingBmpCjk(SEEN_CHAR_SET, tier2Priority);
 
 export const CATALOG = [
   ...BASE_CATALOG,
@@ -832,10 +874,145 @@ export const CATALOG = [
   ...hangulExtra.tier1,
   ...hanziExtra.tier2,
   ...hangulExtra.tier2,
+  ...bmpCjkExtra,
 ];
 
-export const CATALOG_BY_ID = Object.fromEntries(CATALOG.map((g) => [g.id, g]));
-export const CATALOG_BY_CHAR = Object.fromEntries(CATALOG.map((g) => [g.char, g]));
+// Unicode 16.0 CJK Unified Ideographs Extensions B–I (+68,190 non-materialized chars, Tier 3)
+export const EXTENDED_CJK_BLOCKS = [
+  { name: 'Ext B', start: 0x20000, end: 0x2A6DF },
+  { name: 'Ext C', start: 0x2A700, end: 0x2B739 },
+  { name: 'Ext D', start: 0x2B740, end: 0x2B81D },
+  { name: 'Ext E', start: 0x2B820, end: 0x2CEA1 },
+  { name: 'Ext F', start: 0x2CEB0, end: 0x2EBE0 },
+  { name: 'Ext I', start: 0x2EBF0, end: 0x2EE5D },
+  { name: 'Ext G', start: 0x30000, end: 0x3134A },
+  { name: 'Ext H', start: 0x31350, end: 0x323AF },
+];
+
+function findExtendedCjkBlock(cp) {
+  if (cp < 0x20000 || cp > 0x323AF) return null;
+  for (let i = 0; i < EXTENDED_CJK_BLOCKS.length; i++) {
+    const b = EXTENDED_CJK_BLOCKS[i];
+    if (cp >= b.start && cp <= b.end) return b;
+  }
+  return null;
+}
+
+const RAW_CATALOG_BY_ID = Object.create(null);
+const RAW_CATALOG_BY_CHAR = Object.create(null);
+let materializedInExtBlocks = 0;
+for (let i = 0; i < CATALOG.length; i++) {
+  const g = CATALOG[i];
+  RAW_CATALOG_BY_ID[g.id] = g;
+  RAW_CATALOG_BY_CHAR[g.char] = g;
+  const cp = g.char.codePointAt(0);
+  if (cp >= 0x20000 && findExtendedCjkBlock(cp)) materializedInExtBlocks++;
+}
+
+let totalExtBlockCodepoints = 0;
+for (let i = 0; i < EXTENDED_CJK_BLOCKS.length; i++) {
+  totalExtBlockCodepoints += EXTENDED_CJK_BLOCKS[i].end - EXTENDED_CJK_BLOCKS[i].start + 1;
+}
+
+export const TOTAL_CATALOG_COUNT = CATALOG.length + (totalExtBlockCodepoints - materializedInExtBlocks);
+
+const LAZY_CACHE_LIMIT = 4000;
+const LAZY_GLYPH_BY_CP = new Map();
+const GLYPH_ID_RE = /^U\+([0-9A-F]{4,6})$/;
+
+function synthesizeLazyGlyph(cp) {
+  const cached = LAZY_GLYPH_BY_CP.get(cp);
+  if (cached) {
+    LAZY_GLYPH_BY_CP.delete(cp);
+    LAZY_GLYPH_BY_CP.set(cp, cached);
+    return cached;
+  }
+  const block = findExtendedCjkBlock(cp);
+  let glyph = null;
+  if (block) {
+    glyph = {
+      id: 'U+' + cp.toString(16).toUpperCase().padStart(4, '0'),
+      char: String.fromCodePoint(cp),
+      flags: BMP_EXT_FLAGS,
+      groups: BMP_EXT_GROUPS,
+      scriptType: 'hanzi_shared',
+      originNote: `Unicode CJK Unified Ideographs ${block.name}`,
+      reading: '',
+      meaning: '',
+      cognates: EMPTY_COGNATES,
+      strokeOrderNote: '',
+      priority: 100000 + cp,
+      tier: 3,
+    };
+  } else if (cp >= 0xF900 && cp <= 0xFAFF) {
+    glyph = {
+      id: 'U+' + cp.toString(16).toUpperCase().padStart(4, '0'),
+      char: String.fromCodePoint(cp),
+      flags: LEGACY_COMPAT_FLAGS,
+      groups: LEGACY_COMPAT_GROUPS,
+      scriptType: 'hanzi_shared',
+      originNote: 'Unicode CJK Compatibility Ideograph (legacy alias)',
+      reading: '',
+      meaning: '',
+      cognates: EMPTY_COGNATES,
+      strokeOrderNote: '',
+      priority: 100000 + cp,
+      tier: 2,
+    };
+  }
+  if (!glyph) return undefined;
+  if (LAZY_GLYPH_BY_CP.size >= LAZY_CACHE_LIMIT) {
+    LAZY_GLYPH_BY_CP.delete(LAZY_GLYPH_BY_CP.keys().next().value);
+  }
+  LAZY_GLYPH_BY_CP.set(cp, glyph);
+  return glyph;
+}
+
+export function lookupGlyphById(id) {
+  if (typeof id !== 'string') return undefined;
+  const direct = RAW_CATALOG_BY_ID[id];
+  if (direct) return direct;
+  const m = GLYPH_ID_RE.exec(id);
+  if (!m) return undefined;
+  const cp = parseInt(m[1], 16);
+  const canonical = 'U+' + cp.toString(16).toUpperCase().padStart(4, '0');
+  if (canonical !== id) return undefined;
+  return synthesizeLazyGlyph(cp);
+}
+
+export function lookupGlyphByChar(ch) {
+  if (typeof ch !== 'string' || ch.length === 0) return undefined;
+  const direct = RAW_CATALOG_BY_CHAR[ch];
+  if (direct) return direct;
+  const cp = ch.codePointAt(0);
+  if (cp === undefined) return undefined;
+  if (ch.length !== (cp > 0xFFFF ? 2 : 1)) return undefined;
+  return synthesizeLazyGlyph(cp);
+}
+
+export const CATALOG_BY_ID = new Proxy(RAW_CATALOG_BY_ID, {
+  get(target, prop) {
+    if (typeof prop !== 'string') return undefined;
+    const hit = target[prop];
+    return hit !== undefined ? hit : lookupGlyphById(prop);
+  },
+  has(target, prop) {
+    if (typeof prop !== 'string') return false;
+    return prop in target || lookupGlyphById(prop) !== undefined;
+  },
+});
+
+export const CATALOG_BY_CHAR = new Proxy(RAW_CATALOG_BY_CHAR, {
+  get(target, prop) {
+    if (typeof prop !== 'string') return undefined;
+    const hit = target[prop];
+    return hit !== undefined ? hit : lookupGlyphByChar(prop);
+  },
+  has(target, prop) {
+    if (typeof prop !== 'string') return false;
+    return prop in target || lookupGlyphByChar(prop) !== undefined;
+  },
+});
 
 const GROUP_CATALOG_CACHE = {};
 
@@ -872,9 +1049,9 @@ function getAtlasCount(atlas, id) {
 export function rankCatalogForView(list, groupId = 'all', atlas = {}) {
   const isAll = !groupId || groupId === 'all';
   const bucketOf = (g) => {
-    const isT2 = g.tier === 2;
-    if (isAll) return isT2 ? 1 : 0;
-    const base = isT2 ? 3 : 0;
+    const isExtTier = g.tier >= 2;
+    if (isAll) return isExtTier ? 1 : 0;
+    const base = isExtTier ? 3 : 0;
     if (g.groups.length === 1 && g.groups[0] === groupId) return base;
     if ((groupId === 'tw' || groupId === 'hk') && !g.groups.includes('cn')) return base + 1;
     return base + 2;
@@ -893,15 +1070,18 @@ export function rankCatalogForView(list, groupId = 'all', atlas = {}) {
   });
 }
 
-const GROUP_COUNTS_CACHE = {
-  all: CATALOG.length,
-  cn: getCatalogByGroup('cn').length,
-  jp: getCatalogByGroup('jp').length,
-  kr: getCatalogByGroup('kr').length,
-  tw: getCatalogByGroup('tw').length,
-  hk: getCatalogByGroup('hk').length,
-};
+let GROUP_COUNTS_CACHE = null;
 
 export function getGroupCounts() {
+  if (!GROUP_COUNTS_CACHE) {
+    GROUP_COUNTS_CACHE = {
+      all: CATALOG.length,
+      cn: getCatalogByGroup('cn').length,
+      jp: getCatalogByGroup('jp').length,
+      kr: getCatalogByGroup('kr').length,
+      tw: getCatalogByGroup('tw').length,
+      hk: getCatalogByGroup('hk').length,
+    };
+  }
   return { ...GROUP_COUNTS_CACHE };
 }
