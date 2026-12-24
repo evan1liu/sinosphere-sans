@@ -39,9 +39,9 @@ const KR_HANGUL_ALL = [
 const BONUS_POOL_CACHE = new Map();
 // Reusable scratch cumulative-weight buffer + precomputed Zipfian rank & count weights
 const SCRATCH_CUM_WEIGHTS = new Float64Array(CATALOG.length);
-const RANK_OFFSET = 600;
-const RANK_EXP = -1.75;
-const COUNT_EXP = -6.0;
+const RANK_OFFSET = 450;
+const RANK_EXP = -2.0;
+const COUNT_EXP = -1.95;
 const FREQ_WEIGHTS = Float64Array.from(
   { length: CATALOG.length },
   (_, rank) => Math.pow(rank + RANK_OFFSET, RANK_EXP)
@@ -91,9 +91,8 @@ function shuffleArray(arr, rng = Math.random) {
 /**
  * Picks a 10-character round using ONE single continuous closed-form formula on (rank, n)
  * with zero tier buckets or hard cliffs:
- *     W(rank, n) = (rank + 600)^-1.75 * (1 + n)^-6.0
- * Everyday high-frequency characters naturally fill first from the rank curve, while the
- * steep continuous (1 + n)^-6.0 diminishing returns strongly prioritizes undrawn characters
+ *     W(rank, n) = (rank + 450)^-2.0 * (1 + n)^-1.95
+ * Balances everyday high-frequency characters with steady coverage of undrawn glyphs
  * across the full ~32,500-glyph catalog (and weights cross-region bonus pools by the same formula).
  */
 export function pickCrossRegionRound(originId = 'other', optsOrRng = {}) {
