@@ -12,10 +12,12 @@ function createMockD1() {
   const m2 = fs.readFileSync(new URL('../migrations/0002_sessions.sql', import.meta.url), 'utf8');
   const m3 = fs.readFileSync(new URL('../migrations/0003_owner_idx.sql', import.meta.url), 'utf8');
   const m4 = fs.readFileSync(new URL('../migrations/0004_letters_and_metrics.sql', import.meta.url), 'utf8');
+  const m5 = fs.readFileSync(new URL('../migrations/0005_perf_indexes.sql', import.meta.url), 'utf8');
   sqlite.exec(schema);
   sqlite.exec(m2);
   sqlite.exec(m3);
   sqlite.exec(m4);
+  sqlite.exec(m5);
 
   function makeStmt(sql, params = []) {
     return {

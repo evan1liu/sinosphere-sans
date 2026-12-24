@@ -141,13 +141,42 @@ export async function queryAtlasBatch(db, ids = []) {
   return { ok: true, atlas };
 }
 
+export async function queryStatsSummary(db) {
+  const [statsRes, regionRes] = await db.batch([
+    db.prepare('SELECT COALESCE(SUM(drawing_count), 0) AS total_drawings FROM glyphs'),
+    db.prepare(
+      'SELECT region, COUNT(*) AS people, COALESCE(SUM(drawing_count), 0) AS drawings FROM wall_credits WHERE drawing_count > 0 GROUP BY region'
+    ),
+  ]);
+  const regionContributors = { cn: 0, jp: 0, kr: 0, tw: 0, hk: 0, other: 0 };
+  const regionDrawings = { cn: 0, jp: 0, kr: 0, tw: 0, hk: 0, other: 0 };
+  let totalContributors = 0;
+  for (const r of regionRes.results || []) {
+    const key = r.region === 'tw_hk' ? 'tw' : Object.hasOwn(regionContributors, r.region) ? r.region : 'other';
+    const people = Number(r.people) || 0;
+    regionContributors[key] += people;
+    regionDrawings[key] += Number(r.drawings) || 0;
+    totalContributors += people;
+  }
+  return {
+    totalDrawings: Number(statsRes.results?.[0]?.total_drawings) || 0,
+    totalContributors,
+    regionContributors,
+    regionDrawings,
+  };
+}
+
 export async function queryBootstrapPayload(db) {
   const activeSinceIso = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-  const [countsRes, topAtlasRes, creditsRes, regionRes, onlineRes, recentFeedRes] = await db.batch([
+  const [countsRes, pinnedAtlasRes, topAtlasRes, creditsRes, regionRes, onlineRes, recentFeedRes] = await db.batch([
     db.prepare('SELECT glyph_id, drawing_count, updated_at FROM glyphs WHERE drawing_count > 0'),
     db.prepare(
+      `SELECT glyph_id, atlas_json FROM glyphs
+       WHERE glyph_id IN ('U+611B','U+6F22','U+5B57','U+5708','U+5171','U+66F8') AND drawing_count > 0`
+    ),
+    db.prepare(
       `SELECT glyph_id, atlas_json FROM glyphs WHERE drawing_count > 0
-       ORDER BY CASE WHEN glyph_id IN ('U+611B','U+6F22','U+5B57','U+5708','U+5171','U+66F8') THEN 1 ELSE 0 END DESC, drawing_count DESC
+       ORDER BY drawing_count DESC
        LIMIT 240`
     ),
     db.prepare(
@@ -181,7 +210,8 @@ export async function queryBootstrapPayload(db) {
   }
 
   const atlas = {};
-  for (const row of topAtlasRes.results || []) {
+  for (const row of [...(pinnedAtlasRes.results || []), ...(topAtlasRes.results || [])]) {
+    if (atlas[row.glyph_id]) continue;
     const entry = compactAtlasEntry(safeJsonParse(row.atlas_json, null));
     if (entry) atlas[row.glyph_id] = entry;
   }
@@ -320,28 +350,16 @@ const AHEAD_WHERE_SQL = `WHERE drawing_count > ?1
    OR (drawing_count = ?1 AND updated_at = ?2 AND id < ?3)`;
 
 export async function queryTopContributors(db, limit = 100) {
-  const [creditsRes, countsRes] = await db.batch([
-    db
-      .prepare(
-        `SELECT id, display_name, is_anonymous, region, drawing_count, updated_at
-         FROM wall_credits
-         WHERE drawing_count > 0
-         ORDER BY drawing_count DESC, updated_at DESC, id ASC
-         LIMIT ?`
-      )
-      .bind(limit),
-    db.prepare(
-      `SELECT owner_id, COUNT(*) AS recorded_count
-       FROM drawings
-       WHERE owner_id != 'migrated'
-       GROUP BY owner_id`
-    ),
-  ]);
-
-  const recordedByOwner = new Map();
-  for (const r of countsRes.results || []) {
-    recordedByOwner.set(r.owner_id, Number(r.recorded_count) || 0);
-  }
+  const creditsRes = await db
+    .prepare(
+      `SELECT id, display_name, is_anonymous, region, drawing_count, updated_at
+       FROM wall_credits
+       WHERE drawing_count > 0
+       ORDER BY drawing_count DESC, updated_at DESC, id ASC
+       LIMIT ?`
+    )
+    .bind(limit)
+    .all();
 
   return {
     ok: true,
@@ -352,7 +370,7 @@ export async function queryTopContributors(db, limit = 100) {
       isAnonymous: Boolean(r.is_anonymous),
       region: r.region === 'tw_hk' ? 'tw' : r.region || 'other',
       drawingCount: Number(r.drawing_count) || 0,
-      recordedCount: recordedByOwner.get(r.id) || 0,
+      recordedCount: Number(r.drawing_count) || 0,
       updatedAt: r.updated_at || null,
     })),
   };

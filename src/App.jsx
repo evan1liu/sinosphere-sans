@@ -387,31 +387,40 @@ export default function App() {
 
   const handleSubmitDrawing = useCallback(
     async ({ glyphId, strokes, region, sessionId }) => {
-      const response = await fetch('/api/drawings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          glyphId,
-          strokes,
-          region,
-          sessionId: sessionId || undefined,
-          anonId: getAnonIdSync(),
-          displayName: contributorName.trim() || undefined,
-        }),
-      });
-      const data = await response.json();
-      if (!response.ok || !data.ok) {
-        return { ok: false, error: data.error || 'Drawing could not be saved.' };
-      }
-      if (data.anonId) handleAdoptAnonId(data.anonId);
+      try {
+        const response = await fetch('/api/drawings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            glyphId,
+            strokes,
+            region,
+            sessionId: sessionId || undefined,
+            anonId: getAnonIdSync(),
+            displayName: contributorName.trim() || undefined,
+          }),
+        });
+        const data = await response.json().catch(() => null);
+        if (!response.ok || !data?.ok) {
+          return {
+            ok: false,
+            status: response.status,
+            retryable: response.status >= 500 || response.status === 429,
+            error: data?.error || 'Drawing could not be saved.',
+          };
+        }
+        if (data.anonId) handleAdoptAnonId(data.anonId);
 
-      if (data.atlasEntry) {
-        setAtlas((prev) => ({ ...prev, [glyphId]: data.atlasEntry }));
+        if (data.atlasEntry) {
+          setAtlas((prev) => ({ ...prev, [glyphId]: data.atlasEntry }));
+        }
+        if (data.stats) {
+          setStats((prev) => ({ ...prev, ...data.stats }));
+        }
+        return data;
+      } catch {
+        return { ok: false, status: 0, retryable: true, error: 'Network error.' };
       }
-      if (data.stats) {
-        setStats((prev) => ({ ...prev, ...data.stats }));
-      }
-      return data;
     },
     [contributorName]
   );

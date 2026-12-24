@@ -37,12 +37,17 @@ const KR_HANGUL_ALL = [
   ...KR_HANGUL_SYLLABLES.filter((g) => g.tier === 2),
 ];
 const BONUS_POOL_CACHE = new Map();
-// Reusable scratch cumulative-weight buffer + precomputed Zipfian rank weights
+// Reusable scratch cumulative-weight buffer + precomputed Zipfian rank & count weights
 const SCRATCH_CUM_WEIGHTS = new Float64Array(CATALOG.length);
+const RANK_OFFSET = 600;
+const RANK_EXP = -1.75;
+const COUNT_EXP = -6.0;
 const FREQ_WEIGHTS = Float64Array.from(
   { length: CATALOG.length },
-  (_, rank) => Math.pow(rank + 600, -2.25)
+  (_, rank) => Math.pow(rank + RANK_OFFSET, RANK_EXP)
 );
+const COUNT_WEIGHTS = Float64Array.from({ length: 128 }, (_, n) => Math.pow(1 + n, COUNT_EXP));
+const countWeight = (n) => (n < COUNT_WEIGHTS.length ? COUNT_WEIGHTS[n] : Math.pow(1 + n, COUNT_EXP));
 
 function getBonusPool(otherGrp, excludeOwnGroup) {
   const key = `${otherGrp}:${excludeOwnGroup || ''}`;
@@ -86,10 +91,10 @@ function shuffleArray(arr, rng = Math.random) {
 /**
  * Picks a 10-character round using ONE single continuous closed-form formula on (rank, n)
  * with zero tier buckets or hard cliffs:
- *     W(rank, n) = (rank + 600)^-2.25 * (1 + n)^-3.0
+ *     W(rank, n) = (rank + 600)^-1.75 * (1 + n)^-6.0
  * Everyday high-frequency characters naturally fill first from the rank curve, while the
- * steep continuous (1 + n)^-3.0 diminishing returns strongly prioritizes undrawn characters
- * across the full ~32,500-glyph catalog.
+ * steep continuous (1 + n)^-6.0 diminishing returns strongly prioritizes undrawn characters
+ * across the full ~32,500-glyph catalog (and weights cross-region bonus pools by the same formula).
  */
 export function pickCrossRegionRound(originId = 'other', optsOrRng = {}) {
   const opts = typeof optsOrRng === 'function' ? { rng: optsOrRng } : optsOrRng || {};
@@ -133,10 +138,10 @@ export function pickCrossRegionRound(originId = 'other', optsOrRng = {}) {
         cumWeights[i] = totalW;
         continue;
       }
-      const freqW = rank < FREQ_WEIGHTS.length ? FREQ_WEIGHTS[rank] : Math.pow(rank + 600, -2.25);
+      const freqW = rank < FREQ_WEIGHTS.length ? FREQ_WEIGHTS[rank] : Math.pow(rank + RANK_OFFSET, RANK_EXP);
       const rawEntry = hasAtlas ? atlas[g.id] : 0;
       const n = rawEntry ? (typeof rawEntry === 'number' ? rawEntry : rawEntry.n || 0) : 0;
-      totalW += freqW * Math.pow(1 + n, -3.0);
+      totalW += freqW * countWeight(n);
       cumWeights[i] = totalW;
       eligibleCount++;
       rank++;
@@ -179,6 +184,42 @@ export function pickCrossRegionRound(originId = 'other', optsOrRng = {}) {
     return shuffleArray(picked, rng);
   };
 
+  const poolTotalWeight = (pool) => {
+    const hasAtlas = atlas !== null && typeof atlas === 'object';
+    const step = pool.length > 600 ? Math.ceil(pool.length / 400) : 1;
+    let sum = 0;
+    for (let i = 0; i < pool.length; i += step) {
+      const freqW = i < FREQ_WEIGHTS.length ? FREQ_WEIGHTS[i] : Math.pow(i + RANK_OFFSET, RANK_EXP);
+      const rawEntry = hasAtlas ? atlas[pool[i].id] : 0;
+      const n = rawEntry ? (typeof rawEntry === 'number' ? rawEntry : rawEntry.n || 0) : 0;
+      sum += freqW * countWeight(n);
+    }
+    return sum * step;
+  };
+
+  const pickWeightedRegions = (candidates, count, excludeOwnGroup) => {
+    const remaining = candidates.map((grp) => ({
+      grp,
+      w: Math.max(1e-12, poolTotalWeight(getBonusPool(grp, excludeOwnGroup))),
+    }));
+    const chosen = [];
+    while (chosen.length < count && remaining.length > 0) {
+      let tot = 0;
+      for (const item of remaining) tot += item.w;
+      let r = rng() * tot;
+      let idx = remaining.length - 1;
+      for (let i = 0; i < remaining.length; i++) {
+        r -= remaining[i].w;
+        if (r <= 0) {
+          idx = i;
+          break;
+        }
+      }
+      chosen.push(remaining.splice(idx, 1)[0].grp);
+    }
+    return chosen;
+  };
+
   const pickForBonusRegion = (otherGrp, excludeOwnGroup) => {
     const pool = getBonusPool(otherGrp, excludeOwnGroup);
     return pickBalancedWeighted(pool, 1)[0] || null;
@@ -198,10 +239,11 @@ export function pickCrossRegionRound(originId = 'other', optsOrRng = {}) {
       firstSeven = pickBalancedWeighted(ownPool, 7).map((g) => ({ ...g, isCrossRegion: false }));
     }
 
-    const otherGroups = shuffleArray(
+    const otherGroups = pickWeightedRegions(
       ALL_REGION_GROUPS.filter((g) => g !== userGroup),
-      rng
-    ).slice(0, 3);
+      3,
+      userGroup
+    );
     const lastThree = [];
     for (const otherGrp of otherGroups) {
       const chosen = pickForBonusRegion(otherGrp, userGroup);
@@ -213,7 +255,7 @@ export function pickCrossRegionRound(originId = 'other', optsOrRng = {}) {
   }
 
   const firstSeven = pickBalancedWeighted(CATALOG, 7).map((g) => ({ ...g, isCrossRegion: false }));
-  const threeGroups = shuffleArray(ALL_REGION_GROUPS, rng).slice(0, 3);
+  const threeGroups = pickWeightedRegions(ALL_REGION_GROUPS, 3, null);
   const lastThree = [];
   for (const grp of threeGroups) {
     const chosen = pickForBonusRegion(grp, null);
@@ -518,14 +560,15 @@ export async function renderSessionCardBlob({
         ctx.fillText(String(sIdx + 1), sx0, sy0 + 0.5);
       });
 
-      // Romanization + localized stroke count bottom
+      // Reference character + optional romanization + stroke count bottom
       const roman = (meta?.reading || '').split('/')[0].trim();
+      const refChar = meta?.char || '';
       const strokesTxt = t(lang, 'strokesUnit', { n: strokes.length });
-      ctx.fillStyle = '#4e4a43';
-      ctx.font = `600 16px "JetBrains Mono", ${uiFont}`;
+      ctx.fillStyle = '#161614';
+      ctx.font = `700 20px ${uiFont}`;
       ctx.textAlign = 'center';
       ctx.fillText(
-        roman ? `${roman} · ${strokesTxt}` : `${meta?.char || ''} · ${strokesTxt}`,
+        roman ? `${refChar}  ${roman}  ${strokesTxt}` : `${refChar}  ${strokesTxt}`,
         x + cellW / 2,
         y + cellH - 22
       );

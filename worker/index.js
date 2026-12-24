@@ -11,6 +11,7 @@ import {
   queryContributorRuns,
   queryFontPack,
   queryHistoryPayload,
+  queryStatsSummary,
   queryTopContributors,
   sanitizeAnonId,
   sanitizeRegion,
@@ -25,6 +26,10 @@ const ANON_RATE_MAX = 150;
 const anonHitsByIp = new Map();
 const isoCache = new Map();
 const inFlight = new Map();
+let liveStatsCache = null; // { stats, expiresAt }
+const LIVE_STATS_TTL_MS = 20000;
+
+const normRegionBucket = (r) => (r === 'tw_hk' ? 'tw' : ['cn', 'jp', 'kr', 'tw', 'hk', 'other'].includes(r) ? r : 'other');
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -158,7 +163,7 @@ export async function handleApiRequest(request, env, ctx = null) {
       return jsonRes({ ok: true, service: 'sinosphere-sans', runtime: 'cloudflare-workers-d1' });
     }
     if (pathname === '/api/bootstrap' && method === 'GET') {
-      return await cachedJson('/api/bootstrap', { isoTtlMs: 3000, edgeTtlSec: 5, swrSec: 30 }, ctx, () =>
+      return await cachedJson('/api/bootstrap', { isoTtlMs: 15000, edgeTtlSec: 25, swrSec: 60 }, ctx, () =>
         queryBootstrapPayload(env.DB)
       );
     }
@@ -256,7 +261,7 @@ export async function handleApiRequest(request, env, ctx = null) {
       const glyphId = decodeURIComponent(pathname.slice('/api/glyphs/'.length));
       const meta = CATALOG_BY_ID[glyphId];
       if (!meta) return jsonRes({ ok: false, error: 'Unknown glyph.' }, 404);
-      return await cachedJson(`/api/glyphs/${encodeURIComponent(glyphId)}`, { isoTtlMs: 3000, edgeTtlSec: 5, swrSec: 30 }, ctx, async () => {
+      return await cachedJson(`/api/glyphs/${encodeURIComponent(glyphId)}`, { isoTtlMs: 8000, edgeTtlSec: 10, swrSec: 30 }, ctx, async () => {
         const [glyphRes, rawRes] = await env.DB.batch([
           env.DB.prepare('SELECT * FROM glyphs WHERE glyph_id = ?').bind(glyphId),
           env.DB.prepare(
@@ -276,12 +281,12 @@ export async function handleApiRequest(request, env, ctx = null) {
       });
     }
     if (pathname === '/api/history' && method === 'GET') {
-      return await cachedJson('/api/history', { isoTtlMs: 10000, edgeTtlSec: 15, swrSec: 60 }, ctx, () =>
+      return await cachedJson('/api/history', { isoTtlMs: 15000, edgeTtlSec: 20, swrSec: 60 }, ctx, () =>
         queryHistoryPayload(env.DB)
       );
     }
     if (pathname === '/api/contributors' && method === 'GET') {
-      return await cachedJson('/api/contributors', { isoTtlMs: 10000, edgeTtlSec: 15, swrSec: 60 }, ctx, () =>
+      return await cachedJson('/api/contributors', { isoTtlMs: 20000, edgeTtlSec: 30, swrSec: 60 }, ctx, () =>
         queryTopContributors(env.DB, 100)
       );
     }
@@ -339,7 +344,12 @@ export async function handleApiRequest(request, env, ctx = null) {
       if (!cas.accepted) return jsonRes({ ok: false, error: cas.reason }, 422);
 
       const drawingId = crypto.randomUUID();
-      const [, , statsRes, regionRes] = await env.DB.batch([
+      const cacheWarm = Boolean(liveStatsCache && Date.now() < liveStatsCache.expiresAt);
+      const prevCredit = cacheWarm
+        ? await env.DB.prepare('SELECT region, drawing_count FROM wall_credits WHERE id = ?').bind(anonKey).first()
+        : null;
+
+      await env.DB.batch([
         env.DB.prepare(
           `INSERT INTO wall_credits (id, display_name, is_anonymous, region, drawing_count, updated_at)
            VALUES (?, ?, ?, ?, 1, ?)
@@ -352,26 +362,51 @@ export async function handleApiRequest(request, env, ctx = null) {
           `INSERT INTO drawings (id, owner_id, session_id, contributor_name, glyph_id, char, region, strokes_json, matched_order, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).bind(drawingId, anonKey, cleanSessionId, publicName, meta.id, meta.char, cleanRegion, JSON.stringify(cas.summary.drawnNormalized), cas.summary.matchedOrder, nowIso),
-        env.DB.prepare('SELECT COALESCE(SUM(drawing_count), 0) AS total_drawings FROM glyphs'),
-        env.DB.prepare(
-          'SELECT region, COUNT(*) AS people, COALESCE(SUM(drawing_count), 0) AS drawings FROM wall_credits WHERE drawing_count > 0 GROUP BY region'
-        ),
       ]);
 
-      const regionContributors = { cn: 0, jp: 0, kr: 0, tw: 0, hk: 0, other: 0 };
-      const regionDrawings = { cn: 0, jp: 0, kr: 0, tw: 0, hk: 0, other: 0 };
-      let totalContributors = 0;
-      for (const r of regionRes.results || []) {
-        const key = r.region === 'tw_hk' ? 'tw' : Object.hasOwn(regionContributors, r.region) ? r.region : 'other';
-        const people = Number(r.people) || 0;
-        regionContributors[key] += people;
-        regionDrawings[key] += Number(r.drawings) || 0;
-        totalContributors += people;
+      let statsPayload;
+      if (cacheWarm && liveStatsCache?.stats) {
+        const s = liveStatsCache.stats;
+        const nextBucket = normRegionBucket(cleanRegion);
+        const prevCount = Number(prevCredit?.drawing_count) || 0;
+        s.totalDrawings = Math.max(s.totalDrawings + 1, cas.nextState.drawingCount);
+        if (prevCount <= 0) {
+          s.totalContributors += 1;
+          s.regionContributors[nextBucket] += 1;
+          s.regionDrawings[nextBucket] += 1;
+        } else {
+          const prevBucket = normRegionBucket(prevCredit.region);
+          if (prevBucket !== nextBucket) {
+            s.regionContributors[prevBucket] = Math.max(0, s.regionContributors[prevBucket] - 1);
+            s.regionContributors[nextBucket] += 1;
+            s.regionDrawings[prevBucket] = Math.max(0, s.regionDrawings[prevBucket] - prevCount);
+            s.regionDrawings[nextBucket] += prevCount + 1;
+          } else {
+            s.regionDrawings[nextBucket] += 1;
+          }
+        }
+        statsPayload = {
+          totalDrawings: s.totalDrawings,
+          totalContributors: s.totalContributors,
+          regionContributors: { ...s.regionContributors },
+          regionDrawings: { ...s.regionDrawings },
+          updatedAt: nowIso,
+        };
+      } else {
+        const fresh = await queryStatsSummary(env.DB);
+        liveStatsCache = { stats: fresh, expiresAt: Date.now() + LIVE_STATS_TTL_MS };
+        statsPayload = {
+          totalDrawings: Math.max(fresh.totalDrawings, cas.nextState.drawingCount),
+          totalContributors: fresh.totalContributors,
+          regionContributors: { ...fresh.regionContributors },
+          regionDrawings: { ...fresh.regionDrawings },
+          updatedAt: nowIso,
+        };
       }
 
       const publicGlyph = toPublicGlyph(cas.nextState);
       const glyphPath = `/api/glyphs/${encodeURIComponent(meta.id)}`;
-      isoCache.set(glyphPath, { body: JSON.stringify({ ok: true, glyph: publicGlyph }), expiresAt: Date.now() + 3000 });
+      isoCache.set(glyphPath, { body: JSON.stringify({ ok: true, glyph: publicGlyph }), expiresAt: Date.now() + 8000 });
       const edge = getEdgeCache();
       if (edge && ctx?.waitUntil) ctx.waitUntil(edge.delete(edgeKey(glyphPath)));
 
@@ -382,13 +417,7 @@ export async function handleApiRequest(request, env, ctx = null) {
           glyph: publicGlyph,
           atlasEntry: cas.atlasEntry,
           summary: cas.summary,
-          stats: {
-            totalDrawings: Number(statsRes.results?.[0]?.total_drawings) || cas.nextState.drawingCount,
-            totalContributors,
-            regionContributors,
-            regionDrawings,
-            updatedAt: nowIso,
-          },
+          stats: statsPayload,
           drawingId,
           anonId: effectiveAnon,
           contributorName: publicName,
@@ -423,6 +452,7 @@ export async function handleApiRequest(request, env, ctx = null) {
       const result = await runAdminImport(env.DB, await request.json().catch(() => null));
       if (!result) return jsonRes({ ok: false, error: 'Unsupported import mode.' }, 400);
       isoCache.clear();
+      liveStatsCache = null;
       const edge = getEdgeCache();
       if (edge && ctx?.waitUntil) {
         const purges = [edge.delete(edgeKey('/api/bootstrap')), edge.delete(edgeKey('/api/history'))];
@@ -444,6 +474,7 @@ export function resetWorkerCachesForTest() {
   isoCache.clear();
   inFlight.clear();
   anonHitsByIp.clear();
+  liveStatsCache = null;
 }
 
 export default {
