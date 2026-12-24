@@ -438,7 +438,7 @@ export async function queryContributorRuns(db, ownerId) {
          FROM drawings
          WHERE owner_id = ?
          ORDER BY created_at DESC
-         LIMIT 300`
+         LIMIT 180`
       )
       .bind(ownerId),
     db.prepare('SELECT COUNT(*) AS total FROM wall_credits WHERE drawing_count > 0'),
@@ -459,7 +459,7 @@ export async function queryContributorRuns(db, ownerId) {
     rank = (Number(aheadRow?.ahead) || 0) + 1;
   }
 
-  const runs = groupDrawingsIntoRuns(rows, 50);
+  const runs = groupDrawingsIntoRuns(rows, 25);
   const first = rows[0];
   return {
     ok: true,

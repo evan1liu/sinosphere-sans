@@ -25,6 +25,7 @@ export default function HistoryViews({
   const [selectedContributor, setSelectedContributor] = useState(null);
   const [contributorRuns, setContributorRuns] = useState([]);
   const [loadingRuns, setLoadingRuns] = useState(false);
+  const [runsFailed, setRunsFailed] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -83,17 +84,23 @@ export default function HistoryViews({
       if (view !== 'contributors') onNavigate('contributors');
       setSelectedContributor(c);
       setContributorRuns([]);
+      setRunsFailed(false);
       setLoadingRuns(true);
       fetch(`/api/contributors/${encodeURIComponent(c.id)}`)
-        .then((r) => r.json())
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json();
+        })
         .then((data) => {
           if (data.ok) {
             if (data.contributor) setSelectedContributor((prev) => ({ ...prev, ...data.contributor }));
             setContributorRuns(Array.isArray(data.runs) ? data.runs : []);
             setNowMs(Date.now());
+          } else {
+            setRunsFailed(true);
           }
         })
-        .catch((err) => console.error(err))
+        .catch(() => setRunsFailed(true))
         .finally(() => setLoadingRuns(false));
     },
     [view, onNavigate]
@@ -298,13 +305,19 @@ export default function HistoryViews({
               <span style={{ fontSize: '18px', lineHeight: 1 }}>{REGION_FLAG_MAP[selectedContributor.region] || '🌐'}</span>
               <strong style={{ fontSize: '15px' }}>{contributorLabel(selectedContributor)}</strong>
               <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12.5px', color: 'var(--ink-soft)' }}>
-                · {(selectedContributor.drawingCount || 0).toLocaleString()} {t(lang, 'drawings')}
+                {(selectedContributor.drawingCount || 0).toLocaleString()} {t(lang, 'drawings')}
               </span>
             </div>
           </div>
           {loadingRuns ? (
             <div className="lab-panel" style={{ padding: '28px', textAlign: 'center', color: 'var(--ink-muted)' }}>
               {t(lang, 'loading')}
+            </div>
+          ) : runsFailed ? (
+            <div className="lab-panel" style={{ padding: '28px 20px', textAlign: 'center', color: 'var(--ink-muted)', fontSize: '13px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
+              <button type="button" className="btn-ghost" onClick={() => handleOpenContributor(selectedContributor)}>
+                {t(lang, 'retry')}
+              </button>
             </div>
           ) : contributorRuns.length > 0 ? (
             <section className="runs-feed">
