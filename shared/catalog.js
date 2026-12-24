@@ -631,12 +631,39 @@ export function getCatalogByGroup(groupId) {
   if (!groupId || groupId === 'all') return CATALOG;
   const list = CATALOG.filter((g) => g.groups.includes(groupId));
   if (groupId === 'kr') {
-    // Prioritize actual Korean Hangul (syllables, then Jamo) ahead of Korean Hanja while preserving KR flags on Hanja
     const rank = (g) =>
       g.scriptType === 'hangul_syllable' ? 0 : g.scriptType === 'hangul_jamo' ? 1 : 2;
     return [...list].sort((a, b) => rank(a) - rank(b) || a.priority - b.priority);
   }
   return list;
+}
+
+/**
+ * Ranks a filtered catalog list for display:
+ * - On `all`: pins 「愛」 #1 (matches demo video & About page), then sorts by drawing count descending.
+ * - On a specific country tab: surfaces uniquely-that-country glyphs first (tier 0),
+ *   then regional-distinct glyphs (e.g. Traditional Hanzi for TW/HK, tier 1), then shared glyphs (tier 2),
+ *   sorting within each tier by drawing count descending.
+ */
+export function rankCatalogForView(list, groupId = 'all', atlas = {}) {
+  const tierOf = (g) => {
+    if (!groupId || groupId === 'all') return 0;
+    if (g.groups.length === 1 && g.groups[0] === groupId) return 0;
+    if ((groupId === 'tw' || groupId === 'hk') && !g.groups.includes('cn')) return 1;
+    return 2;
+  };
+  return [...list].sort((a, b) => {
+    if (!groupId || groupId === 'all') {
+      if (a.id === 'U+611B' && b.id !== 'U+611B') return -1;
+      if (b.id === 'U+611B' && a.id !== 'U+611B') return 1;
+    }
+    const ta = tierOf(a);
+    const tb = tierOf(b);
+    if (ta !== tb) return ta - tb;
+    const na = atlas[a.id]?.n || 0;
+    const nb = atlas[b.id]?.n || 0;
+    return nb - na;
+  });
 }
 
 export function getGroupCounts() {

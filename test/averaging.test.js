@@ -8,7 +8,7 @@ import {
   resample,
   validateStrokes,
 } from '../shared/averaging.js';
-import { CATALOG, CATALOG_BY_CHAR, GROUPS, sortFlagsByPopulation, getCatalogByGroup, getGroupCounts } from '../shared/catalog.js';
+import { CATALOG, CATALOG_BY_CHAR, GROUPS, sortFlagsByPopulation, getCatalogByGroup, getGroupCounts, rankCatalogForView } from '../shared/catalog.js';
 import { getRegionalReadings } from '../shared/regionalReadings.js';
 import { pickCrossRegionRound } from '../src/utils/shareSession.js';
 import { buildStarterSeedStates } from '../shared/starterSeeds.js';
@@ -241,4 +241,31 @@ test('regionalReadings returns accurate per-country Latin pronunciations filtere
 
   const hk = getRegionalReadings(CATALOG_BY_CHAR['嘅']);
   assert.deepEqual(hk, [{ flags: '🇭🇰', reading: 'ge3' }]);
+});
+
+test('rankCatalogForView keeps 愛 #1 on All and leads with country-unique glyphs on each country tab', () => {
+  const atlas = {
+    [CATALOG_BY_CHAR['必'].id]: { n: 500 },
+    [CATALOG_BY_CHAR['愛'].id]: { n: 120 },
+    [CATALOG_BY_CHAR['한'].id]: { n: 12 },
+    [CATALOG_BY_CHAR['あ'].id]: { n: 18 },
+    [CATALOG_BY_CHAR['爱'].id]: { n: 40 },
+    [CATALOG_BY_CHAR['嘅'].id]: { n: 5 },
+  };
+  const allRanked = rankCatalogForView(CATALOG, 'all', atlas);
+  assert.equal(allRanked[0].char, '愛', '愛 must stay #1 on All even if 必 has more drawings');
+  assert.equal(allRanked[1].char, '必');
+
+  const krRanked = rankCatalogForView(getCatalogByGroup('kr'), 'kr', atlas);
+  assert.ok(krRanked.slice(0, 50).every((g) => g.flags === '🇰🇷'), 'Korea tab must lead with pure Hangul ahead of high-count Hanja');
+  assert.equal(krRanked[0].char, '한');
+
+  const jpRanked = rankCatalogForView(getCatalogByGroup('jp'), 'jp', atlas);
+  assert.equal(jpRanked[0].flags, '🇯🇵', 'Japan tab must lead with uniquely Japanese glyphs');
+
+  const cnRanked = rankCatalogForView(getCatalogByGroup('cn'), 'cn', atlas);
+  assert.equal(cnRanked[0].flags, '🇨🇳', 'China tab must lead with uniquely Simplified glyphs');
+
+  const hkRanked = rankCatalogForView(getCatalogByGroup('hk'), 'hk', atlas);
+  assert.equal(hkRanked[0].flags, '🇭🇰', 'Hong Kong tab must lead with uniquely Cantonese glyphs');
 });

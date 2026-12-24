@@ -7,6 +7,7 @@ import {
   GROUPS,
   REGION_OPTIONS,
   getCatalogByGroup,
+  rankCatalogForView,
 } from '../shared/catalog.js';
 import { detectInitialLanguage, t } from '../shared/i18n.js';
 import { ORIGIN_BY_ID, decodeReplayPayload } from './utils/shareSession.js';
@@ -253,14 +254,7 @@ export default function App() {
             (g.reading && g.reading.toLowerCase().includes(q)) ||
             (g.meaning && g.meaning.toLowerCase().includes(q))
         );
-    // Always keep 愛 pinned #1 (matches demo video & About page), then rank by drawing count descending
-    return [...matched].sort((a, b) => {
-      if (a.id === 'U+611B' && b.id !== 'U+611B') return -1;
-      if (b.id === 'U+611B' && a.id !== 'U+611B') return 1;
-      const na = atlas[a.id]?.n || 0;
-      const nb = atlas[b.id]?.n || 0;
-      return nb - na;
-    });
+    return rankCatalogForView(matched, activeGroup, atlas);
   }, [activeGroup, searchQuery, atlas]);
 
   useEffect(() => {
