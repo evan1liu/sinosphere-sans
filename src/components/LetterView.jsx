@@ -3,7 +3,7 @@ import { ArrowLeft, Mail, PenTool, Play, Share2, AlignLeft, AlignVerticalJustify
 import { t } from '../../shared/i18n.js';
 import GlyphSvg from './GlyphSvg.jsx';
 import QuickDrawGlyphModal from './QuickDrawGlyphModal.jsx';
-import { MAX_LETTER_LEN, buildLetterTimeline, buildLetterUrl } from '../utils/letterShare.js';
+import { MAX_LETTER_LEN, buildLetterTimeline, buildLetterUrl, splitGraphemes } from '../utils/letterShare.js';
 import {
   LETTER_PAPERS, LETTER_INKS, LETTER_SEALS,
   getPaperTheme, getSealTheme, resolveInkStyle, formatLetterDate,
@@ -65,7 +65,7 @@ export default function LetterView({
     () => buildLetterTimeline(text, atlas),
     [text, atlas]
   );
-  const charCount = useMemo(() => Array.from(text).length, [text]);
+  const charCount = useMemo(() => splitGraphemes(text).length, [text]);
   const loadedGlyphCount = useMemo(
     () => lines.reduce((sum, row) => sum + row.filter((tok) => tok.kind === 'glyph').length, 0),
     [lines]
@@ -203,7 +203,7 @@ export default function LetterView({
               rows={3}
               value={text}
               onChange={(e) => {
-                const chars = Array.from(e.target.value);
+                const chars = splitGraphemes(e.target.value);
                 setText(chars.length > MAX_LETTER_LEN ? chars.slice(0, MAX_LETTER_LEN).join('') : e.target.value);
               }}
               placeholder={t(lang, 'letterPlaceholder')}
@@ -342,11 +342,31 @@ export default function LetterView({
                             activeStep={activeStep}
                             activeDurationSec={activeDurSec}
                           />
+                        ) : tok.kind === 'latin' ? (
+                          <GlyphSvg
+                            key={`${tok.idx}-${replayNonce}`}
+                            strokes={tok.latin.strokes}
+                            order={tok.latin.order}
+                            viewBox={paper === 'genko' || dir === 'v' ? tok.latin.genkoViewBox : tok.latin.viewBox}
+                            strokeWidth={42}
+                            color={inkStyle.strokeColor}
+                            activeColor={inkStyle.activeColor}
+                            colorByOrder={inkStyle.colorByOrder}
+                            darkMode={inkStyle.darkMode}
+                            showUpcomingGhost={false}
+                            visibleCount={localVisible}
+                            activeStep={activeStep}
+                            activeDurationSec={activeDurSec}
+                          />
+                        ) : tok.kind === 'emoji' ? (
+                          <span className={`letter-emoji ${isCurrent ? 'is-entering' : ''}`}>{tok.ch}</span>
                         ) : (
                           <span className={`letter-fallback ${tok.meta ? 'is-undrawn' : ''} ${isCurrent ? 'is-entering' : ''}`}>{tok.ch}</span>
                         );
                         const isUndrawnCatalogChar = tok.kind === 'fallback' && Boolean(tok.meta) && Boolean(onSubmitDrawing);
-                        const cls = `letter-glyph-cell ${tok.narrow && paper !== 'genko' ? 'is-narrow' : ''} ${started ? '' : 'is-pending'} ${isUndrawnCatalogChar ? 'is-drawable-missing' : ''}`;
+                        const isLatinCell = tok.kind === 'latin' && paper !== 'genko' && dir !== 'v';
+                        const cls = `letter-glyph-cell ${isLatinCell ? 'is-latin' : tok.kind === 'emoji' && paper !== 'genko' ? 'is-emoji' : tok.narrow && paper !== 'genko' ? 'is-narrow' : ''} ${started ? '' : 'is-pending'} ${isUndrawnCatalogChar ? 'is-drawable-missing' : ''}`;
+                        const cellStyle = isLatinCell ? { '--char-w': tok.latin.advance } : undefined;
                         if (isUndrawnCatalogChar) {
                           return (
                             <button
@@ -363,7 +383,7 @@ export default function LetterView({
                         return tok.meta && onOpenGlyph ? (
                           <button key={tok.idx} type="button" className={`${cls} is-clickable`} title={`${tok.meta.char} ${tok.meta.flags}`} onClick={() => onOpenGlyph(tok.meta)}>{content}</button>
                         ) : (
-                          <span key={tok.idx} className={cls}>{content}</span>
+                          <span key={tok.idx} className={cls} style={cellStyle}>{content}</span>
                         );
                       })}
                     </div>

@@ -6,7 +6,9 @@ import {
   decodeLetterPayload,
   buildLetterUrl,
   buildLetterTimeline,
+  splitGraphemes,
 } from '../src/utils/letterShare.js';
+import { getLatinGlyph } from '../src/utils/latinStrokes.js';
 import { CATALOG_BY_CHAR } from '../shared/catalog.js';
 
 test('encodeLetterPayload / decodeLetterPayload round-trips v2 themed stationery and remains v1 backward-compatible', () => {
@@ -84,12 +86,36 @@ test('buildLetterTimeline computes stroke-length-proportional timing and aggrega
   };
   const tl = buildLetterTimeline('一愛\n!', atlas);
   assert.equal(tl.lines.length, 2);
-  assert.equal(tl.totalSteps, 4); // 1 + 2 + 1 fallback
+  assert.equal(tl.totalSteps, 5); // 1 + 2 + 2 latin '!' strokes
   assert.equal(tl.totalHands, 42);
   assert.ok(tl.uniqueFlags.includes('🇨🇳'));
   assert.ok(tl.steps[2].drawMs > tl.steps[1].drawMs, 'longer stroke must take longer than short dot');
   assert.equal(tl.steps[1].gapMs, 95, 'intra-char pen lift');
   assert.equal(tl.steps[2].gapMs, 210, 'inter-char gap');
   assert.equal(tl.lines[0][1].narrow, false);
+  assert.equal(tl.lines[1][0].kind, 'latin');
   assert.equal(tl.lines[1][0].narrow, true);
+});
+
+test('Write a Letter renders proportional handwritten Latin/digits and intact multi-codepoint emojis', () => {
+  const sample = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!?.,:;-~()/+&@#%';
+  for (const ch of sample) {
+    assert.equal(Boolean(CATALOG_BY_CHAR[ch]), false, `${ch} must stay out of Sinosphere catalog`);
+    const g = getLatinGlyph(ch);
+    assert.ok(g && g.strokes.length > 0 && g.advance > 0 && g.advance <= 1, `valid strokes for ${ch}`);
+  }
+  assert.ok(getLatinGlyph('i').advance < getLatinGlyph('g').advance);
+  assert.ok(getLatinGlyph('g').advance < getLatinGlyph('m').advance);
+
+  const emojiMsg = '聖誕節快樂🎄❤️🇯🇵👨‍👩‍👧\ngg 2026!';
+  const decoded = decodeLetterPayload(encodeLetterPayload({ text: emojiMsg }));
+  assert.equal(decoded.text, emojiMsg);
+  assert.equal(splitGraphemes('🎄❤️🇯🇵👨‍👩‍👧').length, 4);
+
+  const tl = buildLetterTimeline(emojiMsg, {});
+  assert.equal(tl.lines.length, 2);
+  const emojis = tl.lines[0].filter((tok) => tok.kind === 'emoji');
+  assert.deepEqual(emojis.map((e) => e.ch), ['🎄', '❤️', '🇯🇵', '👨‍👩‍👧']);
+  const latins = tl.lines[1].filter((tok) => tok.kind === 'latin');
+  assert.deepEqual(latins.map((l) => l.ch), ['g', 'g', '2', '0', '2', '6', '!']);
 });

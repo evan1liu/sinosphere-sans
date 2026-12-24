@@ -8,11 +8,28 @@ import {
   LETTER_PAPER_MAP, LETTER_PAPER_BY_CODE, LETTER_INK_MAP, LETTER_INK_BY_CODE,
   LETTER_SEAL_MAP, LETTER_SEAL_BY_CODE, isNarrowPunct,
 } from './letterThemes.js';
+import { getLatinGlyph } from './latinStrokes.js';
 
 export const MAX_LETTER_LEN = 120;
 const MAX_FROM_LEN = 32;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const sliceCp = (s, n) => Array.from(String(s ?? '')).slice(0, n).join('');
+const GRAPHEME_SEG = typeof Intl !== 'undefined' && Intl.Segmenter
+  ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+  : null;
+const EMOJI_RE = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
+
+export function splitGraphemes(str) {
+  const s = String(str ?? '');
+  if (!s) return [];
+  if (GRAPHEME_SEG) {
+    const out = [];
+    for (const seg of GRAPHEME_SEG.segment(s)) out.push(seg.segment);
+    return out;
+  }
+  return Array.from(s);
+}
+
+const sliceCp = (s, n) => splitGraphemes(s).slice(0, n).join('');
 const normText = (s) => sliceCp(String(s ?? '').replace(/\r\n?/g, '\n'), MAX_LETTER_LEN);
 
 function encodeUtf8B64u(str) {
@@ -101,9 +118,9 @@ export function buildLetterTimeline(text, atlas = {}) {
   let drawnFlags = '';
   let allFlags = '';
 
-  Array.from(normText(text)).forEach((ch, idx) => {
+  splitGraphemes(normText(text)).forEach((ch, idx) => {
     if (ch === '\n') { lines.push([]); return; }
-    if (/^\s$/.test(ch)) {
+    if (/^\s+$/.test(ch)) {
       lines[lines.length - 1].push({ idx, ch, kind: 'space', narrow: true, startStep: steps.length, stepCount: 0 });
       return;
     }
@@ -123,6 +140,21 @@ export function buildLetterTimeline(text, atlas = {}) {
         steps.push({ drawMs, gapMs: sIdx === ordered.length - 1 ? 210 : 95 });
       });
       lines[lines.length - 1].push({ idx, ch, kind: 'glyph', narrow, meta, entry, ordered, startStep, stepCount: ordered.length });
+    } else if (!meta) {
+      const latin = getLatinGlyph(ch);
+      if (latin) {
+        latin.strokes.forEach((pts, sIdx) => {
+          const drawMs = Math.round(clamp(90 + (strokeLength(pts) / 1000) * 210, 100, 270));
+          steps.push({ drawMs, gapMs: sIdx === latin.strokes.length - 1 ? 105 : 55 });
+        });
+        lines[lines.length - 1].push({ idx, ch, kind: 'latin', latin, narrow: latin.advance < 0.36, meta: null, entry: null, ordered: [], startStep, stepCount: latin.strokes.length });
+      } else if (EMOJI_RE.test(ch)) {
+        steps.push({ drawMs: 145, gapMs: 115 });
+        lines[lines.length - 1].push({ idx, ch, kind: 'emoji', narrow: false, meta: null, entry: null, ordered: [], startStep, stepCount: 1 });
+      } else {
+        steps.push({ drawMs: 150, gapMs: 110 });
+        lines[lines.length - 1].push({ idx, ch, kind: 'fallback', narrow: narrow || /^[\x21-\x7e\u00c0-\u024f]$/.test(ch), meta: null, entry: null, ordered: [], startStep, stepCount: 1 });
+      }
     } else {
       steps.push({ drawMs: 180, gapMs: 140 });
       lines[lines.length - 1].push({ idx, ch, kind: 'fallback', narrow, meta, entry, ordered: [], startStep, stepCount: 1 });
