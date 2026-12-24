@@ -16,40 +16,50 @@ export default function Header({
   lang,
   onChangeLang,
   totalDrawings,
+  uniqueDrawn = 0,
+  totalCatalog = 0,
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
     <>
       <header className="site-header">
-        <div className="header-left">
-          <button
-            type="button"
-            className="brand-btn"
-            onClick={() => onNavigate('matrix')}
-            aria-label="Sinosphere Sans Home"
-          >
-            <span className="seal-mark" aria-hidden="true">共</span>
-            <span className="brand-title">{t(lang, 'brand')}</span>
-            <span className="brand-native">{t(lang, 'brandNative')}</span>
-          </button>
-        </div>
-
-        <div className="header-right">
-          <div className="counter-pill" aria-live="polite">
-            <span className="counter-num">{(totalDrawings || 0).toLocaleString()}</span>{' '}
-            <span>{t(lang, 'drawings')}</span>
+        <div className="site-header-inner">
+          <div className="header-left">
+            <button
+              type="button"
+              className="brand-btn"
+              onClick={() => onNavigate('matrix')}
+              aria-label="Sinosphere Sans Home"
+            >
+              <span className="seal-mark" aria-hidden="true">共</span>
+              <span className="brand-title">{t(lang, 'brand')}</span>
+            </button>
           </div>
 
-          <button
-            type="button"
-            className="menu-trigger"
-            id="header-menu-btn"
-            aria-label={t(lang, 'menu')}
-            onClick={() => setMenuOpen(true)}
-          >
-            <Menu size={20} />
-          </button>
+          <div className="header-right">
+            {view === 'matrix' && totalCatalog > 0 ? (
+              <div className="counter-pill" id="homepage-char-progress" aria-live="polite">
+                <span className="counter-num">{uniqueDrawn.toLocaleString()}</span>
+                <span> / {totalCatalog.toLocaleString()}</span>
+              </div>
+            ) : (
+              <div className="counter-pill" aria-live="polite">
+                <span className="counter-num">{(totalDrawings || 0).toLocaleString()}</span>{' '}
+                <span>{t(lang, 'drawings')}</span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              className="menu-trigger"
+              id="header-menu-btn"
+              aria-label={t(lang, 'menu')}
+              onClick={() => setMenuOpen(true)}
+            >
+              <Menu size={20} />
+            </button>
+          </div>
         </div>
       </header>
 

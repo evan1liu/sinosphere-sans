@@ -1,11 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { X, PenTool, Search } from 'lucide-react';
+import { X, PenTool } from 'lucide-react';
 import {
   CATALOG,
   CATALOG_BY_ID,
-  GROUPS,
-  REGION_OPTIONS,
   getCatalogByGroup,
   rankCatalogForView,
 } from '../shared/catalog.js';
@@ -14,20 +12,11 @@ import { ORIGIN_BY_ID, decodeReplayPayload } from './utils/shareSession.js';
 import { decodeLetterPayload } from './utils/letterShare.js';
 import Header from './components/Header.jsx';
 import GlyphSvg from './components/GlyphSvg.jsx';
+import SpecimenHero from './components/SpecimenHero.jsx';
 import DrawStudioModal from './components/DrawStudioModal.jsx';
 import DrawingSessionModal from './components/DrawingSessionModal.jsx';
 import HistoryViews from './components/HistoryViews.jsx';
 import LetterView from './components/LetterView.jsx';
-
-const REGION_FLAG_MAP = {
-  ...Object.fromEntries(REGION_OPTIONS.map((r) => [r.id, r.flags])),
-  tw_hk: '🇹🇼',
-};
-
-function shortRomanization(reading) {
-  if (!reading) return '';
-  return reading.split('/')[0].trim();
-}
 
 function getOrCreateAnonId() {
   if (typeof window === 'undefined') return 'guest_ssr';
@@ -380,43 +369,46 @@ export default function App() {
   }, []);
 
   const renderGlyphGrid = (list, atlasMap, isAnimatedWave = false) => (
-    <div className="matrix-grid" aria-label="Sinosphere character matrix">
-      {list.map((g, idx) => {
-        const entry = atlasMap[g.id];
-        const count = entry?.n || 0;
-        const hasStrokes = Boolean(entry && entry.s && entry.s.length > 0);
-        return (
-          <button
-            key={g.id}
-            type="button"
-            className={`matrix-cell ${count > 0 ? 'is-drawn' : ''}`}
-            title={`${g.char} ${g.flags}`}
-            onClick={() => handleOpenGlyph(g)}
-          >
-            <div className="cell-flags-top">
-              <span className="cell-flags">{g.flags}</span>
-            </div>
+    <div className="ex-container">
+      <div className="museum-grid" aria-label="Sinosphere character matrix">
+        {list.map((g, idx) => {
+          const entry = atlasMap[g.id];
+          const count = entry?.n || 0;
+          const hasStrokes = Boolean(entry && entry.s && entry.s.length > 0);
+          const isLove = g.id === 'U+611B';
+          return (
+            <button
+              key={g.id}
+              type="button"
+              className={`m-card ${count > 0 ? 'is-drawn' : ''} ${isLove ? 'pinned-love' : ''}`}
+              title={`${g.char} ${g.flags}`}
+              onClick={() => handleOpenGlyph(g)}
+            >
+              <div className="cell-flags-top">
+                <span className="cell-flags">{g.flags}</span>
+              </div>
 
-            <div className="cell-glyph-wrap">
-              {hasStrokes ? (
-                <GlyphSvg
-                  strokes={entry.s}
-                  order={entry.o}
-                  strokeWidth={36}
-                  animateWave={isAnimatedWave && idx < 42}
-                  waveOffsetSec={(idx % 12) * 0.08}
-                />
-              ) : (
-                <span className="cell-ghost-char">{g.char}</span>
-              )}
-            </div>
+              <div className="cell-glyph-wrap">
+                {hasStrokes ? (
+                  <GlyphSvg
+                    strokes={entry.s}
+                    order={entry.o}
+                    strokeWidth={36}
+                    animateWave={isAnimatedWave && idx < 42}
+                    waveOffsetSec={(idx % 12) * 0.08}
+                  />
+                ) : (
+                  <span className="cell-ghost-char">{g.char}</span>
+                )}
+              </div>
 
-            <div className="cell-count-bottom" title={count > 0 ? `${count} ${t(lang, 'drawings')}` : undefined}>
-              {count > 0 ? count.toLocaleString() : '\u00a0'}
-            </div>
-          </button>
-        );
-      })}
+              <div className="cell-count-bottom" title={count > 0 ? `${count} ${t(lang, 'drawings')}` : undefined}>
+                {count > 0 ? count.toLocaleString() : '\u00a0'}
+              </div>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 
@@ -428,88 +420,26 @@ export default function App() {
         lang={lang}
         onChangeLang={handleChangeLang}
         totalDrawings={stats.totalDrawings}
+        uniqueDrawn={stats.uniqueDrawn || Object.keys(atlas).length}
+        totalCatalog={CATALOG.length}
       />
 
-      {/* VIEW 1: HOMEPAGE (MATRIX) */}
+      {/* VIEW 1: HOMEPAGE (EXHIBITION SPECIMEN + MUSEUM GRID) */}
       {view === 'matrix' && (
         <main style={{ flex: 1 }}>
-          <section className="home-hero" aria-label={t(lang, 'startDrawing')}>
-            <button
-              type="button"
-              className="btn-start-drawing"
-              id="start-drawing-cta"
-              onClick={handleStartDrawing}
-            >
-              <PenTool size={18} />
-              <span>{t(lang, 'startDrawing')}</span>
-            </button>
-
-            {(stats.totalContributors > 0 || stats.regionContributors) && (
-              <button
-                type="button"
-                className="engagement-strip"
-                id="homepage-engagement-strip"
-                onClick={() => setView('history')}
-              >
-                <span className="engagement-total">
-                  {t(lang, 'peopleUnit', { n: (stats.totalContributors || 0).toLocaleString() })}
-                </span>
-                {stats.onlineNow > 0 && (
-                  <span className="online-now-pill" id="homepage-online-now">
-                    <span className="online-dot" aria-hidden="true" />
-                    <span>{t(lang, 'onlineNow', { n: stats.onlineNow.toLocaleString() })}</span>
-                  </span>
-                )}
-                <span className="engagement-total" id="homepage-char-progress" style={{ fontWeight: 500, color: 'var(--ink-soft)' }}>
-                  {t(lang, 'charsProgress', {
-                    drawn: (stats.uniqueDrawn || Object.keys(atlas).length).toLocaleString(),
-                    total: CATALOG.length.toLocaleString(),
-                  })}
-                </span>
-                {stats.regionContributors && (
-                  <span className="engagement-regions">
-                    {['cn', 'jp', 'kr', 'tw', 'hk', 'other'].map((rid) => {
-                      const cnt = stats.regionContributors[rid] || 0;
-                      if (cnt <= 0) return null;
-                      return (
-                        <span key={rid} className="engagement-region-item" title={t(lang, `region_${rid}`)}>
-                          <span>{REGION_FLAG_MAP[rid] || '🌐'}</span>
-                          <span>{cnt.toLocaleString()}</span>
-                        </span>
-                      );
-                    })}
-                  </span>
-                )}
-              </button>
-            )}
-
-            <div className="group-tabs" role="tablist" aria-label="Filter by region">
-              {GROUPS.map((g) => (
-                <button
-                  key={g.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={activeGroup === g.id}
-                  className={`group-tab ${activeGroup === g.id ? 'active' : ''}`}
-                  onClick={() => setActiveGroup(g.id)}
-                >
-                  <span className="tab-flags">{g.flags}</span>
-                  <span>{g.id === 'all' ? t(lang, 'allGroups') : t(lang, `region_${g.id}`)}</span>
-                </button>
-              ))}
-              <div className="matrix-search-wrap">
-                <Search size={13} className="matrix-search-icon" aria-hidden="true" />
-                <input
-                  type="search"
-                  className="matrix-search-input"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={`${CATALOG.length.toLocaleString()}…`}
-                  aria-label="Search characters"
-                />
-              </div>
-            </div>
-          </section>
+          <SpecimenHero
+            lang={lang}
+            atlas={atlas}
+            stats={stats}
+            activeGroup={activeGroup}
+            onSelectGroup={setActiveGroup}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            onStartDrawing={handleStartDrawing}
+            onOpenLetter={() => setView('letter')}
+            onOpenHistory={() => setView('history')}
+            onOpenGlyph={handleOpenGlyph}
+          />
 
           {renderGlyphGrid(visibleCatalog, atlas, true)}
 
