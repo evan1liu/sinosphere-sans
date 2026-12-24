@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { LANGUAGES, t } from '../../shared/i18n.js';
-import LiveLogoWordmark from './LiveLogoWordmark.jsx';
 
 const NAV_ITEMS = [
   { id: 'matrix', labelKey: 'navMatrix' },
@@ -16,13 +15,11 @@ export default function Header({
   onNavigate,
   lang,
   onChangeLang,
-  atlas = {},
   totalDrawings,
   uniqueDrawn = 0,
   totalCatalog = 0,
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [logoReplay, setLogoReplay] = useState(0);
 
   return (
     <>
@@ -32,13 +29,11 @@ export default function Header({
             <button
               type="button"
               className="brand-btn"
-              onClick={() => {
-                if (view === 'matrix') setLogoReplay((n) => n + 1);
-                onNavigate('matrix');
-              }}
-              aria-label="漢字圈共書 · Sinosphere Sans"
+              onClick={() => onNavigate('matrix')}
+              aria-label="Sinosphere Sans Home"
             >
-              <LiveLogoWordmark atlas={atlas} replayNonce={logoReplay} />
+              <span className="seal-mark" aria-hidden="true">共</span>
+              <span className="brand-title">{t(lang, 'brand')}</span>
             </button>
           </div>
 
@@ -85,7 +80,10 @@ export default function Header({
                   justifyContent: 'space-between',
                 }}
               >
-                <strong className="drawer-wordmark">{t(lang, 'brandNative')}</strong>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span className="seal-mark">共</span>
+                  <strong>{t(lang, 'brand')}</strong>
+                </div>
                 <button
                   type="button"
                   className="menu-trigger"
