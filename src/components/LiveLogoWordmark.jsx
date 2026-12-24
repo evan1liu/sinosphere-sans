@@ -20,28 +20,26 @@ const SCALE = Math.round((82 / 830) * 100) / 100;
 
 export default function LiveLogoWordmark({ atlas = {} }) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
-  const entries = LOGO_CHARS.map((ch) => {
+  const [e0, e1, e2, e3, e4] = LOGO_CHARS.map((ch) => {
     const m = CATALOG_BY_CHAR[ch];
     return m ? atlas[m.id] || null : null;
   });
 
-  const glyphs = useMemo(
-    () =>
-      LOGO_CHARS.map((ch, i) => {
-        const entry = entries[i], cellX = 20 + i * 82;
-        const tx = Math.round((cellX - 85 * (82 / 830)) * 100) / 100;
-        const ty = Math.round((13 - 85 * (82 / 830)) * 100) / 100;
-        if (!entry?.s?.length) return { ch, tx, ty, cellX, paths: null };
-        const seq = Array.isArray(entry.o) && entry.o.length === entry.s.length ? entry.o : entry.s.map((_, k) => k);
-        const paths = seq.map((cIdx, step) => {
-          const d = strokeToBrushPolygon(entry.s[cIdx], { baseHalfWidth: 31.5, contrast: 1.14, seed: cIdx + i * 7 });
-          return d ? { key: `${ch}-${cIdx}`, d, fill: INKS[(step + i) % INKS.length], op: Math.round((0.94 + ((step * 3 + i) % 4) * 0.018) * 100) / 100 } : null;
-        }).filter(Boolean);
-        return { ch, tx, ty, cellX, paths };
-      }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [entries[0], entries[1], entries[2], entries[3], entries[4]]
-  );
+  const glyphs = useMemo(() => {
+    const entries = [e0, e1, e2, e3, e4];
+    return LOGO_CHARS.map((ch, i) => {
+      const entry = entries[i], cellX = 20 + i * 82;
+      const tx = Math.round((cellX - 85 * (82 / 830)) * 100) / 100;
+      const ty = Math.round((13 - 85 * (82 / 830)) * 100) / 100;
+      if (!entry?.s?.length) return { ch, tx, ty, cellX, paths: null };
+      const seq = Array.isArray(entry.o) && entry.o.length === entry.s.length ? entry.o : entry.s.map((_, k) => k);
+      const paths = seq.map((cIdx, step) => {
+        const d = strokeToBrushPolygon(entry.s[cIdx], { baseHalfWidth: 31.5, contrast: 1.14, seed: cIdx + i * 7 });
+        return d ? { key: `${ch}-${cIdx}`, d, fill: INKS[(step + i) % INKS.length], op: Math.round((0.94 + ((step * 3 + i) % 4) * 0.018) * 100) / 100 } : null;
+      }).filter(Boolean);
+      return { ch, tx, ty, cellX, paths };
+    });
+  }, [e0, e1, e2, e3, e4]);
 
   return (
     <span className="brand-xuan-plaque" id="brand-logo-badge" aria-label="漢字圈共書">
