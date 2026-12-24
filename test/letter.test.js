@@ -9,23 +9,44 @@ import {
 } from '../src/utils/letterShare.js';
 import { CATALOG_BY_CHAR } from '../shared/catalog.js';
 
-test('encodeLetterPayload / decodeLetterPayload round-trips CJKV, newlines, emojis, from, and colorByOrder', () => {
+test('encodeLetterPayload / decodeLetterPayload round-trips v2 themed stationery and remains v1 backward-compatible', () => {
   const input = {
     text: '生日快樂！\nありがとう · 사랑해 🎉',
+    to: 'Mina',
     from: 'Evan 漢',
-    colorByOrder: true,
+    paper: 'genko',
+    ink: 'indigo',
+    dir: 'v',
+    seal: 'ai',
+    colorByOrder: false,
   };
   const encoded = encodeLetterPayload(input);
-  assert.match(encoded, /^v1~1~[A-Za-z0-9\-_]+~[A-Za-z0-9\-_]+$/);
+  assert.match(encoded, /^v2~gbva~[A-Za-z0-9\-_]+~[A-Za-z0-9\-_]+~[A-Za-z0-9\-_]+$/);
+  assert.deepEqual(decodeLetterPayload(`#letter=${encoded}`), input);
 
-  const decoded = decodeLetterPayload(`#letter=${encoded}`);
-  assert.deepEqual(decoded, input);
+  // Legacy v1 link compatibility
+  const v1Decoded = decodeLetterPayload('#letter=v1~1~RXZhbg~55Sf5pel5b-r5qiC');
+  assert.deepEqual(v1Decoded, {
+    text: '生日快樂',
+    to: '',
+    from: 'Evan',
+    paper: 'washi',
+    ink: 'order',
+    dir: 'h',
+    seal: 'gong',
+    colorByOrder: true,
+  });
 
-  // Also works without #letter= prefix and with default optional fields
+  // Defaults for minimal input
   const bare = encodeLetterPayload({ text: '平安喜樂' });
   assert.deepEqual(decodeLetterPayload(bare), {
     text: '平安喜樂',
+    to: '',
     from: '',
+    paper: 'washi',
+    ink: 'sumi',
+    dir: 'h',
+    seal: 'gong',
     colorByOrder: false,
   });
   assert.equal(buildLetterUrl({ text: '平安喜樂' }), `#letter=${bare}`);
@@ -67,6 +88,8 @@ test('buildLetterTimeline computes stroke-length-proportional timing and aggrega
   assert.equal(tl.totalHands, 42);
   assert.ok(tl.uniqueFlags.includes('🇨🇳'));
   assert.ok(tl.steps[2].drawMs > tl.steps[1].drawMs, 'longer stroke must take longer than short dot');
-  assert.equal(tl.steps[1].gapMs, 75, 'intra-char pen lift');
-  assert.equal(tl.steps[2].gapMs, 170, 'inter-char gap');
+  assert.equal(tl.steps[1].gapMs, 70, 'intra-char pen lift');
+  assert.equal(tl.steps[2].gapMs, 155, 'inter-char gap');
+  assert.equal(tl.lines[0][1].narrow, false);
+  assert.equal(tl.lines[1][0].narrow, true);
 });

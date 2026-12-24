@@ -1,8 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link2, PenTool, Play, Share2, Palette, FastForward } from 'lucide-react';
+import { Mail, PenTool, Play, Share2, AlignLeft, AlignVerticalJustifyStart } from 'lucide-react';
 import { t } from '../../shared/i18n.js';
 import GlyphSvg from './GlyphSvg.jsx';
 import { MAX_LETTER_LEN, buildLetterTimeline, buildLetterUrl, renderLetterCardBlob } from '../utils/letterShare.js';
+import {
+  LETTER_PAPERS, LETTER_INKS, LETTER_SEALS,
+  getPaperTheme, getSealTheme, resolveInkStyle, formatLetterDate,
+} from '../utils/letterThemes.js';
 import '../letter.css';
 
 export default function LetterView({
@@ -16,14 +20,19 @@ export default function LetterView({
   onClearInitialLetter,
 }) {
   const [isReading, setIsReading] = useState(Boolean(initialLetter?.text));
-  const [text, setText] = useState(initialLetter?.text || '生日快樂！');
+  const [envelopeSealed, setEnvelopeSealed] = useState(Boolean(initialLetter?.text));
+  const [envelopeOpening, setEnvelopeOpening] = useState(false);
+  const [text, setText] = useState(initialLetter?.text || '');
+  const [to, setTo] = useState(initialLetter?.to || '');
   const [from, setFrom] = useState(initialLetter?.text ? initialLetter.from || '' : defaultFrom || '');
-  const [colorByOrder, setColorByOrder] = useState(Boolean(initialLetter?.colorByOrder));
-  const [speed, setSpeed] = useState(1);
-  const [globalTick, setGlobalTick] = useState(1);
-  const [playing, setPlaying] = useState(true);
+  const [paper, setPaper] = useState(initialLetter?.paper || 'washi');
+  const [ink, setInk] = useState(initialLetter?.ink || (initialLetter?.colorByOrder ? 'order' : 'sumi'));
+  const [dir, setDir] = useState(initialLetter?.dir || 'h');
+  const [seal, setSeal] = useState(initialLetter?.seal || 'gong');
+  const [globalTick, setGlobalTick] = useState(0);
+  const [playing, setPlaying] = useState(false);
   const [replayNonce, setReplayNonce] = useState(0);
-  const [copyFeedback, setCopyFeedback] = useState('');
+  const [shareFeedback, setShareFeedback] = useState('');
   const [sharingImage, setSharingImage] = useState(false);
 
   const textareaRef = useRef(null);
@@ -33,8 +42,18 @@ export default function LetterView({
 
   useEffect(() => {
     if (!initialLetter?.text) return;
-    setIsReading(true); setText(initialLetter.text); setFrom(initialLetter.from || '');
-    setColorByOrder(Boolean(initialLetter.colorByOrder)); restartPlayback();
+    setIsReading(true);
+    setEnvelopeSealed(true);
+    setEnvelopeOpening(false);
+    setText(initialLetter.text);
+    setTo(initialLetter.to || '');
+    setFrom(initialLetter.from || '');
+    setPaper(initialLetter.paper || 'washi');
+    setInk(initialLetter.ink || (initialLetter.colorByOrder ? 'order' : 'sumi'));
+    setDir(initialLetter.dir || 'h');
+    setSeal(initialLetter.seal || 'gong');
+    setGlobalTick(0);
+    setPlaying(false);
   }, [initialLetter]);
 
   const { lines, steps, totalSteps, totalHands, uniqueFlags } = useMemo(
@@ -70,7 +89,7 @@ export default function LetterView({
   useEffect(() => {
     const prev = prevRef.current;
     prevRef.current = { text, totalSteps, loadedGlyphs: loadedGlyphCount };
-    if (totalSteps === 0) { setGlobalTick(0); setPlaying(false); return; }
+    if (totalSteps === 0 || envelopeSealed) { setGlobalTick(0); setPlaying(false); return; }
     if (text === prev.text) {
       if (loadedGlyphCount > prev.loadedGlyphs) restartPlayback();
       return;
@@ -80,12 +99,12 @@ export default function LetterView({
       setGlobalTick((cur) => (playing ? Math.min(cur, prev.totalSteps) : prev.totalSteps + 1));
       setPlaying(true);
     } else restartPlayback();
-  }, [text, totalSteps, loadedGlyphCount]);
+  }, [text, totalSteps, loadedGlyphCount, envelopeSealed]);
 
-  const effSpeed = speed * (totalSteps > 80 ? Math.min(1.8, 1 + (totalSteps - 80) / 160) : 1);
+  const effSpeed = totalSteps > 80 ? Math.min(1.8, 1 + (totalSteps - 80) / 160) : 1;
 
   useEffect(() => {
-    if (!playing || totalSteps === 0) return undefined;
+    if (!playing || totalSteps === 0 || envelopeSealed) return undefined;
     const curStep = steps[Math.min(Math.max(globalTick - 1, 0), totalSteps - 1)];
     if (!curStep) return undefined;
     if (globalTick >= totalSteps) {
@@ -95,59 +114,81 @@ export default function LetterView({
     const waitMs = Math.max(45, Math.round((curStep.drawMs + curStep.gapMs) / effSpeed));
     const timer = setTimeout(() => setGlobalTick((g) => Math.min(totalSteps, g + 1)), waitMs);
     return () => clearTimeout(timer);
-  }, [playing, globalTick, totalSteps, steps, effSpeed, replayNonce]);
+  }, [playing, globalTick, totalSteps, steps, effSpeed, replayNonce, envelopeSealed]);
 
-  const handleWriteReply = () => {
-    setIsReading(false); setText(''); setFrom(defaultFrom || ''); setGlobalTick(0); setPlaying(false);
-    onClearInitialLetter?.();
-    setTimeout(() => textareaRef.current?.focus(), 40);
+  const handleOpenEnvelope = () => {
+    if (envelopeOpening) return;
+    setEnvelopeOpening(true);
+    setTimeout(() => {
+      setEnvelopeSealed(false);
+      setEnvelopeOpening(false);
+      if (totalSteps > 0) restartPlayback();
+    }, 460);
   };
 
-  const handleCopyLink = async () => {
-    if (!text.trim()) return;
-    const url = buildLetterUrl({ text, from, colorByOrder });
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopyFeedback(t(lang, 'letterLinkCopied'));
-      setTimeout(() => setCopyFeedback(''), 2600);
-    } catch { window.prompt(t(lang, 'letterCopyLink'), url); }
+  const handleCreateOwn = () => {
+    setIsReading(false);
+    setEnvelopeSealed(false);
+    setText('');
+    setTo('');
+    setFrom(defaultFrom || '');
+    setGlobalTick(0);
+    setPlaying(false);
+    onClearInitialLetter?.();
+    setTimeout(() => textareaRef.current?.focus(), 40);
   };
 
   const handleShareImage = async () => {
     if (sharingImage || !text.trim()) return;
     setSharingImage(true);
+    const payload = { text, to, from, paper, ink, dir, seal, colorByOrder: ink === 'order' };
+    const shareUrl = buildLetterUrl(payload);
+    try { await navigator.clipboard?.writeText(shareUrl); } catch { /* best-effort */ }
     try {
-      const blob = await renderLetterCardBlob({ text, from, colorByOrder, atlas, lang });
+      const blob = await renderLetterCardBlob({ ...payload, atlas, lang });
       if (!blob) return;
       const file = new File([blob], 'sinosphere-sans-letter.png', { type: 'image/png' });
-      const shareUrl = buildLetterUrl({ text, from, colorByOrder });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ title: `${t(lang, 'letterTitle')} · ${t(lang, 'brand')}`, url: shareUrl, files: [file] });
+      const title = `${t(lang, 'letterTitle')} · ${t(lang, 'brand')}`;
+      if (navigator.canShare && navigator.canShare({ files: [file], url: shareUrl })) {
+        await navigator.share({ title, url: shareUrl, files: [file] });
+      } else if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ title, files: [file] });
       } else {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url; a.download = 'sinosphere-sans-letter.png';
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 4000);
+        setShareFeedback(t(lang, 'letterSavedCopied'));
+        setTimeout(() => setShareFeedback(''), 2600);
       }
     } catch { /* dismissed share sheet */ } finally { setSharingImage(false); }
   };
 
-  const presets = useMemo(
-    () => Array.from(new Set(['生日快樂！', t(lang, 'letterPreset1'), t(lang, 'letterPreset2'), t(lang, 'letterPreset3')].filter((s) => s && !s.startsWith('letterPreset')))).slice(0, 4),
-    [lang]
-  );
+  const paperTheme = getPaperTheme(paper);
+  const sealTheme = getSealTheme(seal);
+  const inkStyle = resolveInkStyle(paper, ink);
   const curStepObj = steps[Math.min(Math.max(globalTick - 1, 0), Math.max(0, totalSteps - 1))];
   const activeDurSec = curStepObj ? Math.max(0.06, Math.round(curStepObj.drawMs / effSpeed) / 1000) : 0.18;
+  const cleanTo = to.trim();
   const cleanFrom = from.trim();
+  const dateLabel = useMemo(() => formatLetterDate(lang), [lang]);
+  const paperVars = {
+    '--lp-bg': paperTheme.paperBg,
+    '--lp-border': paperTheme.border,
+    '--lp-frame': paperTheme.innerFrame,
+    '--lp-rule': paperTheme.ruleColor,
+    '--lp-muted': paperTheme.mutedText,
+    '--lp-head': paperTheme.headerText,
+    '--lp-ink': inkStyle.strokeColor,
+  };
 
   return (
     <main className="page-container letter-page">
       {!isReading && (
         <>
-          <div className="lab-hero" style={{ marginBottom: '16px' }}>
+          <div className="lab-hero" style={{ marginBottom: '12px' }}>
             <h1>{t(lang, 'letterTitle')}</h1>
-            <p>{t(lang, 'letterSubtitle')}</p>
           </div>
           <section className="letter-composer" aria-label={t(lang, 'letterTitle')}>
             <textarea
@@ -162,74 +203,198 @@ export default function LetterView({
               placeholder={t(lang, 'letterPlaceholder')}
             />
             <div className="letter-composer-row">
-              <label className="letter-from-field">
+              <label className="letter-name-field">
+                <span>{t(lang, 'letterToLabel')}</span>
+                <input type="text" maxLength={32} value={to} onChange={(e) => setTo(e.target.value)} placeholder={t(lang, 'letterToPlaceholder')} />
+              </label>
+              <label className="letter-name-field">
                 <span>{t(lang, 'letterFromLabel')}</span>
                 <input type="text" maxLength={32} value={from} onChange={(e) => setFrom(e.target.value)} placeholder={t(lang, 'letterFromPlaceholder')} />
               </label>
               <span className="letter-char-count">{charCount} / {MAX_LETTER_LEN}</span>
             </div>
-            <div className="letter-presets">
-              {presets.map((p) => (
-                <button key={p} type="button" className="preset-chip" onClick={() => { setText(p); restartPlayback(); }}>{p}</button>
-              ))}
+
+            <div className="letter-custom-bar">
+              <div className="letter-custom-group" role="group" aria-label="Paper style">
+                {LETTER_PAPERS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`paper-pill ${paper === p.id ? 'active' : ''}`}
+                    onClick={() => setPaper(p.id)}
+                  >
+                    <span className="paper-dot" style={{ background: p.swatch, borderColor: p.swatchRing }} />
+                    <span>{t(lang, `letterPaper${p.id[0].toUpperCase()}${p.id.slice(1)}`)}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="letter-custom-group" role="group" aria-label="Ink, direction, and seal">
+                {LETTER_INKS.map((i) => (
+                  <button
+                    key={i.id}
+                    type="button"
+                    className={`ink-dot-btn ${ink === i.id ? 'active' : ''}`}
+                    title={i.id}
+                    aria-label={i.id}
+                    onClick={() => setInk(i.id)}
+                  >
+                    <span className="ink-dot" style={{ background: i.swatch }} />
+                  </button>
+                ))}
+                <span className="custom-divider" aria-hidden="true" />
+                <button
+                  type="button"
+                  className={`dir-pill ${dir === 'v' ? 'active' : ''}`}
+                  onClick={() => setDir((d) => (d === 'h' ? 'v' : 'h'))}
+                  title={dir === 'v' ? t(lang, 'letterDirV') : t(lang, 'letterDirH')}
+                >
+                  {dir === 'v' ? <AlignVerticalJustifyStart size={13} /> : <AlignLeft size={13} />}
+                  <span>{dir === 'v' ? t(lang, 'letterDirV') : t(lang, 'letterDirH')}</span>
+                </button>
+                <span className="custom-divider" aria-hidden="true" />
+                {LETTER_SEALS.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    className={`seal-pick-btn is-${s.shape} ${seal === s.id ? 'active' : ''}`}
+                    style={{ background: s.bg }}
+                    onClick={() => setSeal(s.id)}
+                    aria-label={s.char}
+                  >
+                    {s.char}
+                  </button>
+                ))}
+              </div>
             </div>
           </section>
         </>
       )}
 
-      <section className="letter-paper" aria-label={t(lang, 'letterTitle')}>
-        <div className="letter-paper-head">
-          <span className="seal-mark" aria-hidden="true">共</span>
-          <span className="letter-paper-brand">
-            {lang === 'en' ? t(lang, 'brand') : `${t(lang, 'brandNative')} · ${t(lang, 'brand')}`}
-          </span>
-        </div>
-        <div className="letter-lines">
-          {totalSteps === 0 ? (
-            <p className="letter-empty-hint">{t(lang, 'letterEmptyHint')}</p>
-          ) : (
-            lines.map((row, rIdx) => (
-              <div key={rIdx} className="letter-line">
-                {row.map((tok) => {
-                  if (tok.kind === 'space') return <span key={tok.idx} className="letter-space" aria-hidden="true" />;
-                  const started = !playing || globalTick > tok.startStep;
-                  const localVisible = !playing ? tok.stepCount : Math.max(0, Math.min(tok.stepCount, globalTick - tok.startStep));
-                  const isCurrent = playing && globalTick > tok.startStep && globalTick <= tok.startStep + tok.stepCount;
-                  const activeStep = isCurrent ? localVisible - 1 : -1;
-                  const content = tok.kind === 'glyph' ? (
-                    <GlyphSvg key={`${tok.idx}-${replayNonce}`} strokes={tok.entry.s} order={tok.entry.o} strokeWidth={36} colorByOrder={colorByOrder} visibleCount={localVisible} activeStep={activeStep} activeDurationSec={activeDurSec} />
-                  ) : (
-                    <span className={`letter-fallback ${tok.meta ? 'is-undrawn' : ''} ${isCurrent ? 'is-entering' : ''}`}>{tok.ch}</span>
-                  );
-                  return tok.meta && onOpenGlyph ? (
-                    <button key={tok.idx} type="button" className={`letter-glyph-cell is-clickable ${started ? '' : 'is-pending'}`} title={`${tok.meta.char} ${tok.meta.flags}`} onClick={() => onOpenGlyph(tok.meta)}>{content}</button>
-                  ) : (
-                    <span key={tok.idx} className={`letter-glyph-cell ${started ? '' : 'is-pending'}`}>{content}</span>
-                  );
-                })}
+      {envelopeSealed ? (
+        <section
+          className={`letter-envelope is-${paper} ${envelopeOpening ? 'is-opening' : ''}`}
+          style={paperVars}
+          onClick={handleOpenEnvelope}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && handleOpenEnvelope()}
+          aria-label={t(lang, 'letterEnvelopeTap')}
+        >
+          <div className="envelope-flap" />
+          <div className="envelope-body">
+            {cleanTo && <div className="envelope-to">{t(lang, 'letterSalutation', { name: cleanTo })}</div>}
+            <div className={`envelope-seal is-${sealTheme.shape}`} style={{ background: sealTheme.bg }}>
+              <span>{sealTheme.char}</span>
+            </div>
+            <div className="envelope-meta">
+              {cleanFrom && <span className="envelope-from">{cleanFrom}</span>}
+              <span className="envelope-tap">{t(lang, 'letterEnvelopeTap')}</span>
+            </div>
+          </div>
+        </section>
+      ) : (
+        <section className={`letter-paper is-${paper} is-${dir}`} style={paperVars} aria-label={t(lang, 'letterTitle')}>
+          <div className="letter-paper-inner">
+            <div className="letter-paper-head">
+              <div className="letter-paper-brand-wrap">
+                <span className="seal-mark" aria-hidden="true">共</span>
+                <span className="letter-paper-brand">
+                  {lang === 'en' ? t(lang, 'brand') : t(lang, 'brandNative')}
+                </span>
               </div>
-            ))
-          )}
-        </div>
-        <footer className="letter-footer">
-          <div className="letter-attribution">
-            {totalHands > 0 ? t(lang, 'letterWrittenBy', { hands: totalHands.toLocaleString(), flags: uniqueFlags }) : '\u00a0'}
+              <span className="letter-paper-date">{dateLabel}</span>
+            </div>
+
+            <div className={`letter-body is-${dir}`}>
+              {cleanTo && (
+                <div className={`letter-salutation is-${dir}`}>
+                  {t(lang, 'letterSalutation', { name: cleanTo })}
+                </div>
+              )}
+              <div className={`letter-lines is-${dir}`}>
+                {totalSteps > 0 &&
+                  lines.map((row, rIdx) => (
+                    <div key={rIdx} className={`letter-line is-${dir}`}>
+                      {row.map((tok) => {
+                        if (tok.kind === 'space') {
+                          return paper === 'genko'
+                            ? <span key={tok.idx} className="letter-glyph-cell is-genko-space" aria-hidden="true" />
+                            : <span key={tok.idx} className="letter-space" aria-hidden="true" />;
+                        }
+                        const started = !playing || globalTick > tok.startStep;
+                        const localVisible = !playing ? tok.stepCount : Math.max(0, Math.min(tok.stepCount, globalTick - tok.startStep));
+                        const isCurrent = playing && globalTick > tok.startStep && globalTick <= tok.startStep + tok.stepCount;
+                        const activeStep = isCurrent ? localVisible - 1 : -1;
+                        const content = tok.kind === 'glyph' ? (
+                          <GlyphSvg
+                            key={`${tok.idx}-${replayNonce}`}
+                            strokes={tok.entry.s}
+                            order={tok.entry.o}
+                            viewBox="85 85 830 830"
+                            strokeWidth={42}
+                            color={inkStyle.strokeColor}
+                            activeColor={inkStyle.activeColor}
+                            colorByOrder={inkStyle.colorByOrder}
+                            darkMode={inkStyle.darkMode}
+                            showUpcomingGhost={false}
+                            visibleCount={localVisible}
+                            activeStep={activeStep}
+                            activeDurationSec={activeDurSec}
+                          />
+                        ) : (
+                          <span className={`letter-fallback ${tok.meta ? 'is-undrawn' : ''} ${isCurrent ? 'is-entering' : ''}`}>{tok.ch}</span>
+                        );
+                        const cls = `letter-glyph-cell ${tok.narrow && paper !== 'genko' ? 'is-narrow' : ''} ${started ? '' : 'is-pending'}`;
+                        return tok.meta && onOpenGlyph ? (
+                          <button key={tok.idx} type="button" className={`${cls} is-clickable`} title={`${tok.meta.char} ${tok.meta.flags}`} onClick={() => onOpenGlyph(tok.meta)}>{content}</button>
+                        ) : (
+                          <span key={tok.idx} className={cls}>{content}</span>
+                        );
+                      })}
+                    </div>
+                  ))}
+              </div>
+            </div>
+
+            <footer className="letter-footer">
+              <div className="letter-attribution">
+                {totalHands > 0 ? t(lang, 'letterWrittenBy', { hands: totalHands.toLocaleString(), flags: uniqueFlags }) : '\u00a0'}
+              </div>
+              <div className="letter-signature">
+                {cleanFrom && <span>— {cleanFrom}</span>}
+                <span className={`letter-seal-stamp is-${sealTheme.shape}`} style={{ background: sealTheme.bg }} aria-hidden="true">
+                  {sealTheme.char}
+                </span>
+              </div>
+            </footer>
           </div>
-          <div className="letter-signature">
-            {cleanFrom && <span>— {cleanFrom}</span>}
-            <span className="letter-seal-stamp" aria-hidden="true">共</span>
-          </div>
-        </footer>
-      </section>
+        </section>
+      )}
 
       <div className="letter-toolbar">
-        <button type="button" id="letter-replay-btn" className="btn-ghost" disabled={totalSteps === 0} onClick={() => totalSteps > 0 && restartPlayback()}><Play size={14} /><span>{t(lang, 'replayRun')}</span></button>
-        <button type="button" className={`btn-ghost ${speed === 2 ? 'active' : ''}`} onClick={() => setSpeed((s) => (s === 1 ? 2 : 1))} aria-pressed={speed === 2}><FastForward size={14} /><span>{speed}×</span></button>
-        <button type="button" className={`btn-ghost ${colorByOrder ? 'active' : ''}`} onClick={() => setColorByOrder((c) => !c)} aria-pressed={colorByOrder}><Palette size={14} /><span>{t(lang, 'letterStrokeColors')}</span></button>
-        {isReading && <button type="button" className="btn-primary" onClick={handleWriteReply}><PenTool size={14} /><span>{t(lang, 'letterWriteReply')}</span></button>}
-        {isReading && onStartDrawing && <button type="button" className="btn-seal" onClick={onStartDrawing}><PenTool size={14} /><span>{t(lang, 'startDrawing')}</span></button>}
-        <button type="button" id="letter-copy-link-btn" className={isReading ? 'btn-ghost' : 'btn-primary'} disabled={!text.trim()} onClick={handleCopyLink}><Link2 size={14} /><span>{copyFeedback || t(lang, 'letterCopyLink')}</span></button>
-        <button type="button" id="letter-share-img-btn" className={isReading ? 'btn-ghost' : 'btn-seal'} disabled={!text.trim() || sharingImage} onClick={handleShareImage}><Share2 size={14} /><span>{sharingImage ? t(lang, 'creatingCard') : t(lang, 'letterShareImage')}</span></button>
+        {!envelopeSealed && (
+          <button type="button" id="letter-replay-btn" className="btn-ghost" disabled={totalSteps === 0} onClick={() => totalSteps > 0 && restartPlayback()}>
+            <Play size={14} /><span>{t(lang, 'replayRun')}</span>
+          </button>
+        )}
+        {!isReading && !envelopeSealed && (
+          <button type="button" className="btn-ghost" disabled={!text.trim()} onClick={() => setEnvelopeSealed(true)}>
+            <Mail size={14} /><span>{t(lang, 'letterPreviewEnvelope')}</span>
+          </button>
+        )}
+        <button type="button" id="letter-share-img-btn" className={isReading ? 'btn-ghost' : 'btn-seal'} disabled={!text.trim() || sharingImage} onClick={handleShareImage}>
+          <Share2 size={14} /><span>{sharingImage ? t(lang, 'creatingCard') : shareFeedback || t(lang, 'letterShareImage')}</span>
+        </button>
+        {isReading && (
+          <button type="button" id="letter-create-own-btn" className="btn-primary" onClick={handleCreateOwn}>
+            <PenTool size={14} /><span>{t(lang, 'letterCreateOwn')}</span>
+          </button>
+        )}
+        {isReading && onStartDrawing && (
+          <button type="button" id="letter-start-drawing-btn" className="btn-seal" onClick={onStartDrawing}>
+            <PenTool size={14} /><span>{t(lang, 'startDrawing')}</span>
+          </button>
+        )}
       </div>
     </main>
   );

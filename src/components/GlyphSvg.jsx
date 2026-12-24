@@ -14,10 +14,16 @@ function pointsToPath(pts) {
   return d;
 }
 
-/** Interpolate ink from deep sumi (#161614) to warm umber to cinnabar (#b8372c) along stroke order. */
-export function orderStepColor(stepIdx, total) {
-  if (total <= 1) return '#161614';
+/** Interpolate ink from deep sumi (#161614) to cinnabar (#b8372c), or ivory to amber on dark paper. */
+export function orderStepColor(stepIdx, total, darkMode = false) {
+  if (total <= 1) return darkMode ? '#efe5d0' : '#161614';
   const t = stepIdx / (total - 1);
+  if (darkMode) {
+    const r = Math.round(239 + (227 - 239) * t);
+    const g = Math.round(229 + (154 - 229) * t);
+    const b = Math.round(208 + (84 - 208) * t);
+    return `rgb(${r}, ${g}, ${b})`;
+  }
   const r = Math.round(22 + (184 - 22) * t);
   const g = Math.round(22 + (55 - 22) * t);
   const b = Math.round(20 + (44 - 20) * t);
@@ -28,9 +34,13 @@ export default function GlyphSvg({
   strokes = [],
   order = null,
   size = '100%',
+  viewBox = '0 0 1000 1000',
   strokeWidth = 34,
   color = '#161614',
+  activeColor = '#b8372c',
   colorByOrder = false,
+  darkMode = false,
+  showUpcomingGhost = true,
   showNumbers = false,
   visibleCount = null,
   activeStep = -1,
@@ -66,7 +76,7 @@ export default function GlyphSvg({
 
   return (
     <svg
-      viewBox="0 0 1000 1000"
+      viewBox={viewBox}
       width={size}
       height={size}
       className={className}
@@ -95,6 +105,7 @@ export default function GlyphSvg({
 
       {orderedStrokes.map((s) => {
         if (s.stepIdx >= maxVisible) {
+          if (!showUpcomingGhost) return null;
           // Show very faint upcoming stroke skeleton during step-by-step playback
           return (
             <path
@@ -111,9 +122,9 @@ export default function GlyphSvg({
 
         const isActive = activeStep === s.stepIdx;
         const strokeColor = isActive
-          ? '#b8372c'
+          ? activeColor
           : colorByOrder
-          ? orderStepColor(s.stepIdx, orderedStrokes.length)
+          ? orderStepColor(s.stepIdx, orderedStrokes.length, darkMode)
           : color;
 
         const animStyle = animateWave

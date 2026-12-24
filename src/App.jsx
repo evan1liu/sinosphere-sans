@@ -648,29 +648,47 @@ export default function App() {
             </article>
 
             <aside className="lab-panel" style={{ position: 'sticky', top: '76px' }}>
-              <div style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--ink-muted)', marginBottom: '8px' }}>
-                {t(lang, 'liveSpecimen')}
-              </div>
-              <div style={{ width: '100%', aspectRatio: '1 / 1', background: '#fdfcf9', border: '1px solid var(--hairline)', borderRadius: '8px', padding: '12px' }}>
-                {notesGlyphData?.meanStrokes?.length > 0 ? (
-                  <GlyphSvg
-                    strokes={notesGlyphData.meanStrokes}
-                    order={notesGlyphData.consensusOrder}
-                    strokeWidth={34}
-                    showGrid="tian"
-                    colorByOrder
-                    showNumbers
-                    animateWave
-                  />
-                ) : (
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', fontSize: '120px', color: 'var(--ink-ghost)' }}>
-                    愛
-                  </div>
-                )}
-              </div>
-              <p style={{ fontSize: '12.5px', color: 'var(--ink-soft)', marginTop: '10px', lineHeight: 1.5 }}>
-                {t(lang, 'specimenEmpty')}
-              </p>
+              {(() => {
+                const aiEntry = atlas['U+611B'];
+                const liveStrokes = notesGlyphData?.meanStrokes?.length ? notesGlyphData.meanStrokes : aiEntry?.s || [];
+                const liveOrder = notesGlyphData?.consensusOrder?.length ? notesGlyphData.consensusOrder : aiEntry?.o || null;
+                const liveCount = notesGlyphData?.drawingCount || aiEntry?.n || 0;
+                const liveShare = notesGlyphData?.dominantShare || aiEntry?.sh || 0;
+                return (
+                  <>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--ink-muted)', marginBottom: '8px' }}>
+                      <span>{t(lang, 'liveSpecimen')}</span>
+                      <span style={{ fontSize: '13px', color: 'var(--ink)', letterSpacing: 0 }}>愛 🇯🇵🇹🇼🇭🇰</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenGlyph(CATALOG_BY_ID['U+611B'] || CATALOG[0])}
+                      style={{ display: 'block', width: '100%', aspectRatio: '1 / 1', background: '#fdfcf9', border: '1px solid var(--hairline)', borderRadius: '8px', padding: '12px', cursor: 'pointer' }}
+                    >
+                      {liveStrokes.length > 0 ? (
+                        <GlyphSvg
+                          strokes={liveStrokes}
+                          order={liveOrder}
+                          strokeWidth={34}
+                          showGrid="tian"
+                          colorByOrder
+                          showNumbers
+                          animateWave
+                        />
+                      ) : (
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', fontSize: '120px', color: 'var(--ink-ghost)' }}>
+                          愛
+                        </div>
+                      )}
+                    </button>
+                    <p style={{ fontSize: '12.5px', color: 'var(--ink-soft)', marginTop: '10px', lineHeight: 1.5 }}>
+                      {liveCount > 0
+                        ? t(lang, 'specimenLive', { n: liveCount.toLocaleString(), share: liveShare })
+                        : t(lang, 'specimenEmpty')}
+                    </p>
+                  </>
+                );
+              })()}
             </aside>
           </div>
         </main>
