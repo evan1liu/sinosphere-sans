@@ -4,6 +4,7 @@ import { t } from '../../shared/i18n.js';
 import GlyphSvg from './GlyphSvg.jsx';
 import QuickDrawGlyphModal from './QuickDrawGlyphModal.jsx';
 import { MAX_LETTER_LEN, buildLetterTimeline, buildLetterUrl, splitGraphemes } from '../utils/letterShare.js';
+import { getAnonIdSync } from '../utils/identity.js';
 import {
   LETTER_PAPERS, LETTER_INKS, LETTER_SEALS,
   getPaperTheme, getSealTheme, resolveInkStyle, formatLetterDate,
@@ -14,6 +15,7 @@ export default function LetterView({
   lang = 'en',
   atlas = {},
   initialLetter = null,
+  loadingLetter = false,
   defaultFrom = '',
   selectedOriginId = null,
   onSelectOrigin,
@@ -39,8 +41,10 @@ export default function LetterView({
   const [playing, setPlaying] = useState(false);
   const [replayNonce, setReplayNonce] = useState(0);
   const [shareFeedback, setShareFeedback] = useState('');
+  const [sharing, setSharing] = useState(false);
 
   const textareaRef = useRef(null);
+  const savedShareRef = useRef({ sig: '', url: '' });
   const requestedIdsRef = useRef(new Map());
   const prevRef = useRef({ text, totalSteps: 0, loadedGlyphs: 0 });
   const restartPlayback = () => { setGlobalTick(1); setPlaying(true); setReplayNonce((n) => n + 1); };
@@ -144,9 +148,33 @@ export default function LetterView({
   };
 
   const handleShareLetter = async () => {
-    if (!text.trim()) return;
+    if (!text.trim() || sharing) return;
     const payload = { text, to, from, paper, ink, dir, seal, colorByOrder: ink === 'order' };
-    const shareUrl = buildLetterUrl(payload);
+    let shareUrl = initialLetter?.id ? `${window.location.origin}/l/${initialLetter.id}` : '';
+    const sig = JSON.stringify(payload);
+    if (!shareUrl && savedShareRef.current.sig === sig && savedShareRef.current.url) {
+      shareUrl = savedShareRef.current.url;
+    }
+    if (!shareUrl) {
+      setSharing(true);
+      try {
+        const res = await fetch('/api/letters', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ ...payload, anonId: getAnonIdSync() }),
+        }).then((r) => r.json());
+        if (res?.ok && res.url) {
+          shareUrl = res.url;
+          savedShareRef.current = { sig, url: shareUrl };
+        }
+      } catch {
+        // offline fallback below
+      } finally {
+        setSharing(false);
+      }
+    }
+    if (!shareUrl) shareUrl = buildLetterUrl(payload);
     const title = t(lang, 'brandNative');
     if (typeof navigator !== 'undefined' && navigator.share) {
       try {
@@ -191,7 +219,7 @@ export default function LetterView({
           <span>{t(lang, 'back')}</span>
         </button>
       )}
-      {!isReading && (
+      {!isReading && !loadingLetter && (
         <>
           <div className="lab-hero" style={{ marginBottom: '12px' }}>
             <h1>{t(lang, 'letterTitle')}</h1>
@@ -276,7 +304,13 @@ export default function LetterView({
         </>
       )}
 
-      {envelopeSealed ? (
+      {loadingLetter ? (
+        <section className={`letter-envelope is-${paper}`} style={paperVars}>
+          <div className="envelope-body">
+            <div className="envelope-tap">{t(lang, 'loading')}</div>
+          </div>
+        </section>
+      ) : envelopeSealed ? (
         <section
           className={`letter-envelope is-${paper} ${envelopeOpening ? 'is-opening' : ''}`}
           style={paperVars}
@@ -348,7 +382,7 @@ export default function LetterView({
                             strokes={tok.latin.strokes}
                             order={tok.latin.order}
                             viewBox={paper === 'genko' || dir === 'v' ? tok.latin.genkoViewBox : tok.latin.viewBox}
-                            strokeWidth={46}
+                            strokeWidth={44}
                             color={inkStyle.strokeColor}
                             activeColor={inkStyle.activeColor}
                             colorByOrder={inkStyle.colorByOrder}

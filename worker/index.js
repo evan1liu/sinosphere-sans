@@ -34,6 +34,14 @@ const CORS_HEADERS = {
 
 const UID_COOKIE = 'ss_uid';
 const VALID_ANON = /^[a-zA-Z0-9_-]{6,48}$/;
+const LETTER_ID_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
+const VALID_PAPERS = new Set(['washi', 'lined', 'genko', 'sakura', 'night']);
+const VALID_INKS = new Set(['sumi', 'indigo', 'sepia', 'order']);
+const VALID_SEALS = new Set(['gong', 'ai', 'fu', 'hua']);
+const TRACKED_EVENTS = new Set(['replay_share']);
+const makeShortId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => LETTER_ID_CHARS[b & 31]).join('');
+const bumpMetric = (db, key, nowIso = new Date().toISOString()) =>
+  db.prepare(`INSERT INTO site_metrics (key, count, updated_at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET count = site_metrics.count + 1, updated_at = excluded.updated_at`).bind(key, nowIso).run();
 const cleanOptAnon = (v) => { const s = String(v || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48); return VALID_ANON.test(s) ? s : null; };
 const parseCookieUid = (req) => {
   const hit = String(req.headers.get('cookie') || '').split(';').map((s) => s.trim()).find((s) => s.startsWith(`${UID_COOKIE}=`));
@@ -165,9 +173,84 @@ export async function handleApiRequest(request, env, ctx = null) {
       return jsonRes(data, 200, { 'Cache-Control': 'public, max-age=15, stale-while-revalidate=60' });
     }
     if (pathname === '/api/font-pack' && method === 'GET') {
+      if (url.searchParams.get('download') === '1') {
+        const track = bumpMetric(env.DB, 'font_downloads').catch(() => {});
+        if (ctx?.waitUntil) ctx.waitUntil(track);
+        else await track;
+      }
       return await cachedJson('/api/font-pack', { isoTtlMs: 30000, edgeTtlSec: 60, swrSec: 300 }, ctx, () =>
         queryFontPack(env.DB)
       );
+    }
+    if (pathname === '/api/letters' && method === 'POST') {
+      if (!checkAnonRateLimit(request)) return jsonRes({ ok: false, error: 'Too many requests.' }, 429);
+      const b = (await request.json().catch(() => null)) || {};
+      const body = String(b.text || '').replace(/\r\n?/g, '\n').slice(0, 600);
+      if (!body.trim()) return jsonRes({ ok: false, error: 'Letter text is required.' }, 400);
+      const toName = String(b.to || '').replace(/[\r\n\t<>]/g, ' ').trim().slice(0, 32);
+      const fromName = String(b.from || '').replace(/[\r\n\t<>]/g, ' ').trim().slice(0, 32);
+      const paper = VALID_PAPERS.has(b.paper) ? b.paper : 'washi';
+      const ink = VALID_INKS.has(b.ink) ? b.ink : 'sumi';
+      const dir = b.dir === 'v' ? 'v' : 'h';
+      const seal = VALID_SEALS.has(b.seal) ? b.seal : 'gong';
+      const effectiveAnon = await resolveAnonId(env.DB, request, b.anonId);
+      const nowIso = new Date().toISOString();
+      const id = makeShortId();
+      await env.DB.batch([
+        env.DB.prepare(
+          'INSERT INTO letters (id, owner_id, to_name, from_name, body, paper, ink, dir, seal, views, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)'
+        ).bind(id, `anon_${effectiveAnon}`, toName, fromName, body, paper, ink, dir, seal, nowIso),
+        env.DB.prepare(
+          `INSERT INTO site_metrics (key, count, updated_at) VALUES ('letters_created', 1, ?) ON CONFLICT(key) DO UPDATE SET count = site_metrics.count + 1, updated_at = excluded.updated_at`
+        ).bind(nowIso),
+      ]);
+      const origin = String(env?.CANONICAL_ORIGIN || url.origin).replace(/\/$/, '');
+      return jsonRes({ ok: true, id, url: `${origin}/l/${id}`, anonId: effectiveAnon }, 201, uidCookie(effectiveAnon, request));
+    }
+    if (pathname.startsWith('/api/letters/') && method === 'GET') {
+      const id = decodeURIComponent(pathname.slice('/api/letters/'.length)).trim();
+      if (!/^[a-z0-9]{6,16}$/.test(id)) return jsonRes({ ok: false, error: 'Invalid letter link.' }, 400);
+      const row = await env.DB.prepare('SELECT id, to_name, from_name, body, paper, ink, dir, seal, views, created_at FROM letters WHERE id = ?').bind(id).first();
+      if (!row) return jsonRes({ ok: false, error: 'Letter not found.' }, 404);
+      const nowIso = new Date().toISOString();
+      const bump = env.DB.batch([
+        env.DB.prepare('UPDATE letters SET views = views + 1 WHERE id = ?').bind(id),
+        env.DB.prepare(`INSERT INTO site_metrics (key, count, updated_at) VALUES ('letter_views', 1, ?) ON CONFLICT(key) DO UPDATE SET count = site_metrics.count + 1, updated_at = excluded.updated_at`).bind(nowIso),
+      ]).catch(() => {});
+      if (ctx?.waitUntil) ctx.waitUntil(bump);
+      else await bump;
+      return jsonRes({
+        ok: true,
+        letter: {
+          id: row.id, text: row.body, to: row.to_name || '', from: row.from_name || '',
+          paper: row.paper || 'washi', ink: row.ink || 'sumi', dir: row.dir === 'v' ? 'v' : 'h',
+          seal: row.seal || 'gong', colorByOrder: row.ink === 'order',
+          views: (Number(row.views) || 0) + 1, createdAt: row.created_at,
+        },
+      }, 200, { 'Cache-Control': 'no-store' });
+    }
+    if (pathname === '/api/metrics' && method === 'GET') {
+      const [mRes, lRes] = await env.DB.batch([
+        env.DB.prepare('SELECT key, count FROM site_metrics'),
+        env.DB.prepare('SELECT COUNT(*) AS total, COALESCE(SUM(views), 0) AS views FROM letters'),
+      ]);
+      const map = Object.fromEntries((mRes.results || []).map((r) => [r.key, Number(r.count) || 0]));
+      const lRow = lRes.results?.[0] || {};
+      return jsonRes({
+        ok: true,
+        metrics: {
+          lettersCreated: Number(lRow.total) || map.letters_created || 0,
+          letterViews: Number(lRow.views) || map.letter_views || 0,
+          fontDownloads: map.font_downloads || 0,
+          replayShares: map.replay_share || 0,
+        },
+      }, 200, { 'Cache-Control': 'no-store' });
+    }
+    if (pathname === '/api/metrics/event' && method === 'POST') {
+      const { event } = (await request.json().catch(() => null)) || {};
+      if (!TRACKED_EVENTS.has(event)) return jsonRes({ ok: false, error: 'Unknown event.' }, 400);
+      await bumpMetric(env.DB, event);
+      return jsonRes({ ok: true });
     }
     if (pathname.startsWith('/api/glyphs/') && method === 'GET') {
       const glyphId = decodeURIComponent(pathname.slice('/api/glyphs/'.length));

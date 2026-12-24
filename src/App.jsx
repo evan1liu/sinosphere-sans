@@ -28,7 +28,13 @@ function loadStoredNickname() {
   }
 }
 
-function parseViewFromHash(hash) {
+function parseLetterIdFromPath(pathname) {
+  const m = String(pathname || '').match(/^\/l\/([a-z0-9]{6,16})\/?$/i);
+  return m ? m[1].toLowerCase() : null;
+}
+
+function parseViewFromHash(hash, pathname = '') {
+  if (parseLetterIdFromPath(pathname)) return 'letter';
   const h = String(hash || '');
   if (h === '#letter' || h.startsWith('#letter=')) return 'letter';
   if (h === '#history') return 'history';
@@ -39,7 +45,8 @@ function parseViewFromHash(hash) {
 
 function viewToUrl(nextView) {
   if (typeof window === 'undefined') return '/';
-  const base = window.location.pathname + window.location.search;
+  const rawPath = window.location.pathname;
+  const base = (rawPath.startsWith('/l/') ? '/' : rawPath) + window.location.search;
   if (nextView === 'letter') return `${base}#letter`;
   if (nextView === 'history') return `${base}#history`;
   if (nextView === 'contributors') return `${base}#contributors`;
@@ -54,8 +61,14 @@ export default function App() {
       ? decodeLetterPayload(window.location.hash)
       : null;
   });
+  const [shortLetterId, setShortLetterId] = useState(() =>
+    typeof window !== 'undefined' ? parseLetterIdFromPath(window.location.pathname) : null
+  );
+  const [loadingLetter, setLoadingLetter] = useState(() =>
+    typeof window !== 'undefined' ? Boolean(parseLetterIdFromPath(window.location.pathname)) : false
+  );
   const [view, setView] = useState(() =>
-    typeof window !== 'undefined' ? parseViewFromHash(window.location.hash) : 'matrix'
+    typeof window !== 'undefined' ? parseViewFromHash(window.location.hash, window.location.pathname) : 'matrix'
   );
   const navDepthRef = useRef(0);
   const modalPushedRef = useRef(false);
@@ -142,7 +155,10 @@ export default function App() {
 
   const navigateView = useCallback((nextView) => {
     setView(nextView);
-    if (nextView !== 'letter') setSharedLetter(null);
+    if (nextView !== 'letter') {
+      setSharedLetter(null);
+      setShortLetterId(null);
+    }
     if (typeof window !== 'undefined') {
       const target = viewToUrl(nextView);
       const current = window.location.pathname + window.location.search + window.location.hash;
@@ -178,13 +194,19 @@ export default function App() {
       } else {
         setSharedReplay(null);
       }
-      if (h.startsWith('#letter=')) {
+      const pathLetterId = parseLetterIdFromPath(window.location.pathname);
+      if (pathLetterId) {
+        setShortLetterId(pathLetterId);
+        setView('letter');
+      } else if (h.startsWith('#letter=')) {
+        setShortLetterId(null);
         const parsed = decodeLetterPayload(h);
         setSharedLetter(parsed);
         setView('letter');
       } else {
+        setShortLetterId(null);
         setSharedLetter(null);
-        setView(parseViewFromHash(h));
+        setView(parseViewFromHash(h, window.location.pathname));
       }
     };
     window.addEventListener('popstate', syncFromLocation);
@@ -194,6 +216,23 @@ export default function App() {
       window.removeEventListener('hashchange', syncFromLocation);
     };
   }, []);
+
+  useEffect(() => {
+    if (!shortLetterId) {
+      setLoadingLetter(false);
+      return undefined;
+    }
+    let cancelled = false;
+    setLoadingLetter(true);
+    fetch(`/api/letters/${encodeURIComponent(shortLetterId)}`, { credentials: 'same-origin' })
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled && data?.ok && data.letter) setSharedLetter(data.letter);
+      })
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setLoadingLetter(false); });
+    return () => { cancelled = true; };
+  }, [shortLetterId]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -279,7 +318,7 @@ export default function App() {
     setDownloadingFont(true);
     try {
       const [res, { buildTrueTypeFont }] = await Promise.all([
-        fetch('/api/font-pack').then((r) => r.json()),
+        fetch('/api/font-pack?download=1').then((r) => r.json()),
         import('../shared/fontBuilder.js'),
       ]);
       if (!res?.ok || !Array.isArray(res.glyphs) || res.glyphs.length === 0) return;
@@ -637,6 +676,7 @@ export default function App() {
           atlas={atlas}
           defaultFrom={contributorName}
           initialLetter={sharedLetter}
+          loadingLetter={loadingLetter}
           selectedOriginId={selectedOrigin?.id || null}
           onSelectOrigin={(choice) => setSelectedOrigin(choice)}
           onSubmitDrawing={handleSubmitDrawing}
@@ -646,8 +686,9 @@ export default function App() {
           onStartDrawing={handleStartDrawing}
           onClearInitialLetter={() => {
             setSharedLetter(null);
-            if (typeof window !== 'undefined' && window.location.hash.startsWith('#letter=')) {
-              window.history.replaceState({ view: 'letter' }, '', `${window.location.pathname}${window.location.search}#letter`);
+            setShortLetterId(null);
+            if (typeof window !== 'undefined' && (window.location.hash.startsWith('#letter=') || window.location.pathname.startsWith('/l/'))) {
+              window.history.replaceState({ view: 'letter' }, '', `/${window.location.search}#letter`);
             }
           }}
         />

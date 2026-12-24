@@ -107,15 +107,33 @@ const RAW = {
 };
 
 const CACHE = new Map();
+const LATIN_SCALE = 0.78;
+const BASELINE_Y = 770;
+const SIDE_PAD = 42;
 
 function parseEntry(ch, spec) {
-  const [w, ...rawStrokes] = spec;
-  const vbW = w * 10;
-  const strokes = rawStrokes.map((s) =>
+  const [, ...rawStrokes] = spec;
+  const rawPts = rawStrokes.map((s) =>
     s.split(' ').map((pair) => {
       const [x, y] = pair.split(',');
       return [Number(x) * 10, Number(y) * 10];
     })
+  );
+  let minX = Infinity, maxX = -Infinity;
+  for (const st of rawPts) {
+    for (const [x] of st) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+    }
+  }
+  const inkW = Math.max(0, maxX - minX) * LATIN_SCALE;
+  const pad = inkW < 45 ? 58 : SIDE_PAD;
+  const vbW = Math.round(inkW + pad * 2);
+  const strokes = rawPts.map((st) =>
+    st.map(([x, y]) => [
+      Math.round(((x - minX) * LATIN_SCALE + pad) * 10) / 10,
+      Math.round((BASELINE_Y - (BASELINE_Y - y) * LATIN_SCALE) * 10) / 10,
+    ])
   );
   const order = strokes.map((_, i) => i);
   const genkoMinX = Math.round((vbW - 830) / 2);

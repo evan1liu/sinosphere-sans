@@ -292,7 +292,7 @@
 .letter-glyph-cell.is-drawable-missing:hover { border-color: var(--seal); background: var(--seal-soft); }
 .letter-glyph-cell.is-pending { opacity: 0; pointer-events: none; }
 
-.letter-space { width: 13px; height: 14px; flex-shrink: 0; }
+.letter-space { width: 10px; height: 14px; flex-shrink: 0; }
 .letter-fallback { font-family: var(--font-serif); font-size: 34px; line-height: 1; color: var(--lp-ink); }
 .letter-fallback.is-undrawn { color: var(--lp-muted); }
 .letter-emoji { font-size: 32px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
@@ -343,8 +343,9 @@
   .letter-body { min-height: 130px; }
   .letter-glyph-cell { width: 38px; height: 40px; margin: 0 -2px; }
   .letter-glyph-cell.is-narrow { width: 22px; }
-  .letter-glyph-cell.is-latin { width: calc(40px * var(--char-w, 0.56)); margin: 0; }
-  .letter-glyph-cell.is-emoji { width: 34px; margin: 0; }
+  .letter-glyph-cell.is-latin { width: calc(40px * var(--char-w, 0.56)); border: 0; margin: 0; }
+  .letter-glyph-cell.is-emoji { width: 32px; margin: 0; }
+  .letter-space { width: 8px; }
   .letter-line.is-v .letter-glyph-cell { width: 38px; height: 38px; }
   .letter-line.is-v .letter-glyph-cell.is-narrow { width: 38px; height: 24px; }
   .letter-paper.is-genko .letter-glyph-cell { width: 36px; height: 36px; }

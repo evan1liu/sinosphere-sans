@@ -11,9 +11,11 @@ function createMockD1() {
   const schema = fs.readFileSync(new URL('../migrations/0001_init.sql', import.meta.url), 'utf8');
   const m2 = fs.readFileSync(new URL('../migrations/0002_sessions.sql', import.meta.url), 'utf8');
   const m3 = fs.readFileSync(new URL('../migrations/0003_owner_idx.sql', import.meta.url), 'utf8');
+  const m4 = fs.readFileSync(new URL('../migrations/0004_letters_and_metrics.sql', import.meta.url), 'utf8');
   sqlite.exec(schema);
   sqlite.exec(m2);
   sqlite.exec(m3);
+  sqlite.exec(m4);
 
   function makeStmt(sql, params = []) {
     return {
@@ -482,4 +484,33 @@ test('/api/bootstrap returns lightweight counts + top atlas and /api/atlas serve
   assert.equal(batch.atlas['U+5C71']?.n, 1);
   assert.ok(batch.atlas['U+5C71']?.s?.length > 0);
   assert.equal(batch.atlas['INVALID'], undefined);
+});
+
+test('POST/GET /api/letters persists short-URL letters and tracks letter/font metrics', async () => {
+  resetWorkerCachesForTest();
+  const db = createMockD1();
+  const env = { DB: db, CANONICAL_ORIGIN: 'https://sinosphere-sans.com' };
+
+  const created = await (
+    await handleApiRequest(new Request('https://sinosphere-sans.com/api/letters', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: '聖誕節快樂🎄 12.25', to: 'Amy', from: 'Evan', paper: 'sakura', ink: 'indigo', dir: 'h', seal: 'ai', anonId: 'letter_u1' }),
+    }), env)
+  ).json();
+  assert.equal(created.ok, true);
+  assert.match(created.id, /^[a-z0-9]{8}$/);
+  assert.equal(created.url, `https://sinosphere-sans.com/l/${created.id}`);
+
+  const loaded = await (await handleApiRequest(new Request(`https://sinosphere-sans.com/api/letters/${created.id}`), env)).json();
+  assert.equal(loaded.ok, true);
+  assert.equal(loaded.letter.text, '聖誕節快樂🎄 12.25');
+  assert.equal(loaded.letter.to, 'Amy');
+  assert.equal(loaded.letter.views, 1);
+
+  await handleApiRequest(new Request('https://sinosphere-sans.com/api/font-pack?download=1'), env);
+  const m = await (await handleApiRequest(new Request('https://sinosphere-sans.com/api/metrics'), env)).json();
+  assert.equal(m.ok, true);
+  assert.equal(m.metrics.lettersCreated, 1);
+  assert.equal(m.metrics.letterViews, 1);
+  assert.equal(m.metrics.fontDownloads, 1);
 });
