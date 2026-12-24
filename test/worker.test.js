@@ -1,0 +1,415 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { handleApiRequest, resetWorkerCachesForTest } from '../worker/index.js';
+import { reconstructGroupsFromPublicGlyph } from '../worker/store.js';
+
+/** Minimal Cloudflare D1 adapter backed by Node's built-in SQLite for real SQL integration tests. */
+function createMockD1() {
+  const sqlite = new DatabaseSync(':memory:');
+  const schema = fs.readFileSync(new URL('../migrations/0001_init.sql', import.meta.url), 'utf8');
+  const m2 = fs.readFileSync(new URL('../migrations/0002_sessions.sql', import.meta.url), 'utf8');
+  const m3 = fs.readFileSync(new URL('../migrations/0003_owner_idx.sql', import.meta.url), 'utf8');
+  sqlite.exec(schema);
+  sqlite.exec(m2);
+  sqlite.exec(m3);
+
+  function makeStmt(sql, params = []) {
+    return {
+      bind(...args) {
+        return makeStmt(sql, args);
+      },
+      async first() {
+        const row = sqlite.prepare(sql).get(...params);
+        return row === undefined ? null : row;
+      },
+      async all() {
+        const results = sqlite.prepare(sql).all(...params);
+        return { results, success: true };
+      },
+      async run() {
+        const info = sqlite.prepare(sql).run(...params);
+        return { success: true, meta: { changes: Number(info.changes) || 0 } };
+      },
+      _sql: sql,
+      _params: params,
+    };
+  }
+
+  return {
+    sqlite,
+    prepare(sql) {
+      return makeStmt(sql);
+    },
+    async batch(stmts) {
+      const out = [];
+      for (const s of stmts) {
+        if (/^\s*SELECT\b/i.test(s._sql)) {
+          out.push(await s.all());
+        } else {
+          out.push(await s.run());
+        }
+      }
+      return out;
+    },
+  };
+}
+
+const SAMPLE_SHAN = [
+  [[500, 180], [500, 780]],
+  [[220, 420], [220, 780], [780, 780]],
+  [[780, 400], [780, 820]],
+];
+
+test('Cloudflare Worker full API lifecycle with real SQLite D1 schema', async () => {
+  resetWorkerCachesForTest();
+  const db = createMockD1();
+  const env = { DB: db, ADMIN_IMPORT_TOKEN: 'secret-test-token' };
+
+  // 1. Health & empty bootstrap
+  const health = await handleApiRequest(new Request('https://test.local/api/health'), env);
+  assert.equal(health.status, 200);
+  assert.equal((await health.json()).runtime, 'cloudflare-workers-d1');
+
+  const b0 = await (await handleApiRequest(new Request('https://test.local/api/bootstrap'), env)).json();
+  assert.equal(b0.ok, true);
+  assert.equal(b0.stats.totalDrawings, 0);
+
+  // 2. Reject invalid glyph & tiny scribble
+  const badGlyph = await handleApiRequest(
+    new Request('https://test.local/api/drawings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ glyphId: 'INVALID', strokes: SAMPLE_SHAN }),
+    }),
+    env
+  );
+  assert.equal(badGlyph.status, 400);
+
+  const tiny = await handleApiRequest(
+    new Request('https://test.local/api/drawings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ glyphId: 'U+5C71', strokes: [[[10, 10], [11, 11]]] }),
+    }),
+    env
+  );
+  assert.equal(tiny.status, 422);
+
+  // 3. Submit two drawings with different stroke orders & verify tracking
+  const d1Res = await handleApiRequest(
+    new Request('https://test.local/api/drawings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '1.2.3.4' },
+      body: JSON.stringify({ glyphId: 'U+5C71', strokes: SAMPLE_SHAN, region: 'tw', anonId: 'user_alpha1', sessionId: 'sess_tw_1' }),
+    }),
+    env
+  );
+  assert.equal(d1Res.status, 201);
+  const d1 = await d1Res.json();
+  assert.equal(d1.stats.totalDrawings, 1);
+  assert.equal(d1.stats.totalContributors, 1);
+  assert.equal(d1.glyph.groups, undefined, 'Public glyph must omit internal groups');
+  assert.equal(d1.glyph.orderVariants['0-1-2'].regions.tw, 1, 'Taiwan region must be tracked as tw, not collapsed into other');
+
+  const d2Res = await handleApiRequest(
+    new Request('https://test.local/api/drawings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '1.2.3.5' },
+      body: JSON.stringify({
+        glyphId: 'U+5C71',
+        strokes: [SAMPLE_SHAN[1], SAMPLE_SHAN[0], SAMPLE_SHAN[2]],
+        region: 'cn',
+        anonId: 'user_beta22',
+        displayName: 'Evan',
+      }),
+    }),
+    env
+  );
+  assert.equal(d2Res.status, 201);
+  const d2 = await d2Res.json();
+  assert.equal(d2.stats.totalDrawings, 2);
+  assert.equal(d2.stats.totalContributors, 2);
+  assert.equal(d2.summary.matchedOrder, '1-0-2');
+
+  // 4. Nickname update reflects in bootstrap & history
+  const nickRes = await handleApiRequest(
+    new Request('https://test.local/api/contributor-name', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ anonId: 'user_alpha1', displayName: 'Yuki' }),
+    }),
+    env
+  );
+  assert.equal(nickRes.status, 200);
+
+  resetWorkerCachesForTest();
+  const b1 = await (await handleApiRequest(new Request('https://test.local/api/bootstrap'), env)).json();
+  assert.equal(b1.stats.totalDrawings, 2);
+  assert.equal(b1.stats.regionContributors.tw, 1);
+  assert.equal(b1.stats.regionContributors.cn, 1);
+  assert.ok(b1.atlas['U+5C71']);
+  assert.ok(b1.wallCredits.some((c) => c.displayName === 'Yuki'));
+
+  const hist = await (await handleApiRequest(new Request('https://test.local/api/history'), env)).json();
+  assert.equal(hist.ok, true);
+  assert.equal(hist.runs.length, 2);
+  assert.equal(hist.runs.find((r) => r.id === 'sess_tw_1')?.charCount, 1);
+  assert.equal(hist.recentActivity.length, 2);
+  assert.ok(hist.recentActivity.some((a) => a.contributorName === 'Yuki'));
+
+  // 5. Top Contributors list & per-contributor runs drill-down
+  const contribList = await (await handleApiRequest(new Request('https://test.local/api/contributors'), env)).json();
+  assert.equal(contribList.ok, true);
+  assert.equal(contribList.contributors.length, 2);
+  const yuki = contribList.contributors.find((c) => c.displayName === 'Yuki');
+  assert.ok(yuki, 'Expected Yuki in top contributors');
+
+  const yukiRuns = await (
+    await handleApiRequest(new Request(`https://test.local/api/contributors/${encodeURIComponent(yuki.id)}`), env)
+  ).json();
+  assert.equal(yukiRuns.ok, true);
+  assert.equal(yukiRuns.contributor.rank, 1);
+  assert.equal(yukiRuns.contributor.totalRanked, 2);
+  assert.equal(yukiRuns.runs.length, 1);
+  assert.equal(yukiRuns.runs[0].id, 'sess_tw_1');
+  assert.equal(yukiRuns.runs[0].items[0].glyphId, 'U+5C71');
+
+  // 6. Current ranking endpoint (/api/rank)
+  const evan = contribList.contributors.find((c) => c.displayName === 'Evan');
+  assert.ok(evan, 'Expected Evan in top contributors');
+
+  const unknownRankRes = await handleApiRequest(
+    new Request('https://test.local/api/rank?ownerId=anon_unknown999'),
+    env
+  );
+  assert.equal(unknownRankRes.status, 200);
+  assert.equal(unknownRankRes.headers.get('Cache-Control'), 'no-store');
+  const unknownRank = await unknownRankRes.json();
+  assert.deepEqual(unknownRank, {
+    ok: true,
+    ranked: false,
+    rank: null,
+    totalRanked: 2,
+    drawingCount: 0,
+    drawingsToNextRank: null,
+    contributor: null,
+  });
+
+  const yukiRank = await (
+    await handleApiRequest(new Request(`https://test.local/api/rank?ownerId=${encodeURIComponent(yuki.id)}`), env)
+  ).json();
+  assert.equal(yukiRank.ok, true);
+  assert.equal(yukiRank.ranked, true);
+  assert.equal(yukiRank.rank, 1);
+  assert.equal(yukiRank.totalRanked, 2);
+  assert.equal(yukiRank.drawingCount, 1);
+  assert.equal(yukiRank.drawingsToNextRank, null);
+  assert.equal(yukiRank.contributor.rank, 1);
+  assert.equal(yukiRank.contributor.displayName, 'Yuki');
+
+  const evanRankBefore = await (
+    await handleApiRequest(new Request(`https://test.local/api/rank?ownerId=${encodeURIComponent(evan.id)}`), env)
+  ).json();
+  assert.equal(evanRankBefore.ok, true);
+  assert.equal(evanRankBefore.ranked, true);
+  assert.equal(evanRankBefore.rank, 2);
+  assert.equal(evanRankBefore.totalRanked, 2);
+  assert.equal(evanRankBefore.drawingCount, 1);
+  assert.ok(evanRankBefore.drawingsToNextRank >= 1);
+
+  // Evan submits another drawing to overtake Yuki and take #1 immediately (no stale cache)
+  const d3Res = await handleApiRequest(
+    new Request('https://test.local/api/drawings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '1.2.3.5' },
+      body: JSON.stringify({
+        glyphId: 'U+5C71',
+        strokes: SAMPLE_SHAN,
+        region: 'cn',
+        anonId: 'user_beta22',
+        displayName: 'Evan',
+      }),
+    }),
+    env
+  );
+  assert.equal(d3Res.status, 201);
+
+  const evanRankAfter = await (
+    await handleApiRequest(new Request(`https://test.local/api/rank?ownerId=${encodeURIComponent(evan.id)}`), env)
+  ).json();
+  assert.equal(evanRankAfter.rank, 1);
+  assert.equal(evanRankAfter.drawingCount, 2);
+  assert.equal(evanRankAfter.drawingsToNextRank, null);
+
+  const yukiRankAfter = await (
+    await handleApiRequest(new Request(`https://test.local/api/rank?ownerId=${encodeURIComponent(yuki.id)}`), env)
+  ).json();
+  assert.equal(yukiRankAfter.rank, 2);
+  assert.equal(yukiRankAfter.drawingCount, 1);
+  assert.equal(yukiRankAfter.drawingsToNextRank, 1);
+});
+
+test('/api/rank validates ownerId, handles zero-drawing rows, and computes exact overtake distance', async () => {
+  resetWorkerCachesForTest();
+  const db = createMockD1();
+  const env = { DB: db, ADMIN_IMPORT_TOKEN: 'secret-test-token' };
+
+  // Invalid ownerId parameters -> 400
+  const missing = await handleApiRequest(new Request('https://test.local/api/rank'), env);
+  assert.equal(missing.status, 400);
+  const empty = await handleApiRequest(new Request('https://test.local/api/rank?ownerId='), env);
+  assert.equal(empty.status, 400);
+  const tooLong = await handleApiRequest(
+    new Request(`https://test.local/api/rank?ownerId=${'a'.repeat(65)}`),
+    env
+  );
+  assert.equal(tooLong.status, 400);
+
+  // Nickname set without any drawings -> wall_credits row has drawing_count = 0 (still unranked)
+  await handleApiRequest(
+    new Request('https://test.local/api/contributor-name', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ anonId: 'lurker_01', displayName: 'Lurker' }),
+    }),
+    env
+  );
+
+  // Seed two ranked users with a multi-drawing gap (Leader: 4, Challenger: 2)
+  await handleApiRequest(
+    new Request('https://test.local/api/admin/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer secret-test-token' },
+      body: JSON.stringify({
+        mode: 'snapshot',
+        wallCredits: [
+          { id: 'anon_leader_01', displayName: 'Leader', isAnonymous: false, region: 'tw_hk', drawingCount: 4, updatedAt: '2026-01-01T00:00:00.000Z' },
+          { id: 'anon_chall_02', displayName: 'Challenger', isAnonymous: false, region: 'jp', drawingCount: 2, updatedAt: '2026-01-01T00:00:00.000Z' },
+        ],
+      }),
+    }),
+    env
+  );
+
+  const lurkerRank = await (
+    await handleApiRequest(new Request('https://test.local/api/rank?ownerId=anon_lurker_01'), env)
+  ).json();
+  assert.equal(lurkerRank.ranked, false);
+  assert.equal(lurkerRank.rank, null);
+  assert.equal(lurkerRank.totalRanked, 2);
+  assert.equal(lurkerRank.drawingCount, 0);
+  assert.equal(lurkerRank.drawingsToNextRank, null);
+  assert.equal(lurkerRank.contributor, null);
+
+  const challBefore = await (
+    await handleApiRequest(new Request('https://test.local/api/rank?ownerId=anon_chall_02'), env)
+  ).json();
+  assert.equal(challBefore.rank, 2);
+  assert.equal(challBefore.drawingsToNextRank, 2);
+
+  // Submitting exactly drawingsToNextRank (2) drawings reaches 4 with newer updated_at -> overtakes Leader to #1
+  for (let i = 0; i < challBefore.drawingsToNextRank; i++) {
+    const res = await handleApiRequest(
+      new Request('https://test.local/api/drawings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '2.3.4.5' },
+        body: JSON.stringify({
+          glyphId: 'U+5C71',
+          strokes: SAMPLE_SHAN,
+          region: 'jp',
+          anonId: 'chall_02',
+          displayName: 'Challenger',
+        }),
+      }),
+      env
+    );
+    assert.equal(res.status, 201);
+  }
+
+  const challAfter = await (
+    await handleApiRequest(new Request('https://test.local/api/rank?ownerId=anon_chall_02'), env)
+  ).json();
+  assert.equal(challAfter.rank, 1);
+  assert.equal(challAfter.drawingCount, 4);
+  assert.equal(challAfter.drawingsToNextRank, null);
+
+  const leaderAfter = await (
+    await handleApiRequest(new Request('https://test.local/api/rank?ownerId=anon_leader_01'), env)
+  ).json();
+  assert.equal(leaderAfter.rank, 2);
+  assert.equal(leaderAfter.drawingCount, 4);
+  assert.equal(leaderAfter.drawingsToNextRank, 1);
+  assert.equal(leaderAfter.contributor.region, 'tw');
+});
+
+test('Admin import enforces auth, seeds snapshot with exact group weights, and deduplicates raw drawings', async () => {
+  resetWorkerCachesForTest();
+  const db = createMockD1();
+  const env = { DB: db, ADMIN_IMPORT_TOKEN: 'top-secret-123' };
+
+  const unauth = await handleApiRequest(
+    new Request('https://test.local/api/admin/import', { method: 'POST', body: '{}' }),
+    env
+  );
+  assert.equal(unauth.status, 401);
+
+  // Snapshot import with reconstructed groups
+  const groups = reconstructGroupsFromPublicGlyph({
+    glyphId: 'U+5C71',
+    drawingCount: 50,
+    meanStrokes: SAMPLE_SHAN,
+  });
+  assert.ok(groups['3'].n > 4.99 && groups['3'].n <= 5.0);
+
+  const snapRes = await handleApiRequest(
+    new Request('https://test.local/api/admin/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer top-secret-123' },
+      body: JSON.stringify({
+        mode: 'snapshot',
+        totalContributors: 200,
+        glyphs: [{ glyphId: 'U+5C71', char: '山', drawingCount: 50, strokeCount: 3, meanStrokes: SAMPLE_SHAN, consensusOrder: [0, 1, 2], dominantShare: 80 }],
+        wallCredits: [{ id: 'anon_top1', displayName: 'Mina', isAnonymous: false, region: 'jp', drawingCount: 50 }],
+      }),
+    }),
+    env
+  );
+  assert.equal(snapRes.status, 200);
+  const b = await (await handleApiRequest(new Request('https://test.local/api/bootstrap'), env)).json();
+  assert.equal(b.stats.totalDrawings, 50);
+  const sumRegions = Object.values(b.stats.regionContributors).reduce((s, v) => s + v, 0);
+  assert.equal(b.stats.totalContributors, sumRegions, 'totalContributors must strictly equal sum of regionContributors');
+  assert.equal(b.stats.totalContributors, 1);
+
+  // Idempotent raw drawings import
+  const drawPayload = {
+    mode: 'drawings',
+    drawings: [{ id: 'fs_doc_1', glyphId: 'U+5C71', strokes: SAMPLE_SHAN, region: 'hk', contributorName: 'Kai' }],
+  };
+  const r1 = await (
+    await handleApiRequest(
+      new Request('https://test.local/api/admin/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer top-secret-123' },
+        body: JSON.stringify(drawPayload),
+      }),
+      env
+    )
+  ).json();
+  assert.equal(r1.imported, 1);
+
+  const r2 = await (
+    await handleApiRequest(
+      new Request('https://test.local/api/admin/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer top-secret-123' },
+        body: JSON.stringify(drawPayload),
+      }),
+      env
+    )
+  ).json();
+  assert.equal(r2.imported, 0);
+  assert.equal(r2.skipped, 1);
+});

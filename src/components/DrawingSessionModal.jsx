@@ -1,0 +1,727 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  X,
+  ArrowLeft,
+  ArrowRight,
+  Share2,
+  Link2,
+  Play,
+  RotateCcw,
+  Undo2,
+  Trash2,
+} from 'lucide-react';
+import { fitBox } from '../../shared/averaging.js';
+import { t } from '../../shared/i18n.js';
+import {
+  ORIGIN_CHOICES,
+  ORIGIN_BY_ID,
+  pickCrossRegionRound,
+  buildReplayUrl,
+  renderSessionCardBlob,
+} from '../utils/shareSession.js';
+import GlyphSvg from './GlyphSvg.jsx';
+
+function shortRomanization(reading) {
+  if (!reading) return '';
+  return reading.split('/')[0].trim();
+}
+
+export default function DrawingSessionModal({
+  lang = 'en',
+  atlas = {},
+  contributorName = '',
+  onSaveContributorName,
+  selectedOriginId = null,
+  initialReplay = null,
+  onSelectOrigin,
+  onSubmitDrawing,
+  onClose,
+}) {
+  const [phase, setPhase] = useState(initialReplay ? 'replay' : 'origin');
+  const [originId, setOriginId] = useState(
+    initialReplay?.originId || selectedOriginId || 'cn'
+  );
+  const [nickname, setNickname] = useState(
+    initialReplay?.nickname || contributorName || ''
+  );
+  const [roundGlyphs, setRoundGlyphs] = useState([]);
+  const [currentIdx, setCurrentIdx] = useState(0);
+  const [strokes, setStrokes] = useState([]);
+  const [activeStroke, setActiveStroke] = useState(null);
+  const [draftItems, setDraftItems] = useState([]);
+  const [completedItems, setCompletedItems] = useState(initialReplay?.items || []);
+
+  // Playback state for results / shared replay (plays immediately, Replay restarts from stroke 1)
+  const [replaying, setReplaying] = useState(true);
+  const [playTick, setPlayTick] = useState(1);
+  const [replayNonce, setReplayNonce] = useState(0);
+
+  // Sharing & live save count state
+  const [sharingImage, setSharingImage] = useState(false);
+  const [copyFeedback, setCopyFeedback] = useState('');
+  const [savedCount, setSavedCount] = useState(0);
+
+  const canvasRef = useRef(null);
+  const drawingRef = useRef(false);
+  const activeStrokeRef = useRef(null);
+  const sessionIdRef = useRef('');
+  const flushedRef = useRef(false);
+  const latestDraftsRef = useRef([]);
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  const originRef = useRef(originId);
+  originRef.current = originId;
+  const nicknameRef = useRef(nickname);
+  nicknameRef.current = nickname;
+
+  const currentOrigin = ORIGIN_BY_ID[originId] || ORIGIN_BY_ID.other;
+  const currentOriginLabel = t(lang, `region_${currentOrigin.id}`);
+  const currentGlyph = roundGlyphs[currentIdx] || null;
+  const cleanNickname = nickname.trim();
+
+  const maxStrokeCount = useMemo(() => {
+    const items = phase === 'replay' ? initialReplay?.items || [] : completedItems;
+    return Math.max(1, ...items.map((it) => (it.strokes ? it.strokes.length : 1)));
+  }, [phase, initialReplay, completedItems]);
+
+  useEffect(() => {
+    if ((phase !== 'results' && phase !== 'replay') || !replaying) return undefined;
+    if (playTick >= maxStrokeCount) {
+      const doneTimer = setTimeout(() => setReplaying(false), 460);
+      return () => clearTimeout(doneTimer);
+    }
+    const timer = setTimeout(() => {
+      setPlayTick((prev) => Math.min(maxStrokeCount, prev + 1));
+    }, 460);
+    return () => clearTimeout(timer);
+  }, [phase, replaying, playTick, maxStrokeCount, replayNonce]);
+
+  const handleReplayStrokes = () => {
+    setPlayTick(1);
+    setReplaying(true);
+    setReplayNonce((n) => n + 1);
+  };
+
+  const flushDrafts = useCallback(
+    (itemsList, mode = 'fetch') => {
+      if (flushedRef.current) return;
+      const ready = (itemsList || []).filter((it) => it && it.rawStrokes && it.rawStrokes.length > 0);
+      if (ready.length === 0) return;
+      flushedRef.current = true;
+
+      const chosenOrigin = ORIGIN_BY_ID[originRef.current] || ORIGIN_BY_ID.other;
+      try {
+        const prevSeen = JSON.parse(window.localStorage.getItem('sinosphere_seen_glyphs') || '[]');
+        const newIds = ready.map((it) => it.glyphId);
+        const nextSeen = [...prevSeen.filter((id) => !newIds.includes(id)), ...newIds].slice(-250);
+        window.localStorage.setItem('sinosphere_seen_glyphs', JSON.stringify(nextSeen));
+      } catch {
+        // ignore storage restrictions
+      }
+
+      if (mode === 'beacon' && typeof navigator !== 'undefined' && navigator.sendBeacon) {
+        let anonId = 'guest_beacon';
+        try {
+          anonId = window.localStorage.getItem('sinosphere_anon_id') || anonId;
+        } catch {
+          // ignore
+        }
+        const nick = String(nicknameRef.current || '').trim() || undefined;
+        for (const it of ready) {
+          const payload = JSON.stringify({
+            glyphId: it.glyphId,
+            strokes: it.rawStrokes,
+            region: chosenOrigin.backendRegion,
+            sessionId: sessionIdRef.current,
+            anonId,
+            displayName: nick,
+          });
+          navigator.sendBeacon('/api/drawings', new Blob([payload], { type: 'application/json' }));
+        }
+        return;
+      }
+
+      if (!onSubmitDrawing) return;
+      for (const it of ready) {
+        onSubmitDrawing({
+          glyphId: it.glyphId,
+          strokes: it.rawStrokes,
+          region: chosenOrigin.backendRegion,
+          sessionId: sessionIdRef.current,
+        })
+          .then((res) => {
+            if (res?.ok) setSavedCount((c) => c + 1);
+          })
+          .catch(() => {});
+      }
+    },
+    [onSubmitDrawing]
+  );
+
+  useEffect(() => {
+    const onPageHide = () => {
+      if (phaseRef.current === 'draw') {
+        flushDrafts(latestDraftsRef.current, 'beacon');
+      }
+    };
+    window.addEventListener('pagehide', onPageHide);
+    return () => window.removeEventListener('pagehide', onPageHide);
+  }, [flushDrafts]);
+
+  const handleCloseModal = useCallback(() => {
+    if (phase === 'draw') {
+      flushDrafts(latestDraftsRef.current, 'fetch');
+    }
+    onClose();
+  }, [phase, flushDrafts, onClose]);
+
+  const startRoundWithOrigin = (chosenId) => {
+    const chosen = ORIGIN_BY_ID[chosenId] || ORIGIN_BY_ID.other;
+    setOriginId(chosen.id);
+    if (onSelectOrigin) onSelectOrigin(chosen);
+    sessionIdRef.current = `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    flushedRef.current = false;
+    let seenIds = [];
+    try {
+      seenIds = JSON.parse(window.localStorage.getItem('sinosphere_seen_glyphs') || '[]');
+    } catch {
+      seenIds = [];
+    }
+    const nextRound = pickCrossRegionRound(chosen.id, { atlas, seenIds });
+    const emptyDrafts = new Array(nextRound.length).fill(null);
+    latestDraftsRef.current = emptyDrafts;
+    setRoundGlyphs(nextRound);
+    setDraftItems(emptyDrafts);
+    setCurrentIdx(0);
+    setStrokes([]);
+    activeStrokeRef.current = null;
+    setActiveStroke(null);
+    setCompletedItems([]);
+    setSavedCount(0);
+    setCopyFeedback('');
+    setPhase('draw');
+  };
+
+  const toBoxPoint = (e) => {
+    const rect = canvasRef.current.getBoundingClientRect();
+    const x = Math.max(0, Math.min(1000, ((e.clientX - rect.left) / rect.width) * 1000));
+    const y = Math.max(0, Math.min(1000, ((e.clientY - rect.top) / rect.height) * 1000));
+    return [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
+  };
+
+  const handlePointerDown = (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    if (typeof window !== 'undefined') window.getSelection?.()?.removeAllRanges?.();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drawingRef.current = true;
+    const initial = [toBoxPoint(e)];
+    activeStrokeRef.current = initial;
+    setActiveStroke(initial);
+  };
+
+  const handlePointerMove = (e) => {
+    if (!drawingRef.current) return;
+    e.preventDefault();
+    const pt = toBoxPoint(e);
+    const prev = activeStrokeRef.current;
+    if (!prev || prev.length === 0) {
+      activeStrokeRef.current = [pt];
+      setActiveStroke([pt]);
+      return;
+    }
+    const last = prev[prev.length - 1];
+    if (Math.hypot(pt[0] - last[0], pt[1] - last[1]) < 6) return;
+    const next = [...prev, pt];
+    activeStrokeRef.current = next;
+    setActiveStroke(next);
+  };
+
+  const handlePointerUp = (e) => {
+    if (!drawingRef.current) return;
+    e.preventDefault();
+    drawingRef.current = false;
+    const finished = activeStrokeRef.current;
+    activeStrokeRef.current = null;
+    setActiveStroke(null);
+    if (finished && finished.length > 0) {
+      setStrokes((list) => [...list, finished]);
+    }
+  };
+
+  const buildDraftItem = (glyph, raw) => ({
+    glyphId: glyph.id,
+    meta: glyph,
+    strokes: fitBox(raw),
+    rawStrokes: raw,
+    isCrossRegion: Boolean(glyph.isCrossRegion),
+  });
+
+  const handleBackCharacter = () => {
+    if (currentIdx <= 0) return;
+    const nextDrafts = [...draftItems];
+    if (currentGlyph && strokes.length > 0) {
+      nextDrafts[currentIdx] = buildDraftItem(currentGlyph, strokes);
+    } else {
+      nextDrafts[currentIdx] = null;
+    }
+    latestDraftsRef.current = nextDrafts;
+    setDraftItems(nextDrafts);
+
+    const prevIdx = currentIdx - 1;
+    setCurrentIdx(prevIdx);
+    activeStrokeRef.current = null;
+    setActiveStroke(null);
+    setStrokes(nextDrafts[prevIdx]?.rawStrokes || []);
+  };
+
+  const handleAdvanceCharacter = () => {
+    if (!currentGlyph || strokes.length === 0) return;
+
+    const nextDrafts = [...draftItems];
+    nextDrafts[currentIdx] = buildDraftItem(currentGlyph, strokes);
+    latestDraftsRef.current = nextDrafts;
+    setDraftItems(nextDrafts);
+    activeStrokeRef.current = null;
+    setActiveStroke(null);
+
+    if (currentIdx + 1 >= roundGlyphs.length) {
+      const finalized = nextDrafts.filter(Boolean);
+      setCompletedItems(finalized);
+      setStrokes([]);
+      setPlayTick(1);
+      setReplaying(true);
+      setReplayNonce((n) => n + 1);
+      setPhase('results');
+      flushDrafts(finalized, 'fetch');
+    } else {
+      const nextIdx = currentIdx + 1;
+      setCurrentIdx(nextIdx);
+      setStrokes(nextDrafts[nextIdx]?.rawStrokes || []);
+    }
+  };
+
+  const displayItems = phase === 'replay' ? initialReplay?.items || [] : completedItems;
+
+  const syncOptionalNickname = () => {
+    if (cleanNickname && onSaveContributorName) {
+      onSaveContributorName(cleanNickname);
+    }
+    return cleanNickname;
+  };
+
+  const handleShareImage = async () => {
+    if (sharingImage || displayItems.length === 0) return;
+    const validName = syncOptionalNickname();
+    setSharingImage(true);
+    try {
+      const blob = await renderSessionCardBlob({
+        originId,
+        nickname: validName,
+        items: displayItems,
+        lang,
+      });
+      if (!blob) return;
+      const file = new File([blob], 'sinosphere-sans-10-hands.png', { type: 'image/png' });
+      const shareUrl = buildReplayUrl({ originId, nickname: validName, items: displayItems });
+
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          title: `${validName ? t(lang, 'whoseTenHands', { name: validName }) : t(lang, 'myTenHands')} · ${t(lang, 'brand')}`,
+          url: shareUrl,
+          files: [file],
+        });
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'sinosphere-sans-10-hands.png';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+      }
+    } catch {
+      // User dismissed native share sheet
+    } finally {
+      setSharingImage(false);
+    }
+  };
+
+  const handleCopyReplayLink = async () => {
+    if (displayItems.length === 0) return;
+    const validName = syncOptionalNickname();
+    const url = buildReplayUrl({ originId, nickname: validName, items: displayItems });
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopyFeedback(t(lang, 'linkCopied'));
+      setTimeout(() => setCopyFeedback(''), 2800);
+    } catch {
+      window.prompt(t(lang, 'copyShareLink'), url);
+    }
+  };
+
+  const allPreviewStrokes = activeStroke ? [...strokes, activeStroke] : strokes;
+
+  const replayHeading = initialReplay?.nickname
+    ? `${t(lang, 'whoseTenHands', { name: initialReplay.nickname })} · ${currentOrigin.flag} ${currentOriginLabel}`
+    : `${currentOrigin.flag} ${currentOriginLabel} · ${t(lang, 'tenHandsReplay')}`;
+
+  return (
+    <div
+      className="modal-backdrop"
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        handleCloseModal();
+      }}
+      role="dialog"
+      aria-modal="true"
+      aria-label={t(lang, 'startDrawing')}
+    >
+      <div
+        className={`modal-sheet ${phase === 'origin' || phase === 'draw' ? 'modal-sheet-compact' : ''}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* PHASE 1: "WHERE ARE YOU FROM?" (PURE 1-TAP START, POPULATION ORDER) */}
+        {phase === 'origin' && (
+          <>
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span className="seal-mark" aria-hidden="true">共</span>
+                <strong style={{ fontSize: '16px' }}>{t(lang, 'whereAreYouFrom')}</strong>
+              </div>
+              <button
+                type="button"
+                className="menu-trigger"
+                onClick={onClose}
+                aria-label={t(lang, 'close')}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="modal-body" style={{ padding: '18px 20px 22px' }}>
+              <div className="origin-picker-grid">
+                {ORIGIN_CHOICES.map((opt) => {
+                  const locLabel = t(lang, `region_${opt.id}`);
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className={`origin-choice-btn ${selectedOriginId === opt.id ? 'selected' : ''}`}
+                      onClick={() => startRoundWithOrigin(opt.id)}
+                    >
+                      <span className="origin-choice-flag">{opt.flag}</span>
+                      <span className="origin-choice-label">{locLabel}</span>
+                      {opt.native !== locLabel && (
+                        <span className="origin-choice-native">{opt.native}</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* PHASE 2: 10 CHARACTERS (7 OWN REGION + 3 OTHER REGIONS) */}
+        {phase === 'draw' && currentGlyph && (
+          <>
+            <div className="session-progress-bar" aria-hidden="true">
+              <div
+                className="session-progress-fill"
+                style={{ width: `${((currentIdx + 1) / roundGlyphs.length) * 100}%` }}
+              />
+            </div>
+
+            <div className="modal-header" style={{ padding: '12px 16px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span className="session-step-badge">
+                  {currentIdx + 1} / {roundGlyphs.length}
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '13px', letterSpacing: '0.5px' }}>{currentGlyph.flags}</span>
+                <span
+                  style={{
+                    fontFamily: 'var(--font-cjk)',
+                    fontSize: '26px',
+                    fontWeight: 600,
+                    lineHeight: 1,
+                  }}
+                >
+                  {currentGlyph.char}
+                </span>
+                <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12.5px', color: 'var(--ink-muted)' }}>
+                  {shortRomanization(currentGlyph.reading)}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                className="menu-trigger"
+                onClick={handleCloseModal}
+                aria-label={t(lang, 'close')}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px', padding: '18px 16px 22px' }}>
+              <div
+                ref={canvasRef}
+                className="canvas-frame"
+                id="session-draw-canvas"
+                style={{ maxWidth: '360px' }}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerUp}
+                onContextMenu={(e) => e.preventDefault()}
+              >
+                <GlyphSvg
+                  strokes={allPreviewStrokes}
+                  strokeWidth={36}
+                  colorByOrder
+                  showNumbers
+                  showGrid="tian"
+                  ghostChar={currentGlyph.char}
+                  className="canvas-ink-svg"
+                />
+              </div>
+
+              <div style={{ display: 'flex', gap: '8px', width: 'min(360px, 100%)' }}>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  id="session-undo-btn"
+                  style={{ flex: 1, padding: '8px 12px' }}
+                  disabled={strokes.length === 0}
+                  onClick={() => {
+                    setStrokes((s) => {
+                      const next = s.slice(0, -1);
+                      if (latestDraftsRef.current[currentIdx]) {
+                        const nextDrafts = [...latestDraftsRef.current];
+                        nextDrafts[currentIdx] = next.length > 0 && currentGlyph ? buildDraftItem(currentGlyph, next) : null;
+                        latestDraftsRef.current = nextDrafts;
+                        setDraftItems(nextDrafts);
+                      }
+                      return next;
+                    });
+                  }}
+                >
+                  <Undo2 size={14} />
+                  <span>{t(lang, 'undo')}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  id="session-clear-btn"
+                  style={{ flex: 1, padding: '8px 12px' }}
+                  disabled={strokes.length === 0}
+                  onClick={() => {
+                    activeStrokeRef.current = null;
+                    setActiveStroke(null);
+                    setStrokes([]);
+                    if (latestDraftsRef.current[currentIdx]) {
+                      const nextDrafts = [...latestDraftsRef.current];
+                      nextDrafts[currentIdx] = null;
+                      latestDraftsRef.current = nextDrafts;
+                      setDraftItems(nextDrafts);
+                    }
+                  }}
+                >
+                  <Trash2 size={14} />
+                  <span>{t(lang, 'clear')}</span>
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', gap: '8px', width: 'min(360px, 100%)' }}>
+                {currentIdx > 0 && (
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    id="session-back-btn"
+                    style={{ padding: '12px 16px', borderRadius: '999px', fontSize: '15px' }}
+                    onClick={handleBackCharacter}
+                  >
+                    <ArrowLeft size={16} />
+                    <span>{t(lang, 'back')}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn-start-drawing"
+                  id="session-next-btn"
+                  style={{ flex: 1, width: 'auto', padding: '13px 22px', fontSize: '16px' }}
+                  disabled={strokes.length === 0}
+                  onClick={handleAdvanceCharacter}
+                >
+                  <span>
+                    {currentIdx + 1 >= roundGlyphs.length ? t(lang, 'seeMyResults') : t(lang, 'next')}
+                  </span>
+                  <ArrowRight size={17} />
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* PHASE 3: SHAREABLE 10-HANDS STROKE-ORDER REPLAY CARD */}
+        {(phase === 'results' || phase === 'replay') && (
+          <>
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
+                <span className="seal-mark" aria-hidden="true">共</span>
+                <strong style={{ fontSize: '15px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {phase === 'replay'
+                    ? replayHeading
+                    : cleanNickname
+                    ? `${t(lang, 'whoseTenHands', { name: cleanNickname })} · ${currentOrigin.flag} ${currentOriginLabel}`
+                    : `${t(lang, 'myTenHands')} · ${currentOrigin.flag} ${currentOriginLabel}`}
+                </strong>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                <button
+                  type="button"
+                  id="replay-strokes-btn"
+                  className="btn-ghost"
+                  style={{ padding: '5px 10px', fontSize: '12.5px' }}
+                  onClick={handleReplayStrokes}
+                >
+                  <Play size={13} />
+                  <span>{t(lang, 'replayRun')}</span>
+                </button>
+                <button
+                  type="button"
+                  className="menu-trigger"
+                  onClick={onClose}
+                  aria-label={t(lang, 'close')}
+                >
+                  <X size={20} />
+                </button>
+              </div>
+            </div>
+
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+                <span style={{ fontSize: '12.5px', color: 'var(--ink-soft)' }}>
+                  {t(lang, 'replaySubtitle')}
+                </span>
+                {phase === 'results' && savedCount > 0 && (
+                  <span style={{ fontSize: '12px', color: '#1f4f2b', fontWeight: 500 }}>
+                    {t(lang, 'addedCountAs', {
+                      saved: savedCount,
+                      total: completedItems.length,
+                      name: cleanNickname || t(lang, 'anonymous'),
+                    })}
+                  </span>
+                )}
+              </div>
+
+              <div className="results-ten-grid">
+                {displayItems.map((item, idx) => {
+                  const meta = item.meta;
+                  const sCount = item.strokes.length;
+                  const visibleCount = replaying ? Math.min(sCount, playTick) : sCount;
+                  const activeStep = replaying && playTick <= sCount ? playTick - 1 : -1;
+                  return (
+                    <div
+                      key={`${item.glyphId}-${idx}-${replayNonce}`}
+                      className={`results-card-cell ${item.isCrossRegion ? 'is-cross' : ''}`}
+                    >
+                      <div className="cell-flags-top">
+                        <span className="cell-flags">{meta?.flags || ''}</span>
+                      </div>
+                      <div className="results-glyph-box">
+                        <GlyphSvg
+                          strokes={item.strokes}
+                          strokeWidth={42}
+                          colorByOrder
+                          showNumbers
+                          visibleCount={visibleCount}
+                          activeStep={activeStep}
+                        />
+                      </div>
+                      <div className="cell-roman-bottom">
+                        {shortRomanization(meta?.reading)} · {sCount}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {phase === 'results' ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <div className="share-nickname-box">
+                    <label htmlFor="share-nickname-input" style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--ink)' }}>
+                      {t(lang, 'nicknameLabel')}
+                    </label>
+                    <input
+                      id="share-nickname-input"
+                      type="text"
+                      maxLength={32}
+                      className="search-input"
+                      style={{ width: '100%', padding: '9px 12px', background: 'var(--surface)' }}
+                      placeholder={t(lang, 'nicknamePlaceholder')}
+                      value={nickname}
+                      onChange={(e) => setNickname(e.target.value)}
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      id="copy-replay-link-btn"
+                      style={{ flex: '1 1 160px', padding: '11px 16px' }}
+                      onClick={handleCopyReplayLink}
+                    >
+                      <Link2 size={15} />
+                      <span>{copyFeedback || t(lang, 'copyShareLink')}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      id="share-image-card-btn"
+                      style={{ flex: '1 1 160px', padding: '11px 16px' }}
+                      disabled={sharingImage}
+                      onClick={handleShareImage}
+                    >
+                      <Share2 size={15} />
+                      <span>{sharingImage ? t(lang, 'creatingCard') : t(lang, 'shareImageCard')}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      style={{ flex: '1 1 140px', padding: '11px 16px' }}
+                      onClick={() => startRoundWithOrigin(originId)}
+                    >
+                      <RotateCcw size={15} />
+                      <span>{t(lang, 'startAnotherTen')}</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', justifyContent: 'center', paddingTop: '4px' }}>
+                  <button
+                    type="button"
+                    className="btn-start-drawing"
+                    onClick={() => setPhase('origin')}
+                  >
+                    <span>{t(lang, 'drawYourOwnTen')}</span>
+                    <ArrowRight size={17} />
+                  </button>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

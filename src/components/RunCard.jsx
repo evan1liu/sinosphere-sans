@@ -1,0 +1,116 @@
+import React from 'react';
+import { Play } from 'lucide-react';
+import { CATALOG_BY_ID, REGION_OPTIONS } from '../../shared/catalog.js';
+import { t } from '../../shared/i18n.js';
+import { ORIGIN_BY_ID } from '../utils/shareSession.js';
+import GlyphSvg from './GlyphSvg.jsx';
+
+export const REGION_FLAG_MAP = {
+  ...Object.fromEntries(REGION_OPTIONS.map((r) => [r.id, r.flags])),
+  tw_hk: '🇹🇼',
+};
+
+function shortRomanization(reading) {
+  return reading ? reading.split('/')[0].trim() : '';
+}
+
+export function formatRelativeTime(iso, lang, nowMs) {
+  const ts = Date.parse(iso || '');
+  if (!Number.isFinite(ts)) return '';
+  const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
+  if (diffSec < 10) return t(lang, 'justNow');
+  if (diffSec < 60) return t(lang, 'secondsAgo', { n: diffSec });
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return t(lang, 'minutesAgo', { n: diffMin });
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return t(lang, 'hoursAgo', { n: diffHr });
+  return t(lang, 'daysAgo', { n: Math.floor(diffHr / 24) });
+}
+
+export default function RunCard({ run, lang, nowMs, onOpenGlyph, onReplayRun, onOpenOwner }) {
+  const regionKey = ORIGIN_BY_ID[run.region] ? run.region : 'other';
+  const hasReplayable = run.items.some((it) => it.strokes && it.strokes.length > 0);
+  const charLabel =
+    run.charCount === 1
+      ? t(lang, 'charWrittenSingular')
+      : t(lang, 'charsWritten', { n: run.charCount });
+  const label = run.contributorName || t(lang, `region_${regionKey}`);
+
+  return (
+    <article className="run-card">
+      <div className="run-card-header">
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'wrap' }}>
+          {onOpenOwner && run.ownerId ? (
+            <button
+              type="button"
+              className="run-owner-btn"
+              onClick={() =>
+                onOpenOwner({
+                  id: run.ownerId,
+                  displayName: run.contributorName || '',
+                  region: regionKey,
+                })
+              }
+            >
+              <span style={{ fontSize: '16px', lineHeight: 1 }}>{REGION_FLAG_MAP[run.region] || '🌐'}</span>
+              <span style={{ fontWeight: 600, fontSize: '13.5px' }}>{label}</span>
+            </button>
+          ) : (
+            <>
+              <span style={{ fontSize: '16px', lineHeight: 1 }}>{REGION_FLAG_MAP[run.region] || '🌐'}</span>
+              <span style={{ fontWeight: 600, fontSize: '13.5px' }}>{label}</span>
+            </>
+          )}
+          <span className="run-meta-dot">·</span>
+          <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', color: 'var(--ink-soft)' }}>
+            {charLabel}
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+          <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', color: 'var(--ink-muted)' }}>
+            {formatRelativeTime(run.endedAt, lang, nowMs)}
+          </span>
+          {hasReplayable && (
+            <button
+              type="button"
+              className="btn-ghost"
+              style={{ padding: '4px 9px', fontSize: '12px' }}
+              onClick={() => onReplayRun(run)}
+            >
+              <Play size={12} />
+              <span>{t(lang, 'replayRun')}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="run-glyphs-strip">
+        {run.items.map((item, idx) => {
+          const meta = CATALOG_BY_ID[item.glyphId];
+          const hasStrokes = Array.isArray(item.strokes) && item.strokes.length > 0;
+          return (
+            <button
+              key={`${run.id}-${item.id || idx}`}
+              type="button"
+              className="run-glyph-tile"
+              title={`${item.char}${meta?.reading ? ` (${shortRomanization(meta.reading)})` : ''}`}
+              onClick={() => meta && onOpenGlyph(meta)}
+            >
+              <div className="run-glyph-box">
+                {hasStrokes ? (
+                  <GlyphSvg strokes={item.strokes} strokeWidth={44} colorByOrder />
+                ) : (
+                  <span style={{ fontFamily: 'var(--font-cjk)', fontSize: '26px', color: 'var(--ink)' }}>
+                    {item.char}
+                  </span>
+                )}
+              </div>
+              <span className="run-glyph-char">{item.char}</span>
+            </button>
+          );
+        })}
+      </div>
+    </article>
+  );
+}

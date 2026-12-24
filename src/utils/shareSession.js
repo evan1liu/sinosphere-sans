@@ -1,0 +1,512 @@
+/**
+ * Shareable 10-Character Stroke-Order Replay Encoder & PNG Card Renderer
+ *
+ * - Encodes a completed set of up to 10 drawings into a compact URL hash (#replay=...)
+ *   so friends can tap a link and watch every stroke animate 1→2→3 in real time.
+ * - Renders a crisp 1080x1350 PNG results card on an HTML5 <canvas> ready for
+ *   native mobile Share (iMessage / LINE / Instagram / WeChat) or desktop download.
+ */
+
+import { CATALOG, CATALOG_BY_ID } from '../../shared/catalog.js';
+import { fitBox, simplify } from '../../shared/averaging.js';
+import { t } from '../../shared/i18n.js';
+
+export const ORIGIN_CHOICES = [
+  { id: 'cn', backendRegion: 'cn', flag: '🇨🇳', label: 'China', native: '中国' },
+  { id: 'jp', backendRegion: 'jp', flag: '🇯🇵', label: 'Japan', native: '日本' },
+  { id: 'kr', backendRegion: 'kr', flag: '🇰🇷', label: 'Korea', native: '한국' },
+  { id: 'tw', backendRegion: 'tw', flag: '🇹🇼', label: 'Taiwan', native: '臺灣' },
+  { id: 'hk', backendRegion: 'hk', flag: '🇭🇰', label: 'Hong Kong', native: '香港' },
+  { id: 'other', backendRegion: 'other', flag: '🌐', label: 'Global', native: 'Global' },
+];
+
+export const ORIGIN_BY_ID = Object.fromEntries(ORIGIN_CHOICES.map((o) => [o.id, o]));
+
+const ALL_REGION_GROUPS = ['cn', 'jp', 'kr', 'tw', 'hk'];
+
+function shuffleArray(arr, rng = Math.random) {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+/**
+ * Picks a 10-character round using sub-Zipfian frequency weighting + strong undrawn boost
+ * across the full 4,629-character catalog so:
+ *   - Common everyday characters appear somewhat more often than rare ones (natural feel),
+ *   - Low-frequency & undrawn (`n = 0`) characters still get lifted steadily so the crowd
+ *     actually completes all 4,629 glyphs into a real usable typeface,
+ *   - Already-saturated glyphs (`n >= 10`) yield sharply to characters that still need strokes,
+ *   - Characters the player recently drew (`seenIds`) are excluded.
+ */
+export function pickCrossRegionRound(originId = 'other', optsOrRng = {}) {
+  const opts = typeof optsOrRng === 'function' ? { rng: optsOrRng } : optsOrRng || {};
+  const rng = opts.rng || Math.random;
+  const atlas = opts.atlas || {};
+  const seenSet = new Set(Array.isArray(opts.seenIds) ? opts.seenIds : []);
+  const origin = ORIGIN_BY_ID[originId] || ORIGIN_BY_ID.other;
+  const userGroup = origin.backendRegion;
+  const usedIds = new Set();
+
+  const pickBalancedWeighted = (candidates, count) => {
+    const availAll = candidates.filter((g) => !usedIds.has(g.id));
+    if (availAll.length === 0 || count <= 0) return [];
+    const unseen = availAll.filter((g) => !seenSet.has(g.id));
+    const pool = (unseen.length >= count ? unseen : availAll).slice();
+
+    // Gentle sub-Zipfian frequency curve (exponent 0.42 -> top vs rank #3000 is ~6x instead of ~85x)
+    // paired with strong scarcity boost for undrawn (n=0) and early (n<10) glyphs so every
+    // character in the 4,629 catalog actually gets drawn into a complete typeface!
+    const weights = pool.map((g, rank) => {
+      const freqW = 1 / Math.pow(rank + 40, 0.42);
+      const n = atlas[g.id]?.n || 0;
+      const needBoost = n === 0 ? 4.0 : n < 10 ? 1.4 / (1 + n / 3) : 0.25 / Math.pow(1 + n / 15, 2);
+      return freqW * needBoost;
+    });
+
+    const picked = [];
+    let totalW = weights.reduce((s, w) => s + w, 0);
+    for (let k = 0; k < count && pool.length > 0 && totalW > 0; k++) {
+      let r = rng() * totalW;
+      let idx = 0;
+      for (let i = 0; i < weights.length; i++) {
+        r -= weights[i];
+        if (r <= 0) {
+          idx = i;
+          break;
+        }
+      }
+      const [chosen] = pool.splice(idx, 1);
+      const [w] = weights.splice(idx, 1);
+      totalW -= w;
+      if (chosen && !usedIds.has(chosen.id)) {
+        usedIds.add(chosen.id);
+        picked.push(chosen);
+      }
+    }
+    return shuffleArray(picked, rng);
+  };
+
+  const pickForBonusRegion = (otherGrp, excludeOwnGroup) => {
+    const strictExclusive = CATALOG.filter((g) => {
+      if (usedIds.has(g.id)) return false;
+      if (otherGrp === 'kr') return g.scriptType === 'hangul_syllable' || g.scriptType === 'hangul_jamo';
+      return g.groups.length === 1 && g.groups[0] === otherGrp;
+    });
+    const anyNotInOwn = excludeOwnGroup
+      ? CATALOG.filter(
+          (g) => !usedIds.has(g.id) && g.groups.includes(otherGrp) && !g.groups.includes(excludeOwnGroup)
+        )
+      : [];
+    const tradDistinct =
+      otherGrp === 'tw' || otherGrp === 'hk'
+        ? CATALOG.filter((g) => !usedIds.has(g.id) && g.groups.includes(otherGrp) && !g.groups.includes('cn'))
+        : [];
+    const anyInRegion = CATALOG.filter((g) => !usedIds.has(g.id) && g.groups.includes(otherGrp));
+
+    let pool;
+    if (otherGrp === 'cn' || otherGrp === 'jp' || otherGrp === 'kr') {
+      pool = strictExclusive.length > 0 ? strictExclusive : anyNotInOwn.length > 0 ? anyNotInOwn : anyInRegion;
+    } else if (otherGrp === 'tw' && excludeOwnGroup === 'hk') {
+      pool = strictExclusive.length > 0 ? strictExclusive : anyNotInOwn.length > 0 ? anyNotInOwn : anyInRegion;
+    } else {
+      pool = anyNotInOwn.length > 0 ? anyNotInOwn : tradDistinct.length > 0 ? tradDistinct : anyInRegion;
+    }
+    return pickBalancedWeighted(pool, 1)[0] || null;
+  };
+
+  if (ALL_REGION_GROUPS.includes(userGroup)) {
+    let firstSeven;
+    if (userGroup === 'kr') {
+      const hangulSyllables = CATALOG.filter((g) => g.scriptType === 'hangul_syllable');
+      const hangulJamo = CATALOG.filter((g) => g.scriptType === 'hangul_jamo');
+      const pickedSyllables = pickBalancedWeighted(hangulSyllables, 6);
+      const pickedJamo = pickBalancedWeighted(hangulJamo, 7 - pickedSyllables.length);
+      firstSeven = shuffleArray([...pickedSyllables, ...pickedJamo], rng).map((g) => ({
+        ...g,
+        isCrossRegion: false,
+      }));
+    } else {
+      const ownPool = CATALOG.filter((g) => g.groups.includes(userGroup));
+      firstSeven = pickBalancedWeighted(ownPool, 7).map((g) => ({ ...g, isCrossRegion: false }));
+    }
+
+    const otherGroups = shuffleArray(
+      ALL_REGION_GROUPS.filter((g) => g !== userGroup),
+      rng
+    ).slice(0, 3);
+    const lastThree = [];
+    for (const otherGrp of otherGroups) {
+      const chosen = pickForBonusRegion(otherGrp, userGroup);
+      if (chosen) {
+        lastThree.push({ ...chosen, isCrossRegion: true, crossGroup: otherGrp });
+      }
+    }
+    return [...firstSeven, ...lastThree];
+  }
+
+  const firstSeven = pickBalancedWeighted(CATALOG, 7).map((g) => ({ ...g, isCrossRegion: false }));
+  const threeGroups = shuffleArray(ALL_REGION_GROUPS, rng).slice(0, 3);
+  const lastThree = [];
+  for (const grp of threeGroups) {
+    const chosen = pickForBonusRegion(grp, null);
+    if (chosen) {
+      lastThree.push({ ...chosen, isCrossRegion: true, crossGroup: grp });
+    }
+  }
+  return [...firstSeven, ...lastThree];
+}
+
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const B64_INV = Object.fromEntries([...B64].map((c, i) => [c, i]));
+
+function clamp63(v) {
+  return Math.max(0, Math.min(63, Math.round((v / 1000) * 63)));
+}
+
+function unclamp63(q) {
+  return Math.round((q / 63) * 1000);
+}
+
+function encodeUtf8Url(str) {
+  const clean = String(str || '').trim().slice(0, 32);
+  if (!clean) return '';
+  const bytes = new TextEncoder().encode(clean);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function decodeUtf8Url(b64u) {
+  if (!b64u) return '';
+  try {
+    const pad = b64u.length % 4 === 0 ? '' : '='.repeat(4 - (b64u.length % 4));
+    const bin = atob(b64u.replace(/-/g, '+').replace(/_/g, '/') + pad);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes).trim().slice(0, 32);
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Compactly encodes a session ({ originId, nickname, items: [{ glyphId, strokes }] })
+ * into a URL-safe string for `#replay=<payload>`.
+ */
+export function encodeReplayPayload({ originId = 'other', nickname = '', items = [] }) {
+  const safeOrigin = ORIGIN_BY_ID[originId] ? originId : 'other';
+  const namePart = encodeUtf8Url(nickname);
+  const encodedItems = items.slice(0, 10).map((item) => {
+    const fitted = fitBox(item.strokes || []);
+    const strokeParts = fitted.slice(0, 24).map((st) => {
+      const simp = simplify(st, 22);
+      const pts = simp.length > 8 ? downsamplePoints(simp, 8) : simp;
+      let s = '';
+      for (const [x, y] of pts) {
+        s += B64[clamp63(x)] + B64[clamp63(y)];
+      }
+      return s;
+    });
+    const cpHex = (item.glyphId || '').replace(/^U\+/i, '');
+    return `${cpHex}.${strokeParts.join(',')}`;
+  });
+  return `v2~${safeOrigin}~${namePart}~${encodedItems.join(';')}`;
+}
+
+function downsamplePoints(pts, maxPts) {
+  if (pts.length <= maxPts) return pts;
+  const out = [];
+  for (let i = 0; i < maxPts; i++) {
+    const idx = Math.round((i / (maxPts - 1)) * (pts.length - 1));
+    out.push(pts[idx]);
+  }
+  return out;
+}
+
+/**
+ * Decodes `#replay=<payload>` back into `{ originId, origin, nickname, items }`.
+ * Supports both v2 (with nickname) and v1 payloads. Returns null if malformed.
+ */
+export function decodeReplayPayload(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    const clean = raw.replace(/^#?replay=/, '').trim();
+    const parts = clean.split('~');
+    const ver = parts[0];
+    if ((ver !== 'v1' && ver !== 'v2') || (ver === 'v1' && parts.length < 3) || (ver === 'v2' && parts.length < 4)) {
+      return null;
+    }
+    const originId = ORIGIN_BY_ID[parts[1]] ? parts[1] : 'other';
+    const nickname = ver === 'v2' ? decodeUtf8Url(parts[2]) : '';
+    const rawItemsStr = ver === 'v2' ? parts[3] : parts[2];
+    const rawItems = rawItemsStr.split(';').filter(Boolean);
+    const items = [];
+    for (const chunk of rawItems.slice(0, 10)) {
+      const dotIdx = chunk.indexOf('.');
+      if (dotIdx <= 0) continue;
+      const hex = chunk.slice(0, dotIdx).toUpperCase();
+      const glyphId = `U+${hex}`;
+      const meta = CATALOG_BY_ID[glyphId];
+      if (!meta) continue;
+      const strokeStrs = chunk.slice(dotIdx + 1).split(',').filter(Boolean);
+      const strokes = [];
+      for (const ss of strokeStrs) {
+        if (ss.length < 2 || ss.length % 2 !== 0) continue;
+        const pts = [];
+        for (let i = 0; i < ss.length; i += 2) {
+          const qx = B64_INV[ss[i]];
+          const qy = B64_INV[ss[i + 1]];
+          if (qx === undefined || qy === undefined) continue;
+          pts.push([unclamp63(qx), unclamp63(qy)]);
+        }
+        if (pts.length > 0) strokes.push(pts);
+      }
+      if (strokes.length > 0) {
+        items.push({ glyphId, meta, strokes });
+      }
+    }
+    if (items.length === 0) return null;
+    return {
+      originId,
+      origin: ORIGIN_BY_ID[originId],
+      nickname,
+      items,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function buildReplayUrl(payloadObj) {
+  const encoded = encodeReplayPayload(payloadObj);
+  if (typeof window === 'undefined') return `#replay=${encoded}`;
+  return `${window.location.origin}${window.location.pathname}#replay=${encoded}`;
+}
+
+/**
+ * Stroke-order color gradient from Sumi ink (#161614) to Cinnabar seal (#b8372c)
+ */
+function strokeColor(idx, total) {
+  if (total <= 1) return '#161614';
+  const t = idx / (total - 1);
+  const r = Math.round(22 + (184 - 22) * t);
+  const g = Math.round(22 + (55 - 22) * t);
+  const b = Math.round(20 + (44 - 20) * t);
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+/**
+ * Draws a crisp 1080x1350 PNG summary card of all 10 hand-drawn characters
+ * with stroke-order colors, stroke numbers, nickname, chosen country badge, and site URL.
+ */
+export async function renderSessionCardBlob({
+  originId = 'other',
+  nickname = '',
+  items = [],
+  lang = 'en',
+}) {
+  const W = 1080;
+  const H = 1350;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  const uiFont =
+    'Inter, "Noto Sans TC", "Noto Sans SC", "Noto Sans JP", "Noto Sans KR", -apple-system, sans-serif';
+
+  // Xuan paper background
+  ctx.fillStyle = '#f7f5f0';
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle top bar
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, W, 112);
+  ctx.fillStyle = '#e4dfd4';
+  ctx.fillRect(0, 112, W, 2);
+
+  // Seal mark 共
+  ctx.fillStyle = '#b8372c';
+  roundRect(ctx, 56, 32, 48, 48, 8);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '600 28px "Noto Serif TC", Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('共', 80, 57);
+
+  // Brand title
+  ctx.fillStyle = '#161614';
+  ctx.font = `700 30px ${uiFont}`;
+  ctx.textAlign = 'left';
+  const brandTitle =
+    lang === 'en' ? t(lang, 'brand') : `${t(lang, 'brandNative')} · ${t(lang, 'brand')}`;
+  ctx.fillText(brandTitle, 122, 57);
+
+  // Origin pill on right
+  const origin = ORIGIN_BY_ID[originId] || ORIGIN_BY_ID.other;
+  const badgeText = `${origin.flag} ${t(lang, `region_${origin.id}`)}`;
+  ctx.font = `600 24px ${uiFont}`;
+  const tw = ctx.measureText(badgeText).width;
+  const bw = tw + 40;
+  ctx.fillStyle = '#f1ede4';
+  ctx.strokeStyle = '#d4cdc0';
+  ctx.lineWidth = 2;
+  roundRect(ctx, W - 56 - bw, 33, bw, 46, 23);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#161614';
+  ctx.textAlign = 'center';
+  ctx.fillText(badgeText, W - 56 - bw / 2, 57);
+
+  // Headline with nickname
+  const cleanNick = String(nickname || '').trim().slice(0, 32);
+  const headline = cleanNick
+    ? t(lang, 'whoseTenHands', { name: cleanNick })
+    : t(lang, 'myTenHands');
+  ctx.fillStyle = '#161614';
+  ctx.font = `700 40px ${uiFont}`;
+  ctx.textAlign = 'center';
+  ctx.fillText(headline, W / 2, 186);
+
+  ctx.fillStyle = '#6f6a60';
+  ctx.font = `400 21px ${uiFont}`;
+  ctx.fillText(t(lang, 'replaySubtitle'), W / 2, 232);
+
+  // Balanced 4 + 4 + 2 centered grid (each cell 224x272)
+  const rows = [items.slice(0, 4), items.slice(4, 8), items.slice(8, 10)];
+  const cellW = 224;
+  const cellH = 272;
+  const gapX = 22;
+  const gapY = 22;
+  const startY = 278;
+
+  rows.forEach((rowItems, rIdx) => {
+    if (rowItems.length === 0) return;
+    const rowWidth = rowItems.length * cellW + (rowItems.length - 1) * gapX;
+    const startX = (W - rowWidth) / 2;
+    const y = startY + rIdx * (cellH + gapY);
+
+    rowItems.forEach((item, cIdx) => {
+      const x = startX + cIdx * (cellW + gapX);
+      const meta = item.meta || CATALOG_BY_ID[item.glyphId];
+      const strokes = fitBox(item.strokes || []);
+
+      // Card box
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#dfd9cd';
+      ctx.lineWidth = 2;
+      roundRect(ctx, x, y, cellW, cellH, 16);
+      ctx.fill();
+      ctx.stroke();
+
+      // Flags top
+      ctx.fillStyle = '#161614';
+      ctx.font = '400 18px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(meta?.flags || '', x + cellW / 2, y + 26);
+
+      // Subtle inner guide cross
+      const boxPad = 24;
+      const gSize = cellW - boxPad * 2;
+      const gx = x + boxPad;
+      const gy = y + 46;
+      ctx.save();
+      ctx.strokeStyle = '#efece4';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(gx + gSize / 2, gy);
+      ctx.lineTo(gx + gSize / 2, gy + gSize);
+      ctx.moveTo(gx, gy + gSize / 2);
+      ctx.lineTo(gx + gSize, gy + gSize / 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Draw strokes colored by exact stroke order
+      strokes.forEach((pts, sIdx) => {
+        if (!pts || pts.length === 0) return;
+        const col = strokeColor(sIdx, strokes.length);
+        ctx.strokeStyle = col;
+        ctx.fillStyle = col;
+        ctx.lineWidth = 8.5;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        pts.forEach(([px, py], pi) => {
+          const sx = gx + (px / 1000) * gSize;
+          const sy = gy + (py / 1000) * gSize;
+          if (pi === 0) ctx.moveTo(sx, sy);
+          else ctx.lineTo(sx, sy);
+        });
+        if (pts.length === 1) {
+          const sx = gx + (pts[0][0] / 1000) * gSize;
+          const sy = gy + (pts[0][1] / 1000) * gSize;
+          ctx.arc(sx, sy, 4.2, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.stroke();
+        }
+
+        // Start dot with stroke number for clarity (compact)
+        const [x0, y0] = pts[0];
+        const sx0 = gx + (x0 / 1000) * gSize;
+        const sy0 = gy + (y0 / 1000) * gSize;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(sx0, sy0, 9.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        ctx.fillStyle = col;
+        ctx.font = '700 10.5px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(sIdx + 1), sx0, sy0 + 0.5);
+      });
+
+      // Romanization + localized stroke count bottom
+      const roman = (meta?.reading || '').split('/')[0].trim();
+      ctx.fillStyle = '#4e4a43';
+      ctx.font = `600 16px "JetBrains Mono", ${uiFont}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(
+        `${roman} · ${t(lang, 'strokesUnit', { n: strokes.length })}`,
+        x + cellW / 2,
+        y + cellH - 22
+      );
+    });
+  });
+
+  // Footer strip with live URL
+  ctx.fillStyle = '#161614';
+  roundRect(ctx, 170, 1210, W - 340, 82, 41);
+  ctx.fill();
+  ctx.fillStyle = '#d4cdc0';
+  ctx.font = `400 19px ${uiFont}`;
+  ctx.textAlign = 'center';
+  ctx.fillText(t(lang, 'drawYourOwnTen'), W / 2, 1237);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '700 22px "JetBrains Mono", monospace';
+  const host = typeof window !== 'undefined' ? window.location.host : 'sinosphere-sans.com';
+  ctx.fillText(host, W / 2, 1268);
+
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), 'image/png');
+  });
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}

@@ -1,0 +1,291 @@
+import { CATALOG_BY_ID } from '../shared/catalog.js';
+import { validateStrokes } from '../shared/averaging.js';
+import {
+  applyDrawingWithCas,
+  deserializeGlyphRow,
+  emptyGlyphState,
+  queryBootstrapPayload,
+  queryContributorRank,
+  queryContributorRuns,
+  queryHistoryPayload,
+  queryTopContributors,
+  sanitizeAnonId,
+  sanitizeRegion,
+  toPublicGlyph,
+} from './store.js';
+import { runAdminImport } from './import.js';
+
+const CACHE_ORIGIN = 'https://cache.sinosphere.internal/v2';
+const ANON_RATE_WINDOW_MS = 10 * 60 * 1000;
+const ANON_RATE_MAX = 150;
+
+const anonHitsByIp = new Map();
+const isoCache = new Map();
+const inFlight = new Map();
+
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+};
+
+const jsonRes = (payload, status = 200, headers = {}) =>
+  new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS_HEADERS, ...headers },
+  });
+
+const rawJson = (body, status = 200, headers = {}) =>
+  new Response(body, {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS_HEADERS, ...headers },
+  });
+
+const getEdgeCache = () => (typeof caches !== 'undefined' && caches.default ? caches.default : null);
+const edgeKey = (path) => new Request(`${CACHE_ORIGIN}${path}`, { method: 'GET' });
+
+function constantTimeEqual(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function checkAnonRateLimit(request) {
+  const ip =
+    String(request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || 'unknown')
+      .split(',')[0]
+      .trim() || 'unknown';
+  const now = Date.now();
+  const recent = (anonHitsByIp.get(ip) || []).filter((ts) => now - ts < ANON_RATE_WINDOW_MS);
+  if (recent.length >= ANON_RATE_MAX) {
+    anonHitsByIp.set(ip, recent);
+    return false;
+  }
+  recent.push(now);
+  anonHitsByIp.set(ip, recent);
+  if (anonHitsByIp.size > 4000) {
+    for (const [k, list] of anonHitsByIp.entries()) {
+      if (!list.length || now - list[list.length - 1] > ANON_RATE_WINDOW_MS) anonHitsByIp.delete(k);
+    }
+  }
+  return true;
+}
+
+async function cachedJson(path, { isoTtlMs, edgeTtlSec, swrSec }, ctx, computeFn) {
+  const cc = `public, max-age=${edgeTtlSec}, stale-while-revalidate=${swrSec}`;
+  const isoHit = isoCache.get(path);
+  if (isoHit && Date.now() < isoHit.expiresAt) {
+    return rawJson(isoHit.body, 200, { 'Cache-Control': cc, 'X-Cache': 'ISO-HIT' });
+  }
+  const edge = getEdgeCache();
+  const key = edgeKey(path);
+  if (edge) {
+    const hit = await edge.match(key);
+    if (hit) {
+      const body = await hit.text();
+      isoCache.set(path, { body, expiresAt: Date.now() + isoTtlMs });
+      return rawJson(body, 200, { 'Cache-Control': cc, 'X-Cache': 'EDGE-HIT' });
+    }
+  }
+  if (!inFlight.has(path)) {
+    inFlight.set(
+      path,
+      (async () => {
+        try {
+          const body = JSON.stringify(await computeFn());
+          if (isoCache.size > 400) isoCache.clear();
+          isoCache.set(path, { body, expiresAt: Date.now() + isoTtlMs });
+          if (edge && ctx?.waitUntil) {
+            ctx.waitUntil(edge.put(key, rawJson(body, 200, { 'Cache-Control': `public, max-age=${edgeTtlSec}` })));
+          }
+          return body;
+        } finally {
+          inFlight.delete(path);
+        }
+      })()
+    );
+  }
+  return rawJson(await inFlight.get(path), 200, { 'Cache-Control': cc, 'X-Cache': 'MISS' });
+}
+
+export async function handleApiRequest(request, env, ctx = null) {
+  const url = new URL(request.url);
+  const { pathname } = url;
+  const method = request.method.toUpperCase();
+
+  try {
+    if (method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: { ...CORS_HEADERS, 'Access-Control-Max-Age': '86400' } });
+    }
+    if (pathname === '/api/health' && (method === 'GET' || method === 'HEAD')) {
+      return jsonRes({ ok: true, service: 'sinosphere-sans', runtime: 'cloudflare-workers-d1' });
+    }
+    if (pathname === '/api/bootstrap' && method === 'GET') {
+      return await cachedJson('/api/bootstrap', { isoTtlMs: 3000, edgeTtlSec: 5, swrSec: 30 }, ctx, () =>
+        queryBootstrapPayload(env.DB)
+      );
+    }
+    if (pathname.startsWith('/api/glyphs/') && method === 'GET') {
+      const glyphId = decodeURIComponent(pathname.slice('/api/glyphs/'.length));
+      const meta = CATALOG_BY_ID[glyphId];
+      if (!meta) return jsonRes({ ok: false, error: 'Unknown glyph.' }, 404);
+      return await cachedJson(`/api/glyphs/${encodeURIComponent(glyphId)}`, { isoTtlMs: 3000, edgeTtlSec: 5, swrSec: 30 }, ctx, async () => {
+        const row = await env.DB.prepare('SELECT * FROM glyphs WHERE glyph_id = ?').bind(glyphId).first();
+        return { ok: true, glyph: toPublicGlyph(row ? deserializeGlyphRow(row, meta) : emptyGlyphState(meta, null)) };
+      });
+    }
+    if (pathname === '/api/history' && method === 'GET') {
+      return await cachedJson('/api/history', { isoTtlMs: 10000, edgeTtlSec: 15, swrSec: 60 }, ctx, () =>
+        queryHistoryPayload(env.DB)
+      );
+    }
+    if (pathname === '/api/contributors' && method === 'GET') {
+      return await cachedJson('/api/contributors', { isoTtlMs: 10000, edgeTtlSec: 15, swrSec: 60 }, ctx, () =>
+        queryTopContributors(env.DB, 100)
+      );
+    }
+    if (pathname === '/api/rank' && method === 'GET') {
+      const rawOwnerId = url.searchParams.get('ownerId');
+      const ownerId = typeof rawOwnerId === 'string' ? rawOwnerId.trim() : '';
+      if (!ownerId || rawOwnerId.length > 64) {
+        return jsonRes({ ok: false, error: 'Invalid contributor.' }, 400);
+      }
+      return jsonRes(await queryContributorRank(env.DB, ownerId), 200, { 'Cache-Control': 'no-store' });
+    }
+    if (pathname.startsWith('/api/contributors/') && method === 'GET') {
+      const ownerId = decodeURIComponent(pathname.slice('/api/contributors/'.length));
+      if (!ownerId || ownerId.length > 64) return jsonRes({ ok: false, error: 'Invalid contributor.' }, 400);
+      const data = await queryContributorRuns(env.DB, ownerId);
+      if (!data) return jsonRes({ ok: false, error: 'Contributor not found.' }, 404);
+      return jsonRes(data, 200, { 'Cache-Control': 'public, max-age=10, stale-while-revalidate=30' });
+    }
+    if (pathname === '/api/drawings' && method === 'POST') {
+      if (!checkAnonRateLimit(request)) {
+        return jsonRes({ ok: false, error: 'Too many drawings in a short time. Please pause a moment.' }, 429);
+      }
+      const { glyphId, strokes, region = 'other', displayName = '', anonId, sessionId = '' } =
+        (await request.json().catch(() => null)) || {};
+      const meta = CATALOG_BY_ID[glyphId];
+      if (!meta) return jsonRes({ ok: false, error: 'Invalid character selected.' }, 400);
+      const strokeCheck = validateStrokes(strokes);
+      if (!strokeCheck.ok) return jsonRes({ ok: false, error: strokeCheck.reason }, 422);
+
+      const cleanRegion = sanitizeRegion(region);
+      const nowIso = new Date().toISOString();
+      const anonKey = `anon_${sanitizeAnonId(anonId)}`;
+      const cleanSessionId = String(sessionId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || null;
+      const trimmedName = String(displayName || '').replace(/[\r\n\t<>]/g, ' ').trim().slice(0, 48);
+      const publicName = trimmedName || 'Anonymous';
+
+      const cas = await applyDrawingWithCas(env.DB, meta, strokes, { region: cleanRegion, nowIso });
+      if (!cas.accepted) return jsonRes({ ok: false, error: cas.reason }, 422);
+
+      const drawingId = crypto.randomUUID();
+      const [, , statsRes, regionRes] = await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO wall_credits (id, display_name, is_anonymous, region, drawing_count, updated_at)
+           VALUES (?, ?, ?, ?, 1, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             display_name = CASE WHEN excluded.is_anonymous = 0 THEN excluded.display_name ELSE wall_credits.display_name END,
+             is_anonymous = CASE WHEN excluded.is_anonymous = 0 THEN 0 ELSE wall_credits.is_anonymous END,
+             region = excluded.region, drawing_count = wall_credits.drawing_count + 1, updated_at = excluded.updated_at`
+        ).bind(anonKey, publicName, trimmedName ? 0 : 1, cleanRegion, nowIso),
+        env.DB.prepare(
+          `INSERT INTO drawings (id, owner_id, session_id, contributor_name, glyph_id, char, region, strokes_json, matched_order, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).bind(drawingId, anonKey, cleanSessionId, publicName, meta.id, meta.char, cleanRegion, JSON.stringify(cas.summary.drawnNormalized), cas.summary.matchedOrder, nowIso),
+        env.DB.prepare('SELECT COALESCE(SUM(drawing_count), 0) AS total_drawings FROM glyphs'),
+        env.DB.prepare(
+          'SELECT region, COUNT(*) AS people, COALESCE(SUM(drawing_count), 0) AS drawings FROM wall_credits WHERE drawing_count > 0 GROUP BY region'
+        ),
+      ]);
+
+      const regionContributors = { cn: 0, jp: 0, kr: 0, tw: 0, hk: 0, other: 0 };
+      const regionDrawings = { cn: 0, jp: 0, kr: 0, tw: 0, hk: 0, other: 0 };
+      let totalContributors = 0;
+      for (const r of regionRes.results || []) {
+        const key = r.region === 'tw_hk' ? 'tw' : Object.hasOwn(regionContributors, r.region) ? r.region : 'other';
+        const people = Number(r.people) || 0;
+        regionContributors[key] += people;
+        regionDrawings[key] += Number(r.drawings) || 0;
+        totalContributors += people;
+      }
+
+      const publicGlyph = toPublicGlyph(cas.nextState);
+      const glyphPath = `/api/glyphs/${encodeURIComponent(meta.id)}`;
+      isoCache.set(glyphPath, { body: JSON.stringify({ ok: true, glyph: publicGlyph }), expiresAt: Date.now() + 3000 });
+      const edge = getEdgeCache();
+      if (edge && ctx?.waitUntil) ctx.waitUntil(edge.delete(edgeKey(glyphPath)));
+
+      return jsonRes(
+        {
+          ok: true,
+          accepted: true,
+          glyph: publicGlyph,
+          atlasEntry: cas.atlasEntry,
+          summary: cas.summary,
+          stats: {
+            totalDrawings: Number(statsRes.results?.[0]?.total_drawings) || cas.nextState.drawingCount,
+            totalContributors,
+            regionContributors,
+            regionDrawings,
+            updatedAt: nowIso,
+          },
+          drawingId,
+          contributorName: publicName,
+        },
+        201
+      );
+    }
+    if (pathname === '/api/contributor-name' && method === 'POST') {
+      if (!checkAnonRateLimit(request)) return jsonRes({ ok: false, error: 'Too many requests.' }, 429);
+      const { anonId, displayName } = (await request.json().catch(() => null)) || {};
+      const cleanedAnon = String(anonId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+      const cleanedName = String(displayName || '').replace(/[\r\n\t<>]/g, ' ').trim().slice(0, 32);
+      if (cleanedAnon.length < 6 || !cleanedName) return jsonRes({ ok: false, error: 'Valid nickname required.' }, 400);
+      const anonKey = `anon_${cleanedAnon}`;
+      const nowIso = new Date().toISOString();
+      await env.DB.batch([
+        env.DB.prepare(
+          `INSERT INTO wall_credits (id, display_name, is_anonymous, region, drawing_count, updated_at)
+           VALUES (?, ?, 0, 'other', 0, ?)
+           ON CONFLICT(id) DO UPDATE SET display_name = excluded.display_name, is_anonymous = 0, updated_at = excluded.updated_at`
+        ).bind(anonKey, cleanedName, nowIso),
+        env.DB.prepare('UPDATE drawings SET contributor_name = ? WHERE owner_id = ?').bind(cleanedName, anonKey),
+      ]);
+      isoCache.delete('/api/bootstrap');
+      return jsonRes({ ok: true, displayName: cleanedName });
+    }
+    if (pathname === '/api/admin/import' && method === 'POST') {
+      const auth = request.headers.get('authorization') || '';
+      const supplied = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+      if (!constantTimeEqual(supplied, env.ADMIN_IMPORT_TOKEN || '')) return jsonRes({ ok: false, error: 'Unauthorized.' }, 401);
+      const result = await runAdminImport(env.DB, await request.json().catch(() => null));
+      if (!result) return jsonRes({ ok: false, error: 'Unsupported import mode.' }, 400);
+      isoCache.clear();
+      const edge = getEdgeCache();
+      if (edge && ctx?.waitUntil) {
+        ctx.waitUntil(Promise.all([edge.delete(edgeKey('/api/bootstrap')), edge.delete(edgeKey('/api/history'))]));
+      }
+      return jsonRes(result);
+    }
+    return jsonRes({ ok: false, error: 'Not found.' }, 404);
+  } catch (err) {
+    console.error(`Worker error on ${method} ${pathname}:`, err?.message || err);
+    return jsonRes({ ok: false, error: 'Internal server error.' }, 500);
+  }
+}
+
+export function resetWorkerCachesForTest() {
+  isoCache.clear();
+  inFlight.clear();
+  anonHitsByIp.clear();
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    if (new URL(request.url).pathname.startsWith('/api/')) return handleApiRequest(request, env, ctx);
+    return env.ASSETS ? env.ASSETS.fetch(request) : new Response('Not found', { status: 404 });
+  },
+};

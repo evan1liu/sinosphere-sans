@@ -1,0 +1,209 @@
+import { CATALOG_BY_ID } from '../shared/catalog.js';
+import { validateStrokes } from '../shared/averaging.js';
+import {
+  applyDrawingWithCas,
+  reconstructGroupsFromPublicGlyph,
+  safeJsonParse,
+  sanitizeRegion,
+  toAtlasEntry,
+} from './store.js';
+
+export async function runAdminImport(db, body) {
+  const mode = body?.mode || 'snapshot';
+  const nowIso = new Date().toISOString();
+
+  if (mode === 'snapshot') {
+    const stmts = [];
+    let importedGlyphs = 0;
+
+    for (const g of Array.isArray(body.glyphs) ? body.glyphs : []) {
+      const meta = CATALOG_BY_ID[g.glyphId];
+      if (!meta || !(Number(g.drawingCount) > 0)) continue;
+      const meanStrokes = Array.isArray(g.meanStrokes) ? g.meanStrokes : [];
+      const state = {
+        glyphId: meta.id,
+        char: meta.char,
+        drawingCount: Number(g.drawingCount),
+        strokeCount: Number(g.strokeCount) || meanStrokes.length,
+        dominantGroupKey: g.dominantGroupKey || String(meanStrokes.length),
+        meanStrokes,
+        groups: reconstructGroupsFromPublicGlyph(g),
+        consensusOrder:
+          Array.isArray(g.consensusOrder) && g.consensusOrder.length === meanStrokes.length
+            ? g.consensusOrder
+            : meanStrokes.map((_, i) => i),
+        dominantShare: typeof g.dominantShare === 'number' ? g.dominantShare : 100,
+        orderVariants: g.orderVariants || {},
+        orderTimeline: Array.isArray(g.orderTimeline) ? g.orderTimeline : [],
+        updatedAt: g.updatedAt || nowIso,
+      };
+      stmts.push(
+        db
+          .prepare(
+            `INSERT INTO glyphs (glyph_id, char, drawing_count, stroke_count, dominant_group_key,
+              mean_strokes_json, groups_json, consensus_order_json, dominant_share,
+              order_variants_json, order_timeline_json, atlas_json, version, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+             ON CONFLICT(glyph_id) DO UPDATE SET
+              drawing_count = excluded.drawing_count, stroke_count = excluded.stroke_count,
+              dominant_group_key = excluded.dominant_group_key, mean_strokes_json = excluded.mean_strokes_json,
+              groups_json = excluded.groups_json, consensus_order_json = excluded.consensus_order_json,
+              dominant_share = excluded.dominant_share, order_variants_json = excluded.order_variants_json,
+              order_timeline_json = excluded.order_timeline_json, atlas_json = excluded.atlas_json,
+              version = glyphs.version + 1, updated_at = excluded.updated_at`
+          )
+          .bind(
+            state.glyphId,
+            state.char,
+            state.drawingCount,
+            state.strokeCount,
+            state.dominantGroupKey,
+            JSON.stringify(state.meanStrokes),
+            JSON.stringify(state.groups),
+            JSON.stringify(state.consensusOrder),
+            state.dominantShare,
+            JSON.stringify(state.orderVariants),
+            JSON.stringify(state.orderTimeline),
+            JSON.stringify(toAtlasEntry(state)),
+            state.updatedAt
+          )
+      );
+      importedGlyphs++;
+    }
+
+    const wallCredits = Array.isArray(body.wallCredits) ? body.wallCredits : [];
+    for (const c of wallCredits) {
+      if (!c?.id) continue;
+      stmts.push(
+        db
+          .prepare(
+            `INSERT INTO wall_credits (id, display_name, is_anonymous, region, drawing_count, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET
+              display_name = excluded.display_name, is_anonymous = excluded.is_anonymous,
+              region = excluded.region, drawing_count = MAX(wall_credits.drawing_count, excluded.drawing_count),
+              updated_at = excluded.updated_at`
+          )
+          .bind(
+            String(c.id),
+            String(c.displayName || 'Anonymous').slice(0, 48),
+            c.isAnonymous ? 1 : 0,
+            sanitizeRegion(c.region),
+            Number(c.drawingCount) || 0,
+            c.updatedAt || nowIso
+          )
+      );
+    }
+
+    const recentActivity = Array.isArray(body.recentActivity) ? body.recentActivity : [];
+    for (const act of recentActivity) {
+      if (!act?.id || !act?.glyphId) continue;
+      stmts.push(
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO drawings (id, owner_id, contributor_name, glyph_id, char, region, strokes_json, matched_order, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .bind(
+            String(act.id),
+            String(act.ownerId || 'migrated'),
+            String(act.contributorName || 'Anonymous').slice(0, 48),
+            String(act.glyphId),
+            String(act.char || CATALOG_BY_ID[act.glyphId]?.char || ''),
+            sanitizeRegion(act.region),
+            '[]',
+            String(act.matchedOrder || ''),
+            act.createdAt || nowIso
+          )
+      );
+    }
+
+    for (let i = 0; i < stmts.length; i += 40) {
+      await db.batch(stmts.slice(i, i + 40));
+    }
+
+    const targetContributors = Number(body.totalContributors) || 0;
+    if (targetContributors > 0) {
+      const cntRow = await db
+        .prepare('SELECT COUNT(*) AS cnt FROM wall_credits WHERE drawing_count > 0')
+        .first();
+      const offset = Math.max(0, targetContributors - (Number(cntRow?.cnt) || 0));
+      await db
+        .prepare(
+          `INSERT INTO meta_offsets (key, int_value, updated_at) VALUES ('contributors_offset', ?, ?)
+           ON CONFLICT(key) DO UPDATE SET int_value = excluded.int_value, updated_at = excluded.updated_at`
+        )
+        .bind(offset, nowIso)
+        .run();
+    }
+
+    return { ok: true, mode: 'snapshot', importedGlyphs, importedCredits: wallCredits.length };
+  }
+
+  if (mode === 'drawings') {
+    let imported = 0;
+    let skipped = 0;
+    let rejected = 0;
+
+    for (const item of Array.isArray(body.drawings) ? body.drawings : []) {
+      const id = String(item.id || '').trim();
+      const meta = CATALOG_BY_ID[item.glyphId];
+      if (!id || !meta) {
+        rejected++;
+        continue;
+      }
+      if (await db.prepare('SELECT 1 FROM drawings WHERE id = ?').bind(id).first()) {
+        skipped++;
+        continue;
+      }
+      const strokes =
+        typeof item.strokesJson === 'string' ? safeJsonParse(item.strokesJson, null) : item.strokes;
+      if (!validateStrokes(strokes).ok) {
+        rejected++;
+        continue;
+      }
+      const region = sanitizeRegion(item.region);
+      const createdAt = item.createdAt || nowIso;
+      const ownerId = String(item.ownerId || `anon_mig_${id.slice(0, 12)}`);
+      const contributorName = String(item.contributorName || 'Anonymous').slice(0, 48);
+      const cas = await applyDrawingWithCas(db, meta, strokes, { region, nowIso: createdAt });
+      if (!cas.accepted) {
+        rejected++;
+        continue;
+      }
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO wall_credits (id, display_name, is_anonymous, region, drawing_count, updated_at)
+             VALUES (?, ?, ?, ?, 1, ?)
+             ON CONFLICT(id) DO UPDATE SET
+              display_name = CASE WHEN excluded.is_anonymous = 0 THEN excluded.display_name ELSE wall_credits.display_name END,
+              is_anonymous = CASE WHEN excluded.is_anonymous = 0 THEN 0 ELSE wall_credits.is_anonymous END,
+              region = excluded.region, drawing_count = wall_credits.drawing_count + 1,
+              updated_at = MAX(wall_credits.updated_at, excluded.updated_at)`
+          )
+          .bind(ownerId, contributorName, contributorName === 'Anonymous' ? 1 : 0, region, createdAt),
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO drawings (id, owner_id, contributor_name, glyph_id, char, region, strokes_json, matched_order, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .bind(
+            id,
+            ownerId,
+            contributorName,
+            meta.id,
+            meta.char,
+            region,
+            JSON.stringify(cas.summary.drawnNormalized),
+            cas.summary.matchedOrder,
+            createdAt
+          ),
+      ]);
+      imported++;
+    }
+    return { ok: true, mode: 'drawings', imported, skipped, rejected };
+  }
+
+  return null;
+}
