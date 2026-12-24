@@ -88,8 +88,8 @@ test('buildLetterTimeline computes stroke-length-proportional timing and aggrega
   assert.equal(tl.totalHands, 42);
   assert.ok(tl.uniqueFlags.includes('🇨🇳'));
   assert.ok(tl.steps[2].drawMs > tl.steps[1].drawMs, 'longer stroke must take longer than short dot');
-  assert.equal(tl.steps[1].gapMs, 70, 'intra-char pen lift');
-  assert.equal(tl.steps[2].gapMs, 155, 'inter-char gap');
+  assert.equal(tl.steps[1].gapMs, 95, 'intra-char pen lift');
+  assert.equal(tl.steps[2].gapMs, 210, 'inter-char gap');
   assert.equal(tl.lines[0][1].narrow, false);
   assert.equal(tl.lines[1][0].narrow, true);
 });

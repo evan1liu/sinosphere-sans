@@ -141,7 +141,7 @@ export async function queryBootstrapPayload(db) {
     db.prepare('SELECT glyph_id, drawing_count, updated_at FROM glyphs WHERE drawing_count > 0'),
     db.prepare(
       `SELECT glyph_id, atlas_json FROM glyphs WHERE drawing_count > 0
-       ORDER BY CASE WHEN glyph_id = 'U+611B' THEN 1 ELSE 0 END DESC, drawing_count DESC
+       ORDER BY CASE WHEN glyph_id IN ('U+611B','U+6F22','U+5B57','U+5708','U+5171','U+66F8') THEN 1 ELSE 0 END DESC, drawing_count DESC
        LIMIT 240`
     ),
     db.prepare(

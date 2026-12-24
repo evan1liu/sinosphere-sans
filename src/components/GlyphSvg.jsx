@@ -45,16 +45,23 @@ export default function GlyphSvg({
       Array.isArray(order) && order.length === strokes.length
         ? order
         : strokes.map((_, i) => i);
+    let cumMs = 0;
     return seq
       .map((canonicalIdx, stepIdx) => {
         const pts = strokes[canonicalIdx];
         if (!pts || pts.length === 0) return null;
+        const rawLen = strokeLength(pts);
+        const durMs = Math.round(Math.max(155, Math.min(460, 140 + (rawLen / 1000) * 340)));
+        const delayMs = cumMs;
+        cumMs += durMs + 95;
         return {
           canonicalIdx,
           stepIdx,
           pts,
           d: pointsToSmoothPath(pts),
-          len: Math.max(20, Math.round(strokeLength(pts) + 20)),
+          len: Math.max(20, Math.round(rawLen + 20)),
+          durSec: durMs / 1000,
+          delaySec: delayMs / 1000,
         };
       })
       .filter(Boolean);
@@ -118,8 +125,8 @@ export default function GlyphSvg({
         const animStyle = animateWave
           ? {
               '--dash-len': s.len,
-              '--dash-dur': `${Math.max(0.28, Math.min(0.65, s.len / 1100))}s`,
-              '--dash-delay': `${(waveOffsetSec + s.stepIdx * 0.16).toFixed(2)}s`,
+              '--dash-dur': `${s.durSec.toFixed(2)}s`,
+              '--dash-delay': `${(waveOffsetSec + s.delaySec).toFixed(2)}s`,
             }
           : isActive
           ? {

@@ -121,12 +121,12 @@ export function buildLetterTimeline(text, atlas = {}) {
     const startStep = steps.length;
     if (ordered.length > 0) {
       ordered.forEach((st, sIdx) => {
-        const drawMs = Math.round(clamp(90 + (st.len / 1000) * 230, 100, 295));
-        steps.push({ drawMs, gapMs: sIdx === ordered.length - 1 ? 155 : 70 });
+        const drawMs = Math.round(clamp(140 + (st.len / 1000) * 340, 155, 460));
+        steps.push({ drawMs, gapMs: sIdx === ordered.length - 1 ? 210 : 95 });
       });
       lines[lines.length - 1].push({ idx, ch, kind: 'glyph', narrow, meta, entry, ordered, startStep, stepCount: ordered.length });
     } else {
-      steps.push({ drawMs: 120, gapMs: 100 });
+      steps.push({ drawMs: 180, gapMs: 140 });
       lines[lines.length - 1].push({ idx, ch, kind: 'fallback', narrow, meta, entry, ordered: [], startStep, stepCount: 1 });
     }
   });
@@ -229,9 +229,8 @@ export async function renderLetterCardBlob({
   ctx.strokeStyle = theme.innerFrame; ctx.lineWidth = 1.2;
   roundRect(ctx, 64, 60, W - 128, H - 120, 14); ctx.stroke();
 
-  drawSeal(ctx, 'gong', 112, 108, 38, serifFont);
-  ctx.fillStyle = theme.headerText; ctx.font = `600 24px ${uiFont}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.fillText(lang === 'en' ? t(lang, 'brand') : t(lang, 'brandNative'), 146, 108);
+  ctx.fillStyle = theme.headerText; ctx.font = `600 28px ${serifFont}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(t(lang, 'brandNative'), 94, 108);
   ctx.fillStyle = theme.mutedText; ctx.font = `400 20px ${serifFont}`; ctx.textAlign = 'right';
   ctx.fillText(formatLetterDate(lang), W - 96, 108);
   ctx.fillStyle = theme.innerFrame; ctx.fillRect(92, 148, W - 184, 1.5);

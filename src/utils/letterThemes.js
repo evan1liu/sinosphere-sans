@@ -95,7 +95,7 @@ export const LETTER_INKS = [
 ];
 
 export const LETTER_SEALS = [
-  { id: 'gong', code: 'g', char: '共', shape: 'square', bg: '#b8372c' },
+  { id: 'gong', code: 'g', char: '書', shape: 'square', bg: '#b8372c' },
   { id: 'ai', code: 'a', char: '愛', shape: 'wax', bg: '#a32622' },
   { id: 'fu', code: 'f', char: '福', shape: 'oval', bg: '#b8372c' },
   { id: 'hana', code: 'h', char: '花', shape: 'wax', bg: '#8f3a47' },

@@ -58,8 +58,10 @@ export default function App() {
   const loadMoreRef = useRef(null);
 
   const [atlas, setAtlas] = useState({});
+  const [liveUpdateNonce, setLiveUpdateNonce] = useState({});
   const [stats, setStats] = useState({ totalDrawings: 0, totalContributors: 0 });
   const fetchingAtlasRef = useRef(new Set());
+  const prevCountsRef = useRef(null);
 
   const [contributorName, setContributorName] = useState(() => loadStoredNickname());
   const [studioGlyph, setStudioGlyph] = useState(null);
@@ -162,6 +164,14 @@ export default function App() {
       .then((r) => r.json())
       .then((data) => {
         if (!data.ok) return;
+        const bumped = [];
+        if (prevCountsRef.current && data.counts) {
+          for (const [id, n] of Object.entries(data.counts)) {
+            if (n > (prevCountsRef.current[id] || 0)) bumped.push(id);
+          }
+        }
+        if (data.counts) prevCountsRef.current = { ...data.counts };
+
         setAtlas((prev) => {
           const next = { ...prev };
           if (data.counts && typeof data.counts === 'object') {
@@ -176,22 +186,31 @@ export default function App() {
           }
           return next;
         });
+        if (bumped.length > 0) {
+          setLiveUpdateNonce((prev) => {
+            const next = { ...prev };
+            for (const id of bumped) next[id] = (next[id] || 0) + 1;
+            return next;
+          });
+        }
         if (data.stats) setStats(data.stats);
       })
       .catch((err) => console.error('Bootstrap fetch error:', err));
   }, []);
 
   useEffect(() => {
-    let lastFetchedAt = Date.now();
     refreshBootstrap();
+    const poll = setInterval(() => {
+      if (document.visibilityState === 'visible') refreshBootstrap();
+    }, 15000);
     const onVisible = () => {
-      if (document.visibilityState === 'visible' && Date.now() - lastFetchedAt > 90000) {
-        lastFetchedAt = Date.now();
-        refreshBootstrap();
-      }
+      if (document.visibilityState === 'visible') refreshBootstrap();
     };
     document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(poll);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [refreshBootstrap]);
 
   useEffect(() => {
@@ -376,11 +395,12 @@ export default function App() {
           const count = entry?.n || 0;
           const hasStrokes = Boolean(entry && entry.s && entry.s.length > 0);
           const isLove = g.id === 'U+611B';
+          const liveTick = liveUpdateNonce[g.id] || 0;
           return (
             <button
               key={g.id}
               type="button"
-              className={`m-card ${count > 0 ? 'is-drawn' : ''} ${isLove ? 'pinned-love' : ''}`}
+              className={`m-card ${count > 0 ? 'is-drawn' : ''} ${isLove ? 'pinned-love' : ''} ${liveTick > 0 ? 'is-live-updated' : ''}`}
               title={`${g.char} ${g.flags}`}
               onClick={() => handleOpenGlyph(g)}
             >
@@ -391,11 +411,12 @@ export default function App() {
               <div className="cell-glyph-wrap">
                 {hasStrokes ? (
                   <GlyphSvg
+                    key={`${g.id}-${liveTick}`}
                     strokes={entry.s}
                     order={entry.o}
                     strokeWidth={36}
-                    animateWave={isAnimatedWave && idx < 42}
-                    waveOffsetSec={(idx % 12) * 0.08}
+                    animateWave={isAnimatedWave && (idx < 48 || liveTick > 0)}
+                    waveOffsetSec={liveTick > 0 ? 0 : (idx % 12) * 0.12}
                   />
                 ) : (
                   <span className="cell-ghost-char">{g.char}</span>
@@ -419,17 +440,17 @@ export default function App() {
         onNavigate={setView}
         lang={lang}
         onChangeLang={handleChangeLang}
+        atlas={atlas}
         totalDrawings={stats.totalDrawings}
         uniqueDrawn={stats.uniqueDrawn || Object.keys(atlas).length}
         totalCatalog={CATALOG.length}
       />
 
-      {/* VIEW 1: HOMEPAGE (EXHIBITION SPECIMEN + MUSEUM GRID) */}
+      {/* VIEW 1: HOMEPAGE (CLEAN ACTION CARD + STICKY TABS + MUSEUM GRID) */}
       {view === 'matrix' && (
         <main style={{ flex: 1 }}>
           <SpecimenHero
             lang={lang}
-            atlas={atlas}
             stats={stats}
             activeGroup={activeGroup}
             onSelectGroup={setActiveGroup}
@@ -438,7 +459,6 @@ export default function App() {
             onStartDrawing={handleStartDrawing}
             onOpenLetter={() => setView('letter')}
             onOpenHistory={() => setView('history')}
-            onOpenGlyph={handleOpenGlyph}
           />
 
           {renderGlyphGrid(visibleCatalog, atlas, true)}
@@ -474,10 +494,7 @@ export default function App() {
                 >
                   <X size={18} />
                 </button>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span className="seal-mark" aria-hidden="true">共</span>
-                  <h2 className="qr-center-title">{t(lang, 'qrHeading')}</h2>
-                </div>
+                <h2 className="qr-center-title">{t(lang, 'qrHeading')}</h2>
                 <div className="qr-code-box">
                   <img src={qrUrl} alt="QR code" />
                 </div>

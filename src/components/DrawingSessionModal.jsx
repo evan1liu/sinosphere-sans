@@ -391,10 +391,7 @@ export default function DrawingSessionModal({
         {phase === 'origin' && (
           <>
             <div className="modal-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span className="seal-mark" aria-hidden="true">共</span>
-                <strong style={{ fontSize: '16px' }}>{t(lang, 'whereAreYouFrom')}</strong>
-              </div>
+              <strong style={{ fontSize: '16px' }}>{t(lang, 'whereAreYouFrom')}</strong>
               <button
                 type="button"
                 className="menu-trigger"
@@ -577,16 +574,13 @@ export default function DrawingSessionModal({
         {(phase === 'results' || phase === 'replay') && (
           <>
             <div className="modal-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
-                <span className="seal-mark" aria-hidden="true">共</span>
-                <strong style={{ fontSize: '15px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {phase === 'replay'
-                    ? replayHeading
-                    : cleanNickname
-                    ? `${t(lang, 'whoseTenHands', { name: cleanNickname })} · ${currentOrigin.flag} ${currentOriginLabel}`
-                    : `${t(lang, 'myTenHands')} · ${currentOrigin.flag} ${currentOriginLabel}`}
-                </strong>
-              </div>
+              <strong style={{ fontSize: '15px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, minWidth: 0 }}>
+                {phase === 'replay'
+                  ? replayHeading
+                  : cleanNickname
+                  ? `${t(lang, 'whoseTenHands', { name: cleanNickname })} · ${currentOrigin.flag} ${currentOriginLabel}`
+                  : `${t(lang, 'myTenHands')} · ${currentOrigin.flag} ${currentOriginLabel}`}
+              </strong>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
                 <button
                   type="button"

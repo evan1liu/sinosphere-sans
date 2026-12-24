@@ -101,7 +101,7 @@ export default function LetterView({
     } else restartPlayback();
   }, [text, totalSteps, loadedGlyphCount, envelopeSealed]);
 
-  const effSpeed = totalSteps > 80 ? Math.min(1.8, 1 + (totalSteps - 80) / 160) : 1;
+  const effSpeed = 1;
 
   useEffect(() => {
     if (!playing || totalSteps === 0 || envelopeSealed) return undefined;
@@ -296,12 +296,7 @@ export default function LetterView({
         <section className={`letter-paper is-${paper} is-${dir}`} style={paperVars} aria-label={t(lang, 'letterTitle')}>
           <div className="letter-paper-inner">
             <div className="letter-paper-head">
-              <div className="letter-paper-brand-wrap">
-                <span className="seal-mark" aria-hidden="true">共</span>
-                <span className="letter-paper-brand">
-                  {lang === 'en' ? t(lang, 'brand') : t(lang, 'brandNative')}
-                </span>
-              </div>
+              <span className="letter-paper-brand">{t(lang, 'brandNative')}</span>
               <span className="letter-paper-date">{dateLabel}</span>
             </div>
 

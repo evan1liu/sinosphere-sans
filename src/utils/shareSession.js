@@ -41,7 +41,7 @@ const BONUS_POOL_CACHE = new Map();
 const SCRATCH_CUM_WEIGHTS = new Float64Array(CATALOG.length);
 const FREQ_WEIGHTS = Float64Array.from(
   { length: CATALOG.length },
-  (_, rank) => 1 / Math.pow(rank + 30, 0.48)
+  (_, rank) => Math.pow(rank + 600, -2.25)
 );
 
 function getBonusPool(otherGrp, excludeOwnGroup) {
@@ -84,14 +84,12 @@ function shuffleArray(arr, rng = Math.random) {
 }
 
 /**
- * Picks a 10-character round tracking real-world usage frequency across the ~32,500-glyph
- * Sinosphere catalog with a strong smooth diminishing-returns curve (no hard cliff):
- *   - Everyday high-frequency national-standard (Tier-1) characters fill first in natural
- *     frequency order (`(rank + 30)^-0.48`, Tier-2 at `0.06×`),
- *   - Undrawn (`n = 0`) glyphs get a `14.0×` lift so everyday names/surnames (e.g. 劉, 吳, 鄭)
- *     complete quickly, while drawn glyphs taper smoothly via `2.0 / (1 + n / 5)^1.45` so
- *     once Tier-1 has coverage, rare Tier-2 characters automatically rise to fill the full font,
- *   - Characters the player recently drew (`seenIds`) are excluded.
+ * Picks a 10-character round using ONE single continuous closed-form formula on (rank, n)
+ * with zero tier buckets or hard cliffs:
+ *     W(rank, n) = (rank + 600)^-2.25 * (1 + n)^-3.0
+ * Everyday high-frequency characters naturally fill first from the rank curve, while the
+ * steep continuous (1 + n)^-3.0 diminishing returns strongly prioritizes undrawn characters
+ * across the full ~32,500-glyph catalog.
  */
 export function pickCrossRegionRound(originId = 'other', optsOrRng = {}) {
   const opts = typeof optsOrRng === 'function' ? { rng: optsOrRng } : optsOrRng || {};
@@ -135,12 +133,10 @@ export function pickCrossRegionRound(originId = 'other', optsOrRng = {}) {
         cumWeights[i] = totalW;
         continue;
       }
-      const freqW = rank < FREQ_WEIGHTS.length ? FREQ_WEIGHTS[rank] : 1 / Math.pow(rank + 30, 0.48);
+      const freqW = rank < FREQ_WEIGHTS.length ? FREQ_WEIGHTS[rank] : Math.pow(rank + 600, -2.25);
       const rawEntry = hasAtlas ? atlas[g.id] : 0;
       const n = rawEntry ? (typeof rawEntry === 'number' ? rawEntry : rawEntry.n || 0) : 0;
-      const needBoost = n === 0 ? 14.0 : 2.0 / Math.pow(1 + n / 5, 1.45);
-      const tierBoost = g.tier === 2 ? 0.06 : 1.0;
-      totalW += freqW * needBoost * tierBoost;
+      totalW += freqW * Math.pow(1 + n, -3.0);
       cumWeights[i] = totalW;
       eligibleCount++;
       rank++;
@@ -396,23 +392,12 @@ export async function renderSessionCardBlob({
   ctx.fillStyle = '#e4dfd4';
   ctx.fillRect(0, 112, W, 2);
 
-  // Seal mark 共
-  ctx.fillStyle = '#b8372c';
-  roundRect(ctx, 56, 32, 48, 48, 8);
-  ctx.fill();
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '600 28px "Noto Serif TC", Georgia, serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('共', 80, 57);
-
-  // Brand title
+  // Brand wordmark
   ctx.fillStyle = '#161614';
-  ctx.font = `700 30px ${uiFont}`;
+  ctx.font = '600 34px "Noto Serif TC", Georgia, serif';
   ctx.textAlign = 'left';
-  const brandTitle =
-    lang === 'en' ? t(lang, 'brand') : `${t(lang, 'brandNative')} · ${t(lang, 'brand')}`;
-  ctx.fillText(brandTitle, 122, 57);
+  ctx.textBaseline = 'middle';
+  ctx.fillText(t(lang, 'brandNative'), 56, 57);
 
   // Origin pill on right
   const origin = ORIGIN_BY_ID[originId] || ORIGIN_BY_ID.other;
