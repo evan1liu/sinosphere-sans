@@ -140,12 +140,17 @@ a {
   min-width: 0;
 }
 
-.brand-logo-badge {
-  display: inline-flex; align-items: center; background: var(--ink); border-radius: 9px;
-  padding: 5px 10px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 2px 8px rgba(22, 22, 20, 0.16);
+.brand-xuan-plaque {
+  display: inline-flex; align-items: center; line-height: 0;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.brand-logo-cell { width: 20px; height: 21px; margin: 0 -1px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.brand-logo-fallback { font-family: var(--font-serif); font-size: 16px; font-weight: 600; line-height: 1; color: #faf9f5; }
+.brand-btn:hover .brand-xuan-plaque { transform: translateY(-0.5px); }
+.brand-btn:active .brand-xuan-plaque { transform: scale(0.975); }
+.brand-xuan-svg {
+  display: block; width: 142px; height: auto;
+  filter: drop-shadow(0 1.5px 3px rgba(46, 36, 22, 0.14)) drop-shadow(0 0.5px 1px rgba(46, 36, 22, 0.08));
+}
+@media (min-width: 640px) { .brand-xuan-svg { width: 168px; } }
 .drawer-wordmark { font-family: var(--font-serif); font-size: 17px; font-weight: 600; letter-spacing: 0.04em; color: var(--ink); }
 
 .header-right {
