@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Menu, X } from 'lucide-react';
+import { Download, Menu, X } from 'lucide-react';
 import { LANGUAGES, t } from '../../shared/i18n.js';
+import LiveLogoWordmark from './LiveLogoWordmark.jsx';
 
 const NAV_ITEMS = [
   { id: 'matrix', labelKey: 'navMatrix' },
@@ -15,9 +16,12 @@ export default function Header({
   onNavigate,
   lang,
   onChangeLang,
+  atlas = {},
   totalDrawings,
   uniqueDrawn = 0,
   totalCatalog = 0,
+  onDownloadFont,
+  downloadingFont = false,
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -30,10 +34,9 @@ export default function Header({
               type="button"
               className="brand-btn"
               onClick={() => onNavigate('matrix')}
-              aria-label="Sinosphere Sans Home"
+              aria-label="漢字圈共書 · Sinosphere Sans"
             >
-              <span className="seal-mark" aria-hidden="true">共</span>
-              <span className="brand-title">{t(lang, 'brand')}</span>
+              <LiveLogoWordmark atlas={atlas} />
             </button>
           </div>
 
@@ -80,10 +83,7 @@ export default function Header({
                   justifyContent: 'space-between',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span className="seal-mark">共</span>
-                  <strong>{t(lang, 'brand')}</strong>
-                </div>
+                <strong className="drawer-wordmark">{t(lang, 'brandNative')}</strong>
                 <button
                   type="button"
                   className="menu-trigger"
@@ -108,6 +108,22 @@ export default function Header({
                     <span>{t(lang, item.labelKey)}</span>
                   </button>
                 ))}
+                {onDownloadFont && (
+                  <button
+                    type="button"
+                    id="drawer-download-font-btn"
+                    className="drawer-nav-item"
+                    disabled={downloadingFont}
+                    onClick={() => {
+                      onDownloadFont();
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                      <Download size={15} />
+                      <span>{downloadingFont ? t(lang, 'buildingFont') : t(lang, 'downloadFont')}</span>
+                    </span>
+                  </button>
+                )}
               </nav>
 
               <div

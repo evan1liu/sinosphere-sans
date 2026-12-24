@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { ArrowLeft, X, PenTool } from 'lucide-react';
+import { ArrowLeft, Download, X, PenTool } from 'lucide-react';
 import {
   CATALOG,
   CATALOG_BY_ID,
@@ -79,8 +79,12 @@ export default function App() {
   const loadMoreRef = useRef(null);
 
   const [atlas, setAtlas] = useState({});
+  const [recentFeed, setRecentFeed] = useState([]);
+  const [liveUpdateNonce, setLiveUpdateNonce] = useState({});
   const [stats, setStats] = useState({ totalDrawings: 0, totalContributors: 0 });
+  const [downloadingFont, setDownloadingFont] = useState(false);
   const fetchingAtlasRef = useRef(new Set());
+  const prevCountsRef = useRef(null);
 
   const [contributorName, setContributorName] = useState(() => loadStoredNickname());
   const [studioGlyph, setStudioGlyph] = useState(null);
@@ -220,6 +224,14 @@ export default function App() {
       .then((r) => r.json())
       .then((data) => {
         if (!data.ok) return;
+        const bumped = [];
+        if (prevCountsRef.current && data.counts) {
+          for (const [id, n] of Object.entries(data.counts)) {
+            if (n > (prevCountsRef.current[id] || 0)) bumped.push(id);
+          }
+        }
+        if (data.counts) prevCountsRef.current = { ...data.counts };
+
         setAtlas((prev) => {
           const next = { ...prev };
           if (data.counts && typeof data.counts === 'object') {
@@ -234,23 +246,67 @@ export default function App() {
           }
           return next;
         });
+        if (bumped.length > 0) {
+          setLiveUpdateNonce((prev) => {
+            const next = { ...prev };
+            for (const id of bumped) next[id] = (next[id] || 0) + 1;
+            return next;
+          });
+        }
+        if (Array.isArray(data.recentFeed)) setRecentFeed(data.recentFeed);
         if (data.stats) setStats(data.stats);
       })
       .catch((err) => console.error('Bootstrap fetch error:', err));
   }, []);
 
   useEffect(() => {
-    let lastFetchedAt = Date.now();
     refreshBootstrap();
+    const poll = setInterval(() => {
+      if (document.visibilityState === 'visible') refreshBootstrap();
+    }, 15000);
     const onVisible = () => {
-      if (document.visibilityState === 'visible' && Date.now() - lastFetchedAt > 90000) {
-        lastFetchedAt = Date.now();
-        refreshBootstrap();
-      }
+      if (document.visibilityState === 'visible') refreshBootstrap();
     };
     document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(poll);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [refreshBootstrap]);
+
+  const handleDownloadFont = useCallback(async () => {
+    if (downloadingFont) return;
+    setDownloadingFont(true);
+    try {
+      const [res, { buildTrueTypeFont }] = await Promise.all([
+        fetch('/api/font-pack').then((r) => r.json()),
+        import('../shared/fontBuilder.js'),
+      ]);
+      if (!res?.ok || !Array.isArray(res.glyphs) || res.glyphs.length === 0) return;
+      const entries = res.glyphs.map((g) => ({
+        char: g.c,
+        codepoint: g.c.codePointAt(0),
+        strokes: g.s,
+      }));
+      const ttfBytes = buildTrueTypeFont(entries, {
+        familyName: 'Sinosphere Sans',
+        version: `Version 1.${res.glyphs.length}`,
+      });
+      const blob = new Blob([ttfBytes], { type: 'font/ttf' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'SinosphereSans.ttf';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (err) {
+      console.error('Font export error:', err);
+    } finally {
+      setDownloadingFont(false);
+    }
+  }, [downloadingFont]);
 
   useEffect(() => {
     if (view !== 'notes') return;
@@ -450,11 +506,12 @@ export default function App() {
           const count = entry?.n || 0;
           const hasStrokes = Boolean(entry && entry.s && entry.s.length > 0);
           const isLove = g.id === 'U+611B';
+          const liveTick = liveUpdateNonce[g.id] || 0;
           return (
             <button
               key={g.id}
               type="button"
-              className={`m-card ${count > 0 ? 'is-drawn' : ''} ${isLove ? 'pinned-love' : ''}`}
+              className={`m-card ${count > 0 ? 'is-drawn' : ''} ${isLove ? 'pinned-love' : ''} ${liveTick > 0 ? 'is-live-updated' : ''}`}
               title={`${g.char} ${g.flags}`}
               onClick={() => handleOpenGlyph(g)}
             >
@@ -465,11 +522,12 @@ export default function App() {
               <div className="cell-glyph-wrap">
                 {hasStrokes ? (
                   <GlyphSvg
+                    key={`${g.id}-${liveTick}`}
                     strokes={entry.s}
                     order={entry.o}
                     strokeWidth={36}
-                    animateWave={isAnimatedWave && idx < 42}
-                    waveOffsetSec={(idx % 12) * 0.08}
+                    animateWave={isAnimatedWave && (idx < 48 || liveTick > 0)}
+                    waveOffsetSec={liveTick > 0 ? 0 : (idx % 12) * 0.12}
                   />
                 ) : (
                   <span className="cell-ghost-char">{g.char}</span>
@@ -493,18 +551,21 @@ export default function App() {
         onNavigate={navigateView}
         lang={lang}
         onChangeLang={handleChangeLang}
+        atlas={atlas}
         totalDrawings={stats.totalDrawings}
         uniqueDrawn={stats.uniqueDrawn || Object.keys(atlas).length}
         totalCatalog={CATALOG.length}
+        onDownloadFont={handleDownloadFont}
+        downloadingFont={downloadingFont}
       />
 
-      {/* VIEW 1: HOMEPAGE (EXHIBITION SPECIMEN + MUSEUM GRID) */}
+      {/* VIEW 1: HOMEPAGE (LIVE ATELIER FEED + MUSEUM GRID) */}
       {view === 'matrix' && (
         <main style={{ flex: 1 }}>
           <SpecimenHero
             lang={lang}
-            atlas={atlas}
             stats={stats}
+            recentFeed={recentFeed}
             activeGroup={activeGroup}
             onSelectGroup={setActiveGroup}
             searchQuery={searchQuery}
@@ -548,10 +609,7 @@ export default function App() {
                 >
                   <X size={18} />
                 </button>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span className="seal-mark" aria-hidden="true">共</span>
-                  <h2 className="qr-center-title">{t(lang, 'qrHeading')}</h2>
-                </div>
+                <h2 className="qr-center-title">{t(lang, 'qrHeading')}</h2>
                 <div className="qr-code-box">
                   <img src={qrUrl} alt="QR code" />
                 </div>
@@ -578,6 +636,9 @@ export default function App() {
           atlas={atlas}
           defaultFrom={contributorName}
           initialLetter={sharedLetter}
+          selectedOriginId={selectedOrigin?.id || null}
+          onSelectOrigin={(choice) => setSelectedOrigin(choice)}
+          onSubmitDrawing={handleSubmitDrawing}
           onBack={handleGoBack}
           onEnsureGlyphs={ensureGlyphsLoaded}
           onOpenGlyph={handleOpenGlyph}
@@ -644,6 +705,16 @@ export default function App() {
                   onClick={() => handleOpenGlyph(CATALOG_BY_ID['U+611B'] || CATALOG[0])}
                 >
                   <span>{t(lang, 'inspectAi')}</span>
+                </button>
+                <button
+                  type="button"
+                  id="about-download-font-btn"
+                  className="btn-ghost"
+                  disabled={downloadingFont}
+                  onClick={handleDownloadFont}
+                >
+                  <Download size={14} />
+                  <span>{downloadingFont ? t(lang, 'buildingFont') : t(lang, 'downloadFont')}</span>
                 </button>
                 <a
                   className="btn-ghost"

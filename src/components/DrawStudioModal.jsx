@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { X, Play, Pause, RotateCcw } from 'lucide-react';
 import { REGION_OPTIONS } from '../../shared/catalog.js';
 import { parseOrderKey } from '../../shared/averaging.js';
+import { getRegionalEntry } from '../../shared/regionalShowdown.js';
 import { t } from '../../shared/i18n.js';
 import GlyphSvg from './GlyphSvg.jsx';
+import RegionalShowdownBar from './RegionalShowdownBar.jsx';
 
 const ORDER_PALETTE = ['#b8372c', '#1f5a7a', '#3b6e4c', '#8c5a2b', '#6d4c7d'];
 const REGION_FLAGS = {
@@ -27,6 +29,7 @@ export default function DrawStudioModal({
 }) {
   const [fullGlyph, setFullGlyph] = useState(null);
   const [loadingFull, setLoadingFull] = useState(false);
+  const [selectedRegion, setSelectedRegion] = useState(null);
   const [selectedOrderKey, setSelectedOrderKey] = useState(null);
   const [playing, setPlaying] = useState(true);
   const [playStep, setPlayStep] = useState(1);
@@ -68,6 +71,7 @@ export default function DrawStudioModal({
 
   useEffect(() => {
     setFullGlyph(null);
+    setSelectedRegion(null);
     setSelectedOrderKey(null);
     setPlayStep(1);
     setPlaying(true);
@@ -84,10 +88,26 @@ export default function DrawStudioModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
-  const crowdStrokes = fullGlyph?.meanStrokes || atlasEntry?.s || [];
+  const activeRegionEntry = useMemo(
+    () => getRegionalEntry(fullGlyph?.regionalShowdown, selectedRegion),
+    [fullGlyph, selectedRegion]
+  );
+
+  const crowdStrokes = activeRegionEntry?.meanStrokes?.length
+    ? activeRegionEntry.meanStrokes
+    : fullGlyph?.meanStrokes || atlasEntry?.s || [];
   const strokeCount = crowdStrokes.length;
 
   const sortedVariants = useMemo(() => {
+    if (activeRegionEntry?.topOrders?.length) {
+      return activeRegionEntry.topOrders.map((o, idx) => ({
+        key: o.orderKey,
+        count: o.count,
+        share: o.share,
+        regions: { [activeRegionEntry.region]: o.count },
+        color: ORDER_PALETTE[idx % ORDER_PALETTE.length],
+      }));
+    }
     const vars = fullGlyph?.orderVariants || {};
     const entries = Object.entries(vars)
       .map(([key, v]) => ({ key, ...v }))
@@ -98,10 +118,13 @@ export default function DrawStudioModal({
       share: Math.round(((e.count || 0) / total) * 100),
       color: ORDER_PALETTE[idx % ORDER_PALETTE.length],
     }));
-  }, [fullGlyph]);
+  }, [fullGlyph, activeRegionEntry]);
 
   const activeOrderArray = useMemo(() => {
     if (selectedOrderKey) return parseOrderKey(selectedOrderKey);
+    if (Array.isArray(activeRegionEntry?.consensusOrder) && activeRegionEntry.consensusOrder.length === strokeCount) {
+      return activeRegionEntry.consensusOrder;
+    }
     if (Array.isArray(fullGlyph?.consensusOrder) && fullGlyph.consensusOrder.length === strokeCount) {
       return fullGlyph.consensusOrder;
     }
@@ -109,7 +132,7 @@ export default function DrawStudioModal({
       return atlasEntry.o;
     }
     return crowdStrokes.map((_, i) => i);
-  }, [selectedOrderKey, fullGlyph, atlasEntry, strokeCount, crowdStrokes]);
+  }, [selectedOrderKey, activeRegionEntry, fullGlyph, atlasEntry, strokeCount, crowdStrokes]);
 
   const timeline = useMemo(
     () => (Array.isArray(fullGlyph?.orderTimeline) ? fullGlyph.orderTimeline : []),
@@ -134,7 +157,7 @@ export default function DrawStudioModal({
 
   if (!glyphMeta) return null;
 
-  const totalDrawings = fullGlyph?.drawingCount || atlasEntry?.n || 0;
+  const totalDrawings = activeRegionEntry?.drawingCount || fullGlyph?.drawingCount || atlasEntry?.n || 0;
 
   const handleBackdropClick = (e) => {
     e.preventDefault();
@@ -192,6 +215,17 @@ export default function DrawStudioModal({
           <div className="studio-grid">
             {/* LEFT / TOP HERO: Pure Stroke Order Over Time animation */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <RegionalShowdownBar
+                lang={lang}
+                regionalShowdown={fullGlyph?.regionalShowdown}
+                selectedRegion={selectedRegion}
+                onSelectRegion={(r) => {
+                  setSelectedRegion(r);
+                  setSelectedOrderKey(null);
+                  setPlayStep(1);
+                  setPlaying(true);
+                }}
+              />
               <div className="inspect-hero-frame" id="stroke-order-hero">
                 {loadingFull && strokeCount === 0 ? (
                   <div className="inspect-hero-empty">{t(lang, 'loading')}</div>

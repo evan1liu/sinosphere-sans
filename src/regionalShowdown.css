@@ -1,0 +1,134 @@
+/* =========================================================================
+   Regional Stroke-Order Showdown Bar (Single-row country pills + split callout)
+   ========================================================================= */
+
+.rs-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 380px;
+  margin: 0 auto;
+}
+
+.rs-pill-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding: 1px 0;
+}
+
+.rs-pill-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.rs-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex-shrink: 0;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.rs-pill:hover {
+  border-color: var(--ink);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.rs-pill.is-active {
+  background: var(--seal);
+  border-color: var(--seal);
+  color: #ffffff;
+}
+
+.rs-pill-all.is-active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #ffffff;
+}
+
+.rs-pill-flag {
+  font-size: 13px;
+  line-height: 1;
+}
+
+.rs-pill-count {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rs-callout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 6px 10px;
+  background: var(--seal-soft);
+  border: 1px solid var(--seal-border);
+  border-radius: var(--radius-sm);
+}
+
+.rs-callout-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.78);
+  color: var(--ink);
+  font-size: 11.5px;
+  line-height: 1.35;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.rs-callout-side:hover {
+  border-color: var(--seal-border);
+  background: var(--surface);
+}
+
+.rs-callout-side.is-active {
+  border-color: var(--seal);
+  background: var(--surface);
+  color: var(--seal);
+  font-weight: 600;
+}
+
+.rs-callout-flag {
+  font-size: 13px;
+  line-height: 1;
+}
+
+.rs-callout-seq {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.rs-callout-vs {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--seal);
+  opacity: 0.85;
+}

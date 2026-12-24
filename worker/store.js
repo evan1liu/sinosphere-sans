@@ -137,7 +137,7 @@ export async function queryAtlasBatch(db, ids = []) {
 
 export async function queryBootstrapPayload(db) {
   const activeSinceIso = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-  const [countsRes, topAtlasRes, creditsRes, regionRes, onlineRes] = await db.batch([
+  const [countsRes, topAtlasRes, creditsRes, regionRes, onlineRes, recentFeedRes] = await db.batch([
     db.prepare('SELECT glyph_id, drawing_count, updated_at FROM glyphs WHERE drawing_count > 0'),
     db.prepare(
       `SELECT glyph_id, atlas_json FROM glyphs WHERE drawing_count > 0
@@ -151,6 +151,11 @@ export async function queryBootstrapPayload(db) {
       'SELECT region, COUNT(*) AS people, COALESCE(SUM(drawing_count), 0) AS drawings FROM wall_credits WHERE drawing_count > 0 GROUP BY region'
     ),
     db.prepare('SELECT COUNT(*) AS online_now FROM wall_credits WHERE drawing_count > 0 AND updated_at >= ?').bind(activeSinceIso),
+    db.prepare(
+      `SELECT id, glyph_id, char, region, created_at FROM drawings
+       WHERE owner_id != 'migrated'
+       ORDER BY created_at DESC LIMIT 12`
+    ),
   ]);
 
   const counts = {};
@@ -201,6 +206,13 @@ export async function queryBootstrapPayload(db) {
     },
     counts,
     atlas,
+    recentFeed: (recentFeedRes?.results || []).map((r) => ({
+      id: r.id,
+      glyphId: r.glyph_id,
+      char: r.char,
+      region: r.region === 'tw_hk' ? 'tw' : r.region || 'other',
+      createdAt: r.created_at || null,
+    })),
     wallCredits: (creditsRes.results || []).map((r) => ({
       id: r.id,
       displayName: r.display_name,
@@ -458,6 +470,20 @@ export async function queryContributorRuns(db, ownerId) {
     },
     runs,
   };
+}
+
+export async function queryFontPack(db) {
+  const res = await db
+    .prepare('SELECT glyph_id, char, atlas_json FROM glyphs WHERE drawing_count > 0 ORDER BY drawing_count DESC')
+    .all();
+  const glyphs = [];
+  for (const row of res.results || []) {
+    const entry = compactAtlasEntry(safeJsonParse(row.atlas_json, null));
+    if (entry?.s?.length > 0 && row.char) {
+      glyphs.push({ id: row.glyph_id, c: row.char, s: entry.s });
+    }
+  }
+  return { ok: true, count: glyphs.length, glyphs };
 }
 
 export async function queryHistoryPayload(db) {

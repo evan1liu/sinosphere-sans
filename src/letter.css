@@ -286,6 +286,8 @@
   border: 1px solid var(--lp-rule);
 }
 .letter-glyph-cell.is-clickable:hover { background: rgba(128, 120, 105, 0.1); border-color: var(--lp-frame); }
+.letter-glyph-cell.is-drawable-missing { border: 1px dashed var(--seal-border); cursor: pointer; }
+.letter-glyph-cell.is-drawable-missing:hover { border-color: var(--seal); background: var(--seal-soft); }
 .letter-glyph-cell.is-pending { opacity: 0; pointer-events: none; }
 
 .letter-space { width: 14px; height: 14px; flex-shrink: 0; }

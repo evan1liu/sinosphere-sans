@@ -5,7 +5,7 @@
  * - Deliberate sharp turns (like top-right corners of 日, 口, 国, ㄱ) preserve crisp corners.
  */
 
-function isSmoothTurn(prev, cur, next) {
+export function isSmoothTurn(prev, cur, next) {
   const ax = cur[0] - prev[0];
   const ay = cur[1] - prev[1];
   const bx = next[0] - cur[0];

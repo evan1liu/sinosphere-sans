@@ -1,5 +1,6 @@
 import { CATALOG_BY_ID } from '../shared/catalog.js';
 import { validateStrokes } from '../shared/averaging.js';
+import { computeRegionalShowdown } from '../shared/regionalShowdown.js';
 import {
   applyDrawingWithCas,
   deserializeGlyphRow,
@@ -8,6 +9,7 @@ import {
   queryBootstrapPayload,
   queryContributorRank,
   queryContributorRuns,
+  queryFontPack,
   queryHistoryPayload,
   queryTopContributors,
   sanitizeAnonId,
@@ -137,13 +139,32 @@ export async function handleApiRequest(request, env, ctx = null) {
       const data = await queryAtlasBatch(env.DB, ids);
       return jsonRes(data, 200, { 'Cache-Control': 'public, max-age=15, stale-while-revalidate=60' });
     }
+    if (pathname === '/api/font-pack' && method === 'GET') {
+      return await cachedJson('/api/font-pack', { isoTtlMs: 30000, edgeTtlSec: 60, swrSec: 300 }, ctx, () =>
+        queryFontPack(env.DB)
+      );
+    }
     if (pathname.startsWith('/api/glyphs/') && method === 'GET') {
       const glyphId = decodeURIComponent(pathname.slice('/api/glyphs/'.length));
       const meta = CATALOG_BY_ID[glyphId];
       if (!meta) return jsonRes({ ok: false, error: 'Unknown glyph.' }, 404);
       return await cachedJson(`/api/glyphs/${encodeURIComponent(glyphId)}`, { isoTtlMs: 3000, edgeTtlSec: 5, swrSec: 30 }, ctx, async () => {
-        const row = await env.DB.prepare('SELECT * FROM glyphs WHERE glyph_id = ?').bind(glyphId).first();
-        return { ok: true, glyph: toPublicGlyph(row ? deserializeGlyphRow(row, meta) : emptyGlyphState(meta, null)) };
+        const [glyphRes, rawRes] = await env.DB.batch([
+          env.DB.prepare('SELECT * FROM glyphs WHERE glyph_id = ?').bind(glyphId),
+          env.DB.prepare(
+            `SELECT region, strokes_json, created_at FROM drawings
+             WHERE glyph_id = ? AND owner_id != 'migrated'
+             ORDER BY created_at DESC LIMIT 200`
+          ).bind(glyphId),
+        ]);
+        const row = glyphRes.results?.[0] || null;
+        const state = row ? deserializeGlyphRow(row, meta) : emptyGlyphState(meta, null);
+        const pub = toPublicGlyph(state);
+        const rawRows = rawRes.results || [];
+        if (rawRows.length > 0) {
+          pub.regionalShowdown = computeRegionalShowdown(state, rawRows);
+        }
+        return { ok: true, glyph: pub };
       });
     }
     if (pathname === '/api/history' && method === 'GET') {

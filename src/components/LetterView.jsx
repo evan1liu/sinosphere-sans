@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Mail, PenTool, Play, Share2, AlignLeft, AlignVerticalJustifyStart } from 'lucide-react';
 import { t } from '../../shared/i18n.js';
 import GlyphSvg from './GlyphSvg.jsx';
+import QuickDrawGlyphModal from './QuickDrawGlyphModal.jsx';
 import { MAX_LETTER_LEN, buildLetterTimeline, buildLetterUrl } from '../utils/letterShare.js';
 import {
   LETTER_PAPERS, LETTER_INKS, LETTER_SEALS,
@@ -14,12 +15,16 @@ export default function LetterView({
   atlas = {},
   initialLetter = null,
   defaultFrom = '',
+  selectedOriginId = null,
+  onSelectOrigin,
+  onSubmitDrawing,
   onBack,
   onEnsureGlyphs,
   onOpenGlyph,
   onStartDrawing,
   onClearInitialLetter,
 }) {
+  const [drawMissingMeta, setDrawMissingMeta] = useState(null);
   const [isReading, setIsReading] = useState(Boolean(initialLetter?.text));
   const [envelopeSealed, setEnvelopeSealed] = useState(Boolean(initialLetter?.text));
   const [envelopeOpening, setEnvelopeOpening] = useState(false);
@@ -340,7 +345,21 @@ export default function LetterView({
                         ) : (
                           <span className={`letter-fallback ${tok.meta ? 'is-undrawn' : ''} ${isCurrent ? 'is-entering' : ''}`}>{tok.ch}</span>
                         );
-                        const cls = `letter-glyph-cell ${tok.narrow && paper !== 'genko' ? 'is-narrow' : ''} ${started ? '' : 'is-pending'}`;
+                        const isUndrawnCatalogChar = tok.kind === 'fallback' && Boolean(tok.meta) && Boolean(onSubmitDrawing);
+                        const cls = `letter-glyph-cell ${tok.narrow && paper !== 'genko' ? 'is-narrow' : ''} ${started ? '' : 'is-pending'} ${isUndrawnCatalogChar ? 'is-drawable-missing' : ''}`;
+                        if (isUndrawnCatalogChar) {
+                          return (
+                            <button
+                              key={tok.idx}
+                              type="button"
+                              className={`${cls} is-clickable`}
+                              title={t(lang, 'drawMissingChar', { char: tok.meta.char })}
+                              onClick={() => setDrawMissingMeta(tok.meta)}
+                            >
+                              {content}
+                            </button>
+                          );
+                        }
                         return tok.meta && onOpenGlyph ? (
                           <button key={tok.idx} type="button" className={`${cls} is-clickable`} title={`${tok.meta.char} ${tok.meta.flags}`} onClick={() => onOpenGlyph(tok.meta)}>{content}</button>
                         ) : (
@@ -392,6 +411,20 @@ export default function LetterView({
           </button>
         )}
       </div>
+
+      {drawMissingMeta && onSubmitDrawing && (
+        <QuickDrawGlyphModal
+          lang={lang}
+          glyphMeta={drawMissingMeta}
+          initialRegion={selectedOriginId}
+          onSelectRegion={(rid) => onSelectOrigin?.({ id: rid, backendRegion: rid })}
+          onSubmitDrawing={onSubmitDrawing}
+          onClose={(result) => {
+            setDrawMissingMeta(null);
+            if (result?.ok) restartPlayback();
+          }}
+        />
+      )}
     </main>
   );
 }
