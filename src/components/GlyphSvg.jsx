@@ -1,18 +1,6 @@
 import React, { useMemo } from 'react';
 import { strokeLength } from '../../shared/averaging.js';
-
-function pointsToPath(pts) {
-  if (!pts || pts.length === 0) return '';
-  if (pts.length === 1) {
-    const [x, y] = pts[0];
-    return `M ${x} ${y} L ${x + 1} ${y + 1}`;
-  }
-  let d = `M ${pts[0][0]} ${pts[0][1]}`;
-  for (let i = 1; i < pts.length; i++) {
-    d += ` L ${pts[i][0]} ${pts[i][1]}`;
-  }
-  return d;
-}
+import { pointsToSmoothPath } from '../../shared/strokePath.js';
 
 /** Interpolate ink from deep sumi (#161614) to cinnabar (#b8372c), or ivory to amber on dark paper. */
 export function orderStepColor(stepIdx, total, darkMode = false) {
@@ -65,7 +53,7 @@ export default function GlyphSvg({
           canonicalIdx,
           stepIdx,
           pts,
-          d: pointsToPath(pts),
+          d: pointsToSmoothPath(pts),
           len: Math.max(20, Math.round(strokeLength(pts) + 20)),
         };
       })

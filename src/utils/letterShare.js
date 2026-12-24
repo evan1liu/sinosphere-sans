@@ -3,6 +3,7 @@
  */
 import { CATALOG_BY_CHAR, sortFlagsByPopulation } from '../../shared/catalog.js';
 import { strokeLength } from '../../shared/averaging.js';
+import { traceSmoothStroke } from '../../shared/strokePath.js';
 import { t } from '../../shared/i18n.js';
 import {
   LETTER_PAPER_MAP, LETTER_PAPER_BY_CODE, LETTER_INK_MAP, LETTER_INK_BY_CODE,
@@ -192,15 +193,14 @@ function drawToken(ctx, tok, x, y, w, h, inkStyle, serifFont, theme) {
       const col = inkStyle.colorByOrder ? strokeOrderColor(sIdx, tok.ordered.length, inkStyle.darkMode) : inkStyle.strokeColor;
       ctx.strokeStyle = col; ctx.fillStyle = col;
       ctx.lineWidth = Math.max(2.8, size * 0.052); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-      ctx.beginPath();
-      st.pts.forEach(([px, py], pi) => {
-        const sx = ox + ((px - 85) / 830) * size, sy = oy + ((py - 85) / 830) * size;
-        if (pi === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
-      });
       if (st.pts.length === 1) {
+        ctx.beginPath();
         ctx.arc(ox + ((st.pts[0][0] - 85) / 830) * size, oy + ((st.pts[0][1] - 85) / 830) * size, ctx.lineWidth / 2, 0, Math.PI * 2);
         ctx.fill();
-      } else ctx.stroke();
+      } else {
+        traceSmoothStroke(ctx, st.pts, (px) => ox + ((px - 85) / 830) * size, (py) => oy + ((py - 85) / 830) * size);
+        ctx.stroke();
+      }
     });
   } else if (tok.kind === 'fallback') {
     ctx.fillStyle = tok.meta ? theme.mutedText : inkStyle.strokeColor;

@@ -9,6 +9,7 @@
 
 import { CATALOG, CATALOG_BY_ID } from '../../shared/catalog.js';
 import { fitBox, simplify } from '../../shared/averaging.js';
+import { traceSmoothStroke } from '../../shared/strokePath.js';
 import { t } from '../../shared/i18n.js';
 
 export const ORIGIN_CHOICES = [
@@ -503,19 +504,14 @@ export async function renderSessionCardBlob({
         ctx.lineWidth = 8.5;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
-        ctx.beginPath();
-        pts.forEach(([px, py], pi) => {
-          const sx = gx + (px / 1000) * gSize;
-          const sy = gy + (py / 1000) * gSize;
-          if (pi === 0) ctx.moveTo(sx, sy);
-          else ctx.lineTo(sx, sy);
-        });
         if (pts.length === 1) {
           const sx = gx + (pts[0][0] / 1000) * gSize;
           const sy = gy + (pts[0][1] / 1000) * gSize;
+          ctx.beginPath();
           ctx.arc(sx, sy, 4.2, 0, Math.PI * 2);
           ctx.fill();
         } else {
+          traceSmoothStroke(ctx, pts, (px) => gx + (px / 1000) * gSize, (py) => gy + (py / 1000) * gSize);
           ctx.stroke();
         }
 

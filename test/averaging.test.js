@@ -13,6 +13,7 @@ import {
 } from '../shared/averaging.js';
 import { CATALOG, CATALOG_BY_CHAR, GROUPS, sortFlagsByPopulation, getCatalogByGroup, getGroupCounts, rankCatalogForView } from '../shared/catalog.js';
 import { getRegionalReadings } from '../shared/regionalReadings.js';
+import { pointsToSmoothPath } from '../shared/strokePath.js';
 import { pickCrossRegionRound } from '../src/utils/shareSession.js';
 import { buildStarterSeedStates } from '../shared/starterSeeds.js';
 
@@ -371,4 +372,15 @@ test('recomputeGlyphFromDrawings drops early trolls and minority stroke counts t
   assert.ok(shapeSimilarity(clean.meanStrokes, CLEAN_HON_6) > 0.95, 'Recomputed glyph must closely match clean 혼');
   assert.equal(clean.orderVariants['0-1-2-3-4-5'].count, 8);
   assert.ok(clean.orderTimeline.length >= 4);
+});
+
+test('pointsToSmoothPath smooths gentle curves with Q Bezier while preserving sharp 90-degree corners', () => {
+  const gentleArc = [[200, 500], [320, 320], [500, 240], [680, 320], [800, 500]];
+  const arcPath = pointsToSmoothPath(gentleArc);
+  assert.ok(arcPath.includes(' Q '), `Expected smooth quadratic curves on gentle arc, got: ${arcPath}`);
+
+  const sharpCorner = [[200, 200], [800, 200], [800, 800]];
+  const cornerPath = pointsToSmoothPath(sharpCorner);
+  assert.ok(!cornerPath.includes(' Q '), `Expected sharp 90-degree corner to remain crisp L, got: ${cornerPath}`);
+  assert.equal(cornerPath, 'M 200 200 L 800 200 L 800 800');
 });
