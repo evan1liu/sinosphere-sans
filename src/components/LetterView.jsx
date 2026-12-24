@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Mail, PenTool, Play, Share2, AlignLeft, AlignVerticalJustifyStart } from 'lucide-react';
+import { ArrowLeft, Mail, PenTool, Play, Share2, AlignLeft, AlignVerticalJustifyStart } from 'lucide-react';
 import { t } from '../../shared/i18n.js';
 import GlyphSvg from './GlyphSvg.jsx';
 import { MAX_LETTER_LEN, buildLetterTimeline, buildLetterUrl } from '../utils/letterShare.js';
@@ -14,6 +14,7 @@ export default function LetterView({
   atlas = {},
   initialLetter = null,
   defaultFrom = '',
+  onBack,
   onEnsureGlyphs,
   onOpenGlyph,
   onStartDrawing,
@@ -179,6 +180,12 @@ export default function LetterView({
 
   return (
     <main className="page-container letter-page">
+      {onBack && (
+        <button type="button" className="page-back-btn" id="letter-back-btn" onClick={onBack}>
+          <ArrowLeft size={15} />
+          <span>{t(lang, 'back')}</span>
+        </button>
+      )}
       {!isReading && (
         <>
           <div className="lab-hero" style={{ marginBottom: '12px' }}>

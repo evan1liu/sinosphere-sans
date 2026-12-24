@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { X, PenTool } from 'lucide-react';
+import { ArrowLeft, X, PenTool } from 'lucide-react';
 import {
   CATALOG,
   CATALOG_BY_ID,
@@ -41,6 +41,25 @@ function loadStoredNickname() {
   }
 }
 
+function parseViewFromHash(hash) {
+  const h = String(hash || '');
+  if (h === '#letter' || h.startsWith('#letter=')) return 'letter';
+  if (h === '#history') return 'history';
+  if (h === '#contributors') return 'contributors';
+  if (h === '#about') return 'notes';
+  return 'matrix';
+}
+
+function viewToUrl(nextView) {
+  if (typeof window === 'undefined') return '/';
+  const base = window.location.pathname + window.location.search;
+  if (nextView === 'letter') return `${base}#letter`;
+  if (nextView === 'history') return `${base}#history`;
+  if (nextView === 'contributors') return `${base}#contributors`;
+  if (nextView === 'notes') return `${base}#about`;
+  return base;
+}
+
 export default function App() {
   const [sharedLetter, setSharedLetter] = useState(() => {
     if (typeof window === 'undefined') return null;
@@ -49,8 +68,10 @@ export default function App() {
       : null;
   });
   const [view, setView] = useState(() =>
-    typeof window !== 'undefined' && window.location.hash.startsWith('#letter=') ? 'letter' : 'matrix'
+    typeof window !== 'undefined' ? parseViewFromHash(window.location.hash) : 'matrix'
   );
+  const navDepthRef = useRef(0);
+  const modalPushedRef = useRef(false);
   const [lang, setLang] = useState(() => detectInitialLanguage());
   const [activeGroup, setActiveGroup] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -115,22 +136,59 @@ export default function App() {
     }
   }, []);
 
+  const navigateView = useCallback((nextView) => {
+    setView(nextView);
+    if (nextView !== 'letter') setSharedLetter(null);
+    if (typeof window !== 'undefined') {
+      const target = viewToUrl(nextView);
+      const current = window.location.pathname + window.location.search + window.location.hash;
+      if (current !== target) {
+        window.history.pushState({ view: nextView }, '', target);
+        navDepthRef.current += 1;
+      }
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }, []);
+
+  const handleGoBack = useCallback(() => {
+    if (typeof window !== 'undefined' && navDepthRef.current > 0) {
+      navDepthRef.current = Math.max(0, navDepthRef.current - 1);
+      window.history.back();
+    } else {
+      navigateView('matrix');
+    }
+  }, [navigateView]);
+
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
-    const onHashChange = () => {
-      if (window.location.hash.startsWith('#replay=')) {
-        const parsed = decodeReplayPayload(window.location.hash);
+    const syncFromLocation = () => {
+      const h = window.location.hash;
+      const st = window.history.state;
+      if (!st?.glyphId) {
+        modalPushedRef.current = false;
+        setStudioGlyph(null);
+      }
+      if (h.startsWith('#replay=')) {
+        const parsed = decodeReplayPayload(h);
         if (parsed) setSharedReplay(parsed);
-      } else if (window.location.hash.startsWith('#letter=')) {
-        const parsed = decodeLetterPayload(window.location.hash);
-        if (parsed) {
-          setSharedLetter(parsed);
-          setView('letter');
-        }
+      } else {
+        setSharedReplay(null);
+      }
+      if (h.startsWith('#letter=')) {
+        const parsed = decodeLetterPayload(h);
+        setSharedLetter(parsed);
+        setView('letter');
+      } else {
+        setSharedLetter(null);
+        setView(parseViewFromHash(h));
       }
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('hashchange', syncFromLocation);
+    return () => {
+      window.removeEventListener('popstate', syncFromLocation);
+      window.removeEventListener('hashchange', syncFromLocation);
+    };
   }, []);
 
   useEffect(() => {
@@ -348,6 +406,22 @@ export default function App() {
 
   const handleOpenGlyph = useCallback((meta) => {
     setStudioGlyph(meta);
+    if (typeof window !== 'undefined' && !modalPushedRef.current) {
+      modalPushedRef.current = true;
+      window.history.pushState(
+        { ...(window.history.state || {}), glyphId: meta.id },
+        '',
+        window.location.pathname + window.location.search + window.location.hash
+      );
+    }
+  }, []);
+
+  const handleCloseGlyph = useCallback(() => {
+    setStudioGlyph(null);
+    if (typeof window !== 'undefined' && modalPushedRef.current) {
+      modalPushedRef.current = false;
+      window.history.back();
+    }
   }, []);
 
   const handleReplayRun = useCallback((run) => {
@@ -416,7 +490,7 @@ export default function App() {
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
       <Header
         view={view}
-        onNavigate={setView}
+        onNavigate={navigateView}
         lang={lang}
         onChangeLang={handleChangeLang}
         totalDrawings={stats.totalDrawings}
@@ -436,8 +510,8 @@ export default function App() {
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             onStartDrawing={handleStartDrawing}
-            onOpenLetter={() => setView('letter')}
-            onOpenHistory={() => setView('history')}
+            onOpenLetter={() => navigateView('letter')}
+            onOpenHistory={() => navigateView('history')}
             onOpenGlyph={handleOpenGlyph}
           />
 
@@ -504,13 +578,14 @@ export default function App() {
           atlas={atlas}
           defaultFrom={contributorName}
           initialLetter={sharedLetter}
+          onBack={handleGoBack}
           onEnsureGlyphs={ensureGlyphsLoaded}
           onOpenGlyph={handleOpenGlyph}
           onStartDrawing={handleStartDrawing}
           onClearInitialLetter={() => {
             setSharedLetter(null);
             if (typeof window !== 'undefined' && window.location.hash.startsWith('#letter=')) {
-              window.history.replaceState(null, '', window.location.pathname + window.location.search);
+              window.history.replaceState({ view: 'letter' }, '', `${window.location.pathname}${window.location.search}#letter`);
             }
           }}
         />
@@ -520,7 +595,8 @@ export default function App() {
       {(view === 'history' || view === 'contributors') && (
         <HistoryViews
           view={view}
-          onNavigate={setView}
+          onNavigate={navigateView}
+          onBack={handleGoBack}
           lang={lang}
           stats={stats}
           currentOwnerId={currentOwnerId}
@@ -533,6 +609,10 @@ export default function App() {
       {/* VIEW 3: ABOUT & METHOD */}
       {view === 'notes' && (
         <main className="page-container">
+          <button type="button" className="page-back-btn" onClick={handleGoBack}>
+            <ArrowLeft size={15} />
+            <span>{t(lang, 'back')}</span>
+          </button>
           <div className="manifesto-grid">
             <article className="manifesto-prose">
               <h1 style={{ fontSize: '28px', letterSpacing: '-0.025em', margin: '0 0 12px' }}>
@@ -629,7 +709,7 @@ export default function App() {
           lang={lang}
           glyphMeta={studioGlyph}
           atlasEntry={atlas[studioGlyph.id]}
-          onClose={() => setStudioGlyph(null)}
+          onClose={handleCloseGlyph}
         />
       )}
 

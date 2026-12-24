@@ -8,6 +8,7 @@ import '../history.css';
 export default function HistoryViews({
   view,
   onNavigate,
+  onBack,
   lang,
   stats,
   currentOwnerId,
@@ -99,6 +100,12 @@ export default function HistoryViews({
 
   return (
     <main className="page-container" style={{ paddingBottom: '64px' }}>
+      {onBack && !selectedContributor && (
+        <button type="button" className="page-back-btn" onClick={onBack}>
+          <ArrowLeft size={15} />
+          <span>{t(lang, 'back')}</span>
+        </button>
+      )}
       <div className="lab-hero" style={{ marginBottom: '20px' }}>
         <h1>{view === 'contributors' ? t(lang, 'navContributors') : t(lang, 'navHistory')}</h1>
         <p>

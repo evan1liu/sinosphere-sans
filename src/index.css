@@ -266,6 +266,27 @@ a {
   border-color: var(--ink);
 }
 
+.page-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px 5px 6px;
+  margin-bottom: 10px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-soft);
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.page-back-btn:hover {
+  background: var(--paper-deep);
+  border-color: var(--hairline);
+  color: var(--ink);
+}
+
 .btn-ghost:disabled {
   opacity: 0.4;
   cursor: not-allowed;
