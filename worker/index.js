@@ -288,7 +288,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/api/')) return handleApiRequest(request, env, ctx);
     const canonical = String(env?.CANONICAL_ORIGIN || '').replace(/\/$/, '');
-    if (canonical && url.origin !== canonical) {
+    if (canonical && url.origin !== canonical && !url.pathname.startsWith('/assets/')) {
       return Response.redirect(`${canonical}${url.pathname}${url.search}`, 302);
     }
     return env.ASSETS ? env.ASSETS.fetch(request) : new Response('Not found', { status: 404 });
