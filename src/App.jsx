@@ -11,11 +11,13 @@ import {
 } from '../shared/catalog.js';
 import { detectInitialLanguage, t } from '../shared/i18n.js';
 import { ORIGIN_BY_ID, decodeReplayPayload } from './utils/shareSession.js';
+import { decodeLetterPayload } from './utils/letterShare.js';
 import Header from './components/Header.jsx';
 import GlyphSvg from './components/GlyphSvg.jsx';
 import DrawStudioModal from './components/DrawStudioModal.jsx';
 import DrawingSessionModal from './components/DrawingSessionModal.jsx';
 import HistoryViews from './components/HistoryViews.jsx';
+import LetterView from './components/LetterView.jsx';
 
 const REGION_FLAG_MAP = {
   ...Object.fromEntries(REGION_OPTIONS.map((r) => [r.id, r.flags])),
@@ -51,7 +53,15 @@ function loadStoredNickname() {
 }
 
 export default function App() {
-  const [view, setView] = useState('matrix');
+  const [sharedLetter, setSharedLetter] = useState(() => {
+    if (typeof window === 'undefined') return null;
+    return window.location.hash.startsWith('#letter=')
+      ? decodeLetterPayload(window.location.hash)
+      : null;
+  });
+  const [view, setView] = useState(() =>
+    typeof window !== 'undefined' && window.location.hash.startsWith('#letter=') ? 'letter' : 'matrix'
+  );
   const [lang, setLang] = useState(() => detectInitialLanguage());
   const [activeGroup, setActiveGroup] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -122,6 +132,12 @@ export default function App() {
       if (window.location.hash.startsWith('#replay=')) {
         const parsed = decodeReplayPayload(window.location.hash);
         if (parsed) setSharedReplay(parsed);
+      } else if (window.location.hash.startsWith('#letter=')) {
+        const parsed = decodeLetterPayload(window.location.hash);
+        if (parsed) {
+          setSharedLetter(parsed);
+          setView('letter');
+        }
       }
     };
     window.addEventListener('hashchange', onHashChange);
@@ -296,6 +312,32 @@ export default function App() {
     [filteredCatalog, visibleLimit]
   );
 
+  const ensureGlyphsLoaded = useCallback(
+    (glyphIds) => {
+      const missing = [];
+      for (const id of glyphIds || []) {
+        const entry = atlas[id];
+        if ((!entry || !entry.s) && !fetchingAtlasRef.current.has(id)) {
+          missing.push(id);
+          if (missing.length >= 180) break;
+        }
+      }
+      if (missing.length === 0) return;
+      for (const id of missing) fetchingAtlasRef.current.add(id);
+      fetch(`/api/atlas?ids=${encodeURIComponent(missing.join(','))}`)
+        .then((r) => r.json())
+        .then((data) => {
+          if (!data.ok || !data.atlas) return;
+          setAtlas((prev) => ({ ...prev, ...data.atlas }));
+        })
+        .catch(() => {})
+        .finally(() => {
+          for (const id of missing) fetchingAtlasRef.current.delete(id);
+        });
+    },
+    [atlas]
+  );
+
   useEffect(() => {
     if (view !== 'matrix') return undefined;
     const missing = [];
@@ -306,23 +348,9 @@ export default function App() {
         if (missing.length >= 180) break;
       }
     }
-    if (missing.length === 0) return undefined;
-    for (const id of missing) fetchingAtlasRef.current.add(id);
-    let cancelled = false;
-    fetch(`/api/atlas?ids=${encodeURIComponent(missing.join(','))}`)
-      .then((r) => r.json())
-      .then((data) => {
-        if (cancelled || !data.ok || !data.atlas) return;
-        setAtlas((prev) => ({ ...prev, ...data.atlas }));
-      })
-      .catch(() => {})
-      .finally(() => {
-        for (const id of missing) fetchingAtlasRef.current.delete(id);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [view, visibleCatalog, atlas]);
+    if (missing.length > 0) ensureGlyphsLoaded(missing);
+    return undefined;
+  }, [view, visibleCatalog, atlas, ensureGlyphsLoaded]);
 
   const handleStartDrawing = useCallback(() => {
     setSharedReplay(null);
@@ -432,7 +460,6 @@ export default function App() {
                     <span>{t(lang, 'onlineNow', { n: stats.onlineNow.toLocaleString() })}</span>
                   </span>
                 )}
-                <span className="run-meta-dot" aria-hidden="true">·</span>
                 <span className="engagement-total" id="homepage-char-progress" style={{ fontWeight: 500, color: 'var(--ink-soft)' }}>
                   {t(lang, 'charsProgress', {
                     drawn: (stats.uniqueDrawn || Object.keys(atlas).length).toLocaleString(),
@@ -540,7 +567,26 @@ export default function App() {
         </main>
       )}
 
-      {/* VIEW 2: HISTORY (RECENT RUNS) & TOP CONTRIBUTORS + DRILL-DOWN */}
+      {/* VIEW 2: WRITE A LETTER */}
+      {view === 'letter' && (
+        <LetterView
+          lang={lang}
+          atlas={atlas}
+          defaultFrom={contributorName}
+          initialLetter={sharedLetter}
+          onEnsureGlyphs={ensureGlyphsLoaded}
+          onOpenGlyph={handleOpenGlyph}
+          onStartDrawing={handleStartDrawing}
+          onClearInitialLetter={() => {
+            setSharedLetter(null);
+            if (typeof window !== 'undefined' && window.location.hash.startsWith('#letter=')) {
+              window.history.replaceState(null, '', window.location.pathname + window.location.search);
+            }
+          }}
+        />
+      )}
+
+      {/* VIEW 3: HISTORY (RECENT RUNS) & TOP CONTRIBUTORS + DRILL-DOWN */}
       {(view === 'history' || view === 'contributors') && (
         <HistoryViews
           view={view}

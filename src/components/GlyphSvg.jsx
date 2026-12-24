@@ -34,6 +34,7 @@ export default function GlyphSvg({
   showNumbers = false,
   visibleCount = null,
   activeStep = -1,
+  activeDurationSec = 0.45,
   animateWave = false,
   waveOffsetSec = 0,
   showGrid = 'none',
@@ -124,7 +125,7 @@ export default function GlyphSvg({
           : isActive
           ? {
               '--dash-len': s.len,
-              '--dash-dur': '0.45s',
+              '--dash-dur': `${activeDurationSec}s`,
               '--dash-delay': '0s',
             }
           : undefined;

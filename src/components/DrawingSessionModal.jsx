@@ -142,18 +142,22 @@ export default function DrawingSessionModal({
       }
 
       if (!onSubmitDrawing) return;
-      for (const it of ready) {
-        onSubmitDrawing({
-          glyphId: it.glyphId,
-          strokes: it.rawStrokes,
-          region: chosenOrigin.backendRegion,
-          sessionId: sessionIdRef.current,
-        })
-          .then((res) => {
+      // Submit sequentially so D1 created_at strictly preserves 1 -> 10 round order (7 own + 3 neighboring)
+      (async () => {
+        for (const it of ready) {
+          try {
+            const res = await onSubmitDrawing({
+              glyphId: it.glyphId,
+              strokes: it.rawStrokes,
+              region: chosenOrigin.backendRegion,
+              sessionId: sessionIdRef.current,
+            });
             if (res?.ok) setSavedCount((c) => c + 1);
-          })
-          .catch(() => {});
-      }
+          } catch {
+            // continue saving remaining characters even if one request blips
+          }
+        }
+      })();
     },
     [onSubmitDrawing]
   );

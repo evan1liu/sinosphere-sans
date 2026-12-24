@@ -4,6 +4,7 @@ import { LANGUAGES, t } from '../../shared/i18n.js';
 
 const NAV_ITEMS = [
   { id: 'matrix', labelKey: 'navMatrix' },
+  { id: 'letter', labelKey: 'navLetter' },
   { id: 'history', labelKey: 'navHistory' },
   { id: 'contributors', labelKey: 'navContributors' },
   { id: 'notes', labelKey: 'navNotes' },
