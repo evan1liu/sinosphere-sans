@@ -4,6 +4,7 @@ import {
   applyDrawingWithCas,
   deserializeGlyphRow,
   emptyGlyphState,
+  queryAtlasBatch,
   queryBootstrapPayload,
   queryContributorRank,
   queryContributorRuns,
@@ -15,7 +16,7 @@ import {
 } from './store.js';
 import { runAdminImport } from './import.js';
 
-const CACHE_ORIGIN = 'https://cache.sinosphere.internal/v2';
+const CACHE_ORIGIN = 'https://cache.sinosphere.internal/v3';
 const ANON_RATE_WINDOW_MS = 10 * 60 * 1000;
 const ANON_RATE_MAX = 150;
 
@@ -125,6 +126,16 @@ export async function handleApiRequest(request, env, ctx = null) {
       return await cachedJson('/api/bootstrap', { isoTtlMs: 3000, edgeTtlSec: 5, swrSec: 30 }, ctx, () =>
         queryBootstrapPayload(env.DB)
       );
+    }
+    if (pathname === '/api/atlas' && method === 'GET') {
+      const raw = new URL(request.url).searchParams.get('ids') || '';
+      const ids = raw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (ids.length === 0) return jsonRes({ ok: true, atlas: {} });
+      const data = await queryAtlasBatch(env.DB, ids);
+      return jsonRes(data, 200, { 'Cache-Control': 'public, max-age=15, stale-while-revalidate=60' });
     }
     if (pathname.startsWith('/api/glyphs/') && method === 'GET') {
       const glyphId = decodeURIComponent(pathname.slice('/api/glyphs/'.length));
@@ -266,7 +277,11 @@ export async function handleApiRequest(request, env, ctx = null) {
       isoCache.clear();
       const edge = getEdgeCache();
       if (edge && ctx?.waitUntil) {
-        ctx.waitUntil(Promise.all([edge.delete(edgeKey('/api/bootstrap')), edge.delete(edgeKey('/api/history'))]));
+        const purges = [edge.delete(edgeKey('/api/bootstrap')), edge.delete(edgeKey('/api/history'))];
+        for (const gid of (result.updatedGlyphIds || []).slice(0, 60)) {
+          purges.push(edge.delete(edgeKey(`/api/glyphs/${encodeURIComponent(gid)}`)));
+        }
+        ctx.waitUntil(Promise.all(purges));
       }
       return jsonRes(result);
     }

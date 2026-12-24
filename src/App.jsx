@@ -60,6 +60,7 @@ export default function App() {
 
   const [atlas, setAtlas] = useState({});
   const [stats, setStats] = useState({ totalDrawings: 0, totalContributors: 0 });
+  const fetchingAtlasRef = useRef(new Set());
 
   const [contributorName, setContributorName] = useState(() => loadStoredNickname());
   const [studioGlyph, setStudioGlyph] = useState(null);
@@ -156,7 +157,20 @@ export default function App() {
       .then((r) => r.json())
       .then((data) => {
         if (!data.ok) return;
-        if (data.atlas) setAtlas(data.atlas);
+        setAtlas((prev) => {
+          const next = { ...prev };
+          if (data.counts && typeof data.counts === 'object') {
+            for (const [id, n] of Object.entries(data.counts)) {
+              next[id] = next[id] ? { ...next[id], n } : { n };
+            }
+          }
+          if (data.atlas && typeof data.atlas === 'object') {
+            for (const [id, entry] of Object.entries(data.atlas)) {
+              next[id] = entry;
+            }
+          }
+          return next;
+        });
         if (data.stats) setStats(data.stats);
       })
       .catch((err) => console.error('Bootstrap fetch error:', err));
@@ -282,6 +296,34 @@ export default function App() {
     [filteredCatalog, visibleLimit]
   );
 
+  useEffect(() => {
+    if (view !== 'matrix') return undefined;
+    const missing = [];
+    for (const g of visibleCatalog) {
+      const entry = atlas[g.id];
+      if (entry && entry.n > 0 && !entry.s && !fetchingAtlasRef.current.has(g.id)) {
+        missing.push(g.id);
+        if (missing.length >= 180) break;
+      }
+    }
+    if (missing.length === 0) return undefined;
+    for (const id of missing) fetchingAtlasRef.current.add(id);
+    let cancelled = false;
+    fetch(`/api/atlas?ids=${encodeURIComponent(missing.join(','))}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled || !data.ok || !data.atlas) return;
+        setAtlas((prev) => ({ ...prev, ...data.atlas }));
+      })
+      .catch(() => {})
+      .finally(() => {
+        for (const id of missing) fetchingAtlasRef.current.delete(id);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [view, visibleCatalog, atlas]);
+
   const handleStartDrawing = useCallback(() => {
     setSharedReplay(null);
     setSessionOpen(true);
@@ -313,12 +355,13 @@ export default function App() {
     <div className="matrix-grid" aria-label="Sinosphere character matrix">
       {list.map((g, idx) => {
         const entry = atlasMap[g.id];
-        const isDrawn = Boolean(entry && entry.s && entry.s.length > 0);
+        const count = entry?.n || 0;
+        const hasStrokes = Boolean(entry && entry.s && entry.s.length > 0);
         return (
           <button
             key={g.id}
             type="button"
-            className={`matrix-cell ${isDrawn ? 'is-drawn' : ''}`}
+            className={`matrix-cell ${count > 0 ? 'is-drawn' : ''}`}
             title={`${g.char} ${g.flags}`}
             onClick={() => handleOpenGlyph(g)}
           >
@@ -327,7 +370,7 @@ export default function App() {
             </div>
 
             <div className="cell-glyph-wrap">
-              {isDrawn ? (
+              {hasStrokes ? (
                 <GlyphSvg
                   strokes={entry.s}
                   order={entry.o}
@@ -340,8 +383,8 @@ export default function App() {
               )}
             </div>
 
-            <div className="cell-count-bottom" title={isDrawn ? `${entry.n} ${t(lang, 'drawings')}` : undefined}>
-              {isDrawn ? entry.n.toLocaleString() : '\u00a0'}
+            <div className="cell-count-bottom" title={count > 0 ? `${count} ${t(lang, 'drawings')}` : undefined}>
+              {count > 0 ? count.toLocaleString() : '\u00a0'}
             </div>
           </button>
         );
@@ -382,6 +425,19 @@ export default function App() {
               >
                 <span className="engagement-total">
                   {t(lang, 'peopleUnit', { n: (stats.totalContributors || 0).toLocaleString() })}
+                </span>
+                {stats.onlineNow > 0 && (
+                  <span className="online-now-pill" id="homepage-online-now">
+                    <span className="online-dot" aria-hidden="true" />
+                    <span>{t(lang, 'onlineNow', { n: stats.onlineNow.toLocaleString() })}</span>
+                  </span>
+                )}
+                <span className="run-meta-dot" aria-hidden="true">·</span>
+                <span className="engagement-total" id="homepage-char-progress" style={{ fontWeight: 500, color: 'var(--ink-soft)' }}>
+                  {t(lang, 'charsProgress', {
+                    drawn: (stats.uniqueDrawn || Object.keys(atlas).length).toLocaleString(),
+                    total: CATALOG.length.toLocaleString(),
+                  })}
                 </span>
                 {stats.regionContributors && (
                   <span className="engagement-regions">

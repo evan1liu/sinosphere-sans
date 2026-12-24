@@ -97,27 +97,82 @@ export function reconstructGroupsFromPublicGlyph(glyph) {
   };
 }
 
+function compactAtlasEntry(entry) {
+  if (!entry || !Array.isArray(entry.s)) return entry;
+  return {
+    ...entry,
+    s: entry.s.map((st) => simplify(st, 10).map(([x, y]) => [Math.round(x), Math.round(y)])),
+  };
+}
+
+export async function queryAtlasBatch(db, ids = []) {
+  const clean = Array.from(
+    new Set(
+      (Array.isArray(ids) ? ids : [])
+        .map((id) => String(id || '').trim())
+        .filter((id) => /^U\+[0-9A-F]{4,6}$/i.test(id))
+    )
+  ).slice(0, 240);
+  if (clean.length === 0) return { ok: true, atlas: {} };
+
+  const atlas = {};
+  // SQLite/D1 safe bind chunking (<= 80 params per statement)
+  const stmts = [];
+  for (let i = 0; i < clean.length; i += 80) {
+    const chunk = clean.slice(i, i + 80);
+    const placeholders = chunk.map(() => '?').join(',');
+    stmts.push(
+      db.prepare(`SELECT glyph_id, atlas_json FROM glyphs WHERE glyph_id IN (${placeholders}) AND drawing_count > 0`).bind(...chunk)
+    );
+  }
+  const batches = await db.batch(stmts);
+  for (const res of batches) {
+    for (const row of res.results || []) {
+      const entry = compactAtlasEntry(safeJsonParse(row.atlas_json, null));
+      if (entry) atlas[row.glyph_id] = entry;
+    }
+  }
+  return { ok: true, atlas };
+}
+
 export async function queryBootstrapPayload(db) {
-  const [glyphRes, creditsRes, regionRes] = await db.batch([
-    db.prepare('SELECT glyph_id, atlas_json, drawing_count, updated_at FROM glyphs WHERE drawing_count > 0'),
+  const activeSinceIso = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+  const [countsRes, topAtlasRes, creditsRes, regionRes, onlineRes] = await db.batch([
+    db.prepare('SELECT glyph_id, drawing_count, updated_at FROM glyphs WHERE drawing_count > 0'),
     db.prepare(
-      'SELECT id, display_name, is_anonymous, region, drawing_count, updated_at FROM wall_credits WHERE drawing_count > 0 ORDER BY drawing_count DESC, updated_at DESC LIMIT 80'
+      `SELECT glyph_id, atlas_json FROM glyphs WHERE drawing_count > 0
+       ORDER BY CASE WHEN glyph_id = 'U+611B' THEN 1 ELSE 0 END DESC, drawing_count DESC
+       LIMIT 240`
+    ),
+    db.prepare(
+      'SELECT id, display_name, is_anonymous, region, drawing_count, updated_at FROM wall_credits WHERE drawing_count > 0 ORDER BY drawing_count DESC, updated_at DESC LIMIT 40'
     ),
     db.prepare(
       'SELECT region, COUNT(*) AS people, COALESCE(SUM(drawing_count), 0) AS drawings FROM wall_credits WHERE drawing_count > 0 GROUP BY region'
     ),
+    db.prepare('SELECT COUNT(*) AS online_now FROM wall_credits WHERE drawing_count > 0 AND updated_at >= ?').bind(activeSinceIso),
   ]);
 
-  const atlas = {};
+  const counts = {};
   let totalDrawings = 0;
+  let uniqueDrawn = 0;
   let latestUpdated = null;
-  for (const row of glyphRes.results || []) {
-    const entry = safeJsonParse(row.atlas_json, null);
-    if (entry) atlas[row.glyph_id] = entry;
-    totalDrawings += Number(row.drawing_count) || 0;
+  for (const row of countsRes.results || []) {
+    const n = Number(row.drawing_count) || 0;
+    if (n > 0) {
+      counts[row.glyph_id] = n;
+      totalDrawings += n;
+      uniqueDrawn++;
+    }
     if (row.updated_at && (!latestUpdated || row.updated_at > latestUpdated)) {
       latestUpdated = row.updated_at;
     }
+  }
+
+  const atlas = {};
+  for (const row of topAtlasRes.results || []) {
+    const entry = compactAtlasEntry(safeJsonParse(row.atlas_json, null));
+    if (entry) atlas[row.glyph_id] = entry;
   }
 
   const regionContributors = { cn: 0, jp: 0, kr: 0, tw: 0, hk: 0, other: 0 };
@@ -131,15 +186,20 @@ export async function queryBootstrapPayload(db) {
     totalContributors += people;
   }
 
+  const onlineNow = Number(onlineRes?.results?.[0]?.online_now) || 0;
+
   return {
     ok: true,
     stats: {
       totalDrawings,
       totalContributors,
+      uniqueDrawn,
+      onlineNow,
       regionContributors,
       regionDrawings,
       updatedAt: latestUpdated || new Date().toISOString(),
     },
+    counts,
     atlas,
     wallCredits: (creditsRes.results || []).map((r) => ({
       id: r.id,

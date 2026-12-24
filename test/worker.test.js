@@ -377,6 +377,22 @@ test('Admin import enforces auth, seeds snapshot with exact group weights, and d
     env
   );
   assert.equal(snapRes.status, 200);
+  const snapBody = await snapRes.json();
+  assert.deepEqual(snapBody.updatedGlyphIds, ['U+5C71']);
+
+  // Re-importing a lower drawingCount snapshot must preserve MAX(existing, incoming) so live counts never dip
+  const lowerSnap = await handleApiRequest(
+    new Request('https://test.local/api/admin/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer top-secret-123' },
+      body: JSON.stringify({
+        mode: 'snapshot',
+        glyphs: [{ glyphId: 'U+5C71', char: '山', drawingCount: 12, strokeCount: 3, meanStrokes: SAMPLE_SHAN, consensusOrder: [0, 1, 2], dominantShare: 85 }],
+      }),
+    }),
+    env
+  );
+  assert.equal(lowerSnap.status, 200);
   const b = await (await handleApiRequest(new Request('https://test.local/api/bootstrap'), env)).json();
   assert.equal(b.stats.totalDrawings, 50);
   const sumRegions = Object.values(b.stats.regionContributors).reduce((s, v) => s + v, 0);
@@ -424,4 +440,34 @@ test('worker default.fetch redirects page visits to CANONICAL_ORIGIN while keepi
   const apiRes = await workerDefault.fetch(new Request('https://old.workers.dev/api/health'), env);
   assert.equal(apiRes.status, 200);
   assert.equal((await apiRes.json()).ok, true);
+});
+
+test('/api/bootstrap returns lightweight counts + top atlas and /api/atlas serves on-demand glyph batches', async () => {
+  resetWorkerCachesForTest();
+  const db = createMockD1();
+  const env = { DB: db, ADMIN_IMPORT_TOKEN: 'tok' };
+
+  await handleApiRequest(
+    new Request('https://test.local/api/drawings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ glyphId: 'U+5C71', strokes: SAMPLE_SHAN, region: 'tw', anonId: 'batch_u1' }),
+    }),
+    env
+  );
+
+  resetWorkerCachesForTest();
+  const boot = await (await handleApiRequest(new Request('https://test.local/api/bootstrap'), env)).json();
+  assert.equal(boot.ok, true);
+  assert.equal(boot.counts['U+5C71'], 1);
+  assert.equal(boot.stats.uniqueDrawn, 1);
+  assert.ok(boot.atlas['U+5C71']?.s?.length > 0);
+
+  const batch = await (
+    await handleApiRequest(new Request('https://test.local/api/atlas?ids=U%2B5C71,INVALID,U%2B9999'), env)
+  ).json();
+  assert.equal(batch.ok, true);
+  assert.equal(batch.atlas['U+5C71']?.n, 1);
+  assert.ok(batch.atlas['U+5C71']?.s?.length > 0);
+  assert.equal(batch.atlas['INVALID'], undefined);
 });

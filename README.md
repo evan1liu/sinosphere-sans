@@ -10,18 +10,18 @@ Inspired by [Community Sans](https://github.com/clementrog/community-sans) by Cl
 
 ## Highlights
 
-- **4,629 everyday CJKV characters** — Simplified & Traditional Hanzi, Japanese Kanji, Hiragana, Katakana, Korean Hangul (Jamo & core syllables) & Hanja, Taiwanese Bopomofo (Zhuyin), and East Asian punctuation.
-- **Order-invariant point-by-point averaging** — Normalizes every drawing into a `1000×1000` em-box, resamples strokes along arc length, and aligns incoming strokes to the crowd average using exact **Hungarian optimal bipartite matching** + **Dynamic Time Warping (DTW)**.
+- **32,447 pure Sinosphere characters** — 20,984 UnihanCore2020 + national-standard Hanzi/Kanji/Hanja (China 通用规范汉字表 & GB2312, Taiwan CNS Plane 1, Japan JIS X 0208 / Jōyō / Jinmeiyō, Korea KS X 1001, Hong Kong Cantonese), all 11,172 Unicode Hangul syllables + 51 Jamo, full Hiragana (83) & Katakana (86), all 41 Bopomofo + tone marks, and CJK punctuation.
+- **Robust order-invariant point-by-point averaging** — Normalizes every drawing into a `1000×1000` em-box, aligns incoming strokes via exact **Hungarian optimal bipartite matching** + **Dynamic Time Warping (DTW)**, guards against extreme scribbles with a stroke-count-independent **16×16 blurred ink-silhouette similarity** filter + **Huber soft down-weighting**, and preserves true cumulative stroke-count clusters so one outlier can never hijack the crowd.
 - **Stroke Order Over Time** — Extracts the exact canonical stroke-order permutation of each submission, tracks competing regional stroke-order habits, and records chronological consensus timelines.
-- **10-character rounds, replays & leaderboard** — Sub-Zipfian sampling with an undrawn-glyph boost, redraw/back support, shareable stroke-order replay cards & QR codes, live **Runs** feed, and **Top Contributors** rankings.
-- **Zero cold-start edge architecture** — Built with **React + Vite + Cloudflare Workers + D1 + Static Assets**, using optimistic concurrency (CAS) updates and isolate + edge caching.
+- **10-character rounds, replays & leaderboard** — Usage-aligned power-law sampling with smooth diminishing returns, redraw/back support, shareable stroke-order replay cards & QR codes, live **Runs** feed, and **Top Contributors** rankings with personal placement.
+- **Zero cold-start edge architecture** — Built with **React + Vite + Cloudflare Pages & Workers + D1**, using optimistic concurrency (CAS) updates, lightweight `/api/bootstrap` + on-demand `/api/atlas` batching, and edge caching.
 
 ## Project Structure
 
 ```text
 sinosphere-sans/
 ├── src/                  # React 19 + Vite frontend (matrix, drawing rounds, stroke-order lab, runs & leaderboard)
-├── shared/               # Shared CJKV catalog (4,629 chars), Hungarian+DTW averaging engine, i18n (EN/繁/简/日/韓)
+├── shared/               # 32,447-glyph pure Sinosphere catalog, robust Hungarian+DTW averaging engine, Unihan readings, i18n (EN/繁/简/日/韓)
 ├── worker/               # Cloudflare Worker API, D1 persistence (CAS updates), and admin snapshot importer
 ├── migrations/           # Cloudflare D1 SQLite schema migrations
 ├── test/                 # Node test runner suites for averaging math and Worker API routes

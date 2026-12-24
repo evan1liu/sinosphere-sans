@@ -14,6 +14,7 @@ export async function runAdminImport(db, body) {
 
   if (mode === 'snapshot') {
     const stmts = [];
+    const updatedGlyphIds = [];
     let importedGlyphs = 0;
 
     for (const g of Array.isArray(body.glyphs) ? body.glyphs : []) {
@@ -45,7 +46,7 @@ export async function runAdminImport(db, body) {
               order_variants_json, order_timeline_json, atlas_json, version, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
              ON CONFLICT(glyph_id) DO UPDATE SET
-              drawing_count = excluded.drawing_count, stroke_count = excluded.stroke_count,
+              drawing_count = MAX(glyphs.drawing_count, excluded.drawing_count), stroke_count = excluded.stroke_count,
               dominant_group_key = excluded.dominant_group_key, mean_strokes_json = excluded.mean_strokes_json,
               groups_json = excluded.groups_json, consensus_order_json = excluded.consensus_order_json,
               dominant_share = excluded.dominant_share, order_variants_json = excluded.order_variants_json,
@@ -68,6 +69,7 @@ export async function runAdminImport(db, body) {
             state.updatedAt
           )
       );
+      updatedGlyphIds.push(state.glyphId);
       importedGlyphs++;
     }
 
@@ -137,7 +139,7 @@ export async function runAdminImport(db, body) {
         .run();
     }
 
-    return { ok: true, mode: 'snapshot', importedGlyphs, importedCredits: wallCredits.length };
+    return { ok: true, mode: 'snapshot', importedGlyphs, updatedGlyphIds, importedCredits: wallCredits.length };
   }
 
   if (mode === 'drawings') {

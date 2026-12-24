@@ -24,6 +24,55 @@ export const ORIGIN_BY_ID = Object.fromEntries(ORIGIN_CHOICES.map((o) => [o.id, 
 
 const ALL_REGION_GROUPS = ['cn', 'jp', 'kr', 'tw', 'hk'];
 
+// Pre-indexed static candidate pools so pickCrossRegionRound runs in <1ms over ~32.5k glyphs
+const POOL_BY_GROUP = Object.fromEntries(
+  ALL_REGION_GROUPS.map((grp) => [grp, CATALOG.filter((g) => g.groups.includes(grp))])
+);
+const KR_HANGUL_SYLLABLES = CATALOG.filter((g) => g.scriptType === 'hangul_syllable');
+const KR_HANGUL_JAMO = CATALOG.filter((g) => g.scriptType === 'hangul_jamo');
+const KR_HANGUL_ALL = [
+  ...KR_HANGUL_SYLLABLES.filter((g) => g.tier !== 2),
+  ...KR_HANGUL_JAMO,
+  ...KR_HANGUL_SYLLABLES.filter((g) => g.tier === 2),
+];
+const BONUS_POOL_CACHE = new Map();
+// Reusable scratch cumulative-weight buffer + precomputed Zipfian rank weights
+const SCRATCH_CUM_WEIGHTS = new Float64Array(CATALOG.length);
+const FREQ_WEIGHTS = Float64Array.from(
+  { length: CATALOG.length },
+  (_, rank) => 1 / Math.pow(rank + 30, 0.58)
+);
+
+function getBonusPool(otherGrp, excludeOwnGroup) {
+  const key = `${otherGrp}:${excludeOwnGroup || ''}`;
+  let cached = BONUS_POOL_CACHE.get(key);
+  if (cached) return cached;
+
+  const regionPool = POOL_BY_GROUP[otherGrp] || [];
+  const strictExclusive =
+    otherGrp === 'kr'
+      ? KR_HANGUL_ALL
+      : regionPool.filter((g) => g.groups.length === 1 && g.groups[0] === otherGrp);
+  const anyNotInOwn = excludeOwnGroup
+    ? regionPool.filter((g) => !g.groups.includes(excludeOwnGroup))
+    : [];
+  const tradDistinct =
+    otherGrp === 'tw' || otherGrp === 'hk'
+      ? regionPool.filter((g) => !g.groups.includes('cn'))
+      : [];
+
+  let pool;
+  if (otherGrp === 'cn' || otherGrp === 'jp' || otherGrp === 'kr') {
+    pool = strictExclusive.length > 0 ? strictExclusive : anyNotInOwn.length > 0 ? anyNotInOwn : regionPool;
+  } else if (otherGrp === 'tw' && excludeOwnGroup === 'hk') {
+    pool = strictExclusive.length > 0 ? strictExclusive : anyNotInOwn.length > 0 ? anyNotInOwn : regionPool;
+  } else {
+    pool = anyNotInOwn.length > 0 ? anyNotInOwn : tradDistinct.length > 0 ? tradDistinct : regionPool;
+  }
+  BONUS_POOL_CACHE.set(key, pool);
+  return pool;
+}
+
 function shuffleArray(arr, rng = Math.random) {
   const copy = [...arr];
   for (let i = copy.length - 1; i > 0; i--) {
@@ -34,103 +83,121 @@ function shuffleArray(arr, rng = Math.random) {
 }
 
 /**
- * Picks a 10-character round using sub-Zipfian frequency weighting + strong undrawn boost
- * across the full 4,629-character catalog so:
- *   - Common everyday characters appear somewhat more often than rare ones (natural feel),
- *   - Low-frequency & undrawn (`n = 0`) characters still get lifted steadily so the crowd
- *     actually completes all 4,629 glyphs into a real usable typeface,
- *   - Already-saturated glyphs (`n >= 10`) yield sharply to characters that still need strokes,
+ * Picks a 10-character round tracking real-world usage frequency across the ~32,500-glyph
+ * Sinosphere catalog with a smooth continuous diminishing-returns curve (no hard cliff):
+ *   - Everyday high-frequency national-standard (Tier-1) characters fill first in natural
+ *     frequency order (`(rank + 30)^-0.58`, Tier-2 at `0.22×`),
+ *   - Undrawn (`n = 0`) glyphs get a `3.2×` lift, and drawn glyphs taper smoothly via
+ *     `1.6 / (1 + n / 12)^1.15` as statistical standard error shrinks without ever freezing
+ *     iconic characters,
  *   - Characters the player recently drew (`seenIds`) are excluded.
  */
 export function pickCrossRegionRound(originId = 'other', optsOrRng = {}) {
   const opts = typeof optsOrRng === 'function' ? { rng: optsOrRng } : optsOrRng || {};
   const rng = opts.rng || Math.random;
   const atlas = opts.atlas || {};
-  const seenSet = new Set(Array.isArray(opts.seenIds) ? opts.seenIds : []);
+  const seenSet =
+    Array.isArray(opts.seenIds) && opts.seenIds.length > 0 ? new Set(opts.seenIds) : null;
   const origin = ORIGIN_BY_ID[originId] || ORIGIN_BY_ID.other;
   const userGroup = origin.backendRegion;
   const usedIds = new Set();
 
   const pickBalancedWeighted = (candidates, count) => {
-    const availAll = candidates.filter((g) => !usedIds.has(g.id));
-    if (availAll.length === 0 || count <= 0) return [];
-    const unseen = availAll.filter((g) => !seenSet.has(g.id));
-    const pool = (unseen.length >= count ? unseen : availAll).slice();
+    const len = candidates.length;
+    if (len === 0 || count <= 0) return [];
 
-    // Gentle sub-Zipfian frequency curve (exponent 0.42 -> top vs rank #3000 is ~6x instead of ~85x)
-    // paired with strong scarcity boost for undrawn (n=0) and early (n<10) glyphs so every
-    // character in the 4,629 catalog actually gets drawn into a complete typeface!
-    const weights = pool.map((g, rank) => {
-      const freqW = 1 / Math.pow(rank + 40, 0.42);
-      const n = atlas[g.id]?.n || 0;
-      const needBoost = n === 0 ? 4.0 : n < 10 ? 1.4 / (1 + n / 3) : 0.25 / Math.pow(1 + n / 15, 2);
-      return freqW * needBoost;
-    });
-
-    const picked = [];
-    let totalW = weights.reduce((s, w) => s + w, 0);
-    for (let k = 0; k < count && pool.length > 0 && totalW > 0; k++) {
-      let r = rng() * totalW;
-      let idx = 0;
-      for (let i = 0; i < weights.length; i++) {
-        r -= weights[i];
-        if (r <= 0) {
-          idx = i;
-          break;
+    // Decide whether to filter out seenSet without allocating temporary copies of 20k+ pools
+    let skipSeen = false;
+    if (seenSet) {
+      let unseenCount = 0;
+      for (let i = 0; i < len; i++) {
+        const id = candidates[i].id;
+        if (!usedIds.has(id) && !seenSet.has(id)) {
+          if (++unseenCount >= count) {
+            skipSeen = true;
+            break;
+          }
         }
       }
-      const [chosen] = pool.splice(idx, 1);
-      const [w] = weights.splice(idx, 1);
-      totalW -= w;
-      if (chosen && !usedIds.has(chosen.id)) {
+    }
+
+    const cumWeights = len <= SCRATCH_CUM_WEIGHTS.length ? SCRATCH_CUM_WEIGHTS : new Float64Array(len);
+    const hasUsed = usedIds.size > 0;
+    const hasAtlas = atlas !== null && typeof atlas === 'object';
+    let totalW = 0;
+    let eligibleCount = 0;
+    let rank = 0;
+
+    for (let i = 0; i < len; i++) {
+      const g = candidates[i];
+      if ((hasUsed && usedIds.has(g.id)) || (skipSeen && seenSet.has(g.id))) {
+        cumWeights[i] = totalW;
+        continue;
+      }
+      const freqW = rank < FREQ_WEIGHTS.length ? FREQ_WEIGHTS[rank] : 1 / Math.pow(rank + 30, 0.58);
+      const rawEntry = hasAtlas ? atlas[g.id] : 0;
+      const n = rawEntry ? (typeof rawEntry === 'number' ? rawEntry : rawEntry.n || 0) : 0;
+      const needBoost = n === 0 ? 3.2 : 1.6 / Math.pow(1 + n / 12, 1.15);
+      const tierBoost = g.tier === 2 ? 0.22 : 1.0;
+      totalW += freqW * needBoost * tierBoost;
+      cumWeights[i] = totalW;
+      eligibleCount++;
+      rank++;
+    }
+
+    if (eligibleCount === 0 || totalW <= 0) return [];
+
+    const picked = [];
+    const target = Math.min(count, eligibleCount);
+    let attempts = 0;
+    const maxAttempts = target * 16 + 32;
+
+    while (picked.length < target && attempts < maxAttempts) {
+      attempts++;
+      const r = rng() * totalW;
+      let lo = 0;
+      let hi = len - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (cumWeights[mid] <= r) lo = mid + 1;
+        else hi = mid;
+      }
+      const chosen = candidates[lo];
+      if (chosen && !usedIds.has(chosen.id) && (!skipSeen || !seenSet.has(chosen.id))) {
         usedIds.add(chosen.id);
         picked.push(chosen);
+      }
+    }
+
+    // Deterministic fallback for very small pools if random retries collide
+    if (picked.length < target) {
+      for (let i = 0; i < len && picked.length < target; i++) {
+        const chosen = candidates[i];
+        if (!usedIds.has(chosen.id) && (!skipSeen || !seenSet.has(chosen.id))) {
+          usedIds.add(chosen.id);
+          picked.push(chosen);
+        }
       }
     }
     return shuffleArray(picked, rng);
   };
 
   const pickForBonusRegion = (otherGrp, excludeOwnGroup) => {
-    const strictExclusive = CATALOG.filter((g) => {
-      if (usedIds.has(g.id)) return false;
-      if (otherGrp === 'kr') return g.scriptType === 'hangul_syllable' || g.scriptType === 'hangul_jamo';
-      return g.groups.length === 1 && g.groups[0] === otherGrp;
-    });
-    const anyNotInOwn = excludeOwnGroup
-      ? CATALOG.filter(
-          (g) => !usedIds.has(g.id) && g.groups.includes(otherGrp) && !g.groups.includes(excludeOwnGroup)
-        )
-      : [];
-    const tradDistinct =
-      otherGrp === 'tw' || otherGrp === 'hk'
-        ? CATALOG.filter((g) => !usedIds.has(g.id) && g.groups.includes(otherGrp) && !g.groups.includes('cn'))
-        : [];
-    const anyInRegion = CATALOG.filter((g) => !usedIds.has(g.id) && g.groups.includes(otherGrp));
-
-    let pool;
-    if (otherGrp === 'cn' || otherGrp === 'jp' || otherGrp === 'kr') {
-      pool = strictExclusive.length > 0 ? strictExclusive : anyNotInOwn.length > 0 ? anyNotInOwn : anyInRegion;
-    } else if (otherGrp === 'tw' && excludeOwnGroup === 'hk') {
-      pool = strictExclusive.length > 0 ? strictExclusive : anyNotInOwn.length > 0 ? anyNotInOwn : anyInRegion;
-    } else {
-      pool = anyNotInOwn.length > 0 ? anyNotInOwn : tradDistinct.length > 0 ? tradDistinct : anyInRegion;
-    }
+    const pool = getBonusPool(otherGrp, excludeOwnGroup);
     return pickBalancedWeighted(pool, 1)[0] || null;
   };
 
   if (ALL_REGION_GROUPS.includes(userGroup)) {
     let firstSeven;
     if (userGroup === 'kr') {
-      const hangulSyllables = CATALOG.filter((g) => g.scriptType === 'hangul_syllable');
-      const hangulJamo = CATALOG.filter((g) => g.scriptType === 'hangul_jamo');
-      const pickedSyllables = pickBalancedWeighted(hangulSyllables, 6);
-      const pickedJamo = pickBalancedWeighted(hangulJamo, 7 - pickedSyllables.length);
+      const pickedSyllables = pickBalancedWeighted(KR_HANGUL_SYLLABLES, 6);
+      const pickedJamo = pickBalancedWeighted(KR_HANGUL_JAMO, 7 - pickedSyllables.length);
       firstSeven = shuffleArray([...pickedSyllables, ...pickedJamo], rng).map((g) => ({
         ...g,
         isCrossRegion: false,
       }));
     } else {
-      const ownPool = CATALOG.filter((g) => g.groups.includes(userGroup));
+      const ownPool = POOL_BY_GROUP[userGroup] || CATALOG;
       firstSeven = pickBalancedWeighted(ownPool, 7).map((g) => ({ ...g, isCrossRegion: false }));
     }
 
@@ -472,11 +539,12 @@ export async function renderSessionCardBlob({
 
       // Romanization + localized stroke count bottom
       const roman = (meta?.reading || '').split('/')[0].trim();
+      const strokesTxt = t(lang, 'strokesUnit', { n: strokes.length });
       ctx.fillStyle = '#4e4a43';
       ctx.font = `600 16px "JetBrains Mono", ${uiFont}`;
       ctx.textAlign = 'center';
       ctx.fillText(
-        `${roman} · ${t(lang, 'strokesUnit', { n: strokes.length })}`,
+        roman ? `${roman} · ${strokesTxt}` : `${meta?.char || ''} · ${strokesTxt}`,
         x + cellW / 2,
         y + cellH - 22
       );

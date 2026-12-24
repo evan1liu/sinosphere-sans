@@ -11,7 +11,13 @@
  * and every glyph carries explicit region flags (🇹🇼 🇭🇰 🇨🇳 🇯🇵 🇰🇷) and origin metadata.
  */
 
-import { EXTRA_GLYPH_CHUNKS } from './catalogExtra.js';
+import {
+  EXTRA_HANZI_CHUNKS,
+  EXTRA_READING_VOCAB,
+  EXTRA_TOP_READINGS,
+  KS_X_1001_HANGUL_BITSET_B64,
+  TOP_HANGUL_SYLLABLES,
+} from './catalogExtra.js';
 
 export const FLAG_POPULATION_ORDER = ['🇨🇳', '🇯🇵', '🇰🇷', '🇹🇼', '🇭🇰'];
 const FLAG_RANK = Object.fromEntries(FLAG_POPULATION_ORDER.map((f, i) => [f, i]));
@@ -72,7 +78,7 @@ export const GROUPS = [
     shortLabel: 'Korea',
     nativeLabel: '한글 · 한자',
     label: 'Korea',
-    description: 'Hangul Jamo, core syllables & Hanja',
+    description: 'All 11,172 Hangul syllables, 51 Jamo & Hanja',
   },
   {
     id: 'tw',
@@ -130,6 +136,7 @@ function makeGlyph({
   cognates = [],
   strokeOrderNote = '',
   priority = 50,
+  tier = 1,
 }) {
   const sortedFlags = sortFlagsByPopulation(flags);
   return {
@@ -144,6 +151,7 @@ function makeGlyph({
     cognates,
     strokeOrderNote,
     priority,
+    tier,
   };
 }
 
@@ -309,7 +317,7 @@ const REGIONAL_HANZI = [
 ];
 
 // ---------------------------------------------------------------------------
-// 3. TAIWAN — ALL 37 BOPOMOFO / ZHUYIN FUHAO (注音符號 🇹🇼)
+// 3. TAIWAN — FULL 37 BOPOMOFO / ZHUYIN FUHAO + 4 TONE MARKS (注音符號 🇹🇼)
 // ---------------------------------------------------------------------------
 const BOPOMOFO_LIST = [
   ['ㄅ', 'b'], ['ㄆ', 'p'], ['ㄇ', 'm'], ['ㄈ', 'f'],
@@ -322,12 +330,14 @@ const BOPOMOFO_LIST = [
   ['ㄚ', 'a'], ['ㄛ', 'o'], ['ㄜ', 'e'], ['ㄝ', 'ê'],
   ['ㄞ', 'ai'], ['ㄟ', 'ei'], ['ㄠ', 'ao'], ['ㄡ', 'ou'],
   ['ㄢ', 'an'], ['ㄣ', 'en'], ['ㄤ', 'ang'], ['ㄥ', 'eng'], ['ㄦ', 'er'],
+  ['ˊ', '2nd tone'], ['ˇ', '3rd tone'], ['ˋ', '4th tone'], ['˙', 'neutral tone'],
 ];
 
 // ---------------------------------------------------------------------------
-// 4. JAPAN — ALL 46 BASIC HIRAGANA (平仮名 🇯🇵) & ALL 46 BASIC KATAKANA (片仮名 🇯🇵)
+// 4. JAPAN — FULL JIS X 0208 HIRAGANA (83) & FULL JIS X 0208 KATAKANA (86) (仮名 🇯🇵)
 // ---------------------------------------------------------------------------
 const HIRAGANA_LIST = [
+  // 46 basic Gojūon Hiragana
   ['あ', 'a'], ['い', 'i'], ['う', 'u'], ['え', 'e'], ['お', 'o'],
   ['か', 'ka'], ['き', 'ki'], ['く', 'ku'], ['け', 'ke'], ['こ', 'ko'],
   ['さ', 'sa'], ['し', 'shi'], ['す', 'su'], ['せ', 'se'], ['そ', 'so'],
@@ -338,9 +348,20 @@ const HIRAGANA_LIST = [
   ['や', 'ya'], ['ゆ', 'yu'], ['よ', 'yo'],
   ['ら', 'ra'], ['り', 'ri'], ['る', 'ru'], ['れ', 're'], ['ろ', 'ro'],
   ['わ', 'wa'], ['を', 'wo'], ['ん', 'n'],
+  // 25 Dakuten & Handakuten Hiragana
+  ['が', 'ga'], ['ぎ', 'gi'], ['ぐ', 'gu'], ['げ', 'ge'], ['ご', 'go'],
+  ['ざ', 'za'], ['じ', 'ji'], ['ず', 'zu'], ['ぜ', 'ze'], ['ぞ', 'zo'],
+  ['だ', 'da'], ['ぢ', 'ji'], ['づ', 'zu'], ['で', 'de'], ['ど', 'do'],
+  ['ば', 'ba'], ['び', 'bi'], ['ぶ', 'bu'], ['べ', 'be'], ['ぼ', 'bo'],
+  ['ぱ', 'pa'], ['ぴ', 'pi'], ['ぷ', 'pu'], ['ぺ', 'pe'], ['ぽ', 'po'],
+  // 10 Small Hiragana + historical wi/we
+  ['ぁ', 'a'], ['ぃ', 'i'], ['ぅ', 'u'], ['ぇ', 'e'], ['ぉ', 'o'],
+  ['ゃ', 'ya'], ['ゅ', 'yu'], ['ょ', 'yo'], ['っ', 'tsu'], ['ゎ', 'wa'],
+  ['ゐ', 'wi'], ['ゑ', 'we'],
 ];
 
 const KATAKANA_LIST = [
+  // 46 basic Gojūon Katakana
   ['ア', 'a'], ['イ', 'i'], ['ウ', 'u'], ['エ', 'e'], ['オ', 'o'],
   ['カ', 'ka'], ['キ', 'ki'], ['ク', 'ku'], ['ケ', 'ke'], ['コ', 'ko'],
   ['サ', 'sa'], ['シ', 'shi'], ['ス', 'su'], ['セ', 'se'], ['ソ', 'so'],
@@ -351,12 +372,24 @@ const KATAKANA_LIST = [
   ['ヤ', 'ya'], ['ユ', 'yu'], ['ヨ', 'yo'],
   ['ラ', 'ra'], ['リ', 'ri'], ['ル', 'ru'], ['レ', 're'], ['ロ', 'ro'],
   ['ワ', 'wa'], ['ヲ', 'wo'], ['ン', 'n'],
+  // 25 Dakuten & Handakuten Katakana + Vu
+  ['ガ', 'ga'], ['ギ', 'gi'], ['グ', 'gu'], ['ゲ', 'ge'], ['ゴ', 'go'],
+  ['ザ', 'za'], ['ジ', 'ji'], ['ズ', 'zu'], ['ゼ', 'ze'], ['ゾ', 'zo'],
+  ['ダ', 'da'], ['ヂ', 'ji'], ['ヅ', 'zu'], ['デ', 'de'], ['ド', 'do'],
+  ['バ', 'ba'], ['ビ', 'bi'], ['ブ', 'bu'], ['ベ', 'be'], ['ボ', 'bo'],
+  ['パ', 'pa'], ['ピ', 'pi'], ['プ', 'pu'], ['ペ', 'pe'], ['ポ', 'po'],
+  ['ヴ', 'vu'],
+  // 12 Small Katakana + historical wi/we
+  ['ァ', 'a'], ['ィ', 'i'], ['ゥ', 'u'], ['ェ', 'e'], ['ォ', 'o'],
+  ['ャ', 'ya'], ['ュ', 'yu'], ['ョ', 'yo'], ['ッ', 'tsu'], ['ヮ', 'wa'],
+  ['ヵ', 'ka'], ['ヶ', 'ke'], ['ヰ', 'wi'], ['ヱ', 'we'],
 ];
 
 // ---------------------------------------------------------------------------
-// 5. KOREA — ALL 24 BASIC HANGUL JAMO + 32 ICONIC HANGUL SYLLABLES (한글 🇰🇷)
+// 5. KOREA — FULL 51 HANGUL COMPATIBILITY JAMO + 32 ICONIC SYLLABLES (한글 🇰🇷)
 // ---------------------------------------------------------------------------
 const HANGUL_JAMO_LIST = [
+  // 24 Basic Hangul Jamo
   ['ㄱ', 'g / k', 'consonant giyeok'], ['ㄴ', 'n', 'consonant nieun'],
   ['ㄷ', 'd / t', 'consonant digeut'], ['ㄹ', 'r / l', 'consonant rieul'],
   ['ㅁ', 'm', 'consonant mieum'], ['ㅂ', 'b / p', 'consonant bieup'],
@@ -369,6 +402,23 @@ const HANGUL_JAMO_LIST = [
   ['ㅗ', 'o', 'vowel o'], ['ㅛ', 'yo', 'vowel yo'],
   ['ㅜ', 'u', 'vowel u'], ['ㅠ', 'yu', 'vowel yu'],
   ['ㅡ', 'eu', 'vowel eu'], ['ㅣ', 'i', 'vowel i'],
+  // 5 Tense (Double) Consonants
+  ['ㄲ', 'kk', 'double consonant ssanggiyeok'], ['ㄸ', 'tt', 'double consonant ssangdigeut'],
+  ['ㅃ', 'pp', 'double consonant ssangbieup'], ['ㅆ', 'ss', 'double consonant ssangsiot'],
+  ['ㅉ', 'jj', 'double consonant ssangjieut'],
+  // 11 Compound Vowels
+  ['ㅐ', 'ae', 'vowel ae'], ['ㅒ', 'yae', 'vowel yae'],
+  ['ㅔ', 'e', 'vowel e'], ['ㅖ', 'ye', 'vowel ye'],
+  ['ㅘ', 'wa', 'vowel wa'], ['ㅙ', 'wae', 'vowel wae'], ['ㅚ', 'oe', 'vowel oe'],
+  ['ㅝ', 'wo', 'vowel wo'], ['ㅞ', 'we', 'vowel we'], ['ㅟ', 'wi', 'vowel wi'],
+  ['ㅢ', 'ui', 'vowel ui'],
+  // 11 Compound Final Consonants (Batchim clusters)
+  ['ㄳ', 'gs', 'cluster giyeok-siot'], ['ㄵ', 'nj', 'cluster nieun-jieut'],
+  ['ㄶ', 'nh', 'cluster nieun-hieut'], ['ㄺ', 'lg', 'cluster rieul-giyeok'],
+  ['ㄻ', 'lm', 'cluster rieul-mieum'], ['ㄼ', 'lb', 'cluster rieul-bieup'],
+  ['ㄽ', 'ls', 'cluster rieul-siot'], ['ㄾ', 'lt', 'cluster rieul-tieut'],
+  ['ㄿ', 'lp', 'cluster rieul-pieup'], ['ㅀ', 'lh', 'cluster rieul-hieut'],
+  ['ㅄ', 'bs', 'cluster bieup-siot'],
 ];
 
 const HANGUL_SYLLABLES_LIST = [
@@ -407,7 +457,7 @@ const HANGUL_SYLLABLES_LIST = [
 ];
 
 // ---------------------------------------------------------------------------
-// 6. SINOSPHERE PUNCTUATION & ITERATION MARKS
+// 6. FULLWIDTH SINOSPHERE CJK PUNCTUATION & ITERATION MARKS (30 chars)
 // ---------------------------------------------------------------------------
 const PUNCTUATION_LIST = [
   ['。', '🇹🇼🇭🇰🇨🇳🇯🇵', ['tw_hk', 'cn', 'jp'], 'Ideographic full stop (Taiwan, Hong Kong, China & Japan)', 'jùhào / kuten', 'full stop'],
@@ -422,92 +472,226 @@ const PUNCTUATION_LIST = [
   ['々', '🇯🇵🇹🇼🇭🇰🇨🇳', ['jp', 'tw_hk', 'cn'], 'Ideographic iteration mark (most common in Japan)', 'noma / odoriji', 'repeat mark'],
   ['・', '🇯🇵🇹🇼🇭🇰', ['jp', 'tw_hk'], 'Katakana / East Asian middle dot', 'nakaguro', 'middle dot'],
   ['〆', '🇯🇵', ['jp'], 'Japanese closing / deadline mark', 'shime', 'closing mark'],
+  ['！', '🇨🇳🇯🇵🇰🇷🇹🇼🇭🇰', ['cn', 'jp', 'kr', 'tw', 'hk'], 'Fullwidth Sinosphere exclamation mark', 'gǎntànhào', 'exclamation mark'],
+  ['？', '🇨🇳🇯🇵🇰🇷🇹🇼🇭🇰', ['cn', 'jp', 'kr', 'tw', 'hk'], 'Fullwidth Sinosphere question mark', 'wènhào', 'question mark'],
+  ['…', '🇨🇳🇯🇵🇰🇷🇹🇼🇭🇰', ['cn', 'jp', 'kr', 'tw', 'hk'], 'Sinosphere horizontal ellipsis', 'shěnglüèhào', 'ellipsis'],
+  ['—', '🇨🇳🇯🇵🇰🇷🇹🇼🇭🇰', ['cn', 'jp', 'kr', 'tw', 'hk'], 'Sinosphere em dash', 'pòzhéhào', 'em dash'],
+  ['（', '🇨🇳🇯🇵🇹🇼🇭🇰', ['cn', 'jp', 'tw', 'hk'], 'Fullwidth left parenthesis', 'kuòhào', 'left parenthesis'],
+  ['）', '🇨🇳🇯🇵🇹🇼🇭🇰', ['cn', 'jp', 'tw', 'hk'], 'Fullwidth right parenthesis', 'kuòhào', 'right parenthesis'],
+  ['〈', '🇨🇳🇯🇵🇰🇷🇹🇼🇭🇰', ['cn', 'jp', 'kr', 'tw', 'hk'], 'Sinosphere single angle bracket open', 'jiānkuòhào', 'angle bracket open'],
+  ['〉', '🇨🇳🇯🇵🇰🇷🇹🇼🇭🇰', ['cn', 'jp', 'kr', 'tw', 'hk'], 'Sinosphere single angle bracket close', 'jiānkuòhào', 'angle bracket close'],
+  ['【', '🇨🇳🇯🇵🇹🇼🇭🇰', ['cn', 'jp', 'tw', 'hk'], 'Black lenticular bracket open', 'sumitsukikakko', 'lenticular bracket open'],
+  ['】', '🇨🇳🇯🇵🇹🇼🇭🇰', ['cn', 'jp', 'tw', 'hk'], 'Black lenticular bracket close', 'sumitsukikakko', 'lenticular bracket close'],
+  ['～', '🇨🇳🇯🇵🇰🇷🇹🇼🇭🇰', ['cn', 'jp', 'kr', 'tw', 'hk'], 'Fullwidth wave dash / tilde', 'namisen', 'wave dash'],
+  ['：', '🇨🇳🇯🇵🇹🇼🇭🇰', ['cn', 'jp', 'tw', 'hk'], 'Fullwidth colon', 'màohào', 'colon'],
+  ['；', '🇨🇳🇯🇵🇹🇼🇭🇰', ['cn', 'jp', 'tw', 'hk'], 'Fullwidth semicolon', 'fēnhào', 'semicolon'],
+  ['，', '🇨🇳🇹🇼🇭🇰', ['cn', 'tw', 'hk'], 'Fullwidth Chinese comma', 'dòuhào', 'comma'],
+  ['“', '🇨🇳🇰🇷', ['cn', 'kr'], 'Double curved quotation mark open', 'yǐnhào', 'left double quote'],
+  ['”', '🇨🇳🇰🇷', ['cn', 'kr'], 'Double curved quotation mark close', 'yǐnhào', 'right double quote'],
+  ['‘', '🇨🇳🇰🇷', ['cn', 'kr'], 'Single curved quotation mark open', 'dānyǐnhào', 'left single quote'],
+  ['’', '🇨🇳🇰🇷', ['cn', 'kr'], 'Single curved quotation mark close', 'dānyǐnhào', 'right single quote'],
 ];
 
-// Build the unified, priority-ordered catalog
-let nextPriority = 150;
-const SCRIPT_BY_CODE = [
-  'hanzi_shared',
-  'hanzi_trad',
-  'hanzi_simp',
-  'kanji_jp',
-  'hiragana',
-  'katakana',
-  'hangul_jamo',
-  'hangul_syllable',
-];
-
-const MASK_FLAG_BITS = [
-  [1, '🇨🇳'],
-  [2, '🇯🇵'],
-  [4, '🇰🇷'],
-  [8, '🇹🇼'],
-  [16, '🇭🇰'],
-];
+// ---------------------------------------------------------------------------
+// 7. COMPACT DECODERS FOR ~20,816 UNIHAN HANZI + ALL 11,172 HANGUL SYLLABLES
+// ---------------------------------------------------------------------------
+const B64_MASK = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const B64_MASK_INV = Object.fromEntries([...B64_MASK].map((c, i) => [c, i]));
+const READ_ALPH = '!#$%&()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~';
+const READ_ALPH_INV = Object.fromEntries([...READ_ALPH].map((c, i) => [c, i]));
+const READING_VOCAB_LIST = EXTRA_READING_VOCAB ? EXTRA_READING_VOCAB.split(',') : [];
 
 const ORIGIN_NOTE_BY_SCRIPT = {
   hanzi_shared: 'Shared East Asian Hanzi / Kanji / Hanja',
   hanzi_trad: 'Traditional Hanzi (Taiwan / Hong Kong / Korea / Japan)',
   hanzi_simp: 'Simplified Hanzi (Mainland China)',
-  kanji_jp: 'Japanese Jōyō Kanji / Shinjitai',
-  hiragana: 'Japanese Hiragana (voiced / semi-voiced)',
-  katakana: 'Japanese Katakana (voiced / semi-voiced)',
-  hangul_jamo: 'Korean Hangul compound Jamo',
-  hangul_syllable: 'Korean Hangul everyday syllable',
+  kanji_jp: 'Japanese Kanji / Shinjitai',
 };
 
-function buildExpandedGlyphs(existingChars, startPriority) {
-  const out = [];
-  let p = startPriority;
-  for (const chunk of EXTRA_GLYPH_CHUNKS) {
+// Precompute 32-entry metadata tables indexed by 5-bit flag mask (cn=1, jp=2, kr=4, tw=8, hk=16)
+const FLAGS_BY_MASK = new Array(32);
+const GROUPS_BY_MASK = new Array(32);
+const SCRIPT_BY_MASK = new Array(32);
+const ORIGIN_BY_MASK = new Array(32);
+
+for (let m = 1; m < 32; m++) {
+  let fl = '';
+  const grps = [];
+  if (m & 1) { fl += '🇨🇳'; grps.push('cn'); }
+  if (m & 2) { fl += '🇯🇵'; grps.push('jp'); }
+  if (m & 4) { fl += '🇰🇷'; grps.push('kr'); }
+  if (m & 8) { fl += '🇹🇼'; grps.push('tw'); }
+  if (m & 16) { fl += '🇭🇰'; grps.push('hk'); }
+  let sc = 'hanzi_shared';
+  if (m === 1) sc = 'hanzi_simp';
+  else if (m === 2) sc = 'kanji_jp';
+  else if ((m & 1) && (m & 24)) sc = 'hanzi_shared';
+  else if (m & 24) sc = 'hanzi_trad';
+  else if (m & 1) sc = 'hanzi_simp';
+  FLAGS_BY_MASK[m] = fl;
+  GROUPS_BY_MASK[m] = grps;
+  SCRIPT_BY_MASK[m] = sc;
+  ORIGIN_BY_MASK[m] = ORIGIN_NOTE_BY_SCRIPT[sc];
+}
+
+function decodeHanziExtras(existingChars, startPriority) {
+  const tier1 = [];
+  const tier2 = [];
+  let p1 = startPriority;
+  let seqIdx = 0;
+  const topReadLen = EXTRA_TOP_READINGS.length;
+
+  for (const chunk of EXTRA_HANZI_CHUNKS) {
     if (!chunk) continue;
-    for (const raw of chunk.split(';')) {
-      const [char, maskStr, scStr, reading = ''] = raw.split('|');
+    for (let i = 0; i < chunk.length; ) {
+      const cp = chunk.codePointAt(i);
+      const char = String.fromCodePoint(cp);
+      i += cp > 0xFFFF ? 2 : 1;
+      const maskChar = chunk[i++];
+      const rawIdx = seqIdx++;
       if (!char || existingChars.has(char)) continue;
+      const rawMask = B64_MASK_INV[maskChar];
+      if (rawMask === undefined) continue;
+      const flagMask = rawMask & 31;
+      if (flagMask === 0) continue;
+      const tier = rawMask & 32 ? 2 : 1;
       existingChars.add(char);
-      const mask = parseInt(maskStr, 10) || 0;
-      let flags = '';
-      for (const [bit, fl] of MASK_FLAG_BITS) {
-        if (mask & bit) flags += fl;
+
+      let reading = '';
+      if (rawIdx * 2 + 1 < topReadLen) {
+        const hi = READ_ALPH_INV[EXTRA_TOP_READINGS[rawIdx * 2]];
+        const lo = READ_ALPH_INV[EXTRA_TOP_READINGS[rawIdx * 2 + 1]];
+        if (hi !== undefined && lo !== undefined) {
+          reading = READING_VOCAB_LIST[hi * 91 + lo] || '';
+        }
       }
-      if (!flags) continue;
-      const scriptType = SCRIPT_BY_CODE[parseInt(scStr, 10)] || 'hanzi_shared';
-      out.push(
-        makeGlyph({
-          char,
-          flags,
-          groups: [],
-          scriptType,
-          originNote: ORIGIN_NOTE_BY_SCRIPT[scriptType] || 'Sinosphere character',
-          reading,
-          meaning: '',
-          priority: p++,
-        })
-      );
+
+      const glyph = {
+        id: 'U+' + cp.toString(16).toUpperCase().padStart(4, '0'),
+        char,
+        flags: FLAGS_BY_MASK[flagMask],
+        groups: GROUPS_BY_MASK[flagMask],
+        scriptType: SCRIPT_BY_MASK[flagMask],
+        originNote: ORIGIN_BY_MASK[flagMask],
+        reading,
+        meaning: '',
+        cognates: [],
+        strokeOrderNote: '',
+        priority: tier === 1 ? p1++ : 0,
+        tier,
+      };
+      if (tier === 1) tier1.push(glyph);
+      else tier2.push(glyph);
     }
+  }
+  return { tier1, tier2, nextPriority: p1 };
+}
+
+// Algorithmic Hangul Revised Romanization & KS X 1001 bitset decoder (all 11,172 U+AC00..U+D7A3)
+const HANGUL_LEAD = ['g','kk','n','d','tt','r','m','b','pp','s','ss','','j','jj','ch','k','t','p','h'];
+const HANGUL_VOWEL = ['a','ae','ya','yae','eo','e','yeo','ye','o','wa','wae','oe','yo','u','wo','we','wi','yu','eu','ui','i'];
+const HANGUL_TAIL = ['','k','k','k','n','n','n','t','l','l','l','l','l','l','l','l','m','p','p','t','t','ng','t','t','k','t','p','t'];
+const KR_GROUPS = ['kr'];
+
+function decodeBase64Bytes(b64) {
+  const std = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const inv = new Uint8Array(128);
+  for (let i = 0; i < std.length; i++) inv[std.charCodeAt(i)] = i;
+  const clean = b64.replace(/=+$/, '');
+  const out = new Uint8Array((clean.length * 3) >> 2);
+  let oi = 0;
+  for (let i = 0; i < clean.length; i += 4) {
+    const a = inv[clean.charCodeAt(i)];
+    const b = inv[clean.charCodeAt(i + 1)];
+    const c = i + 2 < clean.length ? inv[clean.charCodeAt(i + 2)] : 0;
+    const d = i + 3 < clean.length ? inv[clean.charCodeAt(i + 3)] : 0;
+    const triple = (a << 18) | (b << 12) | (c << 6) | d;
+    if (oi < out.length) out[oi++] = (triple >> 16) & 255;
+    if (oi < out.length) out[oi++] = (triple >> 8) & 255;
+    if (oi < out.length) out[oi++] = triple & 255;
   }
   return out;
 }
 
+function romanizeHangulIdx(idx) {
+  const l = Math.floor(idx / 588);
+  const v = Math.floor((idx % 588) / 28);
+  const t = idx % 28;
+  return HANGUL_LEAD[l] + HANGUL_VOWEL[v] + HANGUL_TAIL[t];
+}
+
+function buildAllHangulSyllables(existingChars, startPriority) {
+  const ksBits = decodeBase64Bytes(KS_X_1001_HANGUL_BITSET_B64);
+  const isKs = (idx) => (ksBits[idx >> 3] & (1 << (idx & 7))) !== 0;
+
+  const tier1 = [];
+  const tier2 = [];
+  let p1 = startPriority;
+
+  const makeSyllable = (idx, tier, priority) => {
+    const cp = 0xAC00 + idx;
+    return {
+      id: 'U+' + cp.toString(16).toUpperCase().padStart(4, '0'),
+      char: String.fromCharCode(cp),
+      flags: '🇰🇷',
+      groups: KR_GROUPS,
+      scriptType: 'hangul_syllable',
+      originNote:
+        tier === 1
+          ? 'Korea (KS X 1001 everyday Hangul syllable)'
+          : 'Korea (Unicode extended Hangul syllable)',
+      reading: romanizeHangulIdx(idx),
+      meaning: '',
+      cognates: [],
+      strokeOrderNote: '',
+      priority,
+      tier,
+    };
+  };
+
+  // 1. Most frequent everyday KS X 1001 Hangul syllables first (after the 32 base iconic syllables)
+  for (const ch of TOP_HANGUL_SYLLABLES) {
+    if (existingChars.has(ch)) continue;
+    const idx = ch.charCodeAt(0) - 0xAC00;
+    if (idx < 0 || idx >= 11172 || !isKs(idx)) continue;
+    existingChars.add(ch);
+    tier1.push(makeSyllable(idx, 1, p1++));
+  }
+
+  // 2. Remaining KS X 1001 syllables (tier 1) + all 8,822 mathematical syllables (tier 2)
+  for (let idx = 0; idx < 11172; idx++) {
+    const ch = String.fromCharCode(0xAC00 + idx);
+    if (existingChars.has(ch)) continue;
+    existingChars.add(ch);
+    if (isKs(idx)) {
+      tier1.push(makeSyllable(idx, 1, p1++));
+    } else {
+      tier2.push(makeSyllable(idx, 2, 0));
+    }
+  }
+
+  return { tier1, tier2, nextPriority: p1 };
+}
+
 const BASE_CATALOG = [
   ...CORE_COMMON_HANZI.map(([char, flags, groups, scriptType, originNote, reading, meaning, cognates, strokeOrderNote, priority]) =>
-    makeGlyph({ char, flags, groups, scriptType, originNote, reading, meaning, cognates, strokeOrderNote, priority })
+    makeGlyph({ char, flags, groups, scriptType, originNote, reading, meaning, cognates, strokeOrderNote, priority, tier: 1 })
   ),
   ...REGIONAL_HANZI.map(([char, flags, groups, scriptType, originNote, reading, meaning, cognates, strokeOrderNote, priority]) =>
-    makeGlyph({ char, flags, groups, scriptType, originNote, reading, meaning, cognates, strokeOrderNote, priority })
+    makeGlyph({ char, flags, groups, scriptType, originNote, reading, meaning, cognates, strokeOrderNote, priority, tier: 1 })
   ),
-  // Put iconic phonetic anchors early, followed by the full syllabaries/alphabets
   ...BOPOMOFO_LIST.map(([char, reading], idx) =>
     makeGlyph({
       char,
       flags: '🇹🇼',
-      groups: ['tw_hk'],
+      groups: ['tw'],
       scriptType: 'bopomofo',
       originNote: 'Taiwan (Bopomofo / Zhuyin Fuhao phonetic system)',
       reading,
-      meaning: `Zhuyin “${reading}”`,
+      meaning: idx >= 37 ? `Zhuyin ${reading}` : `Zhuyin “${reading}”`,
       strokeOrderNote: char === 'ㄧ' ? 'Drawn horizontally in horizontal text, vertically in traditional vertical text.' : '',
-      priority: nextPriority + idx,
+      priority: 150 + idx,
+      tier: 1,
     })
   ),
   ...HIRAGANA_LIST.map(([char, reading], idx) =>
@@ -523,7 +707,8 @@ const BASE_CATALOG = [
         char === 'あ' ? 'Horizontal top, gently curving vertical, then sweeping continuous loop.' :
         char === 'も' ? 'Vertical curved hook first, then the two horizontal bars — opposite of what many learners guess!' :
         char === 'や' ? 'Loop first, small top-right dot second, diagonal stem last.' : '',
-      priority: nextPriority + 40 + idx,
+      priority: 200 + idx,
+      tier: 1,
     })
   ),
   ...KATAKANA_LIST.map(([char, reading], idx) =>
@@ -538,7 +723,8 @@ const BASE_CATALOG = [
       strokeOrderNote:
         char === 'シ' ? 'Two nearly horizontal dots stacked vertically, then an upward sweep from bottom-left!' :
         char === 'ツ' ? 'Two nearly vertical dots side-by-side, then a downward sweep from top-right!' : '',
-      priority: nextPriority + 90 + idx,
+      priority: 300 + idx,
+      tier: 1,
     })
   ),
   ...HANGUL_JAMO_LIST.map(([char, reading, desc], idx) =>
@@ -554,7 +740,8 @@ const BASE_CATALOG = [
         char === 'ㅂ' ? 'Left vertical, right vertical, middle bar, bottom bar (4 strokes).' :
         char === 'ㅁ' ? 'Left vertical, top-right corner, bottom bar (3 strokes).' :
         char === 'ㄹ' ? 'Three strokes: top corner, middle bar, bottom L-bend.' : '',
-      priority: nextPriority + 140 + idx,
+      priority: 400 + idx,
+      tier: 1,
     })
   ),
   ...HANGUL_SYLLABLES_LIST.map(([char, reading, meaning], idx) =>
@@ -563,11 +750,12 @@ const BASE_CATALOG = [
       flags: '🇰🇷',
       groups: ['kr'],
       scriptType: 'hangul_syllable',
-      originNote: 'Korea (Hangul syllable block)',
+      originNote: 'Korea (KS X 1001 everyday Hangul syllable)',
       reading,
       meaning,
       strokeOrderNote: 'Written top-to-bottom, left-to-right: initial consonant → vowel → final consonant (batchim).',
-      priority: nextPriority + 170 + idx,
+      priority: 460 + idx,
+      tier: 1,
     })
   ),
   ...PUNCTUATION_LIST.map(([char, flags, groups, originNote, reading, meaning], idx) =>
@@ -579,11 +767,13 @@ const BASE_CATALOG = [
       originNote,
       reading,
       meaning,
-      priority: nextPriority + 210 + idx,
+      priority: 500 + idx,
+      tier: 1,
     })
   ),
 ];
 
+// 22 authentic everyday Hong Kong Cantonese characters not in CN/TW national standards (flagged 🇭🇰)
 const HK_CANTONESE_LIST = [
   ['嘅', 'ge3', 'of / possessive (Cantonese)'],
   ['咗', 'zo2', 'completed aspect (Cantonese)'],
@@ -593,19 +783,22 @@ const HK_CANTONESE_LIST = [
   ['佢', 'keoi5', 'he / she / they (Cantonese)'],
   ['啲', 'di1', 'some / plural (Cantonese)'],
   ['靚', 'leng3', 'pretty / beautiful (Cantonese)'],
-  ['唔', 'm4', 'not (Cantonese)'],
-  ['咁', 'gam3', 'so / thus (Cantonese)'],
+  ['咁', 'gam2', 'so / thus (Cantonese)'],
   ['嗰', 'go2', 'that (Cantonese)'],
-  ['咩', 'me1', 'what (Cantonese)'],
-  ['睇', 'tai2', 'look / watch (Cantonese)'],
   ['搵', 'wan2', 'find / look for (Cantonese)'],
   ['嚟', 'lai4', 'come (Cantonese)'],
+  ['㗎', 'gaa3', 'sentence-final particle (Cantonese)'],
+  ['啩', 'gwaa3', 'probably / I suppose (Cantonese)'],
+  ['攞', 'lo2', 'take / fetch (Cantonese)'],
+  ['摷', 'caau3', 'rummage / search (Cantonese)'],
+  ['噏', 'ngap1', 'chatter / mumble (Cantonese)'],
+  ['啱', 'ngaam1', 'right / fit / just (Cantonese)'],
+  ['哋', 'dei6', 'plural pronoun suffix (Cantonese)'],
+  ['唞', 'tau2', 'rest / take a break (Cantonese)'],
+  ['瞓', 'fan3', 'sleep (Cantonese)'],
+  ['攰', 'gui6', 'tired / exhausted (Cantonese)'],
 ];
 
-const BASE_CHAR_SET = new Set([
-  ...BASE_CATALOG.map((g) => g.char),
-  ...HK_CANTONESE_LIST.map(([ch]) => ch),
-]);
 const HK_GLYPHS = HK_CANTONESE_LIST.map(([char, reading, meaning], idx) =>
   makeGlyph({
     char,
@@ -615,64 +808,100 @@ const HK_GLYPHS = HK_CANTONESE_LIST.map(([char, reading, meaning], idx) =>
     originNote: 'Hong Kong (Written Cantonese)',
     reading,
     meaning,
-    priority: nextPriority + 250 + idx,
+    priority: 540 + idx,
+    tier: 1,
   })
 );
+
+const SEEN_CHAR_SET = new Set([
+  ...BASE_CATALOG.map((g) => g.char),
+  ...HK_GLYPHS.map((g) => g.char),
+]);
+
+const hanziExtra = decodeHanziExtras(SEEN_CHAR_SET, 600);
+const hangulExtra = buildAllHangulSyllables(SEEN_CHAR_SET, hanziExtra.nextPriority);
+
+let tier2Priority = hangulExtra.nextPriority;
+for (const g of hanziExtra.tier2) g.priority = tier2Priority++;
+for (const g of hangulExtra.tier2) g.priority = tier2Priority++;
+
 export const CATALOG = [
   ...BASE_CATALOG,
   ...HK_GLYPHS,
-  ...buildExpandedGlyphs(BASE_CHAR_SET, nextPriority + 300),
+  ...hanziExtra.tier1,
+  ...hangulExtra.tier1,
+  ...hanziExtra.tier2,
+  ...hangulExtra.tier2,
 ];
 
 export const CATALOG_BY_ID = Object.fromEntries(CATALOG.map((g) => [g.id, g]));
 export const CATALOG_BY_CHAR = Object.fromEntries(CATALOG.map((g) => [g.char, g]));
 
+const GROUP_CATALOG_CACHE = {};
+
 export function getCatalogByGroup(groupId) {
   if (!groupId || groupId === 'all') return CATALOG;
-  const list = CATALOG.filter((g) => g.groups.includes(groupId));
-  if (groupId === 'kr') {
-    const rank = (g) =>
-      g.scriptType === 'hangul_syllable' ? 0 : g.scriptType === 'hangul_jamo' ? 1 : 2;
-    return [...list].sort((a, b) => rank(a) - rank(b) || a.priority - b.priority);
+  if (!GROUP_CATALOG_CACHE[groupId]) {
+    const list = CATALOG.filter((g) => g.groups.includes(groupId));
+    if (groupId === 'kr') {
+      const rank = (g) => {
+        if (g.scriptType === 'hangul_syllable') return g.tier === 2 ? 2 : 0;
+        if (g.scriptType === 'hangul_jamo') return 1;
+        return g.tier === 2 ? 4 : 3;
+      };
+      list.sort((a, b) => rank(a) - rank(b) || a.priority - b.priority);
+    }
+    GROUP_CATALOG_CACHE[groupId] = list;
   }
-  return list;
+  return GROUP_CATALOG_CACHE[groupId];
+}
+
+function getAtlasCount(atlas, id) {
+  const entry = atlas[id];
+  return typeof entry === 'number' ? entry : entry?.n || 0;
 }
 
 /**
  * Ranks a filtered catalog list for display:
- * - On `all`: pins 「愛」 #1 (matches demo video & About page), then sorts by drawing count descending.
- * - On a specific country tab: surfaces uniquely-that-country glyphs first (tier 0),
- *   then regional-distinct glyphs (e.g. Traditional Hanzi for TW/HK, tier 1), then shared glyphs (tier 2),
- *   sorting within each tier by drawing count descending.
+ * - On `all`: pins 「愛」 #1 (matches demo video & About page), keeps Tier-1 everyday glyphs
+ *   ahead of Tier-2 extended glyphs, and sorts by drawing count descending.
+ * - On a specific country tab: leads with Tier-1 country-unique glyphs (bucket 0),
+ *   Tier-1 regional-distinct glyphs (bucket 1), and Tier-1 shared glyphs (bucket 2)
+ *   before Tier-2 rare glyphs (buckets 3–5), sorting within each bucket by drawing count descending.
  */
 export function rankCatalogForView(list, groupId = 'all', atlas = {}) {
-  const tierOf = (g) => {
-    if (!groupId || groupId === 'all') return 0;
-    if (g.groups.length === 1 && g.groups[0] === groupId) return 0;
-    if ((groupId === 'tw' || groupId === 'hk') && !g.groups.includes('cn')) return 1;
-    return 2;
+  const isAll = !groupId || groupId === 'all';
+  const bucketOf = (g) => {
+    const isT2 = g.tier === 2;
+    if (isAll) return isT2 ? 1 : 0;
+    const base = isT2 ? 3 : 0;
+    if (g.groups.length === 1 && g.groups[0] === groupId) return base;
+    if ((groupId === 'tw' || groupId === 'hk') && !g.groups.includes('cn')) return base + 1;
+    return base + 2;
   };
   return [...list].sort((a, b) => {
-    if (!groupId || groupId === 'all') {
+    if (isAll) {
       if (a.id === 'U+611B' && b.id !== 'U+611B') return -1;
       if (b.id === 'U+611B' && a.id !== 'U+611B') return 1;
     }
-    const ta = tierOf(a);
-    const tb = tierOf(b);
-    if (ta !== tb) return ta - tb;
-    const na = atlas[a.id]?.n || 0;
-    const nb = atlas[b.id]?.n || 0;
+    const ba = bucketOf(a);
+    const bb = bucketOf(b);
+    if (ba !== bb) return ba - bb;
+    const na = getAtlasCount(atlas, a.id);
+    const nb = getAtlasCount(atlas, b.id);
     return nb - na;
   });
 }
 
+const GROUP_COUNTS_CACHE = {
+  all: CATALOG.length,
+  cn: getCatalogByGroup('cn').length,
+  jp: getCatalogByGroup('jp').length,
+  kr: getCatalogByGroup('kr').length,
+  tw: getCatalogByGroup('tw').length,
+  hk: getCatalogByGroup('hk').length,
+};
+
 export function getGroupCounts() {
-  return {
-    all: CATALOG.length,
-    cn: CATALOG.filter((g) => g.groups.includes('cn')).length,
-    jp: CATALOG.filter((g) => g.groups.includes('jp')).length,
-    kr: CATALOG.filter((g) => g.groups.includes('kr')).length,
-    tw: CATALOG.filter((g) => g.groups.includes('tw')).length,
-    hk: CATALOG.filter((g) => g.groups.includes('hk')).length,
-  };
+  return { ...GROUP_COUNTS_CACHE };
 }

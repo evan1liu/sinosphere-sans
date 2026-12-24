@@ -2,10 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyDrawingToGlyph,
+  dominantGroupKey,
   fitBox,
   hungarianMatch,
   lineUpWithOrder,
+  recomputeGlyphFromDrawings,
   resample,
+  shapeSimilarity,
   validateStrokes,
 } from '../shared/averaging.js';
 import { CATALOG, CATALOG_BY_CHAR, GROUPS, sortFlagsByPopulation, getCatalogByGroup, getGroupCounts, rankCatalogForView } from '../shared/catalog.js';
@@ -268,4 +271,104 @@ test('rankCatalogForView keeps 愛 #1 on All and leads with country-unique glyph
 
   const hkRanked = rankCatalogForView(getCatalogByGroup('hk'), 'hk', atlas);
   assert.equal(hkRanked[0].flags, '🇭🇰', 'Hong Kong tab must lead with uniquely Cantonese glyphs');
+});
+
+const CLEAN_HON_6 = [
+  [[430, 150], [570, 150]],
+  [[250, 250], [750, 250]],
+  [[500, 310], [360, 360], [370, 460], [500, 500], [630, 450], [620, 350], [500, 310]],
+  [[500, 540], [500, 650]],
+  [[200, 650], [800, 650]],
+  [[300, 710], [300, 860], [730, 860]],
+];
+const SLOPPY_HON_5 = [
+  [[280, 230], [740, 240]],
+  [[500, 315], [370, 370], [385, 470], [510, 495], [620, 445], [610, 350], [500, 315]],
+  [[500, 545], [505, 650]],
+  [[210, 655], [790, 650]],
+  [[305, 715], [310, 855], [720, 855]],
+];
+const jitter = (strokes, dx, dy) => strokes.map((s) => s.map(([x, y]) => [x + dx, y + dy]));
+
+test('혼 regression: 8 clean 6-stroke drawings are never hijacked by 1 sloppy 5-stroke drawing', () => {
+  let state = { glyphId: 'U+D63C', char: '혼', drawingCount: 0, strokeCount: 0, groups: {}, meanStrokes: [], consensusOrder: [], dominantShare: 100, orderVariants: {}, orderTimeline: [] };
+  for (let i = 0; i < 8; i++) {
+    const res = applyDrawingToGlyph(state, jitter(CLEAN_HON_6, (i % 3) * 6 - 6, (i % 2) * 5), { region: 'kr', nowIso: `2026-12-20T0${i}:00:00Z` });
+    assert.equal(res.accepted, true);
+    state = res.state;
+  }
+  assert.equal(state.strokeCount, 6);
+  assert.equal(state.groups['6'].count, 8);
+  const beforeMean = structuredClone(state.meanStrokes);
+
+  const sloppy = applyDrawingToGlyph(state, SLOPPY_HON_5, { region: 'kr', nowIso: '2026-12-21T10:00:00Z' });
+  assert.equal(sloppy.accepted, true);
+  assert.equal(sloppy.state.dominantGroupKey, '6');
+  assert.equal(dominantGroupKey(sloppy.state.groups), '6');
+  assert.equal(sloppy.state.strokeCount, 6);
+  assert.equal(sloppy.state.groups['6'].count, 8);
+  assert.equal(sloppy.state.groups['5'].count, 1);
+  assert.equal(sloppy.state.orderVariants['0-1-2-3-4-5'].count, 8, '6-stroke order votes must remain intact');
+  assert.deepEqual(sloppy.state.meanStrokes, beforeMean, 'Minority stroke-count drawing must not distort majority mean');
+});
+
+test('cross-stroke-count random scribble is rejected when dominant cluster has >= 4 drawings', () => {
+  assert.ok(shapeSimilarity(CLEAN_HON_6, SLOPPY_HON_5) > 0.75, 'Similar shapes across stroke counts should score high');
+  const slash = [[[150, 150], [850, 850]]];
+  assert.ok(shapeSimilarity(CLEAN_HON_6, slash) < 0.42, 'Random diagonal slash should score below 0.42');
+
+  let state = { glyphId: 'U+D63C', char: '혼', drawingCount: 0, strokeCount: 0, groups: {}, meanStrokes: [], consensusOrder: [], dominantShare: 100, orderVariants: {}, orderTimeline: [] };
+  for (let i = 0; i < 4; i++) state = applyDrawingToGlyph(state, jitter(CLEAN_HON_6, i * 4, -i * 3), { region: 'kr' }).state;
+
+  const rejected = applyDrawingToGlyph(state, slash, { region: 'other' });
+  assert.equal(rejected.accepted, false);
+  assert.equal(rejected.state.drawingCount, 4);
+});
+
+test('extreme same-stroke-count outlier is rejected and never force-merged even at MAX_FORMS', () => {
+  const shan = [[[500, 180], [500, 780]], [[220, 420], [220, 780], [780, 780]], [[780, 400], [780, 820]]];
+  let state = { glyphId: 'U+5C71', char: '山', drawingCount: 0, strokeCount: 0, groups: {}, meanStrokes: [], consensusOrder: [], dominantShare: 100, orderVariants: {}, orderTimeline: [] };
+  for (let i = 0; i < 5; i++) state = applyDrawingToGlyph(state, jitter(shan, i * 3, i * 2), { region: 'tw' }).state;
+
+  // Fill remaining 3 same-stroke-count slots (total 4 = MAX_FORMS) to verify no force-merge occurs
+  for (let k = 1; k <= 3; k++) {
+    state.groups[`3.${k}`] = { n: 1, count: 1, sum: state.groups['3'].sum.map((l) => l.map(([x, y]) => [x / state.groups['3'].n, y / state.groups['3'].n])) };
+  }
+  const beforeMean = structuredClone(state.meanStrokes);
+  // 2 normal strokes + 1 wild stroke far in opposite corner -> fails maxStrokeFar guard
+  const oneWildStroke = [shan[0], shan[1], [[140, 140], [860, 140]]];
+  const res = applyDrawingToGlyph(state, oneWildStroke, { region: 'other' });
+  assert.equal(res.accepted, false, 'Extreme same-stroke-count outlier must be rejected');
+  assert.deepEqual(res.state.meanStrokes, beforeMean);
+  assert.equal(Object.keys(res.state.groups).filter((k) => parseInt(k, 10) === 3).length, 4);
+});
+
+test('recomputeGlyphFromDrawings drops early trolls and minority stroke counts to recover clean consensus', () => {
+  const troll6A = [[[140, 140], [860, 140]], [[860, 140], [140, 860]], [[140, 200], [140, 860]], [[860, 200], [860, 860]], [[140, 860], [860, 860]], [[200, 500], [800, 180]]];
+  const troll6B = [[[150, 850], [850, 150]], [[150, 150], [850, 850]], [[150, 450], [850, 450]], [[450, 150], [450, 850]], [[180, 180], [220, 820]], [[780, 180], [820, 820]]];
+  const rawDrawings = [
+    { strokes: troll6A, region: 'other', createdAt: '2026-12-18T00:00:00Z' },
+    { strokes: troll6B, region: 'other', createdAt: '2026-12-18T01:00:00Z' },
+    ...Array.from({ length: 8 }, (_, i) => ({
+      strokes: jitter(CLEAN_HON_6, (i % 3) * 5 - 5, (i % 2) * 4),
+      region: 'kr',
+      createdAt: `2026-12-19T0${i}:00:00Z`,
+    })),
+    ...Array.from({ length: 5 }, (_, i) => ({
+      strokes: jitter(SLOPPY_HON_5, i * 4, -i * 3),
+      region: 'kr',
+      createdAt: `2026-12-20T0${i}:00:00Z`,
+    })),
+  ];
+
+  const clean = recomputeGlyphFromDrawings({ id: 'U+D63C', char: '혼' }, rawDrawings);
+  assert.equal(clean.strokeCount, 6, 'Should select the majority 6-stroke bucket');
+  assert.equal(clean.dominantGroupKey, '6');
+  assert.equal(clean.drawingCount, rawDrawings.length, 'Should preserve total drawingCount');
+  assert.equal(clean.groups['6'].count, 8, 'Both early trolls must be trimmed, keeping all 8 clean drawings');
+  assert.equal(clean.recomputeStats.bucketOutliersRemoved, 2);
+  assert.equal(clean.recomputeStats.otherStrokeCountDropped, 5);
+  assert.ok(shapeSimilarity(clean.meanStrokes, CLEAN_HON_6) > 0.95, 'Recomputed glyph must closely match clean 혼');
+  assert.equal(clean.orderVariants['0-1-2-3-4-5'].count, 8);
+  assert.ok(clean.orderTimeline.length >= 4);
 });
