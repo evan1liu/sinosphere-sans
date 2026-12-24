@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Mail, PenTool, Play, Share2, AlignLeft, AlignVerticalJustifyStart } from 'lucide-react';
 import { t } from '../../shared/i18n.js';
 import GlyphSvg from './GlyphSvg.jsx';
-import { MAX_LETTER_LEN, buildLetterTimeline, buildLetterUrl, renderLetterCardBlob } from '../utils/letterShare.js';
+import { MAX_LETTER_LEN, buildLetterTimeline, buildLetterUrl } from '../utils/letterShare.js';
 import {
   LETTER_PAPERS, LETTER_INKS, LETTER_SEALS,
   getPaperTheme, getSealTheme, resolveInkStyle, formatLetterDate,
@@ -33,7 +33,6 @@ export default function LetterView({
   const [playing, setPlaying] = useState(false);
   const [replayNonce, setReplayNonce] = useState(0);
   const [shareFeedback, setShareFeedback] = useState('');
-  const [sharingImage, setSharingImage] = useState(false);
 
   const textareaRef = useRef(null);
   const requestedIdsRef = useRef(new Map());
@@ -138,31 +137,26 @@ export default function LetterView({
     setTimeout(() => textareaRef.current?.focus(), 40);
   };
 
-  const handleShareImage = async () => {
-    if (sharingImage || !text.trim()) return;
-    setSharingImage(true);
+  const handleShareLetter = async () => {
+    if (!text.trim()) return;
     const payload = { text, to, from, paper, ink, dir, seal, colorByOrder: ink === 'order' };
     const shareUrl = buildLetterUrl(payload);
-    try { await navigator.clipboard?.writeText(shareUrl); } catch { /* best-effort */ }
-    try {
-      const blob = await renderLetterCardBlob({ ...payload, atlas, lang });
-      if (!blob) return;
-      const file = new File([blob], 'sinosphere-sans-letter.png', { type: 'image/png' });
-      const title = `${t(lang, 'letterTitle')} · ${t(lang, 'brand')}`;
-      if (navigator.canShare && navigator.canShare({ files: [file], url: shareUrl })) {
-        await navigator.share({ title, url: shareUrl, files: [file] });
-      } else if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ title, files: [file] });
-      } else {
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url; a.download = 'sinosphere-sans-letter.png';
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 4000);
-        setShareFeedback(t(lang, 'letterSavedCopied'));
-        setTimeout(() => setShareFeedback(''), 2600);
+    const title = t(lang, 'brandNative');
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({ title, url: shareUrl });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
       }
-    } catch { /* dismissed share sheet */ } finally { setSharingImage(false); }
+    }
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setShareFeedback(t(lang, 'letterLinkCopied'));
+      setTimeout(() => setShareFeedback(''), 2600);
+    } catch {
+      window.prompt(t(lang, 'letterShareLink'), shareUrl);
+    }
   };
 
   const paperTheme = getPaperTheme(paper);
@@ -377,8 +371,8 @@ export default function LetterView({
             <Mail size={14} /><span>{t(lang, 'letterPreviewEnvelope')}</span>
           </button>
         )}
-        <button type="button" id="letter-share-img-btn" className={isReading ? 'btn-ghost' : 'btn-seal'} disabled={!text.trim() || sharingImage} onClick={handleShareImage}>
-          <Share2 size={14} /><span>{sharingImage ? t(lang, 'creatingCard') : shareFeedback || t(lang, 'letterShareImage')}</span>
+        <button type="button" id="letter-share-btn" className={isReading ? 'btn-ghost' : 'btn-seal'} disabled={!text.trim()} onClick={handleShareLetter}>
+          <Share2 size={14} /><span>{shareFeedback || t(lang, 'letterShareLink')}</span>
         </button>
         {isReading && (
           <button type="button" id="letter-create-own-btn" className="btn-primary" onClick={handleCreateOwn}>
