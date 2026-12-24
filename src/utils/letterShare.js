@@ -17,6 +17,7 @@ const GRAPHEME_SEG = typeof Intl !== 'undefined' && Intl.Segmenter
   ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
   : null;
 const EMOJI_RE = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
+const PUNCT_ALIAS = { '!': '！', '?': '？', ',': '，', ':': '：', ';': '；', '(': '（', ')': '）', '~': '～' };
 
 export function splitGraphemes(str) {
   const s = String(str ?? '');
@@ -124,10 +125,11 @@ export function buildLetterTimeline(text, atlas = {}) {
       lines[lines.length - 1].push({ idx, ch, kind: 'space', narrow: true, startStep: steps.length, stepCount: 0 });
       return;
     }
-    const meta = CATALOG_BY_CHAR[ch] || null;
+    const aliased = !CATALOG_BY_CHAR[ch] && PUNCT_ALIAS[ch] ? CATALOG_BY_CHAR[PUNCT_ALIAS[ch]] : null;
+    const meta = CATALOG_BY_CHAR[ch] || aliased || null;
     const entry = meta ? atlas[meta.id] : null;
     const ordered = getOrderedGlyphStrokes(entry);
-    const narrow = isNarrowPunct(ch);
+    const narrow = isNarrowPunct(ch) || Boolean(aliased);
     if (meta && !seenIds.has(meta.id)) {
       seenIds.add(meta.id);
       allFlags += meta.flags || '';
@@ -140,14 +142,14 @@ export function buildLetterTimeline(text, atlas = {}) {
         steps.push({ drawMs, gapMs: sIdx === ordered.length - 1 ? 210 : 95 });
       });
       lines[lines.length - 1].push({ idx, ch, kind: 'glyph', narrow, meta, entry, ordered, startStep, stepCount: ordered.length });
-    } else if (!meta) {
+    } else if (!meta || aliased) {
       const latin = getLatinGlyph(ch);
       if (latin) {
         latin.strokes.forEach((pts, sIdx) => {
           const drawMs = Math.round(clamp(90 + (strokeLength(pts) / 1000) * 210, 100, 270));
           steps.push({ drawMs, gapMs: sIdx === latin.strokes.length - 1 ? 105 : 55 });
         });
-        lines[lines.length - 1].push({ idx, ch, kind: 'latin', latin, narrow: latin.advance < 0.36, meta: null, entry: null, ordered: [], startStep, stepCount: latin.strokes.length });
+        lines[lines.length - 1].push({ idx, ch, kind: 'latin', latin, narrow: latin.advance < 0.36, meta: aliased || null, entry: null, ordered: [], startStep, stepCount: latin.strokes.length });
       } else if (EMOJI_RE.test(ch)) {
         steps.push({ drawMs: 145, gapMs: 115 });
         lines[lines.length - 1].push({ idx, ch, kind: 'emoji', narrow: false, meta: null, entry: null, ordered: [], startStep, stepCount: 1 });

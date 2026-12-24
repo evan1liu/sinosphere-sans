@@ -276,7 +276,7 @@
 }
 .letter-line.is-v .letter-glyph-cell { margin: -2px 0; }
 .letter-glyph-cell.is-narrow { width: 28px; }
-.letter-glyph-cell.is-latin { width: calc(48px * var(--char-w, 0.56)); margin: 0; }
+.letter-glyph-cell.is-latin { width: calc(48px * var(--char-w, 0.56)); border: 0; margin: 0; }
 .letter-glyph-cell.is-emoji { width: 42px; margin: 0; }
 .letter-line.is-v .letter-glyph-cell.is-narrow { width: 46px; height: 30px; }
 .letter-paper.is-genko .letter-glyph-cell {

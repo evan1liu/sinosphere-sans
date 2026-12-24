@@ -313,6 +313,19 @@ test('혼 regression: 8 clean 6-stroke drawings are never hijacked by 1 sloppy 5
   assert.deepEqual(sloppy.state.meanStrokes, beforeMean, 'Minority stroke-count drawing must not distort majority mean');
 });
 
+test('费 regression: early non-dominant stroke-order votes are preserved when that stroke count overtakes', () => {
+  let state = { glyphId: 'U+D63C', char: '혼', drawingCount: 0, strokeCount: 0, groups: {}, meanStrokes: [], consensusOrder: [], dominantShare: 100, orderVariants: {}, orderTimeline: [] };
+  state = applyDrawingToGlyph(state, SLOPPY_HON_5, { region: 'tw', nowIso: '2026-12-24T07:00:00Z' }).state;
+  state = applyDrawingToGlyph(state, CLEAN_HON_6, { region: 'kr', nowIso: '2026-12-24T07:01:00Z' }).state;
+  state = applyDrawingToGlyph(state, jitter(CLEAN_HON_6, 4, -3), { region: 'cn', nowIso: '2026-12-24T07:02:00Z' }).state;
+  const swapped = [CLEAN_HON_6[1], CLEAN_HON_6[0], ...CLEAN_HON_6.slice(2)];
+  state = applyDrawingToGlyph(state, swapped, { region: 'other', nowIso: '2026-12-24T07:03:00Z' }).state;
+  assert.equal(state.strokeCount, 6);
+  assert.deepEqual(state.consensusOrder, [0, 1, 2, 3, 4, 5]);
+  assert.equal(state.orderVariants['0-1-2-3-4-5'].count, 2);
+  assert.equal(state.dominantShare, 67);
+});
+
 test('cross-stroke-count random scribble is rejected when dominant cluster has >= 4 drawings', () => {
   assert.ok(shapeSimilarity(CLEAN_HON_6, SLOPPY_HON_5) > 0.75, 'Similar shapes across stroke counts should score high');
   const slash = [[[150, 150], [850, 850]]];

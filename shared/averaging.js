@@ -603,17 +603,17 @@ export function parseOrderKey(key) {
     .filter((v) => Number.isFinite(v));
 }
 
-function advanceOrderState(orderVariants, orderTimeline, { domStrokeCount, orderKey, contributed, region, nowIso, pull, drawingCount, strokes, forceSnapshot = false }) {
-  const relevant = {};
+function advanceOrderState(orderVariants, orderTimeline, { domStrokeCount, recordedStrokeCount = domStrokeCount, orderKey, contributed, recordOrder = contributed, region, nowIso, pull, drawingCount, strokes, forceSnapshot = false }) {
+  const allVariants = {};
   for (const [k, v] of Object.entries(orderVariants)) {
-    if (parseOrderKey(k).length === domStrokeCount) {
-      relevant[k] = contributed
-        ? { ...v, weight: Math.round((v.weight || v.count || 1) * (1 - pull * 0.5) * 1000) / 1000 }
-        : { ...v };
-    }
+    const kLen = parseOrderKey(k).length;
+    if (kLen <= 0) continue;
+    allVariants[k] = recordOrder && kLen === recordedStrokeCount
+      ? { ...v, weight: Math.round((v.weight || v.count || 1) * (1 - pull * 0.5) * 1000) / 1000 }
+      : { ...v };
   }
-  if (contributed) {
-    const existing = relevant[orderKey] || {
+  if (recordOrder && orderKey) {
+    const existing = allVariants[orderKey] || {
       count: 0,
       weight: 0,
       regions: { cn: 0, jp: 0, kr: 0, tw: 0, hk: 0, other: 0 },
@@ -625,18 +625,23 @@ function advanceOrderState(orderVariants, orderTimeline, { domStrokeCount, order
     existing.lastSeenAt = nowIso;
     const regKey = VALID_ORDER_REGIONS.has(region) ? region : 'other';
     existing.regions = { ...(existing.regions || {}), [regKey]: (existing.regions?.[regKey] || 0) + 1 };
-    relevant[orderKey] = existing;
+    allVariants[orderKey] = existing;
   }
 
-  const sorted = Object.entries(relevant)
+  const domEntries = Object.entries(allVariants)
+    .filter(([k]) => parseOrderKey(k).length === domStrokeCount)
     .sort((a, b) => b[1].weight - a[1].weight || b[1].count - a[1].count)
     .slice(0, MAX_ORDER_VARIANTS);
-  const prunedVariants = Object.fromEntries(sorted);
-  const totalCount = sorted.reduce((s, [, v]) => s + v.count, 0) || 1;
-  const top = sorted[0];
+  const sideEntries = Object.entries(allVariants)
+    .filter(([k]) => parseOrderKey(k).length !== domStrokeCount)
+    .sort((a, b) => b[1].count - a[1].count || b[1].weight - a[1].weight)
+    .slice(0, 6);
+  const prunedVariants = Object.fromEntries([...domEntries, ...sideEntries]);
+  const totalCount = domEntries.reduce((s, [, v]) => s + v.count, 0) || 1;
+  const top = domEntries[0];
   const consensusOrder = top ? parseOrderKey(top[0]) : Array.from({ length: domStrokeCount }, (_, idx) => idx);
   const dominantShare = top ? Math.round((top[1].count / totalCount) * 100) : 100;
-  const topOrders = sorted.slice(0, 4).map(([k, v]) => ({ key: k, count: v.count, share: Math.round((v.count / totalCount) * 100) }));
+  const topOrders = domEntries.slice(0, 4).map(([k, v]) => ({ key: k, count: v.count, share: Math.round((v.count / totalCount) * 100) }));
 
   const lastSnap = orderTimeline[orderTimeline.length - 1];
   const dominantKey = orderKeyFromArray(consensusOrder);
@@ -747,11 +752,12 @@ export function applyDrawingToGlyph(state, rawStrokes, { region = 'other', nowIs
   const domStrokeCount = meanStrokes.length;
   const orderKey = orderKeyFromArray(recordedOrder);
   const contributed = Boolean(matchedGroupKey && matchedGroupKey === newDomKey && recordedOrder.length === domStrokeCount);
+  const recordOrder = Boolean(matchedGroupKey && recordedOrder.length === linesOf(matchedGroupKey));
 
   const { prunedVariants, consensusOrder, dominantKey, dominantShare, orderSwitched } = advanceOrderState(
     orderVariants,
     orderTimeline,
-    { domStrokeCount, orderKey, contributed, region, nowIso, pull, drawingCount: newDrawingCount, strokes: meanStrokes }
+    { domStrokeCount, recordedStrokeCount: recordedOrder.length, orderKey, contributed, recordOrder, region, nowIso, pull, drawingCount: newDrawingCount, strokes: meanStrokes }
   );
 
   const nextState = {

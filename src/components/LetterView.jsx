@@ -348,7 +348,7 @@ export default function LetterView({
                             strokes={tok.latin.strokes}
                             order={tok.latin.order}
                             viewBox={paper === 'genko' || dir === 'v' ? tok.latin.genkoViewBox : tok.latin.viewBox}
-                            strokeWidth={42}
+                            strokeWidth={46}
                             color={inkStyle.strokeColor}
                             activeColor={inkStyle.activeColor}
                             colorByOrder={inkStyle.colorByOrder}

@@ -110,6 +110,7 @@ export default function DrawStudioModal({
     }
     const vars = fullGlyph?.orderVariants || {};
     const entries = Object.entries(vars)
+      .filter(([key]) => !strokeCount || parseOrderKey(key).length === strokeCount)
       .map(([key, v]) => ({ key, ...v }))
       .sort((a, b) => (b.weight || b.count || 0) - (a.weight || a.count || 0));
     const total = entries.reduce((s, e) => s + (e.count || 0), 0) || 1;
@@ -118,7 +119,7 @@ export default function DrawStudioModal({
       share: Math.round(((e.count || 0) / total) * 100),
       color: ORDER_PALETTE[idx % ORDER_PALETTE.length],
     }));
-  }, [fullGlyph, activeRegionEntry]);
+  }, [fullGlyph, activeRegionEntry, strokeCount]);
 
   const activeOrderArray = useMemo(() => {
     if (selectedOrderKey) return parseOrderKey(selectedOrderKey);

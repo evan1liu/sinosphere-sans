@@ -118,4 +118,10 @@ test('Write a Letter renders proportional handwritten Latin/digits and intact mu
   assert.deepEqual(emojis.map((e) => e.ch), ['🎄', '❤️', '🇯🇵', '👨‍👩‍👧']);
   const latins = tl.lines[1].filter((tok) => tok.kind === 'latin');
   assert.deepEqual(latins.map((l) => l.ch), ['g', 'g', '2', '0', '2', '6', '!']);
+
+  // Halfwidth ASCII punctuation (! ? ,) uses real crowd-drawn fullwidth Sinosphere punctuation when available
+  const bang = CATALOG_BY_CHAR['！'];
+  const tlBang = buildLetterTimeline('gg!', { [bang.id]: { n: 25, s: [[[500, 180], [500, 620]], [[500, 790], [500, 810]]], o: [0, 1] } });
+  assert.equal(tlBang.lines[0][2].kind, 'glyph');
+  assert.equal(tlBang.lines[0][2].meta.id, bang.id);
 });

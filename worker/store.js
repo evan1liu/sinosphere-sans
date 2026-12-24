@@ -1,4 +1,4 @@
-import { POINTS, PULL, applyDrawingToGlyph, fitBox, resample, simplify } from '../shared/averaging.js';
+import { POINTS, PULL, applyDrawingToGlyph, fitBox, parseOrderKey, resample, simplify } from '../shared/averaging.js';
 
 export const VALID_REGIONS = new Set(['cn', 'jp', 'kr', 'tw', 'hk', 'tw_hk', 'other']);
 const MAX_CAS_ATTEMPTS = 8;
@@ -40,19 +40,25 @@ export function toAtlasEntry(state) {
   const compactStrokes = (state.meanStrokes || []).map((s) =>
     s.map(([x, y]) => [Math.round(x), Math.round(y)])
   );
+  const sc = state.strokeCount || compactStrokes.length;
+  const vc = Object.keys(state.orderVariants || {}).filter((k) => !sc || parseOrderKey(k).length === sc).length;
   return {
     n: state.drawingCount,
     s: compactStrokes,
     o: state.consensusOrder,
     sh: state.dominantShare,
-    vc: Object.keys(state.orderVariants || {}).length,
+    vc,
     u: state.updatedAt,
   };
 }
 
 export function toPublicGlyph(state) {
-  const { groups: _omit, ...publicGlyph } = state;
-  return publicGlyph;
+  const { groups: _omit, orderVariants = {}, ...publicGlyph } = state;
+  const sc = state.strokeCount || (state.meanStrokes || []).length;
+  const filtered = Object.fromEntries(
+    Object.entries(orderVariants).filter(([k]) => !sc || parseOrderKey(k).length === sc)
+  );
+  return { ...publicGlyph, orderVariants: filtered };
 }
 
 export function deserializeGlyphRow(row, meta) {
