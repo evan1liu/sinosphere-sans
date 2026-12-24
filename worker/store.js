@@ -1,7 +1,9 @@
-import { POINTS, PULL, applyDrawingToGlyph, fitBox, parseOrderKey, resample, simplify } from '../shared/averaging.js';
+import { POINTS, PULL, applyDrawingToGlyph, fitBox, parseOrderKey, recomputeGlyphFromDrawings, resample, simplify } from '../shared/averaging.js';
 
 export const VALID_REGIONS = new Set(['cn', 'jp', 'kr', 'tw', 'hk', 'tw_hk', 'other']);
 const MAX_CAS_ATTEMPTS = 8;
+const SELF_HEAL_MILESTONES = new Set([4, 8, 12, 16, 24, 36, 50]);
+const shouldSelfHeal = (n) => SELF_HEAL_MILESTONES.has(n) || (n > 50 && n % 25 === 0);
 
 export const sanitizeRegion = (region) => (VALID_REGIONS.has(region) ? region : 'other');
 
@@ -543,7 +545,29 @@ export async function applyDrawingWithCas(db, meta, strokes, { region, nowIso })
     const applied = applyDrawingToGlyph(currentState, strokes, { region, nowIso });
     if (!applied.accepted) return { accepted: false, reason: applied.reason };
 
-    const nextState = applied.state;
+    let nextState = applied.state;
+    if (shouldSelfHeal(nextState.drawingCount)) {
+      const rawRes = await db
+        .prepare(
+          `SELECT region, strokes_json, created_at FROM drawings
+           WHERE glyph_id = ? AND owner_id != 'migrated'
+           ORDER BY created_at DESC LIMIT 80`
+        )
+        .bind(meta.id)
+        .all();
+      const rawRows = rawRes?.results || [];
+      // Only consolidate when raw history covers a meaningful share of drawings
+      if (rawRows.length >= 3 && rawRows.length >= Math.min(20, Math.ceil(nextState.drawingCount * 0.5))) {
+        const combined = [
+          ...rawRows.reverse(),
+          { region, strokes: applied.summary.drawnNormalized, createdAt: nowIso },
+        ];
+        const healed = recomputeGlyphFromDrawings(meta, combined, { drawingCount: nextState.drawingCount });
+        if (healed.strokeCount > 0 && healed.meanStrokes.length > 0) {
+          nextState = healed;
+        }
+      }
+    }
     const atlasEntry = toAtlasEntry(nextState);
     const vals = [
       nextState.char,

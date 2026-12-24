@@ -582,3 +582,49 @@ test('POST /api/drawings and GET endpoints accept full Unicode 16.0 URO (囏 U+5
   );
   assert.equal(unassigned.status, 400);
 });
+
+test('POST /api/drawings milestone self-heal (n=4) consolidates drifted early outlier to clean medoid consensus', async () => {
+  resetWorkerCachesForTest();
+  const db = createMockD1();
+  const env = { DB: db, ADMIN_IMPORT_TOKEN: 'secret-test-token' };
+
+  // Hand #1: minority Form B of 보 (left-L + right-J)
+  const formB = [
+    [[260, 140], [260, 560], [680, 560]],
+    [[740, 140], [740, 560], [280, 380]],
+    [[500, 620], [500, 860]],
+    [[140, 860], [860, 860]],
+  ];
+  // Hands #2-#4: clean majority Form A of 보 (U-cup + horizontal crossbar)
+  const formA = [
+    [[260, 140], [260, 560], [500, 570], [740, 560], [740, 140]],
+    [[270, 360], [730, 360]],
+    [[500, 620], [500, 860]],
+    [[140, 860], [860, 860]],
+  ];
+
+  const batch = [formB, formA, formA, formA];
+  let lastData = null;
+  for (let i = 0; i < batch.length; i++) {
+    const res = await handleApiRequest(
+      new Request('https://test.local/api/drawings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': `10.1.0.${i + 1}` },
+        body: JSON.stringify({ glyphId: 'U+BCF4', strokes: batch[i], region: 'kr', anonId: `heal_user_${i}` }),
+      }),
+      env
+    );
+    assert.equal(res.status, 201);
+    lastData = await res.json();
+  }
+
+  assert.equal(lastData.glyph.drawingCount, 4);
+  assert.equal(lastData.glyph.strokeCount, 4);
+  // Stroke 0 (U-cup) must start on top-left (x < 400), NOT reversed to top-right
+  const s0Start = lastData.glyph.meanStrokes[0][0];
+  assert.ok(s0Start[0] < 400, `Expected Form-A U-cup start on left, got x=${s0Start[0]}`);
+  // Stroke 1 (horizontal crossbar) must span >= 280px horizontally across the cup
+  const s1 = lastData.glyph.meanStrokes[1];
+  const s1SpanX = Math.abs(s1[s1.length - 1][0] - s1[0][0]);
+  assert.ok(s1SpanX >= 280, `Expected clean crossbar span >= 280, got ${s1SpanX}`);
+});

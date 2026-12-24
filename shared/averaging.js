@@ -21,8 +21,8 @@ const DOT_LEN = 26;
 const CLOSED_RATIO = 0.16;
 const SPLIT_SHARE = 0.34;
 const MAX_FORMS = 4;
-const FAR_DIST = 115; // in 0..1000 box units
-const MAX_STROKE_FAR = 210;
+const FAR_DIST = 95; // in 0..1000 box units
+const MAX_STROKE_FAR = 160;
 const REJECT_FAR = 165;
 const REJECT_MAX_STROKE_FAR = 265;
 const HUBER_DELTA = 72;
@@ -31,11 +31,12 @@ const MAX_GROUP_WEIGHT = 60;
 const MIN_SHAPE_SIM_LIVE = 0.42;
 const MIN_SHAPE_SIM_BATCH = 0.48;
 const BATCH_OUTLIER_DIST_FLOOR = 125;
-const BATCH_OUTLIER_MAX_STROKE = 230;
+const BATCH_OUTLIER_MAX_STROKE = 175;
 const GRID_SIZE = 16;
 const GRID_MIN = 110;
 const GRID_SPAN = 780;
-const MERGE_DIST = 75;
+const MERGE_DIST = 65;
+const MERGE_MAX_STROKE = 135;
 const MAX_TIMELINE_POINTS = 36;
 const MAX_ORDER_VARIANTS = 16;
 const VALID_ORDER_REGIONS = new Set(['cn', 'jp', 'kr', 'tw', 'hk', 'tw_hk', 'other']);
@@ -425,14 +426,16 @@ export function lineUpWithOrder(lines, to, asDrawn = false) {
 
   const drawnOrderOfCanonical = new Array(k);
   const reversedFlags = new Array(k);
+  const unwarped = new Array(k);
   const aligned = canonicalToDrawn.map((drawnIdx, canonicalIdx) => {
     drawnOrderOfCanonical[drawnIdx] = canonicalIdx;
     reversedFlags[canonicalIdx] = best[canonicalIdx][drawnIdx].reversed;
     const matchedLine = best[canonicalIdx][drawnIdx].line;
+    unwarped[canonicalIdx] = matchedLine;
     return asDrawn ? matchedLine : warp(matchedLine, to[canonicalIdx]);
   });
 
-  return { aligned, drawnOrderOfCanonical, canonicalToDrawn, reversedFlags };
+  return { aligned, unwarped, drawnOrderOfCanonical, canonicalToDrawn, reversedFlags };
 }
 
 const tenth = (n) => Math.round(n * 10) / 10;
@@ -596,11 +599,11 @@ function mergeNearGroups(groups, key) {
     const so = groupSupport(groups[other]);
     const [big, small] = sk > so || (sk === so && groups[key].n >= groups[other].n) ? [key, other] : [other, key];
     const to = meanOfGroup(groups[big]);
-    const { aligned } = lineUpWithOrder(meanOfGroup(groups[small]), to);
+    const { aligned, unwarped } = lineUpWithOrder(meanOfGroup(groups[small]), to);
     if (
-      meanApart(aligned, to) > MERGE_DIST ||
-      maxStrokeApart(aligned, to) > MAX_STROKE_FAR ||
-      inkShareDiff(aligned, to) > SPLIT_SHARE / 2
+      meanApart(unwarped, to) > MERGE_DIST ||
+      maxStrokeApart(unwarped, to) > MERGE_MAX_STROKE ||
+      inkShareDiff(unwarped, to) > SPLIT_SHARE / 2
     ) continue;
     addToGroup(groups[big], aligned, groups[small].n, groupSupport(groups[small]));
     delete groups[small];
@@ -799,9 +802,9 @@ export function applyDrawingToGlyph(state, rawStrokes, { region = 'other', nowIs
     maxSameCountSupport = Math.max(maxSameCountSupport, groupSupport(group));
     const mean = meanOfGroup(group);
     const match = lineUpWithOrder(resampled, mean, false);
-    const far = meanApart(match.aligned, mean);
-    const maxStrokeFar = maxStrokeApart(match.aligned, mean);
-    const alike = inkShareDiff(match.aligned, mean) <= SPLIT_SHARE && far <= FAR_DIST && maxStrokeFar <= MAX_STROKE_FAR;
+    const far = meanApart(match.unwarped, mean);
+    const maxStrokeFar = maxStrokeApart(match.unwarped, mean);
+    const alike = inkShareDiff(match.unwarped, mean) <= SPLIT_SHARE && far <= FAR_DIST && maxStrokeFar <= MAX_STROKE_FAR;
     if (!best || (alike && !best.alike) || (alike === best.alike && far < best.far)) {
       best = { key, group, match, far, maxStrokeFar, alike };
     }
@@ -1020,8 +1023,8 @@ export function recomputeGlyphFromDrawings(meta, rawDrawings, opts = {}) {
     const match = lineUpWithOrder(item.resampled, medoid.resampled, false);
     return {
       item, aligned: match.aligned, drawnOrderOfCanonical: match.drawnOrderOfCanonical,
-      dist: meanApart(match.aligned, medoid.resampled),
-      maxStrokeDist: maxStrokeApart(match.aligned, medoid.resampled),
+      dist: meanApart(match.unwarped, medoid.resampled),
+      maxStrokeDist: maxStrokeApart(match.unwarped, medoid.resampled),
       sim: gridDot(item.grid, medoid.grid),
     };
   });

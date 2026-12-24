@@ -26,6 +26,9 @@ if (hasFlag('--help') || hasFlag('-h')) {
   --remote / --local  Target remote D1 (default) or local D1
   --chars <list>      Comma-separated chars or glyph IDs (e.g. 鱗,鶫,U+9C57)
   --limit <n>         Cap number of candidate glyphs processed
+  --min-count <n>     Min glyph drawing_count to scan (default: 2)
+  --max-count <n>     Max glyph drawing_count to scan (default: 8; 0 = unlimited)
+  --all-drifted       Inspect all glyphs in range (not just gap/high-score) to fix bimodal/online drift
   --min-gap <n>       Min (max_raw_strokes - glyph.stroke_count) gap (default: 3)
   --min-score <n>     Min mean-stroke scribbleScore trigger (default: 550)
   --batch-size <n>    UPDATE statements per wrangler --file batch (default: 30)
@@ -36,6 +39,9 @@ if (hasFlag('--help') || hasFlag('-h')) {
 const applyMode = hasFlag('--apply') && !hasFlag('--dry-run');
 const targetFlag = hasFlag('--local') ? '--local' : '--remote';
 const charsFilter = getArg('--chars');
+const allDrifted = hasFlag('--all-drifted');
+const minCount = Math.max(1, Number(getArg('--min-count', allDrifted ? '9' : '2')) || 2);
+const maxCount = Number(getArg('--max-count', allDrifted ? '0' : '8')) || 0;
 const limit = Number(getArg('--limit', '0')) || 0;
 const minGap = Math.max(1, Number(getArg('--min-gap', '3')) || 3);
 const minScore = Number(getArg('--min-score', '550')) || 550;
@@ -115,10 +121,11 @@ async function fetchLowCountGlyphs(filterIds) {
     return rows;
   }
   let lastId = '';
+  const countClause = maxCount > 0 ? `drawing_count BETWEEN ${minCount} AND ${maxCount}` : `drawing_count >= ${minCount}`;
   while (true) {
     const batch = await d1Query(
       `SELECT glyph_id, char, drawing_count, stroke_count, mean_strokes_json FROM glyphs ` +
-      `WHERE drawing_count BETWEEN 2 AND 8 AND stroke_count > 0 AND glyph_id > ${sqlLit(lastId)} ORDER BY glyph_id LIMIT 2500;`
+      `WHERE ${countClause} AND stroke_count > 0 AND glyph_id > ${sqlLit(lastId)} ORDER BY glyph_id LIMIT 2500;`
     );
     if (!batch.length) break;
     rows.push(...batch);
@@ -129,11 +136,12 @@ async function fetchLowCountGlyphs(filterIds) {
 }
 
 async function fetchStrokeGapIds(filterIds) {
-  if (filterIds) return new Map(filterIds.map((id) => [id, Infinity]));
+  if (filterIds || allDrifted) return new Map();
+  const countClause = maxCount > 0 ? `g.drawing_count BETWEEN ${minCount} AND ${maxCount}` : `g.drawing_count >= ${minCount}`;
   const gapRows = await d1Query(
     `SELECT g.glyph_id, MAX(json_array_length(d.strokes_json)) AS max_s ` +
     `FROM glyphs g JOIN drawings d ON d.glyph_id = g.glyph_id ` +
-    `WHERE g.drawing_count BETWEEN 2 AND 8 AND g.stroke_count > 0 GROUP BY g.glyph_id ` +
+    `WHERE ${countClause} AND g.stroke_count > 0 GROUP BY g.glyph_id ` +
     `HAVING MAX(json_array_length(d.strokes_json)) >= g.stroke_count + ${minGap} ` +
     `OR (g.stroke_count <= 4 AND MAX(json_array_length(d.strokes_json)) >= g.stroke_count + 2);`
   );
@@ -143,26 +151,26 @@ async function fetchStrokeGapIds(filterIds) {
 
 async function fetchDrawingsByGlyph(glyphIds) {
   const byGlyph = new Map();
-  const chunkSize = 60;
+  const chunkSize = allDrifted ? 25 : 60;
   const totalBatches = Math.ceil(glyphIds.length / chunkSize);
   for (let i = 0; i < glyphIds.length; i += chunkSize) {
     const list = glyphIds.slice(i, i + chunkSize).map(sqlLit).join(',');
     const rows = await d1Query(
-      `SELECT glyph_id, region, strokes_json, created_at FROM drawings WHERE glyph_id IN (${list}) ORDER BY glyph_id, created_at ASC;`
+      `SELECT glyph_id, region, strokes_json, created_at FROM drawings WHERE glyph_id IN (${list}) AND owner_id != 'migrated' ORDER BY glyph_id, created_at DESC;`
     );
     for (const r of rows) {
-      if (!byGlyph.has(r.glyph_id)) byGlyph.set(r.glyph_id, []);
-      byGlyph.get(r.glyph_id).push({
-        strokes: parseJson(r.strokes_json, null),
-        region: r.region || 'other',
-        createdAt: r.created_at || null,
-      });
+      let arr = byGlyph.get(r.glyph_id);
+      if (!arr) { arr = []; byGlyph.set(r.glyph_id, arr); }
+      if (arr.length < 120) {
+        arr.push({ strokes: parseJson(r.strokes_json, null), region: r.region || 'other', createdAt: r.created_at || null });
+      }
     }
     const batchNum = Math.floor(i / chunkSize) + 1;
     if (totalBatches >= 10 && (batchNum % 15 === 0 || batchNum === totalBatches)) {
       console.error(`  fetched drawings batch ${batchNum}/${totalBatches} (${byGlyph.size} glyphs)`);
     }
   }
+  for (const arr of byGlyph.values()) arr.reverse();
   return byGlyph;
 }
 
@@ -184,7 +192,7 @@ async function main() {
     const beforeGeom = analyzeStrokeGeometry(meanStrokes);
     const hasGap = gapMap.has(row.glyph_id);
     const hasHighScore = beforeGeom.scribbleScore > minScore;
-    if (!filterIds && !hasGap && !hasHighScore) continue;
+    if (!filterIds && !allDrifted && !hasGap && !hasHighScore) continue;
     if (hasGap && hasHighScore) byBoth++;
     else if (hasGap) byGap++;
     else if (hasHighScore) byScore++;
@@ -202,6 +210,7 @@ async function main() {
   for (const { row, meanStrokes, beforeGeom } of selected) {
     const rawDrawings = drawingsMap.get(row.glyph_id) || [];
     if (!rawDrawings.length) continue;
+    if (allDrifted && rawDrawings.length < Math.min(20, Math.ceil((Number(row.drawing_count) || 0) * 0.4))) continue;
     const beforeCount = Number(row.stroke_count) || 0;
     const preservedCount = Math.max(Number(row.drawing_count) || 0, rawDrawings.length);
     const result = recomputeGlyphFromDrawings({ id: row.glyph_id, char: row.char }, rawDrawings, { drawingCount: preservedCount });
@@ -213,7 +222,9 @@ async function main() {
     const strokeChanged = result.strokeCount !== beforeCount;
     const scoreImproved = beforeGeom.scribbleScore > minScore && afterGeom.scribbleScore < beforeGeom.scribbleScore - 40;
     const sim = shapeSimilarity(meanStrokes, result.meanStrokes);
-    const shapeCleaned = (rejected > 0 || st.bucketOutliersRemoved > 0) && sim < 0.92;
+    const shapeCleaned = allDrifted
+      ? sim < 0.94 || (st.bucketOutliersRemoved > 0 && sim < 0.97)
+      : (rejected > 0 || st.bucketOutliersRemoved > 0) && sim < 0.92;
     if (!strokeChanged && !scoreImproved && !shapeCleaned) continue;
 
     if (result.strokeCount > beforeCount) strokeUp++;

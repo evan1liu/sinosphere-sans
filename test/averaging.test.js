@@ -424,3 +424,31 @@ test('pointsToSmoothPath smooths gentle curves with Q Bezier while preserving sh
   assert.ok(!cornerPath.includes(' Q '), `Expected sharp 90-degree corner to remain crisp L, got: ${cornerPath}`);
   assert.equal(cornerPath, 'M 200 200 L 800 200 L 800 800');
 });
+
+test('보 regression: bimodal same-stroke-count allographs split cleanly instead of mashing into a warped mean', () => {
+  // Form A (majority): U-cup + horizontal crossbar + stem + base
+  const formA = [
+    [[260, 220], [260, 560], [500, 580], [740, 560], [740, 220]],
+    [[280, 390], [720, 390]],
+    [[500, 580], [500, 800]],
+    [[180, 810], [820, 810]],
+  ];
+  // Form B (minority, same 4 strokes, incompatible ㅂ segmentation): left-L + right-J + stem + base
+  const formB = [
+    [[260, 220], [260, 390], [720, 390]],
+    [[740, 220], [740, 570], [260, 570]],
+    [[500, 580], [500, 800]],
+    [[180, 810], [820, 810]],
+  ];
+  let state = { glyphId: 'U+BCF4', char: '보', drawingCount: 0, strokeCount: 0, groups: {}, meanStrokes: [], consensusOrder: [], dominantShare: 100, orderVariants: {}, orderTimeline: [] };
+  state = applyDrawingToGlyph(state, formB, { region: 'kr' }).state;
+  for (let i = 0; i < 5; i++) {
+    state = applyDrawingToGlyph(state, formA, { region: 'kr' }).state;
+  }
+  assert.ok(Object.keys(state.groups).length >= 2, 'Incompatible 4-stroke forms must stay in separate sub-groups');
+  const crossbar = state.meanStrokes[1];
+  const spanX = Math.max(...crossbar.map((p) => p[0])) - Math.min(...crossbar.map((p) => p[0]));
+  const spanY = Math.max(...crossbar.map((p) => p[1])) - Math.min(...crossbar.map((p) => p[1]));
+  assert.ok(spanX > 300, `Expected full-width crossbar, got spanX=${Math.round(spanX)}`);
+  assert.ok(spanY < 60, `Expected clean horizontal crossbar, got spanY=${Math.round(spanY)}`);
+});

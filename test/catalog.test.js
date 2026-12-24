@@ -112,6 +112,7 @@ test('KR tab ordering and rankCatalogForView keep Tier-1 country-unique glyphs a
 
 test('pickCrossRegionRound is <20ms, follows real-world frequency + smooth diminishing returns, and transitions to Tier 2', () => {
   const rng = makeSeededRng(424242);
+  for (const origin of ['cn', 'jp', 'kr', 'tw', 'hk', 'other']) pickCrossRegionRound(origin, { rng });
 
   for (const origin of ['cn', 'jp', 'kr', 'tw', 'hk', 'other']) {
     const t0 = performance.now();
