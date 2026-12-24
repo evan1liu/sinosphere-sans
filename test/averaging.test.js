@@ -230,6 +230,27 @@ test('cross-region last 3 slots rotate fairly across ALL 4 other regions includi
   }
 });
 
+test('progressive rising-floor frontier walks n=0 -> 1 -> 2 -> 3 -> 4 -> 5 while keeping everyday chars', () => {
+  const twPool = CATALOG.filter((g) => g.groups.includes('tw'));
+  let seed = 9001;
+  const rng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
+  for (const floorN of [0, 1, 2, 3, 4, 5]) {
+    // Only 20 rare tail glyphs sit at floorN; every other glyph is already at n=15
+    const atlas = Object.fromEntries(
+      twPool.map((g, i) => [g.id, i >= twPool.length - 20 ? floorN : 15])
+    );
+    const round = pickCrossRegionRound('tw', { atlas, rng });
+    const ownSeven = round.slice(0, 7);
+    const frontierHits = ownSeven.filter((g) => (atlas[g.id] || 0) === floorN).length;
+    const everydayHits = ownSeven.length - frontierHits;
+    assert.ok(frontierHits >= 3, `Expected >=3 own-region frontier picks at n=${floorN}, got ${frontierHits}`);
+    assert.ok(everydayHits >= 2, `Expected everyday glyphs preserved alongside n=${floorN}, got ${everydayHits}`);
+  }
+});
+
 test('regionalReadings returns accurate per-country Latin pronunciations filtered to active regions', () => {
   const shan = getRegionalReadings(CATALOG_BY_CHAR['山']);
   assert.ok(shan.some((r) => r.flags === '🇨🇳🇹🇼' && r.reading === 'shān'));

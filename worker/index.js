@@ -44,7 +44,7 @@ const VALID_PAPERS = new Set(['washi', 'lined', 'genko', 'sakura', 'night']);
 const VALID_INKS = new Set(['sumi', 'indigo', 'sepia', 'order']);
 const VALID_SEALS = new Set(['gong', 'ai', 'fu', 'hua']);
 const TRACKED_EVENTS = new Set(['replay_share']);
-const makeShortId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => LETTER_ID_CHARS[b & 31]).join('');
+const makeShortId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => LETTER_ID_CHARS[b % LETTER_ID_CHARS.length]).join('');
 const bumpMetric = (db, key, nowIso = new Date().toISOString()) =>
   db.prepare(`INSERT INTO site_metrics (key, count, updated_at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET count = site_metrics.count + 1, updated_at = excluded.updated_at`).bind(key, nowIso).run();
 const cleanOptAnon = (v) => { const s = String(v || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48); return VALID_ANON.test(s) ? s : null; };
