@@ -233,3 +233,18 @@ test('performance benchmark: 2,000 glyphs < 500ms and 15,000 glyphs < 3s with 32
   const cmap15k = parseCmap(parseSfnt(ttf15k).tables.cmap.data);
   assert.ok(cmap15k.lookup4(0x4e00) > 0 && cmap15k.lookup12(0x20000 + 3999) > 14000);
 });
+
+test('buildTrueTypeFont auto-aliases Unicode CJK Compatibility Ideographs (U+F900..U+FAD9) to canonical NFC glyphs', () => {
+  const sample = [[[200, 300], [800, 300]], [[500, 180], [500, 820]]];
+  const ttf = buildTrueTypeFont([
+    { char: '串', strokes: sample },
+    { char: '來', strokes: sample },
+  ]);
+  const sfnt = parseSfnt(ttf);
+  assert.equal(sfnt.tables.maxp.view.getUint16(4, false), 4, 'compat aliases share GIDs without increasing numGlyphs');
+  const cmap = parseCmap(sfnt.tables.cmap.data);
+  assert.equal(cmap.lookup4(0xf905), cmap.lookup4('串'.codePointAt(0)));
+  assert.equal(cmap.lookup12(0xf905), cmap.lookup12('串'.codePointAt(0)));
+  assert.equal(cmap.lookup4(0xf92d), cmap.lookup4('來'.codePointAt(0)));
+  assert.equal(cmap.lookup12(0xf92d), cmap.lookup12('來'.codePointAt(0)));
+});

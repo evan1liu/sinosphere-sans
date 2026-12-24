@@ -190,18 +190,32 @@ export function buildTrueTypeFont(glyphEntries = [], opts = {}) {
       ? entry.contours : expandStrokesToContours(entry.strokes, halfWidth, expandOpts);
     emitGlyph(contours, aw);
   }
+  // Auto-alias Unicode CJK Compatibility Ideographs (U+F900..U+FAD9) to their canonical NFC glyph
+  const gidByCp = new Map(mappedGlyphs.map((m) => [m.cp, m.gid]));
+  for (let cp = 0xf900; cp <= 0xfad9; cp++) {
+    if (gidByCp.has(cp)) continue;
+    const canon = String.fromCodePoint(cp).normalize('NFC').codePointAt(0);
+    const canonGid = canon && canon !== cp ? gidByCp.get(canon) : undefined;
+    if (canonGid) {
+      mappedGlyphs.push({ cp, gid: canonGid });
+      recordUnicodeRange(cp, unicodeRange, cpState);
+    }
+  }
+  mappedGlyphs.sort((a, b) => a.cp - b.cp);
+
   loca.u32(glyf.len);
   if (!anyNonEmpty) { xMin = yMin = xMax = yMax = minLSB = minRSB = xMaxExtent = 0; }
 
   const verMatch = String(opts.version || '1.000').match(/(\d+(?:\.\d+)?)/);
   const fontRevision = verMatch && Number(verMatch[1]) > 0 ? Math.round(Number(verMatch[1]) * 65536) : 0x00010000;
+  const lastMappedCp = mappedGlyphs.length > 0 ? mappedGlyphs[mappedGlyphs.length - 1].cp : 0;
   const fixed = buildMetricTables({
     unitsPerEm, ascender, descender, timestampMs, fontRevision, vendorId,
     numGlyphs, maxPoints, maxContours, xMin, yMin, xMax, yMax,
     advanceWidthMax, minLSB, minRSB, xMaxExtent,
     avgCharWidth: cntAdv > 0 ? Math.round(sumAdv / cntAdv) : unitsPerEm,
-    firstCharIndex: sortedCodepoints.length > 0 ? Math.min(sortedCodepoints[0], 0xffff) : 0,
-    lastCharIndex: sortedCodepoints.length > 0 ? Math.min(sortedCodepoints[sortedCodepoints.length - 1], 0xffff) : 0,
+    firstCharIndex: mappedGlyphs.length > 0 ? Math.min(mappedGlyphs[0].cp, 0xffff) : 0,
+    lastCharIndex: Math.min(lastMappedCp, 0xffff),
     unicodeRange, codePage1: cpState.cp1,
   });
 

@@ -163,7 +163,7 @@ export async function handleApiRequest(request, env, ctx = null) {
       return jsonRes({ ok: true, service: 'sinosphere-sans', runtime: 'cloudflare-workers-d1' });
     }
     if (pathname === '/api/bootstrap' && method === 'GET') {
-      return await cachedJson('/api/bootstrap', { isoTtlMs: 15000, edgeTtlSec: 25, swrSec: 60 }, ctx, () =>
+      return await cachedJson('/api/bootstrap', { isoTtlMs: 20000, edgeTtlSec: 30, swrSec: 120 }, ctx, () =>
         queryBootstrapPayload(env.DB)
       );
     }

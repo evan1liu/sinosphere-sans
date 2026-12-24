@@ -39,6 +39,13 @@ const MERGE_DIST = 75;
 const MAX_TIMELINE_POINTS = 36;
 const MAX_ORDER_VARIANTS = 16;
 const VALID_ORDER_REGIONS = new Set(['cn', 'jp', 'kr', 'tw', 'hk', 'tw_hk', 'other']);
+const GEOM_STEP = 24;
+const SHARP_TURN_RAD = 1.75; // > ~100° direction reversal
+const SCRIBBLE_MAX_SHARP = 5;
+const SCRIBBLE_COMBO_DEG = 1150;
+const SCRIBBLE_COMBO_SHARP = 3;
+const SCRIBBLE_MAX_DEG = 1450;
+const SCRIBBLE_TIE_GAP = 40;
 
 export function strokeLength(line) {
   let d = 0;
@@ -46,6 +53,74 @@ export function strokeLength(line) {
     d += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
   }
   return d;
+}
+
+function measureNormalizedStroke(stroke) {
+  if (!Array.isArray(stroke) || stroke.length < 2) {
+    return { len: 0, turnDeg: 0, sharpTurns: 0 };
+  }
+  const len = strokeLength(stroke);
+  const pts = [stroke[0]];
+  for (let i = 1; i < stroke.length; i++) {
+    const prev = pts[pts.length - 1];
+    if (Math.hypot(stroke[i][0] - prev[0], stroke[i][1] - prev[1]) >= GEOM_STEP) {
+      pts.push(stroke[i]);
+    }
+  }
+  let turnRad = 0;
+  let sharpTurns = 0;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const ax = pts[i][0] - pts[i - 1][0];
+    const ay = pts[i][1] - pts[i - 1][1];
+    const bx = pts[i + 1][0] - pts[i][0];
+    const by = pts[i + 1][1] - pts[i][1];
+    const la = Math.hypot(ax, ay);
+    const lb = Math.hypot(bx, by);
+    if (la < 1e-6 || lb < 1e-6) continue;
+    const cos = Math.max(-1, Math.min(1, (ax * bx + ay * by) / (la * lb)));
+    const angle = Math.acos(cos);
+    turnRad += angle;
+    if (angle > SHARP_TURN_RAD) sharpTurns++;
+  }
+  return { len, turnDeg: (turnRad * 180) / Math.PI, sharpTurns };
+}
+
+function analyzeNormalizedGeometry(normalized) {
+  if (!Array.isArray(normalized) || normalized.length === 0) {
+    return { maxLen: 0, maxDeg: 0, maxSharp: 0, avgDeg: 0, scribbleScore: 0, perStroke: [] };
+  }
+  let maxLen = 0;
+  let maxDeg = 0;
+  let maxSharp = 0;
+  let sumDeg = 0;
+  const perStroke = [];
+  for (const s of normalized) {
+    const m = measureNormalizedStroke(s);
+    perStroke.push(m);
+    if (m.len > maxLen) maxLen = m.len;
+    if (m.turnDeg > maxDeg) maxDeg = m.turnDeg;
+    if (m.sharpTurns > maxSharp) maxSharp = m.sharpTurns;
+    sumDeg += m.turnDeg;
+  }
+  const avgDeg = sumDeg / normalized.length;
+  const scribbleScore = avgDeg + maxDeg * 0.5 + maxSharp * 90;
+  return { maxLen, maxDeg, maxSharp, avgDeg, scribbleScore, perStroke };
+}
+
+/**
+ * Analyze normalized stroke geometry (arc length, cumulative turning angle, sharp reversals)
+ * to detect multi-radical cursive scribbles without penalizing legitimate curvy Kana/Hangul.
+ */
+export function analyzeStrokeGeometry(strokes) {
+  if (!Array.isArray(strokes) || strokes.length === 0) {
+    return { maxLen: 0, maxDeg: 0, maxSharp: 0, avgDeg: 0, scribbleScore: 0 };
+  }
+  const validStrokes = strokes.filter((s) => Array.isArray(s) && s.length > 0);
+  if (validStrokes.length === 0) {
+    return { maxLen: 0, maxDeg: 0, maxSharp: 0, avgDeg: 0, scribbleScore: 0 };
+  }
+  const { maxLen, maxDeg, maxSharp, avgDeg, scribbleScore } = analyzeNormalizedGeometry(fitBox(validStrokes));
+  return { maxLen, maxDeg, maxSharp, avgDeg, scribbleScore };
 }
 
 /**
@@ -86,6 +161,19 @@ export function validateStrokes(strokes) {
   }
   if (totalInk > 16000) {
     return { ok: false, reason: 'Too much ink — please draw just the requested character.' };
+  }
+  const { perStroke } = analyzeNormalizedGeometry(fitBox(strokes));
+  for (const { turnDeg, sharpTurns } of perStroke) {
+    if (
+      sharpTurns >= SCRIBBLE_MAX_SHARP ||
+      (turnDeg > SCRIBBLE_COMBO_DEG && sharpTurns >= SCRIBBLE_COMBO_SHARP) ||
+      turnDeg > SCRIBBLE_MAX_DEG
+    ) {
+      return {
+        ok: false,
+        reason: 'Please lift your finger between strokes instead of connecting multiple strokes into one scribble.',
+      };
+    }
   }
   return { ok: true };
 }
@@ -548,27 +636,35 @@ export function simplify(points, tolerance = 1.6) {
 
 export function dominantGroupKey(groups) {
   if (!groups || typeof groups !== 'object') return null;
-  let pick = null;
-  for (const key of Object.keys(groups)) {
-    const g = groups[key];
-    if (!g || !(g.n > 0)) continue;
-    if (!pick) {
-      pick = key;
-      continue;
-    }
-    const curSup = groupSupport(g);
-    const bestSup = groupSupport(groups[pick]);
-    if (
-      curSup > bestSup ||
-      (curSup === bestSup && g.n > groups[pick].n) ||
-      (curSup === bestSup &&
-        g.n === groups[pick].n &&
-        (linesOf(key) < linesOf(pick) || (linesOf(key) === linesOf(pick) && Number(key) < Number(pick))))
-    ) {
-      pick = key;
-    }
+  const keys = Object.keys(groups).filter((k) => groups[k] && groups[k].n > 0);
+  if (keys.length === 0) return null;
+  if (keys.length === 1) return keys[0];
+
+  let maxSup = -Infinity;
+  for (const k of keys) {
+    const s = groupSupport(groups[k]);
+    if (s > maxSup) maxSup = s;
   }
-  return pick;
+  const topSup = keys.filter((k) => groupSupport(groups[k]) === maxSup);
+  if (topSup.length === 1) return topSup[0];
+
+  let maxN = -Infinity;
+  for (const k of topSup) {
+    if (groups[k].n > maxN) maxN = groups[k].n;
+  }
+  const tied = topSup.filter((k) => Math.abs(groups[k].n - maxN) < 1e-6);
+  if (tied.length === 1) return tied[0];
+
+  const scored = tied.map((key) => {
+    const g = groups[key];
+    const meanCurl =
+      Array.isArray(g.sum) && g.sum.length > 0 ? analyzeStrokeGeometry(meanOfGroup(g)).scribbleScore : 0;
+    return { key, meanCurl, lines: linesOf(key), num: Number(key) };
+  });
+  const minCurl = Math.min(...scored.map((s) => s.meanCurl));
+  return scored
+    .filter((s) => s.meanCurl <= minCurl + SCRIBBLE_TIE_GAP)
+    .sort((a, b) => b.lines - a.lines || a.num - b.num)[0].key;
 }
 
 function simplifySumToStrokes(sum, n) {
@@ -863,9 +959,11 @@ export function recomputeGlyphFromDrawings(meta, rawDrawings, opts = {}) {
     if (!validateStrokes(strokes).ok) continue;
     const normalized = fitBox(strokes);
     const resampled = normalized.map((s) => resample(s, POINTS));
+    const { scribbleScore } = analyzeNormalizedGeometry(normalized);
     valid.push({
       idx, normalized, resampled, grid: buildInkGridUnit(normalized),
       strokeCount: resampled.length,
+      scribbleScore,
       region: VALID_ORDER_REGIONS.has(rec.region) ? rec.region : 'other',
       createdAt: createdAt ? String(createdAt) : null,
     });
@@ -893,10 +991,21 @@ export function recomputeGlyphFromDrawings(meta, rawDrawings, opts = {}) {
     buckets.get(item.strokeCount).push(item);
   }
   const maxSize = Math.max(...Array.from(buckets.values(), (b) => b.length));
-  const winner = Array.from(buckets.entries())
+  const topBuckets = Array.from(buckets.entries())
     .filter(([, items]) => items.length >= maxSize - 1)
-    .map(([strokeCount, items]) => ({ strokeCount, items, size: items.length, coherence: bucketMedianPairwiseSim(items) }))
-    .sort((a, b) => (Math.abs(a.coherence - b.coherence) > 1e-6 ? b.coherence - a.coherence : b.size - a.size || a.strokeCount - b.strokeCount))[0];
+    .map(([strokeCount, items]) => ({
+      strokeCount,
+      items,
+      size: items.length,
+      coherence: bucketMedianPairwiseSim(items),
+      scribbleScore: median(items.map((it) => it.scribbleScore)),
+    }));
+  const bestCoherence = Math.max(...topBuckets.map((b) => b.coherence));
+  const cohTied = topBuckets.filter((b) => Math.abs(b.coherence - bestCoherence) <= 1e-6);
+  const minScribble = Math.min(...cohTied.map((b) => b.scribbleScore));
+  const winner = cohTied
+    .filter((b) => b.scribbleScore <= minScribble + SCRIBBLE_TIE_GAP)
+    .sort((a, b) => b.size - a.size || b.strokeCount - a.strokeCount)[0];
 
   const bucket = winner.items;
   const m = bucket.length;

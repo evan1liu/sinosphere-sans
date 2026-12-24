@@ -25,34 +25,57 @@ export const ORIGIN_BY_ID = Object.fromEntries(ORIGIN_CHOICES.map((o) => [o.id, 
 
 const ALL_REGION_GROUPS = ['cn', 'jp', 'kr', 'tw', 'hk'];
 
-// Pre-indexed static candidate pools so pickCrossRegionRound runs in <1ms over ~32.5k glyphs
+// Pre-indexed static candidate pools + typed-array scratch buffers so pickCrossRegionRound runs in <2ms over ~32.5k glyphs
+const GLYPH_IDX_BY_ID = new Map(CATALOG.map((g, i) => [g.id, i]));
+const indexPool = (glyphs) => ({
+  glyphs,
+  idxs: Int32Array.from(glyphs, (g) => GLYPH_IDX_BY_ID.get(g.id) ?? -1),
+});
+const CATALOG_POOL = indexPool(CATALOG);
 const POOL_BY_GROUP = Object.fromEntries(
   ALL_REGION_GROUPS.map((grp) => [grp, CATALOG.filter((g) => g.groups.includes(grp))])
 );
 const KR_HANGUL_SYLLABLES = CATALOG.filter((g) => g.scriptType === 'hangul_syllable');
 const KR_HANGUL_JAMO = CATALOG.filter((g) => g.scriptType === 'hangul_jamo');
+// Unified Korean Hangul pool: 2,350 Tier-1 syllables first, 51 Jamo alongside, 8,822 Tier-2 syllables after
 const KR_HANGUL_ALL = [
   ...KR_HANGUL_SYLLABLES.filter((g) => g.tier !== 2),
   ...KR_HANGUL_JAMO,
   ...KR_HANGUL_SYLLABLES.filter((g) => g.tier === 2),
 ];
+const OWN_POOL_BY_GROUP = Object.fromEntries(
+  ALL_REGION_GROUPS.map((grp) => [
+    grp,
+    indexPool(grp === 'kr' ? KR_HANGUL_ALL : POOL_BY_GROUP[grp] || CATALOG),
+  ])
+);
 const BONUS_POOL_CACHE = new Map();
-// Reusable scratch cumulative-weight buffer + precomputed Zipfian rank & count weights
+// Reusable scratch buffers + precomputed Zipfian rank & count weights
 const SCRATCH_CUM_WEIGHTS = new Float64Array(CATALOG.length);
+const SCRATCH_COUNTS = new Int32Array(CATALOG.length);
+const SCRATCH_USED = new Uint8Array(CATALOG.length);
+const SCRATCH_SEEN = new Uint8Array(CATALOG.length);
 const RANK_OFFSET = 450;
 const RANK_EXP = -2.0;
-const COUNT_EXP = -1.95;
+const COUNT_EXP = -1.35;
+const SATURATION_N = 20;
+const SATURATION_TAPER_EXP = 3.0;
+const MAX_SATURATED_PER_ROUND = 2;
 const FRONTIER_TARGET_N = 20;
+const SURPLUS_HANDOFF_MIN_N = 5;
+const SURPLUS_HANDOFF_LEAD = 1;
 const FREQ_WEIGHTS = Float64Array.from(
   { length: CATALOG.length },
   (_, rank) => Math.pow(rank + RANK_OFFSET, RANK_EXP)
 );
-const COUNT_WEIGHTS = Float64Array.from({ length: 128 }, (_, n) => Math.pow(1 + n, COUNT_EXP));
-const countWeight = (n) => (n < COUNT_WEIGHTS.length ? COUNT_WEIGHTS[n] : Math.pow(1 + n, COUNT_EXP));
-const glyphCount = (atlas, id) => {
-  const raw = atlas && typeof atlas === 'object' ? atlas[id] : 0;
-  return raw ? (typeof raw === 'number' ? raw : raw.n || 0) : 0;
+const calcCountWeight = (n) => {
+  const base = Math.pow(1 + n, COUNT_EXP);
+  return n >= SATURATION_N
+    ? base * Math.pow((SATURATION_N + 1) / (1 + n), SATURATION_TAPER_EXP)
+    : base;
 };
+const COUNT_WEIGHTS = Float64Array.from({ length: 256 }, (_, n) => calcCountWeight(n));
+const countWeight = (n) => (n < COUNT_WEIGHTS.length ? COUNT_WEIGHTS[n] : calcCountWeight(n));
 
 function getBonusPool(otherGrp, excludeOwnGroup) {
   const key = `${otherGrp}:${excludeOwnGroup || ''}`;
@@ -80,8 +103,9 @@ function getBonusPool(otherGrp, excludeOwnGroup) {
   } else {
     pool = anyNotInOwn.length > 0 ? anyNotInOwn : tradDistinct.length > 0 ? tradDistinct : regionPool;
   }
-  BONUS_POOL_CACHE.set(key, pool);
-  return pool;
+  const indexed = indexPool(pool);
+  BONUS_POOL_CACHE.set(key, indexed);
+  return indexed;
 }
 
 function shuffleArray(arr, rng = Math.random) {
@@ -95,45 +119,151 @@ function shuffleArray(arr, rng = Math.random) {
 
 /**
  * Picks a 10-character round balancing two complementary goals:
- *   1. Progressive rising-floor frontier (4 of 10 slots: 3 own-region + 1 bonus) walks the
- *      lowest drawing count in the pool (n=0 -> n=1 -> n=2 -> n=3 -> n=4 -> n=5 -> ... up to 20),
- *      ordered by real-world frequency so every glyph builds real multi-hand averages without stalling.
- *   2. Everyday Zipfian curve W(rank, n) = (rank + 450)^-2.0 * (1 + n)^-1.95 fills the other 6 slots
- *      so rounds always include recognizable, fun everyday characters.
+ *   1. Default 6 own-region (3 rising-floor lowest-n + 3 everyday Zipf) +
+ *      4 neighboring-region (2 rising-floor lowest-n + 2 everyday Zipf), ALL 10 shuffled together.
+ *      Rising-floor slots walk lowest existing n (n=0 -> 1 -> 2 -> 3 -> 4 -> 5 -> ... up to 20),
+ *      ordered by real-world frequency so every glyph builds multi-hand averages without stalling.
+ *   2. Generalized dynamic surplus handoff: for any regional user, whenever ownMinN >= 5 and
+ *      ownMinN > bestNeighborMinN + 1, 1 own rising-floor slot automatically shifts to an extra
+ *      neighboring rising-floor slot (5 own [2+3] + 5 neighbor [3+2], still all 10 shuffled).
+ *      Neighboring rising-floor slots target the lowest-min(n) neighboring region(s) weighted by
+ *      their Zipfian rising-floor mass.
+ *   3. Everyday Zipfian curve W(rank, n) = (rank + 450)^-2.0 * (1 + n)^-1.35 (with steep continuous
+ *      taper (21 / (1 + n))^3.0 for n >= 20) + round-wide hard cap of <= 2 glyphs with n >= 20
+ *      (preferring n < 20 once cap is reached, falling back only if no n < 20 remain).
  */
 export function pickCrossRegionRound(originId = 'other', optsOrRng = {}) {
   const opts = typeof optsOrRng === 'function' ? { rng: optsOrRng } : optsOrRng || {};
   const rng = opts.rng || Math.random;
-  const atlas = opts.atlas || {};
-  const seenSet =
-    Array.isArray(opts.seenIds) && opts.seenIds.length > 0 ? new Set(opts.seenIds) : null;
+  const atlas = opts.atlas;
+  const seenIds = Array.isArray(opts.seenIds) && opts.seenIds.length > 0 ? opts.seenIds : null;
   const origin = ORIGIN_BY_ID[originId] || ORIGIN_BY_ID.other;
   const userGroup = origin.backendRegion;
-  const usedIds = new Set();
 
-  const pickWeightedSubset = (candidates, count, { onlyCount = null, skipSeen = false } = {}) => {
-    const len = candidates.length;
+  // Hydrate typed-array lookup tables once per round (avoids V8 prototype-chain misses on sparse atlas objects)
+  const counts = SCRATCH_COUNTS;
+  const used = SCRATCH_USED;
+  const seen = SCRATCH_SEEN;
+  counts.fill(0);
+  used.fill(0);
+  if (atlas && typeof atlas === 'object') {
+    const keys = Object.keys(atlas);
+    for (let i = 0; i < keys.length; i++) {
+      const id = keys[i];
+      const idx = GLYPH_IDX_BY_ID.get(id);
+      if (idx !== undefined) {
+        const raw = atlas[id];
+        counts[idx] = raw ? (typeof raw === 'number' ? raw : raw.n || 0) : 0;
+      }
+    }
+  }
+  let hasSeen = false;
+  if (seenIds) {
+    seen.fill(0);
+    for (let i = 0; i < seenIds.length; i++) {
+      const idx = GLYPH_IDX_BY_ID.get(seenIds[i]);
+      if (idx !== undefined) {
+        seen[idx] = 1;
+        hasSeen = true;
+      }
+    }
+  }
+
+  let satPicked = 0;
+
+  const hasUnseenInPool = (pool, needed = 1) => {
+    if (!hasSeen) return false;
+    const idxs = pool.idxs;
+    let unseenCount = 0;
+    for (let i = 0; i < idxs.length; i++) {
+      const idx = idxs[i];
+      if (!used[idx] && !seen[idx] && ++unseenCount >= needed) return true;
+    }
+    return false;
+  };
+
+  const poolMinN = (pool) => {
+    const idxs = pool.idxs;
+    let minN = Infinity;
+    for (let i = 0; i < idxs.length; i++) {
+      const n = counts[idxs[i]];
+      if (n < minN) {
+        minN = n;
+        if (minN === 0) return 0;
+      }
+    }
+    return minN;
+  };
+
+  const computeFrontierStats = (pool, skipSeen) => {
+    const idxs = pool.idxs;
+    const len = idxs.length;
+    let minN = Infinity;
+    let atMinWeight = 0;
+    let atMinCount = 0;
+    let rank = 0;
+
+    for (let i = 0; i < len; i++) {
+      const idx = idxs[i];
+      if (used[idx] || (skipSeen && seen[idx])) continue;
+      const n = counts[idx];
+      const freqW =
+        rank < FREQ_WEIGHTS.length ? FREQ_WEIGHTS[rank] : Math.pow(rank + RANK_OFFSET, RANK_EXP);
+      rank++;
+      if (n < minN) {
+        minN = n;
+        atMinWeight = freqW;
+        atMinCount = 1;
+      } else if (n === minN) {
+        atMinWeight += freqW;
+        atMinCount++;
+      }
+    }
+    return { minN, atMinWeight, atMinCount };
+  };
+
+  const pickWeightedIndex = (weights) => {
+    let tot = 0;
+    for (let i = 0; i < weights.length; i++) tot += weights[i];
+    if (tot <= 0) return -1;
+    let r = rng() * tot;
+    for (let i = 0; i < weights.length; i++) {
+      r -= weights[i];
+      if (r <= 0) return i;
+    }
+    return weights.length - 1;
+  };
+
+  const pickWeightedSubset = (
+    pool,
+    count,
+    { onlyCount = null, skipSeen = false, excludeSaturated = false, maxSaturated = Infinity } = {}
+  ) => {
+    const glyphs = pool.glyphs;
+    const idxs = pool.idxs;
+    const len = glyphs.length;
     if (len === 0 || count <= 0) return [];
 
-    const cumWeights = len <= SCRATCH_CUM_WEIGHTS.length ? SCRATCH_CUM_WEIGHTS : new Float64Array(len);
-    const hasUsed = usedIds.size > 0;
+    const cumWeights =
+      len <= SCRATCH_CUM_WEIGHTS.length ? SCRATCH_CUM_WEIGHTS : new Float64Array(len);
     let totalW = 0;
     let eligibleCount = 0;
     let rank = 0;
 
     for (let i = 0; i < len; i++) {
-      const g = candidates[i];
-      if ((hasUsed && usedIds.has(g.id)) || (skipSeen && seenSet.has(g.id))) {
+      const idx = idxs[i];
+      if (used[idx] || (skipSeen && seen[idx])) {
         cumWeights[i] = totalW;
         continue;
       }
-      const n = glyphCount(atlas, g.id);
-      if (onlyCount !== null && n !== onlyCount) {
+      const n = counts[idx];
+      if ((onlyCount !== null && n !== onlyCount) || (excludeSaturated && n >= SATURATION_N)) {
         cumWeights[i] = totalW;
         rank++;
         continue;
       }
-      const freqW = rank < FREQ_WEIGHTS.length ? FREQ_WEIGHTS[rank] : Math.pow(rank + RANK_OFFSET, RANK_EXP);
+      const freqW =
+        rank < FREQ_WEIGHTS.length ? FREQ_WEIGHTS[rank] : Math.pow(rank + RANK_OFFSET, RANK_EXP);
       totalW += onlyCount !== null ? freqW : freqW * countWeight(n);
       cumWeights[i] = totalW;
       eligibleCount++;
@@ -146,6 +276,8 @@ export function pickCrossRegionRound(originId = 'other', optsOrRng = {}) {
     const target = Math.min(count, eligibleCount);
     let attempts = 0;
     const maxAttempts = target * 16 + 32;
+    let satInCall = 0;
+    let hitSatCap = false;
 
     while (picked.length < target && attempts < maxAttempts) {
       attempts++;
@@ -157,50 +289,90 @@ export function pickCrossRegionRound(originId = 'other', optsOrRng = {}) {
         if (cumWeights[mid] <= r) lo = mid + 1;
         else hi = mid;
       }
-      const chosen = candidates[lo];
-      if (
-        chosen &&
-        !usedIds.has(chosen.id) &&
-        (!skipSeen || !seenSet.has(chosen.id)) &&
-        (onlyCount === null || glyphCount(atlas, chosen.id) === onlyCount)
-      ) {
-        usedIds.add(chosen.id);
-        picked.push(chosen);
+      const idx = idxs[lo];
+      if (used[idx] || (skipSeen && seen[idx])) continue;
+      const n = counts[idx];
+      if (onlyCount !== null && n !== onlyCount) continue;
+      if (excludeSaturated && n >= SATURATION_N) continue;
+      if (n >= SATURATION_N && satInCall >= maxSaturated) {
+        hitSatCap = true;
+        break;
+      }
+      used[idx] = 1;
+      picked.push(glyphs[lo]);
+      if (n >= SATURATION_N) {
+        satPicked++;
+        satInCall++;
+        if (picked.length < target && satInCall >= maxSaturated) {
+          hitSatCap = true;
+          break;
+        }
       }
     }
 
-    if (picked.length < target) {
+    if (!hitSatCap && picked.length < target) {
       for (let i = 0; i < len && picked.length < target; i++) {
-        const chosen = candidates[i];
-        if (
-          !usedIds.has(chosen.id) &&
-          (!skipSeen || !seenSet.has(chosen.id)) &&
-          (onlyCount === null || glyphCount(atlas, chosen.id) === onlyCount)
-        ) {
-          usedIds.add(chosen.id);
-          picked.push(chosen);
+        const idx = idxs[i];
+        if (used[idx] || (skipSeen && seen[idx])) continue;
+        const n = counts[idx];
+        if (onlyCount !== null && n !== onlyCount) continue;
+        if (excludeSaturated && n >= SATURATION_N) continue;
+        if (n >= SATURATION_N && satInCall >= maxSaturated) break;
+        used[idx] = 1;
+        picked.push(glyphs[i]);
+        if (n >= SATURATION_N) {
+          satPicked++;
+          satInCall++;
         }
       }
     }
     return picked;
   };
 
-  const pickBalancedWeighted = (candidates, count, frontierCount = 0) => {
-    const len = candidates.length;
-    if (len === 0 || count <= 0) return [];
-
-    let skipSeen = false;
-    if (seenSet) {
-      let unseenCount = 0;
-      for (let i = 0; i < len; i++) {
-        const id = candidates[i].id;
-        if (!usedIds.has(id) && !seenSet.has(id) && ++unseenCount >= count) {
-          skipSeen = true;
+  const pickCappedEveryday = (pool, count, skipSeen) => {
+    const picked = [];
+    const fill = (useSkipSeen) => {
+      let guard = 0;
+      while (picked.length < count && guard++ < 4) {
+        const need = count - picked.length;
+        if (satPicked < MAX_SATURATED_PER_ROUND) {
+          const batch = pickWeightedSubset(pool, need, {
+            skipSeen: useSkipSeen,
+            maxSaturated: MAX_SATURATED_PER_ROUND - satPicked,
+          });
+          picked.push(...batch);
+          if (batch.length === 0) break;
+        } else {
+          const batch = pickWeightedSubset(pool, need, {
+            skipSeen: useSkipSeen,
+            excludeSaturated: true,
+          });
+          picked.push(...batch);
           break;
         }
       }
-    }
+    };
 
+    fill(skipSeen);
+    if (picked.length < count && skipSeen) {
+      fill(false);
+    }
+    // Fall back to saturated candidates ONLY if no n < 20 candidates remain in the pool
+    if (picked.length < count) {
+      picked.push(...pickWeightedSubset(pool, count - picked.length, { skipSeen }));
+    }
+    if (picked.length < count && skipSeen) {
+      picked.push(...pickWeightedSubset(pool, count - picked.length, { skipSeen: false }));
+    }
+    return picked;
+  };
+
+  const pickBalancedWeighted = (pool, count, frontierCount = 0) => {
+    const idxs = pool.idxs;
+    const len = idxs.length;
+    if (len === 0 || count <= 0) return [];
+
+    const skipSeen = hasUnseenInPool(pool, count);
     const picked = [];
     const wantFrontier = Math.min(count, frontierCount);
     if (wantFrontier > 0) {
@@ -209,104 +381,197 @@ export function pickCrossRegionRound(originId = 'other', optsOrRng = {}) {
       while (picked.length < wantFrontier && guard++ < 6) {
         let minN = Infinity;
         for (let i = 0; i < len; i++) {
-          const id = candidates[i].id;
-          if ((usedIds.size > 0 && usedIds.has(id)) || (skipSeen && seenSet.has(id))) continue;
-          const n = glyphCount(atlas, id);
+          const idx = idxs[i];
+          if (used[idx] || (skipSeen && seen[idx])) continue;
+          const n = counts[idx];
           if (n < minN) {
             minN = n;
             if (minN === 0) break;
           }
         }
         if (minN >= FRONTIER_TARGET_N) break;
-        const batch = pickWeightedSubset(candidates, wantFrontier - picked.length, { onlyCount: minN, skipSeen });
+        const batch = pickWeightedSubset(pool, wantFrontier - picked.length, {
+          onlyCount: minN,
+          skipSeen,
+        });
         if (batch.length === 0) break;
         picked.push(...batch);
       }
     }
 
     if (picked.length < count) {
-      picked.push(...pickWeightedSubset(candidates, count - picked.length, { skipSeen }));
+      picked.push(...pickCappedEveryday(pool, count - picked.length, skipSeen));
     }
-    return shuffleArray(picked, rng);
+    return picked;
   };
 
-  const poolTotalWeight = (pool) => {
-    const step = pool.length > 600 ? Math.ceil(pool.length / 400) : 1;
+  const poolTotalWeight = (pool, preferBelowSat = false) => {
+    const idxs = pool.idxs;
+    const len = idxs.length;
+    const step = len > 600 ? Math.ceil(len / 400) : 1;
     let sum = 0;
-    for (let i = 0; i < pool.length; i += step) {
+    let sumBelowSat = 0;
+    for (let i = 0; i < len; i += step) {
+      const n = counts[idxs[i]];
       const freqW = i < FREQ_WEIGHTS.length ? FREQ_WEIGHTS[i] : Math.pow(i + RANK_OFFSET, RANK_EXP);
-      sum += freqW * countWeight(glyphCount(atlas, pool[i].id));
+      const w = freqW * countWeight(n);
+      sum += w;
+      if (n < SATURATION_N) sumBelowSat += w;
     }
+    if (preferBelowSat) return sumBelowSat * step;
     return sum * step;
   };
 
-  const pickWeightedRegions = (candidates, count, excludeOwnGroup) => {
-    const remaining = candidates.map((grp) => ({
-      grp,
-      w: Math.max(1e-12, poolTotalWeight(getBonusPool(grp, excludeOwnGroup))),
-    }));
-    const chosen = [];
-    while (chosen.length < count && remaining.length > 0) {
-      let tot = 0;
-      for (const item of remaining) tot += item.w;
-      let r = rng() * tot;
-      let idx = remaining.length - 1;
-      for (let i = 0; i < remaining.length; i++) {
-        r -= remaining[i].w;
-        if (r <= 0) {
-          idx = i;
-          break;
+  const pickNeighborChars = (neighborGroups, excludeOwnGroup, totalCount, frontierCount) => {
+    const entries = neighborGroups.map((grp) => {
+      const pool = getBonusPool(grp, excludeOwnGroup);
+      const skipSeen = hasUnseenInPool(pool, 1);
+      return {
+        grp,
+        pool,
+        skipSeen,
+        stats: computeFrontierStats(pool, skipSeen),
+      };
+    });
+
+    const neighborChars = [];
+    const frontierPickedGroups = new Set();
+    const allPickedGroups = new Set();
+
+    // Rising-floor neighbor slots: target whichever neighboring region(s) have lowest min(n),
+    // weighted purely by Zipfian rising-floor mass at that lowest floor.
+    let guard = 0;
+    while (neighborChars.length < frontierCount && guard++ < frontierCount * 4 + 4) {
+      let bestMinN = Infinity;
+      for (const e of entries) {
+        if (e.stats.atMinCount > 0 && e.stats.minN < bestMinN) {
+          bestMinN = e.stats.minN;
         }
       }
-      chosen.push(remaining.splice(idx, 1)[0].grp);
-    }
-    return chosen;
-  };
+      if (bestMinN >= FRONTIER_TARGET_N) break;
 
-  const pickForBonusRegion = (otherGrp, excludeOwnGroup, useFrontier = false) => {
-    const pool = getBonusPool(otherGrp, excludeOwnGroup);
-    return pickBalancedWeighted(pool, 1, useFrontier ? 1 : 0)[0] || null;
+      const tied = entries.filter((e) => e.stats.minN === bestMinN && e.stats.atMinCount > 0);
+      if (tied.length === 0) break;
+
+      const unpickedTied = tied.filter((e) => !frontierPickedGroups.has(e.grp));
+      const candidates = unpickedTied.length > 0 ? unpickedTied : tied;
+
+      const idx = pickWeightedIndex(candidates.map((e) => Math.max(1e-12, e.stats.atMinWeight)));
+      const entry = candidates[idx >= 0 ? idx : 0];
+
+      const batch = pickWeightedSubset(entry.pool, 1, {
+        onlyCount: bestMinN,
+        skipSeen: entry.skipSeen,
+      });
+      if (batch.length > 0) {
+        neighborChars.push({ ...batch[0], isCrossRegion: true, crossGroup: entry.grp });
+        frontierPickedGroups.add(entry.grp);
+        allPickedGroups.add(entry.grp);
+        if (neighborChars.length < frontierCount) {
+          entry.skipSeen = hasUnseenInPool(entry.pool, 1);
+          entry.stats = computeFrontierStats(entry.pool, entry.skipSeen);
+        } else {
+          entry.stats.atMinCount--;
+        }
+      } else {
+        entry.skipSeen = hasUnseenInPool(entry.pool, 1);
+        entry.stats = computeFrontierStats(entry.pool, entry.skipSeen);
+      }
+    }
+
+    // Everyday Zipfian neighbor slots: fill remaining slots up to totalCount, gently preferring
+    // neighboring regions not yet chosen this round and honoring the <= 2 saturation cap.
+    const everydayPickedGroups = new Set();
+    let evGuard = 0;
+    while (neighborChars.length < totalCount && evGuard++ < totalCount * 4 + 4) {
+      const preferBelowSat = satPicked >= MAX_SATURATED_PER_ROUND;
+      let eligible = entries.filter((e) => !everydayPickedGroups.has(e.grp));
+      if (eligible.length === 0) eligible = entries;
+
+      if (preferBelowSat) {
+        const withBelowSat = eligible.filter((e) => e.stats.minN < SATURATION_N);
+        if (withBelowSat.length > 0) {
+          eligible = withBelowSat;
+        } else {
+          const anyWithBelowSat = entries.filter((e) => e.stats.minN < SATURATION_N);
+          if (anyWithBelowSat.length > 0) {
+            eligible = anyWithBelowSat;
+          } else {
+            const anyUnfilteredBelowSat = entries.filter((e) => poolMinN(e.pool) < SATURATION_N);
+            if (anyUnfilteredBelowSat.length > 0) eligible = anyUnfilteredBelowSat;
+          }
+        }
+      }
+
+      const weights = eligible.map((e) => {
+        let w = poolTotalWeight(e.pool, preferBelowSat);
+        if (preferBelowSat && w <= 0 && e.stats.minN < SATURATION_N) {
+          w = e.stats.atMinWeight * countWeight(e.stats.minN);
+        } else if (preferBelowSat && w <= 0) {
+          w = poolTotalWeight(e.pool, false);
+        }
+        const diversityFactor = allPickedGroups.has(e.grp) ? 0.25 : 1.0;
+        return Math.max(1e-12, w * diversityFactor);
+      });
+
+      const idx = pickWeightedIndex(weights);
+      const entry = eligible[idx >= 0 ? idx : 0];
+      const chosen = pickCappedEveryday(entry.pool, 1, hasUnseenInPool(entry.pool, 1))[0];
+      if (chosen) {
+        neighborChars.push({ ...chosen, isCrossRegion: true, crossGroup: entry.grp });
+        everydayPickedGroups.add(entry.grp);
+        allPickedGroups.add(entry.grp);
+        const chosenIdx = GLYPH_IDX_BY_ID.get(chosen.id);
+        if (chosenIdx !== undefined && entry.stats.minN === counts[chosenIdx]) {
+          entry.stats.atMinCount--;
+          if (entry.stats.atMinCount <= 0 && neighborChars.length < totalCount) {
+            entry.skipSeen = hasUnseenInPool(entry.pool, 1);
+            entry.stats = computeFrontierStats(entry.pool, entry.skipSeen);
+          }
+        }
+      } else {
+        everydayPickedGroups.add(entry.grp);
+      }
+    }
+
+    return neighborChars;
   };
 
   if (ALL_REGION_GROUPS.includes(userGroup)) {
-    let firstSeven;
-    if (userGroup === 'kr') {
-      const pickedSyllables = pickBalancedWeighted(KR_HANGUL_SYLLABLES, 6, 3);
-      const pickedJamo = pickBalancedWeighted(KR_HANGUL_JAMO, 7 - pickedSyllables.length, 0);
-      firstSeven = shuffleArray([...pickedSyllables, ...pickedJamo], rng).map((g) => ({
-        ...g,
-        isCrossRegion: false,
-      }));
-    } else {
-      const ownPool = POOL_BY_GROUP[userGroup] || CATALOG;
-      firstSeven = pickBalancedWeighted(ownPool, 7, 3).map((g) => ({ ...g, isCrossRegion: false }));
+    const ownPool = OWN_POOL_BY_GROUP[userGroup] || CATALOG_POOL;
+    const otherGroups = ALL_REGION_GROUPS.filter((g) => g !== userGroup);
+
+    const ownMinN = poolMinN(ownPool);
+    let bestNeighborMinN = Infinity;
+    for (const otherGrp of otherGroups) {
+      const m = poolMinN(getBonusPool(otherGrp, userGroup));
+      if (m < bestNeighborMinN) {
+        bestNeighborMinN = m;
+        if (bestNeighborMinN === 0) break;
+      }
     }
 
-    const otherGroups = pickWeightedRegions(
-      ALL_REGION_GROUPS.filter((g) => g !== userGroup),
-      3,
-      userGroup
-    );
-    const lastThree = [];
-    otherGroups.forEach((otherGrp, idx) => {
-      const chosen = pickForBonusRegion(otherGrp, userGroup, idx === 0);
-      if (chosen) {
-        lastThree.push({ ...chosen, isCrossRegion: true, crossGroup: otherGrp });
-      }
-    });
-    return [...firstSeven, ...shuffleArray(lastThree, rng)];
+    const surplusHandoff =
+      ownMinN >= SURPLUS_HANDOFF_MIN_N && ownMinN > bestNeighborMinN + SURPLUS_HANDOFF_LEAD;
+    const ownTotal = surplusHandoff ? 5 : 6;
+    const ownFrontier = surplusHandoff ? 2 : 3;
+    const neighborTotal = surplusHandoff ? 5 : 4;
+    const neighborFrontier = surplusHandoff ? 3 : 2;
+
+    const ownChars = pickBalancedWeighted(ownPool, ownTotal, ownFrontier).map((g) => ({
+      ...g,
+      isCrossRegion: false,
+    }));
+    const neighborChars = pickNeighborChars(otherGroups, userGroup, neighborTotal, neighborFrontier);
+    return shuffleArray([...ownChars, ...neighborChars], rng);
   }
 
-  const firstSeven = pickBalancedWeighted(CATALOG, 7, 3).map((g) => ({ ...g, isCrossRegion: false }));
-  const threeGroups = pickWeightedRegions(ALL_REGION_GROUPS, 3, null);
-  const lastThree = [];
-  threeGroups.forEach((grp, idx) => {
-    const chosen = pickForBonusRegion(grp, null, idx === 0);
-    if (chosen) {
-      lastThree.push({ ...chosen, isCrossRegion: true, crossGroup: grp });
-    }
-  });
-  return [...firstSeven, ...shuffleArray(lastThree, rng)];
+  const ownChars = pickBalancedWeighted(CATALOG_POOL, 6, 3).map((g) => ({
+    ...g,
+    isCrossRegion: false,
+  }));
+  const neighborChars = pickNeighborChars(ALL_REGION_GROUPS, null, 4, 2);
+  return shuffleArray([...ownChars, ...neighborChars], rng);
 }
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';

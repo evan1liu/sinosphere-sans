@@ -151,13 +151,17 @@ test('Korea tab and Korea game round prioritize Hangul while preserving KR flags
 
   const krRound = pickCrossRegionRound('kr');
   assert.equal(krRound.length, 10);
+  const krOwn = krRound.filter((g) => !g.isCrossRegion);
+  const krCross = krRound.filter((g) => g.isCrossRegion);
+  assert.equal(krOwn.length, 6);
+  assert.equal(krCross.length, 4);
   assert.ok(
-    krRound.slice(0, 7).every((g) => g.scriptType === 'hangul_syllable' || g.scriptType === 'hangul_jamo'),
-    'First 7 characters for Korean players should be actual Hangul'
+    krOwn.every((g) => g.scriptType === 'hangul_syllable' || g.scriptType === 'hangul_jamo'),
+    'Own-region characters for Korean players should be actual Hangul'
   );
   assert.ok(
-    krRound.slice(7).every((g) => !g.groups.includes('kr')),
-    'Last 3 characters should come from neighboring countries'
+    krCross.every((g) => !g.groups.includes('kr')),
+    'Neighboring-region characters should come from neighboring countries'
   );
 });
 
@@ -179,7 +183,7 @@ test('sub-Zipfian sampling lifts low-frequency and undrawn characters while stil
   for (let i = 0; i < 200; i++) {
     const round = pickCrossRegionRound('cn', { rng });
     assert.equal(round.length, 10);
-    for (const g of round.slice(0, 7)) {
+    for (const g of round.filter((item) => !item.isCrossRegion)) {
       pickedIds.add(g.id);
       const r = rankOf.get(g.id) ?? 9999;
       if (r < 200) top200Hits++;
@@ -187,22 +191,24 @@ test('sub-Zipfian sampling lifts low-frequency and undrawn characters while stil
       if (r >= cnPool.length - 200) tail200Hits++;
     }
   }
-  assert.ok(pickedIds.size >= 850, `Expected wide typeface coverage (>=850 unique chars in 200 rounds), got ${pickedIds.size}`);
+  assert.ok(pickedIds.size >= 750, `Expected wide typeface coverage (>=750 unique chars in 200 rounds), got ${pickedIds.size}`);
   assert.ok(top200Hits > tail200Hits, `Expected top-200 chars (${top200Hits}) to appear more often than bottom-200 chars (${tail200Hits})`);
-  assert.ok(tailHits >= 200, `Expected low-frequency tail chars (${tailHits}) to get meaningful coverage so font can complete`);
+  assert.ok(tailHits >= 160, `Expected low-frequency tail chars (${tailHits}) to get meaningful coverage so font can complete`);
 
   // Saturated top-200 atlas: undrawn characters should strongly outpace already-saturated top-200 chars
   const saturatedAtlas = Object.fromEntries(cnPool.slice(0, 200).map((g) => [g.id, { n: 60 }]));
   let undrawnHits = 0;
+  let totalOwn = 0;
   for (let i = 0; i < 40; i++) {
-    for (const g of pickCrossRegionRound('cn', { atlas: saturatedAtlas, rng }).slice(0, 7)) {
+    for (const g of pickCrossRegionRound('cn', { atlas: saturatedAtlas, rng }).filter((item) => !item.isCrossRegion)) {
+      totalOwn++;
       if (!saturatedAtlas[g.id]) undrawnHits++;
     }
   }
-  assert.ok(undrawnHits >= 270, `Expected >=96% undrawn picks when top-200 is saturated, got ${undrawnHits}/280`);
+  assert.ok(undrawnHits >= Math.floor(totalOwn * 0.96), `Expected >=96% undrawn picks when top-200 is saturated, got ${undrawnHits}/${totalOwn}`);
 });
 
-test('cross-region last 3 slots rotate fairly across ALL 4 other regions including Taiwan and Hong Kong', () => {
+test('cross-region slots rotate fairly across ALL 4 other regions including Taiwan and Hong Kong', () => {
   let seed = 1337;
   const rng = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -214,9 +220,9 @@ test('cross-region last 3 slots rotate fairly across ALL 4 other regions includi
     for (let i = 0; i < 40; i++) {
       const round = pickCrossRegionRound(origin, { rng });
       assert.equal(round.length, 10, `Expected 10 chars for ${origin}`);
-      const lastThree = round.slice(7);
-      assert.equal(lastThree.length, 3);
-      for (const g of lastThree) {
+      const crossChars = round.filter((g) => g.isCrossRegion);
+      assert.equal(crossChars.length, 4);
+      for (const g of crossChars) {
         assert.equal(g.isCrossRegion, true);
         assert.notEqual(g.crossGroup, origin);
         assert.ok(!g.groups.includes(origin), `Cross-region glyph ${g.char} (${g.flags}) should not belong to ${origin}`);
@@ -225,7 +231,7 @@ test('cross-region last 3 slots rotate fairly across ALL 4 other regions includi
     }
     const expected = ['cn', 'jp', 'kr', 'tw', 'hk'].filter((r) => r !== origin);
     for (const r of expected) {
-      assert.ok(seenOtherGroups.has(r), `Expected ${origin} rounds to include neighboring region ${r} in last 3 slots`);
+      assert.ok(seenOtherGroups.has(r), `Expected ${origin} rounds to include neighboring region ${r}`);
     }
   }
 });
@@ -243,10 +249,10 @@ test('progressive rising-floor frontier walks n=0 -> 1 -> 2 -> 3 -> 4 -> 5 while
       twPool.map((g, i) => [g.id, i >= twPool.length - 20 ? floorN : 15])
     );
     const round = pickCrossRegionRound('tw', { atlas, rng });
-    const ownSeven = round.slice(0, 7);
-    const frontierHits = ownSeven.filter((g) => (atlas[g.id] || 0) === floorN).length;
-    const everydayHits = ownSeven.length - frontierHits;
-    assert.ok(frontierHits >= 3, `Expected >=3 own-region frontier picks at n=${floorN}, got ${frontierHits}`);
+    const ownChars = round.filter((g) => !g.isCrossRegion);
+    const frontierHits = ownChars.filter((g) => (atlas[g.id] || 0) === floorN).length;
+    const everydayHits = ownChars.length - frontierHits;
+    assert.ok(frontierHits >= 2, `Expected >=2 own-region frontier picks at n=${floorN}, got ${frontierHits}`);
     assert.ok(everydayHits >= 2, `Expected everyday glyphs preserved alongside n=${floorN}, got ${everydayHits}`);
   }
 });

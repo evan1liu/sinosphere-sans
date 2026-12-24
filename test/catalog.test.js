@@ -11,6 +11,7 @@ import {
   rankCatalogForView,
 } from '../shared/catalog.js';
 import { getRegionalReadings } from '../shared/regionalReadings.js';
+import { LANGUAGES, STRINGS } from '../shared/i18n.js';
 import { pickCrossRegionRound } from '../src/utils/shareSession.js';
 
 function makeSeededRng(initial = 20261224) {
@@ -125,7 +126,9 @@ test('pickCrossRegionRound is <20ms, follows real-world frequency + smooth dimin
   let t1Hits = 0;
   let t2Hits = 0;
   for (let i = 0; i < 200; i++) {
-    for (const g of pickCrossRegionRound('cn', { rng }).slice(0, 7)) {
+    const ownPicks = pickCrossRegionRound('cn', { rng }).filter((g) => !g.isCrossRegion);
+    assert.equal(ownPicks.length, 6);
+    for (const g of ownPicks) {
       const r = cnRank.get(g.id) ?? 99999;
       if (r < 200) top200++;
       if (r >= cnPool.length - 200) bottom200++;
@@ -136,13 +139,15 @@ test('pickCrossRegionRound is <20ms, follows real-world frequency + smooth dimin
   }
   assert.ok(top200 > bottom200 * 5, `Expected strong frequency fidelity: top200=${top200}, bottom200=${bottom200}`);
   assert.ok(t1Hits / (t1Hits + t2Hits) >= 0.9, `Expected >=90% Tier-1 on fresh CN atlas, got ${t1Hits}/${t1Hits + t2Hits}`);
-  assert.ok(tail1500 >= 250, `Expected steady tail coverage, got ${tail1500}`);
+  assert.ok(tail1500 >= 200, `Expected steady tail coverage, got ${tail1500}`);
 
   // Fresh KR atlas: KS X 1001 Tier-1 Hangul leads; once Tier-1 saturates (n=60), Tier-2 smoothly rises
   let krFreshT1 = 0;
   let krFreshTotal = 0;
   for (let i = 0; i < 80; i++) {
-    for (const g of pickCrossRegionRound('kr', { rng }).slice(0, 7)) {
+    const ownPicks = pickCrossRegionRound('kr', { rng }).filter((g) => !g.isCrossRegion);
+    assert.equal(ownPicks.length, 6);
+    for (const g of ownPicks) {
       assert.ok(g.scriptType === 'hangul_syllable' || g.scriptType === 'hangul_jamo');
       krFreshTotal++;
       if (g.tier === 1) krFreshT1++;
@@ -161,7 +166,8 @@ test('pickCrossRegionRound is <20ms, follows real-world frequency + smooth dimin
   let krSatT2 = 0;
   let krSatSyll = 0;
   for (let i = 0; i < 60; i++) {
-    for (const g of pickCrossRegionRound('kr', { atlas: krSatAtlas, rng }).slice(0, 7)) {
+    const ownPicks = pickCrossRegionRound('kr', { atlas: krSatAtlas, rng }).filter((g) => !g.isCrossRegion);
+    for (const g of ownPicks) {
       if (g.scriptType === 'hangul_syllable') {
         krSatSyll++;
         if (g.tier === 2) krSatT2++;
@@ -169,6 +175,185 @@ test('pickCrossRegionRound is <20ms, follows real-world frequency + smooth dimin
     }
   }
   assert.ok(krSatT2 / krSatSyll >= 0.75, `Expected Tier-2 Hangul to rise once Tier-1 hits n=60: ${krSatT2}/${krSatSyll}`);
+});
+
+test('pickCrossRegionRound shuffles 6 own + 4 neighbor across all 10 positions and covers all 4 neighbors', () => {
+  const rng = makeSeededRng(20260604);
+  const allOrigins = ['cn', 'jp', 'kr', 'tw', 'hk'];
+
+  for (const origin of allOrigins) {
+    const crossIndices = new Set();
+    const ownIndices = new Set();
+    const seenCrossGroups = new Set();
+    for (let i = 0; i < 60; i++) {
+      const round = pickCrossRegionRound(origin, { rng });
+      assert.equal(round.length, 10);
+      assert.equal(new Set(round.map((g) => g.id)).size, 10);
+
+      const own = round.filter((g) => !g.isCrossRegion);
+      const cross = round.filter((g) => g.isCrossRegion);
+      assert.equal(own.length, 6, `Expected 6 own-region picks for ${origin}, got ${own.length}`);
+      assert.equal(cross.length, 4, `Expected 4 neighboring-region picks for ${origin}, got ${cross.length}`);
+
+      round.forEach((g, idx) => {
+        if (g.isCrossRegion) {
+          crossIndices.add(idx);
+          assert.ok(allOrigins.includes(g.crossGroup), `Invalid crossGroup ${g.crossGroup}`);
+          assert.notEqual(g.crossGroup, origin);
+          assert.ok(!g.groups.includes(origin), `Cross-region glyph ${g.char} should not belong to ${origin}`);
+          seenCrossGroups.add(g.crossGroup);
+        } else {
+          ownIndices.add(idx);
+        }
+      });
+    }
+
+    // Verify full 10-slot shuffle (cross-region never locked to trailing indices 6..9 or 7..9)
+    assert.ok(
+      [0, 1, 2, 3, 4, 5].every((idx) => crossIndices.has(idx)),
+      `Expected cross-region items shuffled into early slots 0..5 for ${origin}, got ${[...crossIndices]}`
+    );
+    assert.ok(
+      [6, 7, 8, 9].every((idx) => ownIndices.has(idx)),
+      `Expected own-region items shuffled into late slots 6..9 for ${origin}, got ${[...ownIndices]}`
+    );
+    for (const other of allOrigins.filter((r) => r !== origin)) {
+      assert.ok(seenCrossGroups.has(other), `Expected fresh ${origin} rounds to include neighbor ${other}`);
+    }
+  }
+
+  // Global ('other') also produces 6 + 4 shuffled with valid crossGroup metadata
+  const otherRound = pickCrossRegionRound('other', { rng });
+  assert.equal(otherRound.length, 10);
+  assert.equal(otherRound.filter((g) => !g.isCrossRegion).length, 6);
+  assert.equal(otherRound.filter((g) => g.isCrossRegion).length, 4);
+});
+
+test('KR unified Hangul pool stops forcing Jamo when Jamo are saturated at n=250 while syllables are at n=2', () => {
+  const rng = makeSeededRng(19190301);
+  const atlas = {};
+  for (const g of CATALOG) {
+    if (g.scriptType === 'hangul_jamo') atlas[g.id] = 250;
+    else if (g.scriptType === 'hangul_syllable') atlas[g.id] = 2;
+  }
+
+  let ownTotal = 0;
+  let jamoHits = 0;
+  for (let i = 0; i < 100; i++) {
+    const round = pickCrossRegionRound('kr', { atlas, rng });
+    const own = round.filter((g) => !g.isCrossRegion);
+    assert.equal(own.length, 6);
+    for (const g of own) {
+      ownTotal++;
+      if (g.scriptType === 'hangul_jamo') jamoHits++;
+      else assert.equal(g.scriptType, 'hangul_syllable');
+    }
+  }
+  assert.equal(ownTotal, 600);
+  assert.equal(jamoHits, 0, `Expected 0 Jamo picks when Jamo are at n=250 and syllables at n=2, got ${jamoHits}/600`);
+});
+
+test('hard saturation cap enforces <=2 glyphs with n>=20 per 10-char round whenever n<20 candidates exist', () => {
+  const rng = makeSeededRng(777777);
+
+  // Saturate nearly every glyph in the entire catalog at n=30, leaving a small n=5 / n=15 pocket in every region
+  const atlas = {};
+  for (const g of CATALOG) atlas[g.id] = 30;
+  const keepUnsat = (pool, count, val) => {
+    // Place unsat glyphs at the low-frequency tail so high-frequency saturated top ranks would dominate without the cap
+    for (const g of pool.slice(-count)) atlas[g.id] = val;
+  };
+  for (const grp of ['cn', 'jp', 'tw', 'hk']) {
+    const pool = CATALOG.filter((g) => g.groups.includes(grp));
+    keepUnsat(pool, 40, 15);
+    const excl = pool.filter((g) => g.groups.length === 1 && g.groups[0] === grp);
+    keepUnsat(excl, Math.min(20, excl.length), 15);
+  }
+  const krSyll = CATALOG.filter((g) => g.scriptType === 'hangul_syllable');
+  keepUnsat(krSyll, 40, 15);
+
+  for (const origin of ['cn', 'jp', 'kr', 'tw', 'hk', 'other']) {
+    let maxSatSeen = 0;
+    for (let i = 0; i < 40; i++) {
+      const round = pickCrossRegionRound(origin, { atlas, rng });
+      assert.equal(round.length, 10);
+      assert.equal(new Set(round.map((g) => g.id)).size, 10);
+      const satCount = round.filter((g) => (atlas[g.id] || 0) >= 20).length;
+      if (satCount > maxSatSeen) maxSatSeen = satCount;
+      assert.ok(
+        satCount <= 2,
+        `Origin ${origin} round ${i} exceeded hard cap of <=2 glyphs at n>=20: got ${satCount}`
+      );
+    }
+    assert.ok(maxSatSeen <= 2);
+  }
+
+  // Fallback check: when 100% of catalog is >=20, round still cleanly returns 10 unique glyphs
+  const fullSatAtlas = Object.fromEntries(CATALOG.map((g) => [g.id, 35]));
+  const fallbackRound = pickCrossRegionRound('cn', { atlas: fullSatAtlas, rng });
+  assert.equal(fallbackRound.length, 10);
+  assert.equal(new Set(fallbackRound.map((g) => g.id)).size, 10);
+});
+
+test('generalized surplus handoff shifts to 5 own + 5 neighbor when ownMinN>=5 and leads bestNeighborMinN by >1', () => {
+  const rng = makeSeededRng(20261225);
+  const allRegions = ['cn', 'jp', 'kr', 'tw', 'hk'];
+
+  // Test symmetrically across ALL 5 regions (proving zero hardcoded country names)
+  for (const origin of allRegions) {
+    const ownPool =
+      origin === 'kr'
+        ? CATALOG.filter((g) => g.scriptType === 'hangul_syllable' || g.scriptType === 'hangul_jamo')
+        : CATALOG.filter((g) => g.groups.includes(origin));
+
+    // Case 1: own pool all at n=6, all other regions at n=0 -> MUST shift to 5 own + 5 neighbor
+    const handoffAtlas = Object.fromEntries(ownPool.map((g) => [g.id, 6]));
+    const t0 = performance.now();
+    const handoffRound = pickCrossRegionRound(origin, { atlas: handoffAtlas, rng });
+    const dt = performance.now() - t0;
+    assert.ok(dt < 20, `Surplus handoff pickCrossRegionRound(${origin}) took ${dt.toFixed(2)}ms (>=20ms)`);
+    assert.equal(handoffRound.length, 10);
+    assert.equal(handoffRound.filter((g) => !g.isCrossRegion).length, 5, `Expected 5 own picks during surplus handoff for ${origin}`);
+    assert.equal(handoffRound.filter((g) => g.isCrossRegion).length, 5, `Expected 5 neighbor picks during surplus handoff for ${origin}`);
+    // At least 3 neighboring rising-floor slots should draw from n=0
+    const neighborZero = handoffRound.filter((g) => g.isCrossRegion && (handoffAtlas[g.id] || 0) === 0).length;
+    assert.ok(neighborZero >= 3, `Expected >=3 neighbor n=0 frontier picks for ${origin}, got ${neighborZero}`);
+
+    // Case 2: own pool all at n=4 (< 5) -> MUST remain 6 own + 4 neighbor
+    const belowMinAtlas = Object.fromEntries(ownPool.map((g) => [g.id, 4]));
+    const belowRound = pickCrossRegionRound(origin, { atlas: belowMinAtlas, rng });
+    assert.equal(belowRound.filter((g) => !g.isCrossRegion).length, 6, `Expected 6 own picks when ownMinN=4 for ${origin}`);
+    assert.equal(belowRound.filter((g) => g.isCrossRegion).length, 4, `Expected 4 neighbor picks when ownMinN=4 for ${origin}`);
+
+    // Case 3: own pool all at n=6 AND every glyph in catalog at n>=5 (lead = 1, not > 1) -> MUST remain 6 own + 4 neighbor
+    const closeAtlas = Object.fromEntries(CATALOG.map((g) => [g.id, 5]));
+    for (const g of ownPool) closeAtlas[g.id] = 6;
+    const closeRound = pickCrossRegionRound(origin, { atlas: closeAtlas, rng });
+    assert.equal(closeRound.filter((g) => !g.isCrossRegion).length, 6, `Expected 6 own picks when ownMinN=6, bestNeighborMinN=5 for ${origin}`);
+    assert.equal(closeRound.filter((g) => g.isCrossRegion).length, 4, `Expected 4 neighbor picks when lead<=1 for ${origin}`);
+  }
+
+  // Targeted neighbor need: when ONLY ONE neighboring region lags at n=0 while all others are at n=8,
+  // neighboring rising-floor slots (3 of 5) focus on that lagging region
+  const lagAtlas = Object.fromEntries(CATALOG.map((g) => [g.id, 8]));
+  const krOnly = CATALOG.filter((g) => g.scriptType === 'hangul_syllable' || g.scriptType === 'hangul_jamo');
+  for (const g of krOnly) lagAtlas[g.id] = 0;
+
+  for (let i = 0; i < 20; i++) {
+    const round = pickCrossRegionRound('jp', { atlas: lagAtlas, rng });
+    const cross = round.filter((g) => g.isCrossRegion);
+    assert.equal(cross.length, 5);
+    const krFrontierHits = cross.filter((g) => g.crossGroup === 'kr' && lagAtlas[g.id] === 0).length;
+    assert.ok(krFrontierHits >= 3, `Expected >=3 frontier picks routed to lagging n=0 neighbor kr, got ${krFrontierHits}`);
+  }
+});
+
+test('gameSubtitle in shared/i18n.js reflects 6 own + 4 neighboring across all 5 languages', () => {
+  for (const { code } of LANGUAGES) {
+    const sub = STRINGS[code]?.gameSubtitle || '';
+    assert.ok(sub.includes('6') && sub.includes('4'), `Expected 6+4 in ${code} gameSubtitle, got "${sub}"`);
+    assert.ok(!sub.includes('7') && !sub.includes('3'), `Unexpected stale 7+3 in ${code} gameSubtitle: "${sub}"`);
+  }
 });
 
 test('getRegionalReadings works on common Hanzi and newly added UnihanCore2020 characters', () => {

@@ -21,7 +21,7 @@
     "deploy:worker": "vite build && wrangler deploy",
     "db:migrate:local": "wrangler d1 migrations apply sinosphere-sans --local",
     "db:migrate:remote": "wrangler d1 migrations apply sinosphere-sans --remote",
-    "test": "node --test test/averaging.test.js test/catalog.test.js test/worker.test.js test/letter.test.js test/fontExport.test.js test/regionalShowdown.test.js"
+    "test": "node --test test/averaging.test.js test/catalog.test.js test/scribble.test.js test/worker.test.js test/letter.test.js test/fontExport.test.js test/regionalShowdown.test.js"
   },
   "dependencies": {},
   "devDependencies": {

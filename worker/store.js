@@ -169,7 +169,7 @@ export async function queryStatsSummary(db) {
 export async function queryBootstrapPayload(db) {
   const activeSinceIso = new Date(Date.now() - 5 * 60 * 1000).toISOString();
   const [countsRes, pinnedAtlasRes, topAtlasRes, creditsRes, regionRes, onlineRes, recentFeedRes] = await db.batch([
-    db.prepare('SELECT glyph_id, drawing_count, updated_at FROM glyphs WHERE drawing_count > 0'),
+    db.prepare('SELECT glyph_id, drawing_count FROM glyphs WHERE drawing_count > 0'),
     db.prepare(
       `SELECT glyph_id, atlas_json FROM glyphs
        WHERE glyph_id IN ('U+611B','U+6F22','U+5B57','U+5708','U+5171','U+66F8') AND drawing_count > 0`
@@ -196,7 +196,6 @@ export async function queryBootstrapPayload(db) {
   const counts = {};
   let totalDrawings = 0;
   let uniqueDrawn = 0;
-  let latestUpdated = null;
   for (const row of countsRes.results || []) {
     const n = Number(row.drawing_count) || 0;
     if (n > 0) {
@@ -204,10 +203,8 @@ export async function queryBootstrapPayload(db) {
       totalDrawings += n;
       uniqueDrawn++;
     }
-    if (row.updated_at && (!latestUpdated || row.updated_at > latestUpdated)) {
-      latestUpdated = row.updated_at;
-    }
   }
+  const latestUpdated = recentFeedRes?.results?.[0]?.created_at || creditsRes?.results?.[0]?.updated_at || null;
 
   const atlas = {};
   for (const row of [...(pinnedAtlasRes.results || []), ...(topAtlasRes.results || [])]) {
