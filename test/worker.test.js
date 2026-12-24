@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { handleApiRequest, resetWorkerCachesForTest } from '../worker/index.js';
+import workerDefault, { handleApiRequest, resetWorkerCachesForTest } from '../worker/index.js';
 import { reconstructGroupsFromPublicGlyph } from '../worker/store.js';
 
 /** Minimal Cloudflare D1 adapter backed by Node's built-in SQLite for real SQL integration tests. */
@@ -412,4 +412,16 @@ test('Admin import enforces auth, seeds snapshot with exact group weights, and d
   ).json();
   assert.equal(r2.imported, 0);
   assert.equal(r2.skipped, 1);
+});
+
+test('worker default.fetch redirects page visits to CANONICAL_ORIGIN while keeping /api/* working', async () => {
+  const db = createMockD1();
+  const env = { DB: db, CANONICAL_ORIGIN: 'https://sinosphere-sans.pages.dev' };
+  const pageRes = await workerDefault.fetch(new Request('https://old.workers.dev/?lang=ja'), env);
+  assert.equal(pageRes.status, 302);
+  assert.equal(pageRes.headers.get('location'), 'https://sinosphere-sans.pages.dev/?lang=ja');
+
+  const apiRes = await workerDefault.fetch(new Request('https://old.workers.dev/api/health'), env);
+  assert.equal(apiRes.status, 200);
+  assert.equal((await apiRes.json()).ok, true);
 });

@@ -2,7 +2,7 @@
 
 A crowdsourced East Asian typeface and living stroke-order dataset drawn by hands across China (🇨🇳), Japan (🇯🇵), Korea (🇰🇷), Taiwan (🇹🇼), and Hong Kong (🇭🇰).
 
-**Live Demo:** [sinosphere-sans.com](https://sinosphere-sans.com)
+**Live Demo:** [sinosphere-sans.pages.dev](https://sinosphere-sans.pages.dev)
 
 Inspired by [Community Sans](https://github.com/clementrog/community-sans) by Clément Rog, reimagined for multi-stroke East Asian writing systems where **both character shape and stroke order** vary across regions and individuals.
 
@@ -85,6 +85,7 @@ npm run dev
 
 ## License
 
-Released under the [MIT License](./LICENSE). Copyright © 2026 Evan Liu.
+- **Source Code:** [MIT License](./LICENSE) — Copyright © 2026 Evan Liu.
+- **Community Typeface, Averaged Glyphs & Stroke-Order Data:** [CC0 1.0 Universal (Public Domain)](./LICENSE-DATA) — completely free for personal, commercial, creative, font, and research/ML use with no restrictions (crediting the Sinosphere Sans community is appreciated, never required).
 
 Point-by-point stroke averaging architecture adapted from Clément Rog's **Community Sans** (MIT License).

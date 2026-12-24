@@ -514,6 +514,9 @@ export default function App() {
               <h2>{t(lang, 'aboutH2Method')}</h2>
               <p>{t(lang, 'aboutP3')}</p>
 
+              <h2>{t(lang, 'aboutH2License')}</h2>
+              <p>{t(lang, 'aboutP4')}</p>
+
               <div style={{ marginTop: '20px', display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                 <button
                   type="button"
@@ -530,6 +533,15 @@ export default function App() {
                 >
                   <span>{t(lang, 'inspectAi')}</span>
                 </button>
+                <a
+                  className="btn-ghost"
+                  href="https://github.com/evan1liu/sinosphere-sans"
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ textDecoration: 'none' }}
+                >
+                  <span>{t(lang, 'viewOnGitHub')}</span>
+                </a>
               </div>
             </article>
 

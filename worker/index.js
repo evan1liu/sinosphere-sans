@@ -285,7 +285,12 @@ export function resetWorkerCachesForTest() {
 
 export default {
   async fetch(request, env, ctx) {
-    if (new URL(request.url).pathname.startsWith('/api/')) return handleApiRequest(request, env, ctx);
+    const url = new URL(request.url);
+    if (url.pathname.startsWith('/api/')) return handleApiRequest(request, env, ctx);
+    const canonical = String(env?.CANONICAL_ORIGIN || '').replace(/\/$/, '');
+    if (canonical && url.origin !== canonical) {
+      return Response.redirect(`${canonical}${url.pathname}${url.search}`, 302);
+    }
     return env.ASSETS ? env.ASSETS.fetch(request) : new Response('Not found', { status: 404 });
   },
 };

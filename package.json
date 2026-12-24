@@ -5,7 +5,7 @@
   "type": "module",
   "license": "MIT",
   "description": "Sinosphere Sans (漢字圈共書) — a crowdsourced East Asian typeface tracking averaged CJKV character shapes and stroke order over time.",
-  "homepage": "https://sinosphere-sans.com",
+  "homepage": "https://sinosphere-sans.pages.dev",
   "repository": {
     "type": "git",
     "url": "https://github.com/evan1liu/sinosphere-sans.git"
@@ -17,7 +17,8 @@
     "dev": "vite",
     "dev:worker": "wrangler dev",
     "build": "vite build",
-    "deploy": "vite build && wrangler deploy",
+    "deploy": "vite build && wrangler pages deploy dist --project-name=sinosphere-sans --branch=main",
+    "deploy:worker": "vite build && wrangler deploy",
     "db:migrate:local": "wrangler d1 migrations apply sinosphere-sans --local",
     "db:migrate:remote": "wrangler d1 migrations apply sinosphere-sans --remote",
     "test": "node --test test/averaging.test.js test/worker.test.js"
