@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .wrangler/
+wrangler.jsonc
 .env
 .env.*
 .dev.vars
@@ -8,5 +9,3 @@ dist/
 *.local
 *.log
 .DS_Store
-
-wrangler.jsonc

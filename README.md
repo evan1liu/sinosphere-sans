@@ -12,20 +12,23 @@ Inspired by [Community Sans](https://github.com/clementrog/community-sans) by Cl
 
 - **32,447 pure Sinosphere characters** — 20,984 UnihanCore2020 + national-standard Hanzi/Kanji/Hanja (China 通用规范汉字表 & GB2312, Taiwan CNS Plane 1, Japan JIS X 0208 / Jōyō / Jinmeiyō, Korea KS X 1001, Hong Kong Cantonese), all 11,172 Unicode Hangul syllables + 51 Jamo, full Hiragana (83) & Katakana (86), all 41 Bopomofo + tone marks, and CJK punctuation.
 - **Robust order-invariant point-by-point averaging** — Normalizes every drawing into a `1000×1000` em-box, aligns incoming strokes via exact **Hungarian optimal bipartite matching** + **Dynamic Time Warping (DTW)**, guards against extreme scribbles with a stroke-count-independent **16×16 blurred ink-silhouette similarity** filter + **Huber soft down-weighting**, and preserves true cumulative stroke-count clusters so one outlier can never hijack the crowd.
-- **Stroke Order Over Time** — Extracts the exact canonical stroke-order permutation of each submission, tracks competing regional stroke-order habits, and records chronological consensus timelines.
-- **10-character rounds, replays & leaderboard** — Usage-aligned power-law sampling with smooth diminishing returns, redraw/back support, shareable stroke-order replay cards & QR codes, live **Runs** feed, and **Top Contributors** rankings with personal placement.
+- **Regional Stroke-Order Showdown** — Extracts the exact canonical stroke-order permutation of each submission, compares competing China, Japan, Korea, Taiwan, and Hong Kong stroke orders side by side, and records chronological consensus timelines.
+- **Downloadable CC0 `.ttf` Community Font** — Pure zero-dependency TrueType/SFNT outline generator (`shared/fontBuilder.js`) that builds an installable `.ttf` typeface directly from live community-averaged glyphs.
+- **Write a Letter** — Compose animated real-time handwritten messages in community strokes across Washi, Lined, Genkō, Sakura, and Night stationery (horizontal or vertical), tap any undrawn character to draw it inline, and share a live replay link.
+- **10-character rounds, replays & leaderboard** — Continuous power-law usage-aligned sampling with smooth diminishing returns, redraw/back support, shareable stroke-order replay cards & QR codes, live **Runs** feed, and **Top Contributors** rankings.
 - **Zero cold-start edge architecture** — Built with **React + Vite + Cloudflare Pages & Workers + D1**, using optimistic concurrency (CAS) updates, lightweight `/api/bootstrap` + on-demand `/api/atlas` batching, and edge caching.
 
 ## Project Structure
 
 ```text
 sinosphere-sans/
-├── src/                  # React 19 + Vite frontend (matrix, drawing rounds, stroke-order lab, runs & leaderboard)
-├── shared/               # 32,447-glyph pure Sinosphere catalog, robust Hungarian+DTW averaging engine, Unihan readings, i18n (EN/繁/简/日/韓)
+├── src/                  # React 19 + Vite frontend (live feed, matrix, drawing rounds, Write a Letter, showdown, runs & leaderboard)
+├── shared/               # 32,447-glyph catalog, Hungarian+DTW averaging, CC0 TTF font builder, regional showdown, Unihan readings, i18n
 ├── worker/               # Cloudflare Worker API, D1 persistence (CAS updates), and admin snapshot importer
+├── functions/            # Cloudflare Pages Functions API bridge
 ├── migrations/           # Cloudflare D1 SQLite schema migrations
-├── test/                 # Node test runner suites for averaging math and Worker API routes
-├── scripts/              # Snapshot migration utility (Cloud Run -> Cloudflare Workers)
+├── scripts/              # Offline D1 outlier-recompute maintenance utility
+├── test/                 # Node test runner suites for averaging, catalog, font export, showdown, letter, and Worker API
 └── wrangler.jsonc.example
 ```
 
