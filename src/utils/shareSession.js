@@ -41,7 +41,7 @@ const BONUS_POOL_CACHE = new Map();
 const SCRATCH_CUM_WEIGHTS = new Float64Array(CATALOG.length);
 const FREQ_WEIGHTS = Float64Array.from(
   { length: CATALOG.length },
-  (_, rank) => 1 / Math.pow(rank + 30, 0.58)
+  (_, rank) => 1 / Math.pow(rank + 30, 0.48)
 );
 
 function getBonusPool(otherGrp, excludeOwnGroup) {
@@ -85,12 +85,12 @@ function shuffleArray(arr, rng = Math.random) {
 
 /**
  * Picks a 10-character round tracking real-world usage frequency across the ~32,500-glyph
- * Sinosphere catalog with a smooth continuous diminishing-returns curve (no hard cliff):
+ * Sinosphere catalog with a strong smooth diminishing-returns curve (no hard cliff):
  *   - Everyday high-frequency national-standard (Tier-1) characters fill first in natural
- *     frequency order (`(rank + 30)^-0.58`, Tier-2 at `0.22×`),
- *   - Undrawn (`n = 0`) glyphs get a `3.2×` lift, and drawn glyphs taper smoothly via
- *     `1.6 / (1 + n / 12)^1.15` as statistical standard error shrinks without ever freezing
- *     iconic characters,
+ *     frequency order (`(rank + 30)^-0.48`, Tier-2 at `0.06×`),
+ *   - Undrawn (`n = 0`) glyphs get a `14.0×` lift so everyday names/surnames (e.g. 劉, 吳, 鄭)
+ *     complete quickly, while drawn glyphs taper smoothly via `2.0 / (1 + n / 5)^1.45` so
+ *     once Tier-1 has coverage, rare Tier-2 characters automatically rise to fill the full font,
  *   - Characters the player recently drew (`seenIds`) are excluded.
  */
 export function pickCrossRegionRound(originId = 'other', optsOrRng = {}) {
@@ -135,11 +135,11 @@ export function pickCrossRegionRound(originId = 'other', optsOrRng = {}) {
         cumWeights[i] = totalW;
         continue;
       }
-      const freqW = rank < FREQ_WEIGHTS.length ? FREQ_WEIGHTS[rank] : 1 / Math.pow(rank + 30, 0.58);
+      const freqW = rank < FREQ_WEIGHTS.length ? FREQ_WEIGHTS[rank] : 1 / Math.pow(rank + 30, 0.48);
       const rawEntry = hasAtlas ? atlas[g.id] : 0;
       const n = rawEntry ? (typeof rawEntry === 'number' ? rawEntry : rawEntry.n || 0) : 0;
-      const needBoost = n === 0 ? 3.2 : 1.6 / Math.pow(1 + n / 12, 1.15);
-      const tierBoost = g.tier === 2 ? 0.22 : 1.0;
+      const needBoost = n === 0 ? 14.0 : 2.0 / Math.pow(1 + n / 5, 1.45);
+      const tierBoost = g.tier === 2 ? 0.06 : 1.0;
       totalW += freqW * needBoost * tierBoost;
       cumWeights[i] = totalW;
       eligibleCount++;
