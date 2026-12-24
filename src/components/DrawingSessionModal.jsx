@@ -57,10 +57,11 @@ export default function DrawingSessionModal({
   const [playTick, setPlayTick] = useState(1);
   const [replayNonce, setReplayNonce] = useState(0);
 
-  // Sharing & live save count state
   const [sharingImage, setSharingImage] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState('');
   const [savedCount, setSavedCount] = useState(0);
+  const [saveState, setSaveState] = useState('idle');
+  const [failedItems, setFailedItems] = useState([]);
 
   const canvasRef = useRef(null);
   const drawingRef = useRef(false);
@@ -103,60 +104,47 @@ export default function DrawingSessionModal({
     setReplayNonce((n) => n + 1);
   };
 
-  const flushDrafts = useCallback(
-    (itemsList, mode = 'fetch') => {
-      if (flushedRef.current) return;
-      const ready = (itemsList || []).filter((it) => it && it.rawStrokes && it.rawStrokes.length > 0);
-      if (ready.length === 0) return;
-      flushedRef.current = true;
-
-      const chosenOrigin = ORIGIN_BY_ID[originRef.current] || ORIGIN_BY_ID.other;
-      try {
-        const prevSeen = JSON.parse(window.localStorage.getItem('sinosphere_seen_glyphs') || '[]');
-        const newIds = ready.map((it) => it.glyphId);
-        const nextSeen = [...prevSeen.filter((id) => !newIds.includes(id)), ...newIds].slice(-250);
-        window.localStorage.setItem('sinosphere_seen_glyphs', JSON.stringify(nextSeen));
-      } catch {
-        // ignore storage restrictions
+  const submitItemsWithRetry = useCallback(async (itemsToSave, region) => {
+    if (!onSubmitDrawing || itemsToSave.length === 0) return;
+    setSaveState('saving');
+    const delays = [400, 1000, 2000];
+    const failed = [];
+    for (const it of itemsToSave) {
+      let ok = false;
+      for (let i = 0; i <= delays.length; i++) {
+        const res = await onSubmitDrawing({ glyphId: it.glyphId, strokes: it.rawStrokes, region, sessionId: sessionIdRef.current }).catch(() => ({ ok: false, retryable: true }));
+        if (res?.ok) { setSavedCount((c) => c + 1); ok = true; break; }
+        if (!res?.retryable || i === delays.length) break;
+        await new Promise((r) => setTimeout(r, delays[i]));
       }
+      if (!ok) failed.push(it);
+    }
+    setFailedItems(failed);
+    setSaveState('done');
+  }, [onSubmitDrawing]);
 
-      if (mode === 'beacon' && typeof navigator !== 'undefined' && navigator.sendBeacon) {
-        const anonId = getAnonIdSync();
-        const nick = String(nicknameRef.current || '').trim() || undefined;
-        for (const it of ready) {
-          const payload = JSON.stringify({
-            glyphId: it.glyphId,
-            strokes: it.rawStrokes,
-            region: chosenOrigin.backendRegion,
-            sessionId: sessionIdRef.current,
-            anonId,
-            displayName: nick,
-          });
-          navigator.sendBeacon('/api/drawings', new Blob([payload], { type: 'application/json' }));
-        }
-        return;
+  const flushDrafts = useCallback((itemsList, mode = 'fetch') => {
+    if (flushedRef.current) return;
+    const ready = (itemsList || []).filter((it) => it?.rawStrokes?.length > 0);
+    if (ready.length === 0) return;
+    flushedRef.current = true;
+    const chosenOrigin = ORIGIN_BY_ID[originRef.current] || ORIGIN_BY_ID.other;
+    try {
+      const prevSeen = JSON.parse(window.localStorage.getItem('sinosphere_seen_glyphs') || '[]');
+      const newIds = ready.map((it) => it.glyphId);
+      window.localStorage.setItem('sinosphere_seen_glyphs', JSON.stringify([...prevSeen.filter((id) => !newIds.includes(id)), ...newIds].slice(-250)));
+    } catch {}
+    if (mode === 'beacon' && typeof navigator !== 'undefined' && navigator.sendBeacon) {
+      const anonId = getAnonIdSync();
+      const displayName = String(nicknameRef.current || '').trim() || undefined;
+      for (const it of ready) {
+        const body = JSON.stringify({ glyphId: it.glyphId, strokes: it.rawStrokes, region: chosenOrigin.backendRegion, sessionId: sessionIdRef.current, anonId, displayName });
+        navigator.sendBeacon('/api/drawings', new Blob([body], { type: 'application/json' }));
       }
-
-      if (!onSubmitDrawing) return;
-      // Submit sequentially so D1 created_at strictly preserves 1 -> 10 round order (7 own + 3 neighboring)
-      (async () => {
-        for (const it of ready) {
-          try {
-            const res = await onSubmitDrawing({
-              glyphId: it.glyphId,
-              strokes: it.rawStrokes,
-              region: chosenOrigin.backendRegion,
-              sessionId: sessionIdRef.current,
-            });
-            if (res?.ok) setSavedCount((c) => c + 1);
-          } catch {
-            // continue saving remaining characters even if one request blips
-          }
-        }
-      })();
-    },
-    [onSubmitDrawing]
-  );
+      return;
+    }
+    submitItemsWithRetry(ready, chosenOrigin.backendRegion);
+  }, [submitItemsWithRetry]);
 
   useEffect(() => {
     const onPageHide = () => {
@@ -198,6 +186,8 @@ export default function DrawingSessionModal({
     setActiveStroke(null);
     setCompletedItems([]);
     setSavedCount(0);
+    setSaveState('idle');
+    setFailedItems([]);
     setCopyFeedback('');
     setPhase('draw');
   };
@@ -324,6 +314,7 @@ export default function DrawingSessionModal({
       if (!blob) return;
       const file = new File([blob], 'sinosphere-sans-10-hands.png', { type: 'image/png' });
       const shareUrl = buildReplayUrl({ originId, nickname: validName, items: displayItems });
+      fetch('/api/metrics/event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"event":"replay_share"}' }).catch(() => {});
 
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({
@@ -352,6 +343,7 @@ export default function DrawingSessionModal({
     if (displayItems.length === 0) return;
     const validName = syncOptionalNickname();
     const url = buildReplayUrl({ originId, nickname: validName, items: displayItems });
+    fetch('/api/metrics/event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"event":"replay_share"}' }).catch(() => {});
     try {
       await navigator.clipboard.writeText(url);
       setCopyFeedback(t(lang, 'linkCopied'));
@@ -604,13 +596,26 @@ export default function DrawingSessionModal({
                 <span style={{ fontSize: '12.5px', color: 'var(--ink-soft)' }}>
                   {t(lang, 'replaySubtitle')}
                 </span>
-                {phase === 'results' && savedCount > 0 && (
+                {phase === 'results' && saveState === 'saving' && (
+                  <span style={{ fontSize: '12px', color: 'var(--ink-muted)', fontWeight: 500 }}>
+                    {t(lang, 'savingProgress', { saved: savedCount, total: completedItems.length })}
+                  </span>
+                )}
+                {phase === 'results' && saveState === 'done' && failedItems.length === 0 && savedCount > 0 && (
                   <span style={{ fontSize: '12px', color: '#1f4f2b', fontWeight: 500 }}>
-                    {t(lang, 'addedCountAs', {
-                      saved: savedCount,
-                      total: completedItems.length,
-                      name: cleanNickname || t(lang, 'anonymous'),
-                    })}
+                    {cleanNickname
+                      ? t(lang, 'addedCountAs', { saved: savedCount, total: completedItems.length, name: cleanNickname })
+                      : t(lang, 'addedCount', { saved: savedCount, total: completedItems.length })}
+                  </span>
+                )}
+                {phase === 'results' && saveState === 'done' && failedItems.length > 0 && (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: 'var(--seal)', fontWeight: 500 }}>
+                    <span>{t(lang, 'savedPartial', { saved: savedCount, total: completedItems.length })}</span>
+                    <button type="button" className="btn-ghost" style={{ padding: '2px 8px', fontSize: '11.5px', borderRadius: '999px' }} onClick={() => {
+                      const toRetry = [...failedItems];
+                      setFailedItems([]);
+                      submitItemsWithRetry(toRetry, (ORIGIN_BY_ID[originRef.current] || ORIGIN_BY_ID.other).backendRegion);
+                    }}>{t(lang, 'retry')}</button>
                   </span>
                 )}
               </div>
@@ -621,26 +626,17 @@ export default function DrawingSessionModal({
                   const sCount = item.strokes.length;
                   const visibleCount = replaying ? Math.min(sCount, playTick) : sCount;
                   const activeStep = replaying && playTick <= sCount ? playTick - 1 : -1;
+                  const reading = shortRomanization(meta?.reading);
                   return (
-                    <div
-                      key={`${item.glyphId}-${idx}-${replayNonce}`}
-                      className={`results-card-cell ${item.isCrossRegion ? 'is-cross' : ''}`}
-                    >
-                      <div className="cell-flags-top">
-                        <span className="cell-flags">{meta?.flags || ''}</span>
-                      </div>
+                    <div key={`${item.glyphId}-${idx}-${replayNonce}`} className={`results-card-cell ${item.isCrossRegion ? 'is-cross' : ''}`}>
+                      <div className="cell-flags-top"><span className="cell-flags">{meta?.flags || ''}</span></div>
                       <div className="results-glyph-box">
-                        <GlyphSvg
-                          strokes={item.strokes}
-                          strokeWidth={42}
-                          colorByOrder
-                          showNumbers
-                          visibleCount={visibleCount}
-                          activeStep={activeStep}
-                        />
+                        <GlyphSvg strokes={item.strokes} strokeWidth={42} colorByOrder showNumbers visibleCount={visibleCount} activeStep={activeStep} />
                       </div>
-                      <div className="cell-roman-bottom">
-                        {shortRomanization(meta?.reading)} · {sCount}
+                      <div className="results-card-footer">
+                        <span className="results-ref-char">{meta?.char || ''}</span>
+                        {reading && <span className="results-ref-reading">{reading}</span>}
+                        <span className="results-ref-strokes">{sCount}</span>
                       </div>
                     </div>
                   );
