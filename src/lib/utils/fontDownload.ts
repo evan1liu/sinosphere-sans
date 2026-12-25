@@ -1,11 +1,49 @@
 import type { Stroke } from '$lib/types';
 
+export interface FontManifestSummary {
+  version: string;
+  glyphCount: number;
+  uniqueDrawn: number;
+  totalDrawings: number;
+  sizeBytes: number;
+  updatedAt: string;
+  files?: Array<{ key: string; filename: string; glyphCount: number; sizeBytes: number }>;
+}
+
 interface FontPackResponse {
   ok?: boolean;
   glyphs?: Array<{ c: string; s: Stroke[] }>;
 }
 
-/** Lazy-loads fontBuilder.js ONLY when the user clicks "Download Font (.ttf)". */
+let cachedManifest: FontManifestSummary | null = null;
+let inflightManifest: Promise<FontManifestSummary | null> | null = null;
+
+export function formatFontSizeMb(sizeBytes: number): string {
+  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) return '0.0';
+  return (sizeBytes / (1024 * 1024)).toFixed(1);
+}
+
+export async function fetchFontManifest(): Promise<FontManifestSummary | null> {
+  if (cachedManifest) return cachedManifest;
+  if (inflightManifest) return inflightManifest;
+  inflightManifest = fetch('/api/font-manifest', { credentials: 'same-origin' })
+    .then(async (res) => {
+      if (!res.ok) return null;
+      const data = (await res.json()) as FontManifestSummary | null;
+      if (data && typeof data.glyphCount === 'number' && typeof data.sizeBytes === 'number') {
+        cachedManifest = data;
+        return data;
+      }
+      return null;
+    })
+    .catch(() => null)
+    .finally(() => {
+      inflightManifest = null;
+    });
+  return inflightManifest;
+}
+
+/** Client-side fallback `.ttf` builder (kept for offline/local tooling). */
 export async function downloadCommunityFont(): Promise<boolean> {
   const [res, { buildFontBundle }] = await Promise.all([
     fetch('/api/font-pack?download=1').then((r) => r.json() as Promise<FontPackResponse>),

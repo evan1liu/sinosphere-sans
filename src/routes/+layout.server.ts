@@ -19,7 +19,7 @@ export const load: LayoutServerLoad = async ({ locals }) => {
   }
 
   if (missingLogoIds.length > 0) {
-    const fetched = await fetchAtlasBatch(locals.upstreamOrigin, missingLogoIds, locals.db);
+    const fetched = await fetchAtlasBatch(locals.upstreamOrigin, missingLogoIds, locals.db, locals.ctx);
     for (const [id, entry] of Object.entries(fetched)) {
       if (entry?.s?.length) logoAtlas[id] = entry;
     }

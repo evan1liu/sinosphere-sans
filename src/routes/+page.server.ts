@@ -21,6 +21,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
     limit: 60,
     bootstrapInput: bootstrap,
     db: locals.db,
+    ctx: locals.ctx,
+    bucket: locals.bucket,
   });
 
   // Support legacy /?char=... directly in SSR HTML on byte 1!

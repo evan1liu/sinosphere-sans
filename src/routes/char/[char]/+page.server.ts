@@ -40,7 +40,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
     }
   }
   if (needIds.length > 0) {
-    const fetched = await fetchAtlasBatch(locals.upstreamOrigin, needIds, locals.db);
+    const fetched = await fetchAtlasBatch(locals.upstreamOrigin, needIds, locals.db, locals.ctx);
     Object.assign(relatedAtlas, fetched);
   }
 

@@ -5,7 +5,7 @@
   import { ORIGIN_CHOICES, ORIGIN_BY_ID } from '$lib/constants';
   import { t, type Dict } from '$lib/i18n';
   import { getAnonIdSync } from '$lib/utils/identity';
-  import { saveContributorNameApi, submitDrawingApi } from '$lib/utils/drawApi';
+  import { saveContributorNameApi, submitDrawingApi, submitDrawingsBatchApi } from '$lib/utils/drawApi';
   import { trackEvent } from '$lib/utils/telemetry';
   import { getAppState } from '$lib/state/appState.svelte';
   import type { AtlasEntry, GlyphMeta, RegionId, ReplayItem, ReplayPayload, Stroke } from '$lib/types';
@@ -46,32 +46,80 @@
   async function submitItemsWithRetry(itemsToSave: ReplayItem[], region: RegionId): Promise<void> {
     if (itemsToSave.length === 0) return;
     saveState = 'saving';
-    const delays = [400, 1000, 2000];
-    const failed: ReplayItem[] = [];
-    for (const it of itemsToSave) {
-      let ok = false;
-      let lastStatus = 0;
-      for (let i = 0; i <= delays.length; i++) {
-        if (i > 0) trackEvent('api_retry', { dim: `/api/drawings:${lastStatus}`, val: delays[i - 1], lang: appState.lang });
-        const res = await submitDrawingApi({
-          glyphId: it.glyphId, strokes: it.rawStrokes || it.strokes, region, sessionId, displayName: nickname.trim(),
-        });
-        if (res.ok) {
-          savedCount += 1;
-          if (res.stats) appState.mergeStats(res.stats);
-          if (res.atlasEntry) {
-            appState.notifyDrawingSaved(it.glyphId, res.atlasEntry);
-            onDrawingSaved?.(it.glyphId, res.atlasEntry);
-          }
-          ok = true; break;
-        }
-        lastStatus = res.status || 0;
-        if (!res.retryable || i === delays.length) break;
-        await new Promise((r) => setTimeout(r, delays[i]));
+    const delays = [500, 1200, 2400];
+    let remaining = [...itemsToSave];
+    let useSingleFallback = false;
+
+    // 1. Atomic single-batch submission (`POST /api/drawings/batch`) — 10x fewer D1 write locks!
+    for (let attempt = 0; attempt <= delays.length && remaining.length > 0; attempt++) {
+      if (attempt > 0) {
+        await new Promise((r) => setTimeout(r, delays[attempt - 1]));
       }
-      if (!ok) failed.push(it);
+      const batchRes = await submitDrawingsBatchApi({
+        items: remaining.map((it) => ({ glyphId: it.glyphId, strokes: it.rawStrokes || it.strokes })),
+        region,
+        sessionId,
+        displayName: nickname.trim(),
+      });
+      if (batchRes.unsupported) {
+        useSingleFallback = true;
+        break;
+      }
+      if (batchRes.ok && Array.isArray(batchRes.results)) {
+        if (batchRes.stats) appState.mergeStats(batchRes.stats);
+        const nextRemaining: ReplayItem[] = [];
+        for (let idx = 0; idx < remaining.length; idx++) {
+          const item = remaining[idx];
+          const r = batchRes.results[idx];
+          if (r?.ok) {
+            savedCount += 1;
+            if (r.atlasEntry) {
+              appState.notifyDrawingSaved(item.glyphId, r.atlasEntry);
+              onDrawingSaved?.(item.glyphId, r.atlasEntry);
+            }
+          } else if (r?.retryable !== false) {
+            nextRemaining.push(item);
+          }
+        }
+        remaining = nextRemaining;
+        if (remaining.length === 0) break;
+        trackEvent('api_retry', { dim: `/api/drawings/batch:${batchRes.status || 200}`, val: delays[Math.min(attempt, delays.length - 1)], lang: appState.lang });
+        continue;
+      }
+      if (!batchRes.retryable || attempt === delays.length) break;
+      trackEvent('api_retry', { dim: `/api/drawings/batch:${batchRes.status || 0}`, val: delays[attempt], lang: appState.lang });
     }
-    failedItems = failed;
+
+    // 2. Clean backwards-compatible single-item fallback ONLY if batch endpoint is unavailable (404)
+    if (useSingleFallback && remaining.length > 0) {
+      const failed: ReplayItem[] = [];
+      for (const it of remaining) {
+        let ok = false;
+        let lastStatus = 0;
+        for (let i = 0; i <= delays.length; i++) {
+          if (i > 0) trackEvent('api_retry', { dim: `/api/drawings:${lastStatus}`, val: delays[i - 1], lang: appState.lang });
+          const res = await submitDrawingApi({
+            glyphId: it.glyphId, strokes: it.rawStrokes || it.strokes, region, sessionId, displayName: nickname.trim(),
+          });
+          if (res.ok) {
+            savedCount += 1;
+            if (res.stats) appState.mergeStats(res.stats);
+            if (res.atlasEntry) {
+              appState.notifyDrawingSaved(it.glyphId, res.atlasEntry);
+              onDrawingSaved?.(it.glyphId, res.atlasEntry);
+            }
+            ok = true; break;
+          }
+          lastStatus = res.status || 0;
+          if (!res.retryable || i === delays.length) break;
+          await new Promise((r) => setTimeout(r, delays[i]));
+        }
+        if (!ok) failed.push(it);
+      }
+      remaining = failed;
+    }
+
+    failedItems = remaining;
     saveState = 'done';
   }
 
@@ -97,6 +145,16 @@
     } catch { /* ignore */ }
     if (mode === 'beacon' && typeof navigator !== 'undefined' && navigator.sendBeacon) {
       const anonId = getAnonIdSync(), displayName = nickname.trim() || undefined;
+      const batchPayload = JSON.stringify({
+        items: ready.map((it) => ({ glyphId: it.glyphId, strokes: it.rawStrokes || it.strokes })),
+        region: chosen.backendRegion,
+        sessionId,
+        anonId,
+        displayName,
+      });
+      if (batchPayload.length <= 58000 && navigator.sendBeacon('/api/drawings/batch', new Blob([batchPayload], { type: 'application/json' }))) {
+        return;
+      }
       for (const it of ready) {
         const body = JSON.stringify({ glyphId: it.glyphId, strokes: it.rawStrokes || it.strokes, region: chosen.backendRegion, sessionId, anonId, displayName });
         navigator.sendBeacon('/api/drawings', new Blob([body], { type: 'application/json' }));

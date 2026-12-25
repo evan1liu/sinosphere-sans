@@ -6,7 +6,7 @@ import { CANONICAL_ORIGIN } from '$lib/constants';
 
 export const load: PageServerLoad = async ({ url, locals, parent }) => {
   const [history, parentData] = await Promise.all([
-    fetchHistoryPage(locals.upstreamOrigin, null, locals.db),
+    fetchHistoryPage(locals.upstreamOrigin, null, locals.db, locals.ctx),
     parent(),
   ]);
   const glyphIds = Array.from(

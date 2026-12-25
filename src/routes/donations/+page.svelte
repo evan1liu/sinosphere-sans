@@ -111,15 +111,16 @@
         <Icon name="pen-tool" size={14} />
         <span>{t(appState.dict, 'startDrawing')}</span>
       </button>
-      <button
-        type="button"
+      <a
+        id="donations-download-font-btn"
+        href="/api/font.ttf"
+        download="SinosphereSans-Regular.ttf"
         class="btn-ghost"
-        disabled={appState.downloadingFont}
-        onclick={() => appState.triggerDownloadFont('donations')}
+        onclick={() => appState.notifyFontDownload('donations')}
       >
         <Icon name="download" size={14} />
-        <span>{appState.downloadingFont ? t(appState.dict, 'buildingFont') : t(appState.dict, 'downloadFont')}</span>
-      </button>
+        <span>{t(appState.dict, 'downloadFont')}</span>
+      </a>
     </div>
   </div>
 </main>

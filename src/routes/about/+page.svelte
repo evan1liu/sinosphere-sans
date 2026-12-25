@@ -61,16 +61,16 @@
         <a href={`/char/${encodeURIComponent('愛')}`} class="btn-ghost">
           <span>{t(appState.dict, 'inspectAi')}</span>
         </a>
-        <button
-          type="button"
+        <a
           id="about-download-font-btn"
+          href="/api/font.ttf"
+          download="SinosphereSans-Regular.ttf"
           class="btn-ghost"
-          disabled={appState.downloadingFont}
-          onclick={() => appState.triggerDownloadFont('about')}
+          onclick={() => appState.notifyFontDownload('about')}
         >
           <Icon name="download" size={14} />
-          <span>{appState.downloadingFont ? t(appState.dict, 'buildingFont') : t(appState.dict, 'downloadFont')}</span>
-        </button>
+          <span>{t(appState.dict, 'downloadFont')}</span>
+        </a>
         {#if stripeUrl}
           <a href="/donations" id="about-donations-btn" class="btn-ghost">
             <Icon name="coffee" size={14} />

@@ -1,5 +1,71 @@
-import type { SubmitDrawingParams, SubmitDrawingResult } from '$lib/types';
+import type { AtlasEntry, RegionId, SiteStats, Stroke, SubmitDrawingParams, SubmitDrawingResult } from '$lib/types';
 import { adoptAnonId, getAnonIdSync, loadStoredNickname, saveStoredNickname } from './identity';
+
+export interface BatchDrawingItemResult {
+  glyphId: string;
+  ok: boolean;
+  deduplicated?: boolean;
+  atlasEntry?: AtlasEntry;
+  drawingId?: string;
+  error?: string;
+  retryable?: boolean;
+}
+
+export interface SubmitDrawingsBatchResult {
+  ok: boolean;
+  status?: number;
+  retryable?: boolean;
+  unsupported?: boolean;
+  savedCount?: number;
+  results?: BatchDrawingItemResult[];
+  stats?: SiteStats;
+  anonId?: string;
+  error?: string;
+}
+
+export async function submitDrawingsBatchApi({
+  items,
+  region,
+  sessionId,
+  displayName,
+}: {
+  items: Array<{ glyphId: string; strokes: Stroke[] }>;
+  region: RegionId;
+  sessionId?: string;
+  displayName?: string;
+}): Promise<SubmitDrawingsBatchResult> {
+  try {
+    const cleanName = (displayName ?? loadStoredNickname()).trim();
+    const response = await fetch('/api/drawings/batch', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        items,
+        region,
+        sessionId: sessionId || undefined,
+        anonId: getAnonIdSync(),
+        displayName: cleanName || undefined,
+      }),
+    });
+    if (response.status === 404 || response.status === 405) {
+      return { ok: false, status: response.status, unsupported: true, retryable: false };
+    }
+    const data = (await response.json().catch(() => null)) as SubmitDrawingsBatchResult | null;
+    if (!response.ok || !data?.ok) {
+      return {
+        ok: false,
+        status: response.status,
+        retryable: response.status >= 500 || response.status === 429,
+        error: data?.error || 'Drawings could not be saved.',
+      };
+    }
+    if (data.anonId) adoptAnonId(data.anonId);
+    return { ...data, status: response.status };
+  } catch {
+    return { ok: false, status: 0, retryable: true, error: 'Network error.' };
+  }
+}
 
 export async function submitDrawingApi({
   glyphId,

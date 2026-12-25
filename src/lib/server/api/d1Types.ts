@@ -22,6 +22,15 @@ export interface D1PreparedStatement {
 export interface D1Database {
   prepare(query: string): D1PreparedStatement;
   batch<T = Record<string, unknown>>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]>;
+  withSession?(constraintOrBookmark?: string): D1Database;
+}
+
+/**
+ * Routes read-only queries through Cloudflare D1 Read Replication (`first-unconstrained`)
+ * when available, falling back transparently to the primary binding.
+ */
+export function readDb(db: D1Database): D1Database {
+  return typeof db.withSession === 'function' ? db.withSession('first-unconstrained') : db;
 }
 
 export interface AnalyticsEngineDataPoint {
@@ -38,9 +47,87 @@ export interface ExecutionCtx {
   waitUntil(promise: Promise<unknown>): void;
 }
 
+export interface ScheduledController {
+  cron?: string;
+  scheduledTime?: number;
+  noRetry?(): void;
+}
+
+export interface R2HTTPMetadata {
+  contentType?: string;
+  contentLanguage?: string;
+  contentDisposition?: string;
+  contentEncoding?: string;
+  cacheControl?: string;
+  cacheExpiry?: Date;
+}
+
+export type R2Range =
+  | { offset: number; length?: number }
+  | { offset?: number; length: number }
+  | { suffix: number };
+
+export interface R2GetOptions {
+  range?: R2Range | Headers;
+  onlyIf?: Headers | { etagMatches?: string; etagDoesNotMatch?: string };
+}
+
+export interface R2PutOptions {
+  httpMetadata?: R2HTTPMetadata | Headers;
+  customMetadata?: Record<string, string>;
+}
+
+export interface R2MultipartOptions {
+  httpMetadata?: R2HTTPMetadata | Headers;
+  customMetadata?: Record<string, string>;
+}
+
+export interface R2UploadedPart {
+  partNumber: number;
+  etag: string;
+}
+
+export interface R2Object {
+  key: string;
+  version?: string;
+  size: number;
+  etag: string;
+  httpEtag: string;
+  uploaded?: Date;
+  httpMetadata?: R2HTTPMetadata;
+  customMetadata?: Record<string, string>;
+  range?: R2Range;
+  writeHttpMetadata?(headers: Headers): void;
+}
+
+export interface R2ObjectBody extends R2Object {
+  body: ReadableStream<Uint8Array>;
+  bodyUsed?: boolean;
+  arrayBuffer(): Promise<ArrayBuffer>;
+  text(): Promise<string>;
+  json<T = unknown>(): Promise<T>;
+}
+
+export interface R2MultipartUpload {
+  key: string;
+  uploadId: string;
+  uploadPart(partNumber: number, value: Uint8Array | ArrayBuffer | ArrayBufferView | ReadableStream | string): Promise<R2UploadedPart>;
+  complete(uploadedParts: R2UploadedPart[]): Promise<R2Object>;
+  abort(): Promise<void>;
+}
+
+export interface R2Bucket {
+  head(key: string): Promise<R2Object | null>;
+  get(key: string, options?: R2GetOptions): Promise<R2ObjectBody | null>;
+  put(key: string, value: Uint8Array | ArrayBuffer | ArrayBufferView | ReadableStream | string | null, options?: R2PutOptions): Promise<R2Object | null>;
+  delete?(keys: string | string[]): Promise<void>;
+  createMultipartUpload(key: string, options?: R2MultipartOptions): Promise<R2MultipartUpload>;
+}
+
 export interface WorkerEnv {
   DB?: D1Database;
   AE?: AnalyticsEngineDataset;
+  FONT_BUCKET?: R2Bucket;
   ADMIN_IMPORT_TOKEN?: string;
   UPSTREAM_API?: string;
   CANONICAL_ORIGIN?: string;

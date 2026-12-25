@@ -43,6 +43,55 @@
 
   let queryVersion = 0;
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
+  const atlasInFlight = new Set<string>();
+  const atlasRetries = new Map<string, number>();
+
+  function mergeAtlasSafe(
+    prev: Record<string, AtlasEntry>,
+    incoming: Record<string, AtlasEntry>
+  ): Record<string, AtlasEntry> {
+    const next = { ...prev };
+    for (const [id, entry] of Object.entries(incoming)) {
+      const existing = prev[id];
+      if (existing?.s?.length && !entry?.s?.length) {
+        next[id] = { ...existing, n: Math.max(existing.n || 0, entry?.n || 0) };
+      } else {
+        next[id] = entry;
+      }
+    }
+    return next;
+  }
+
+  async function recoverMissingStrokes(ids: string[]): Promise<void> {
+    const candidates = ids.filter((id) => {
+      const entry = atlas[id];
+      return (entry?.n || 0) > 0 && !entry?.s?.length && !atlasInFlight.has(id) && (atlasRetries.get(id) || 0) < 2;
+    }).slice(0, 60);
+    if (candidates.length === 0) return;
+
+    let maxAttempt = 0;
+    for (const id of candidates) {
+      atlasInFlight.add(id);
+      const nextTry = (atlasRetries.get(id) || 0) + 1;
+      atlasRetries.set(id, nextTry);
+      if (nextTry > maxAttempt) maxAttempt = nextTry;
+    }
+
+    try {
+      await new Promise((r) => setTimeout(r, maxAttempt === 1 ? 450 : 1500));
+      const res = (await fetch(`/api/atlas?ids=${encodeURIComponent(candidates.join(','))}`).then((r) => r.json())) as {
+        ok?: boolean; atlas?: Record<string, AtlasEntry>;
+      };
+      if (res?.ok && res.atlas) {
+        atlas = mergeAtlasSafe(atlas, res.atlas);
+        for (const [id, entry] of Object.entries(res.atlas)) {
+          if (entry?.s?.length) atlasRetries.delete(id);
+        }
+      }
+    } catch { /* non-blocking */ } finally {
+      for (const id of candidates) atlasInFlight.delete(id);
+    }
+  }
 
   async function fetchCatalogSlice(group: GroupId, q: string, offset: number, append: boolean): Promise<void> {
     const v = ++queryVersion;
@@ -59,8 +108,12 @@
       } else {
         items = res.items || [];
       }
-      if (res.atlas) atlas = { ...atlas, ...res.atlas };
+      if (res.atlas) atlas = mergeAtlasSafe(atlas, res.atlas);
       hasMore = Boolean(res.hasMore);
+      const missingIds = (res.items || [])
+        .map((it) => it.id)
+        .filter((id) => (atlas[id]?.n || 0) > 0 && !atlas[id]?.s?.length);
+      if (missingIds.length > 0) void recoverMissingStrokes(missingIds);
       if (!append && q.trim()) {
         trackEvent('search_query', { dim: (res.items || []).length > 0 ? 'hit' : 'miss', lang: appState.lang });
       }
@@ -147,12 +200,10 @@
       if (Array.isArray(res.recentFeed)) recentFeed = res.recentFeed;
       if (res.atlas) {
         const bumped: Record<string, number> = {};
-        const merged = { ...atlas };
         for (const [id, entry] of Object.entries(res.atlas)) {
           if ((atlas[id]?.n || 0) > 0 && entry.n > (atlas[id]?.n || 0)) bumped[id] = (liveUpdateNonce[id] || 0) + 1;
-          merged[id] = entry;
         }
-        atlas = merged;
+        atlas = mergeAtlasSafe(atlas, res.atlas);
         appState.mergeLogoAtlas(res.atlas);
         if (Object.keys(bumped).length > 0) liveUpdateNonce = { ...liveUpdateNonce, ...bumped };
       }
@@ -176,7 +227,7 @@
       }
     } catch { /* ignore */ }
 
-    const poll = setInterval(() => { if (document.visibilityState === 'visible') void pollBootstrap(); }, 15000);
+    const poll = setInterval(() => { if (document.visibilityState === 'visible') void pollBootstrap(); }, 60000);
     const onVisible = () => { if (document.visibilityState === 'visible') void pollBootstrap(); };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
@@ -215,6 +266,7 @@
     {items} {atlas} {liveUpdateNonce} {activeGroup} {hasMore} {loadingMore} dict={appState.dict}
     onOpenGlyph={handleOpenGlyph}
     onLoadMore={() => { if (!loadingMore && hasMore) void fetchCatalogSlice(activeGroup, searchQuery, items.length, true); }}
+    onEnsureStrokes={(ids) => void recoverMissingStrokes(ids)}
   />
 
   {#if DesktopQrComp && !qrDismissed && !studioGlyph && !appState.sessionOpen && !appState.sharedReplay}

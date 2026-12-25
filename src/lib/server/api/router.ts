@@ -10,22 +10,26 @@ import {
   queryHistoryPayload,
   queryTopContributors,
 } from './storeFeeds';
-import { handleTelemetryBatch, queryDailyMetrics, recordApiTelemetry } from './telemetry';
-import { handleDrawingsPost, handleGlyphGet, handleLetterGet, handleLettersPost } from './routerDrawings';
+import { handleTelemetryBatch, queryDailyMetrics, recordApiTelemetry, writeAePoint } from './telemetry';
+import { handleDrawingsBatchPost, handleDrawingsPost, handleGlyphGet, handleLetterGet, handleLettersPost } from './routerDrawings';
 import {
   CORS_HEADERS,
   bumpMetric,
   cachedJson,
   checkAnonRateLimit,
   cleanOptAnon,
+  computeBootstrapViaR2,
   constantTimeEqual,
   edgeKey,
+  getCachedAtlasEntry,
   getEdgeCache,
   isoCache,
   jsonRes,
   parseCookieUid,
+  recordSiteMetricsBuffered,
   resetWorkerCachesForTest,
   resolveAnonId,
+  setCachedAtlasEntries,
   setLiveStatsCache,
   uidCookie,
 } from './routerCache';
@@ -88,19 +92,70 @@ async function routeApiRequest(
   if (!db) return jsonRes({ ok: false, error: 'Database unavailable.' }, 503);
 
   if (pathname === '/api/bootstrap' && isRead) {
-    return await cachedJson('/api/bootstrap', { isoTtlMs: 30000, edgeTtlSec: 30, swrSec: 300 }, ctx, () => queryBootstrapPayload(db));
+    return await cachedJson('/api/bootstrap', { isoTtlMs: 30000, edgeTtlSec: 30, swrSec: 300 }, ctx, () =>
+      computeBootstrapViaR2(db, ctx, env.FONT_BUCKET)
+    );
   }
   if (pathname === '/api/atlas' && isRead) {
-    const ids = (url.searchParams.get('ids') || '').split(',').map((s) => s.trim()).filter(Boolean);
-    if (ids.length === 0) return jsonRes({ ok: true, atlas: {} });
-    return jsonRes(await queryAtlasBatch(db, ids), 200, { 'Cache-Control': 'public, max-age=15, stale-while-revalidate=60' });
+    const clean = Array.from(
+      new Set(
+        (url.searchParams.get('ids') || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter((id) => /^U\+[0-9A-F]{4,6}$/i.test(id))
+      )
+    ).slice(0, 240);
+    if (clean.length === 0) return jsonRes({ ok: true, atlas: {} });
+
+    const cached: Record<string, import('$lib/types').AtlasEntry> = {};
+    const missing: string[] = [];
+    for (const id of clean) {
+      const hit = getCachedAtlasEntry(id, false);
+      if (hit) cached[id] = hit;
+      else missing.push(id);
+    }
+    if (missing.length === 0) {
+      return jsonRes({ ok: true, atlas: cached }, 200, {
+        'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+        'X-Cache': 'ISO-HIT',
+      });
+    }
+    const cachePath = `/api/atlas?ids=${[...missing].sort().join(',')}`;
+    try {
+      const res = await cachedJson(cachePath, { isoTtlMs: 30000, edgeTtlSec: 60, swrSec: 300 }, ctx, async () => {
+        const fetched = await queryAtlasBatch(db, missing);
+        setCachedAtlasEntries(fetched.atlas);
+        return fetched;
+      });
+      if (Object.keys(cached).length === 0) return res;
+      const body = (await res.json()) as { ok?: boolean; atlas?: Record<string, import('$lib/types').AtlasEntry> };
+      return jsonRes(
+        { ok: true, atlas: { ...cached, ...(body.atlas || {}) } },
+        200,
+        {
+          'Cache-Control': res.headers.get('Cache-Control') || 'public, max-age=60, stale-while-revalidate=300',
+          'X-Cache': res.headers.get('X-Cache') || 'MISS',
+        }
+      );
+    } catch (err) {
+      // Fallback to stale per-glyph isolate cache instead of returning 500 under transient D1 overload
+      let recovered = false;
+      for (const id of missing) {
+        const stale = getCachedAtlasEntry(id, true);
+        if (stale) { cached[id] = stale; recovered = true; }
+      }
+      if (recovered || Object.keys(cached).length > 0) {
+        return jsonRes({ ok: true, atlas: cached }, 200, { 'Cache-Control': 'no-store', 'X-Cache': 'ISO-STALE-FALLBACK' });
+      }
+      throw err;
+    }
   }
   if (pathname === '/api/font-pack' && isRead) {
     if (method === 'GET' && url.searchParams.get('download') === '1') {
       const track = bumpMetric(db, 'font_downloads').catch(() => {});
       if (ctx?.waitUntil) ctx.waitUntil(track); else await track;
     }
-    return await cachedJson('/api/font-pack', { isoTtlMs: 30000, edgeTtlSec: 60, swrSec: 300 }, ctx, () => queryFontPack(db));
+    return await cachedJson('/api/font-pack', { isoTtlMs: 60000, edgeTtlSec: 60, swrSec: 300 }, ctx, () => queryFontPack(db));
   }
   if (pathname === '/api/letters' && method === 'POST') return handleLettersPost(request, db, env, url);
   if (pathname.startsWith('/api/letters/') && isRead) return handleLetterGet(db, pathname.slice('/api/letters/'.length), ctx, method === 'HEAD');
@@ -130,13 +185,18 @@ async function routeApiRequest(
     if (body.event === 'arrival') {
       const arrivalKey = ARRIVAL_KIND_SET.has(String(body.arrival || '')) ? String(body.arrival) : 'arrival_home';
       const refBucket = REFERRER_BUCKET_SET.has(String(body.referrer || '')) ? String(body.referrer) : classifyReferrerBucket(body.referrer, url.hostname);
-      const nowIso = new Date().toISOString();
-      const sql = `INSERT INTO site_metrics (key, count, updated_at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET count = site_metrics.count + 1, updated_at = excluded.updated_at`;
-      await db.batch([db.prepare(sql).bind(arrivalKey, nowIso), db.prepare(sql).bind(`ref_${refBucket}`, nowIso), db.prepare(sql).bind(body.returning ? 'visitor_returning' : 'visitor_new', nowIso)]);
+      const visitorKey = body.returning ? 'visitor_returning' : 'visitor_new';
+      writeAePoint(env, {
+        indexes: ['ev:arrival'],
+        blobs: ['arrival', arrivalKey, refBucket, visitorKey],
+        doubles: [1],
+      });
+      await recordSiteMetricsBuffered(db, [arrivalKey, `ref_${refBucket}`, visitorKey], ctx);
       return jsonRes({ ok: true });
     }
     if (!body.event || !TRACKED_EVENTS.has(body.event)) return jsonRes({ ok: false, error: 'Unknown event.' }, 400);
-    await bumpMetric(db, body.event);
+    writeAePoint(env, { indexes: [`ev:${body.event}`], blobs: ['metric', body.event], doubles: [1] });
+    await recordSiteMetricsBuffered(db, [body.event], ctx);
     return jsonRes({ ok: true });
   }
   if (pathname.startsWith('/api/glyphs/') && isRead) {
@@ -144,7 +204,7 @@ async function routeApiRequest(
   }
   if (pathname === '/api/history' && isRead) {
     const rawCursor = url.searchParams.get('cursor'), rawLimit = url.searchParams.get('limit');
-    if (!rawCursor && !rawLimit) return await cachedJson('/api/history', { isoTtlMs: 15000, edgeTtlSec: 20, swrSec: 60 }, ctx, () => queryHistoryPayload(db));
+    if (!rawCursor && !rawLimit) return await cachedJson('/api/history', { isoTtlMs: 25000, edgeTtlSec: 30, swrSec: 120 }, ctx, () => queryHistoryPayload(db));
     const cursor = rawCursor ? parseDrawingsCursor(rawCursor) : null;
     if (rawCursor && !cursor) return jsonRes({ ok: false, error: 'Invalid cursor.' }, 400);
     const parsedLimit = rawLimit ? Number.parseInt(rawLimit, 10) : 25;
@@ -152,11 +212,11 @@ async function routeApiRequest(
   }
   if (pathname === '/api/contributors' && isRead) {
     const rawCursor = url.searchParams.get('cursor'), rawLimit = url.searchParams.get('limit');
-    if (!rawCursor && !rawLimit) return await cachedJson('/api/contributors', { isoTtlMs: 20000, edgeTtlSec: 30, swrSec: 60 }, ctx, () => queryTopContributors(db, { limit: 50 }));
+    if (!rawCursor && !rawLimit) return await cachedJson('/api/contributors', { isoTtlMs: 45000, edgeTtlSec: 60, swrSec: 180 }, ctx, () => queryTopContributors(db, { limit: 50 }));
     const cursor = rawCursor ? parseContributorsCursor(rawCursor) : null;
     if (rawCursor && !cursor) return jsonRes({ ok: false, error: 'Invalid cursor.' }, 400);
     const parsedLimit = rawLimit ? Number.parseInt(rawLimit, 10) : 50;
-    return jsonRes(await queryTopContributors(db, { cursor, limit: Number.isFinite(parsedLimit) ? Math.max(1, Math.min(100, parsedLimit)) : 50 }), 200, { 'Cache-Control': 'public, max-age=20, stale-while-revalidate=60' });
+    return jsonRes(await queryTopContributors(db, { cursor, limit: Number.isFinite(parsedLimit) ? Math.max(1, Math.min(100, parsedLimit)) : 50 }), 200, { 'Cache-Control': 'public, max-age=30, stale-while-revalidate=120' });
   }
   if (pathname === '/api/identity' && isRead) {
     const resolved = await resolveAnonId(db, request, url.searchParams.get('anonId') || '', url.searchParams.get('force') === '1');
@@ -188,6 +248,7 @@ async function routeApiRequest(
     if (!data) return jsonRes({ ok: false, error: 'Contributor not found.' }, 404);
     return jsonRes(data, 200, { 'Cache-Control': cursor ? 'public, max-age=30, stale-while-revalidate=120' : 'public, max-age=10, stale-while-revalidate=30' });
   }
+  if (pathname === '/api/drawings/batch' && method === 'POST') return handleDrawingsBatchPost(request, db, ctx);
   if (pathname === '/api/drawings' && method === 'POST') return handleDrawingsPost(request, db, ctx);
   if (pathname === '/api/contributor-name' && method === 'POST') {
     if (!checkAnonRateLimit(request)) return jsonRes({ ok: false, error: 'Too many requests.' }, 429);

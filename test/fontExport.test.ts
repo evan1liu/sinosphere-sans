@@ -146,4 +146,86 @@ describe('fontBuilder CC0 .ttf export, CJK compat aliasing & multi-TTF splitting
     expect(performance.now() - t0).toBeLessThan(800);
     expect(readChecksum(ttf2k)).toBe(0xb1b0afba);
   });
+
+  it('applies tight optical ink-bounded spacing with hmtx.lsb === glyf.xMin and balanced thin/narrow glyphs', () => {
+    const ttf = buildTrueTypeFont([
+      // Typical CJK (raw ink ~680 wide)
+      { char: '漢', strokes: [[[170, 180], [800, 180]], [[170, 820], [800, 820]]] },
+      // Wide single horizontal stroke 一
+      { char: '一', strokes: [[[130, 500], [870, 500]]] },
+      // Ultra-thin vertical stroke 丨
+      { char: '丨', strokes: [[[500, 130], [500, 870]]] },
+      // Narrow kana り (~450 wide)
+      { char: 'り', strokes: [[[290, 180], [290, 660]], [[690, 160], [690, 820]]] },
+      // Narrow Hangul 녕 (~500 wide)
+      { char: '녕', strokes: [[[250, 180], [250, 820]], [[730, 180], [730, 820]]] },
+      // Fullwidth exclamation ！
+      { char: '！', strokes: [[[500, 150], [500, 620]], [[500, 810]]] },
+    ], { timestamp: 1735689600000 });
+
+    expect(readChecksum(ttf)).toBe(0xb1b0afba);
+    const sfnt = parseSfnt(ttf);
+    const cmap = parseCmap(sfnt.tables.cmap.data);
+    const numGlyphs = sfnt.tables.maxp.view.getUint16(4, false);
+    const getMetrics = (cp: number) => {
+      const gid = cmap.lookup4(cp);
+      const aw = sfnt.tables.hmtx.view.getUint16(gid * 4, false);
+      const lsb = sfnt.tables.hmtx.view.getInt16(gid * 4 + 2, false);
+      const o0 = sfnt.tables.loca.view.getUint32(gid * 4, false);
+      const o1 = sfnt.tables.loca.view.getUint32((gid + 1) * 4, false);
+      if (o0 === o1) return { gid, aw, lsb, empty: true, xMin: 0, yMin: 0, xMax: 0, yMax: 0 };
+      const g = sfnt.tables.glyf.view;
+      return {
+        gid, aw, lsb, empty: false,
+        xMin: g.getInt16(o0 + 2, false), yMin: g.getInt16(o0 + 4, false),
+        xMax: g.getInt16(o0 + 6, false), yMax: g.getInt16(o0 + 8, false),
+      };
+    };
+
+    // Spec invariant: hmtx.lsb === glyf.xMin and vertical bounds within [descender, ascender] for ALL glyphs
+    for (let gid = 0; gid < numGlyphs; gid++) {
+      const lsb = sfnt.tables.hmtx.view.getInt16(gid * 4 + 2, false);
+      const o0 = sfnt.tables.loca.view.getUint32(gid * 4, false);
+      const o1 = sfnt.tables.loca.view.getUint32((gid + 1) * 4, false);
+      if (o0 < o1) {
+        const xMin = sfnt.tables.glyf.view.getInt16(o0 + 2, false);
+        const yMin = sfnt.tables.glyf.view.getInt16(o0 + 4, false);
+        const yMax = sfnt.tables.glyf.view.getInt16(o0 + 8, false);
+        expect(lsb).toBe(xMin);
+        expect(yMin).toBeGreaterThanOrEqual(FONT_DESCENDER);
+        expect(yMax).toBeLessThanOrEqual(FONT_ASCENDER);
+      }
+    }
+
+    const space = getMetrics(0x0020);
+    expect(space.aw).toBeGreaterThanOrEqual(380);
+    expect(space.aw).toBeLessThanOrEqual(420);
+
+    const han = getMetrics('漢'.codePointAt(0)!);
+    expect(han.aw).toBeLessThanOrEqual(920);
+    expect(han.aw - (han.xMax - han.xMin)).toBeGreaterThanOrEqual(84);
+    expect(han.aw - (han.xMax - han.xMin)).toBeLessThanOrEqual(116);
+
+    const yi = getMetrics('一'.codePointAt(0)!);
+    expect(yi.aw).toBeLessThanOrEqual(920);
+    expect(yi.lsb).toBeGreaterThanOrEqual(40);
+    expect(yi.aw - yi.xMax).toBeGreaterThanOrEqual(40);
+
+    const gun = getMetrics('丨'.codePointAt(0)!);
+    expect(gun.aw).toBe(520);
+    expect(Math.abs(gun.lsb - (gun.aw - gun.xMax))).toBeLessThanOrEqual(2);
+
+    const ri = getMetrics('り'.codePointAt(0)!);
+    expect(ri.aw).toBeGreaterThanOrEqual(500);
+    expect(ri.aw).toBeLessThan(700);
+    expect(ri.aw - (ri.xMax - ri.xMin)).toBeLessThanOrEqual(105);
+
+    const nyeong = getMetrics('녕'.codePointAt(0)!);
+    expect(nyeong.aw).toBeGreaterThanOrEqual(620);
+    expect(nyeong.aw).toBeLessThan(800);
+
+    const bang = getMetrics('！'.codePointAt(0)!);
+    expect(bang.aw).toBe(380);
+    expect(Math.abs(bang.lsb - (bang.aw - bang.xMax))).toBeLessThanOrEqual(2);
+  });
 });

@@ -2,6 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { normalizeGroup, queryCatalogPage } from '$lib/server/catalogQuery';
 import { getRequestBootstrap } from '$lib/server/upstream';
+import { cachedJson } from '$lib/server/api/routerCache';
 
 export const GET: RequestHandler = async ({ url, locals }) => {
   const group = normalizeGroup(url.searchParams.get('group') ?? url.searchParams.get('tab'));
@@ -11,10 +12,33 @@ export const GET: RequestHandler = async ({ url, locals }) => {
   const offset = Number.isFinite(rawOffset) ? Math.max(0, rawOffset) : 0;
   const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(180, rawLimit)) : 72;
 
-  const bootstrap = await getRequestBootstrap(locals);
-  const page = await queryCatalogPage(locals.upstreamOrigin, { group, q, offset, limit, bootstrapInput: bootstrap, db: locals.db });
-  return json(
-    { ok: true, ...page },
-    { headers: { 'Cache-Control': 'public, max-age=15, stale-while-revalidate=60' } }
-  );
+  const compute = async () => {
+    const bootstrap = await getRequestBootstrap(locals);
+    const page = await queryCatalogPage(locals.upstreamOrigin, {
+      group, q, offset, limit, bootstrapInput: bootstrap, db: locals.db, ctx: locals.ctx, bucket: locals.bucket,
+    });
+    return { ok: true, ...page };
+  };
+
+  if (locals.db) {
+    const cachePath = `/api/catalog-page?group=${group}&q=${encodeURIComponent(q)}&offset=${offset}&limit=${limit}`;
+    return await cachedJson(
+      cachePath,
+      {
+        isoTtlMs: q ? 15000 : 30000,
+        edgeTtlSec: q ? 20 : 60,
+        swrSec: 300,
+        shouldCache: (val) => !(val as { incomplete?: boolean } | null)?.incomplete,
+      },
+      locals.ctx,
+      compute
+    );
+  }
+
+  const payload = await compute();
+  return json(payload, {
+    headers: {
+      'Cache-Control': payload.incomplete ? 'no-store' : 'public, max-age=15, stale-while-revalidate=60',
+    },
+  });
 };

@@ -8,6 +8,7 @@
   import { getStripeDonationUrl } from '$lib/domain/donations';
   import { classifyArrivalKind, classifyReferrerBucket } from '$lib/domain/arrivalMetrics';
   import { hydrateAnonId } from '$lib/utils/identity';
+  import { formatFontSizeMb } from '$lib/utils/fontDownload';
   import { initTelemetryListeners, trackEvent } from '$lib/utils/telemetry';
   import { t } from '$lib/i18n';
   import Header from '$lib/components/Header.svelte';
@@ -101,7 +102,7 @@
     uniqueDrawn={appState.stats.uniqueDrawn || 0}
     downloadingFont={appState.downloadingFont}
     onChangeLang={(next) => appState.changeLang(next)}
-    onDownloadFont={() => appState.triggerDownloadFont('drawer')}
+    onDownloadFont={() => appState.notifyFontDownload('drawer')}
   />
 
   {@render children()}
@@ -130,28 +131,39 @@
     />
   {/if}
 
-  {#if appState.fontDownloadToast && stripeUrl}
+  {#if appState.fontDownloadToast}
     <aside class="font-donation-toast" id="font-donation-toast" role="status" aria-live="polite">
-      <span class="font-donation-toast-copy">{t(appState.dict, 'fontDownloadedTitle')}</span>
+      <span class="font-donation-toast-copy">
+        {#if appState.fontManifest}
+          {t(appState.dict, 'fontDownloadingWithMeta', {
+            glyphs: appState.fontManifest.glyphCount.toLocaleString(),
+            mb: formatFontSizeMb(appState.fontManifest.sizeBytes),
+          })}
+        {:else}
+          {t(appState.dict, 'fontDownloadingTitle')}
+        {/if}
+      </span>
       <div class="font-donation-toast-actions">
-        <a
-          class="font-donation-toast-cta"
-          href={stripeUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          onclick={() => {
-            trackEvent('donate_click', { dim: 'font_toast', lang: appState.lang });
-            appState.fontDownloadToast = false;
-          }}
-        >
-          <Icon name="coffee" size={13} />
-          <span>{t(appState.dict, 'navDonations')}</span>
-        </a>
+        {#if stripeUrl}
+          <a
+            class="font-donation-toast-cta"
+            href={stripeUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onclick={() => {
+              trackEvent('donate_click', { dim: 'font_toast', lang: appState.lang });
+              appState.dismissFontToast();
+            }}
+          >
+            <Icon name="coffee" size={13} />
+            <span>{t(appState.dict, 'navDonations')}</span>
+          </a>
+        {/if}
         <button
           type="button"
           class="icon-btn"
           aria-label={t(appState.dict, 'close')}
-          onclick={() => (appState.fontDownloadToast = false)}
+          onclick={() => appState.dismissFontToast()}
         >
           <Icon name="x" size={15} />
         </button>

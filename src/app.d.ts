@@ -1,4 +1,4 @@
-import type { D1Database, AnalyticsEngineDataset, ExecutionCtx } from '$lib/server/api/d1Types';
+import type { D1Database, AnalyticsEngineDataset, ExecutionCtx, R2Bucket } from '$lib/server/api/d1Types';
 import type { BootstrapPayload } from '$lib/types';
 
 declare global {
@@ -9,6 +9,7 @@ declare global {
       canonicalOrigin: string;
       isProductionHost: boolean;
       db: D1Database | null;
+      bucket?: R2Bucket | null;
       ctx: ExecutionCtx | null;
       bootstrapPromise?: Promise<BootstrapPayload>;
     }
@@ -21,6 +22,7 @@ declare global {
       env?: {
         DB?: D1Database;
         AE?: AnalyticsEngineDataset;
+        FONT_BUCKET?: R2Bucket;
         ADMIN_IMPORT_TOKEN?: string;
         UPSTREAM_API?: string;
         CANONICAL_ORIGIN?: string;

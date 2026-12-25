@@ -4,6 +4,12 @@
   "main": ".svelte-kit/cloudflare/_worker.js",
   "compatibility_date": "2026-01-01",
   "compatibility_flags": ["nodejs_compat"],
+  "triggers": {
+    "crons": ["0 * * * *"]
+  },
+  "limits": {
+    "cpu_ms": 120000
+  },
   "observability": {
     "enabled": true
   },
@@ -20,6 +26,12 @@
       "database_name": "sinosphere-sans",
       "database_id": "<YOUR_D1_DATABASE_ID>",
       "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "FONT_BUCKET",
+      "bucket_name": "sinosphere-sans-fonts"
     }
   ],
   "analytics_engine_datasets": [

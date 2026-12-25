@@ -1,5 +1,5 @@
 import type { ContributorEntry, DrawingRun } from '$lib/types';
-import type { D1CreditRow, D1Database, D1DrawingRow } from './d1Types';
+import { readDb, type D1CreditRow, type D1Database, type D1DrawingRow } from './d1Types';
 import {
   buildDrawingsKeysetStmt,
   encodeCursor,
@@ -41,8 +41,9 @@ export async function queryTopContributors(
   const cursor = opts.cursor || null;
   const fetchCount = limit + 1;
 
+  const rdb = readDb(db);
   const listStmt = cursor
-    ? db.prepare(
+    ? rdb.prepare(
         `SELECT * FROM (
            SELECT * FROM (SELECT ${CREDIT_COLS} FROM wall_credits WHERE drawing_count = ?1 AND updated_at = ?2 AND id > ?3 ${RANK_ORDER} LIMIT ?4)
            UNION ALL
@@ -51,9 +52,9 @@ export async function queryTopContributors(
            SELECT * FROM (SELECT ${CREDIT_COLS} FROM wall_credits WHERE drawing_count > 0 AND drawing_count < ?1 ${RANK_ORDER} LIMIT ?4)
          ) ${RANK_ORDER} LIMIT ?4`
       ).bind(cursor.c, cursor.u, cursor.i, fetchCount)
-    : db.prepare(`SELECT ${CREDIT_COLS} FROM wall_credits WHERE drawing_count > 0 ${RANK_ORDER} LIMIT ?1`).bind(fetchCount);
+    : rdb.prepare(`SELECT ${CREDIT_COLS} FROM wall_credits WHERE drawing_count > 0 ${RANK_ORDER} LIMIT ?1`).bind(fetchCount);
 
-  const [creditsRes, totalRes] = await db.batch([listStmt, db.prepare('SELECT COUNT(*) AS total FROM wall_credits WHERE drawing_count > 0')]);
+  const [creditsRes, totalRes] = await rdb.batch([listStmt, rdb.prepare('SELECT COUNT(*) AS total FROM wall_credits WHERE drawing_count > 0')]);
   const rawRows = (creditsRes.results || []) as unknown as D1CreditRow[];
   const hasMore = rawRows.length > limit;
   const pageRows = hasMore ? rawRows.slice(0, limit) : rawRows;
@@ -73,9 +74,10 @@ export async function queryTopContributors(
 }
 
 export async function queryContributorRank(db: D1Database, ownerId: string) {
-  const [creditRes, totalRes] = await db.batch([
-    db.prepare(`SELECT ${CREDIT_COLS} FROM wall_credits WHERE id = ?`).bind(ownerId),
-    db.prepare('SELECT COUNT(*) AS total FROM wall_credits WHERE drawing_count > 0'),
+  const rdb = readDb(db);
+  const [creditRes, totalRes] = await rdb.batch([
+    rdb.prepare(`SELECT ${CREDIT_COLS} FROM wall_credits WHERE id = ?`).bind(ownerId),
+    rdb.prepare('SELECT COUNT(*) AS total FROM wall_credits WHERE drawing_count > 0'),
   ]);
   const c = creditRes.results?.[0] as unknown as D1CreditRow | undefined;
   const totalRanked = Number((totalRes.results?.[0] as { total?: number } | undefined)?.total) || 0;
@@ -83,9 +85,9 @@ export async function queryContributorRank(db: D1Database, ownerId: string) {
   if (!c || myCount <= 0) return { ok: true as const, ranked: false, rank: null, totalRanked, drawingCount: 0, drawingsToNextRank: null, contributor: null };
 
   const myUpdatedAt = c.updated_at || '';
-  const [aheadRes, nextRes] = await db.batch([
-    db.prepare(`SELECT COUNT(*) AS ahead FROM wall_credits ${AHEAD_WHERE_SQL}`).bind(myCount, myUpdatedAt, c.id),
-    db.prepare(`SELECT drawing_count FROM wall_credits ${AHEAD_WHERE_SQL} ORDER BY drawing_count ASC, updated_at ASC, id DESC LIMIT 1`).bind(myCount, myUpdatedAt, c.id),
+  const [aheadRes, nextRes] = await rdb.batch([
+    rdb.prepare(`SELECT COUNT(*) AS ahead FROM wall_credits ${AHEAD_WHERE_SQL}`).bind(myCount, myUpdatedAt, c.id),
+    rdb.prepare(`SELECT drawing_count FROM wall_credits ${AHEAD_WHERE_SQL} ORDER BY drawing_count ASC, updated_at ASC, id DESC LIMIT 1`).bind(myCount, myUpdatedAt, c.id),
   ]);
   const rank = (Number((aheadRes.results?.[0] as { ahead?: number } | undefined)?.ahead) || 0) + 1;
   const aheadRow = nextRes.results?.[0] as { drawing_count?: number } | undefined;
@@ -107,19 +109,20 @@ export async function queryContributorRuns(
   nextCursor: string | null;
   hasMore: boolean;
 } | null> {
+  const rdb = readDb(db);
   const pageSize = Math.max(1, Math.min(40, Number(limit) || DEFAULT_CONTRIBUTOR_RUNS_LIMIT));
   const fetchLimit = Math.min(260, Math.max(pageSize * 10 + 30, 60));
-  const drawingsStmt = buildDrawingsKeysetStmt(db, { ownerId, cursor, queryLimit: fetchLimit + 1 });
+  const drawingsStmt = buildDrawingsKeysetStmt(rdb, { ownerId, cursor, queryLimit: fetchLimit + 1 });
   if (cursor) {
     const rawRows = ((await drawingsStmt.all()).results || []) as unknown as D1DrawingRow[];
     const hasMoreRows = rawRows.length > fetchLimit;
     const page = paginateDrawingsIntoRuns(hasMoreRows ? rawRows.slice(0, fetchLimit) : rawRows, { pageSize, hasMoreRows });
     return { ok: true, runs: page.runs, nextCursor: page.nextCursor, hasMore: page.hasMore };
   }
-  const [creditRow, drawingsRes, totalRes] = await db.batch([
-    db.prepare(`SELECT ${CREDIT_COLS} FROM wall_credits WHERE id = ?`).bind(ownerId),
+  const [creditRow, drawingsRes, totalRes] = await rdb.batch([
+    rdb.prepare(`SELECT ${CREDIT_COLS} FROM wall_credits WHERE id = ?`).bind(ownerId),
     drawingsStmt,
-    db.prepare('SELECT COUNT(*) AS total FROM wall_credits WHERE drawing_count > 0'),
+    rdb.prepare('SELECT COUNT(*) AS total FROM wall_credits WHERE drawing_count > 0'),
   ]);
   const c = creditRow.results?.[0] as unknown as D1CreditRow | undefined;
   const rawRows = (drawingsRes.results || []) as unknown as D1DrawingRow[];
@@ -128,7 +131,7 @@ export async function queryContributorRuns(
   const creditCount = Number(c?.drawing_count) || 0;
   let rank: number | undefined;
   if (c && creditCount > 0) {
-    const aheadRow = await db.prepare(`SELECT COUNT(*) AS ahead FROM wall_credits ${AHEAD_WHERE_SQL}`).bind(creditCount, c.updated_at || '', c.id).first<{ ahead?: number }>();
+    const aheadRow = await rdb.prepare(`SELECT COUNT(*) AS ahead FROM wall_credits ${AHEAD_WHERE_SQL}`).bind(creditCount, c.updated_at || '', c.id).first<{ ahead?: number }>();
     rank = (Number(aheadRow?.ahead) || 0) + 1;
   }
   const hasMoreRows = rawRows.length > fetchLimit;
@@ -150,9 +153,10 @@ export async function queryHistoryPayload(
   db: D1Database,
   { cursor = null, limit = DEFAULT_HISTORY_LIMIT }: { cursor?: DrawingsCursor | null; limit?: number } = {}
 ) {
+  const rdb = readDb(db);
   const pageSize = Math.max(1, Math.min(40, Number(limit) || DEFAULT_HISTORY_LIMIT));
   const fetchLimit = Math.min(300, Math.max(pageSize * 10 + 40, 80));
-  const rawRows = ((await buildDrawingsKeysetStmt(db, { cursor, queryLimit: fetchLimit + 1 }).all()).results || []) as unknown as D1DrawingRow[];
+  const rawRows = ((await buildDrawingsKeysetStmt(rdb, { cursor, queryLimit: fetchLimit + 1 }).all()).results || []) as unknown as D1DrawingRow[];
   const hasMoreRows = rawRows.length > fetchLimit;
   const windowRows = hasMoreRows ? rawRows.slice(0, fetchLimit) : rawRows;
   const page = paginateDrawingsIntoRuns(windowRows, { pageSize, hasMoreRows });

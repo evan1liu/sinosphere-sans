@@ -23,6 +23,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
   }
 
   let atlas: Record<string, AtlasEntry> = {};
+  let incompleteAtlas = false;
   if (includeAtlas) {
     const ids = Object.keys(byId);
     if (ids.length > 0) {
@@ -37,8 +38,9 @@ export const GET: RequestHandler = async ({ url, locals }) => {
         }
       }
       if (missing.length > 0) {
-        const fetched = await fetchAtlasBatch(locals.upstreamOrigin, missing, locals.db);
+        const fetched = await fetchAtlasBatch(locals.upstreamOrigin, missing, locals.db, locals.ctx);
         atlas = { ...atlas, ...fetched };
+        incompleteAtlas = missing.some((id) => !atlas[id]?.s?.length);
       }
     }
   }
@@ -51,6 +53,10 @@ export const GET: RequestHandler = async ({ url, locals }) => {
       ...(includeReadings ? { readingsById } : {}),
       ...(includeAtlas ? { atlas } : {}),
     },
-    { headers: { 'Cache-Control': 'public, max-age=15, stale-while-revalidate=60' } }
+    {
+      headers: {
+        'Cache-Control': incompleteAtlas ? 'no-store' : 'public, max-age=30, stale-while-revalidate=120',
+      },
+    }
   );
 };

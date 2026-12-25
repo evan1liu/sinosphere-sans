@@ -9,7 +9,7 @@ import {
 } from '$lib/server/catalog';
 import type { AtlasEntry, GlyphMeta, GroupId } from '$lib/types';
 import { VALID_GROUPS } from '$lib/constants';
-import type { D1Database } from '$lib/server/api/d1Types';
+import type { D1Database, ExecutionCtx, R2Bucket } from '$lib/server/api/d1Types';
 import { fetchAtlasBatch, fetchBootstrapCached } from './upstream';
 
 export function normalizeGroup(raw: string | null | undefined): GroupId {
@@ -95,6 +95,8 @@ export async function queryCatalogPage(
     limit = 72,
     bootstrapInput = null,
     db = null,
+    ctx = null,
+    bucket = null,
   }: {
     group?: GroupId;
     q?: string;
@@ -102,6 +104,8 @@ export async function queryCatalogPage(
     limit?: number;
     bootstrapInput?: Awaited<ReturnType<typeof fetchBootstrapCached>> | null;
     db?: D1Database | null;
+    ctx?: ExecutionCtx | null;
+    bucket?: R2Bucket | null;
   }
 ): Promise<{
   items: GlyphMeta[];
@@ -110,8 +114,9 @@ export async function queryCatalogPage(
   offset: number;
   limit: number;
   hasMore: boolean;
+  incomplete: boolean;
 }> {
-  const bootstrap = bootstrapInput || (await fetchBootstrapCached(upstreamOrigin, db));
+  const bootstrap = bootstrapInput || (await fetchBootstrapCached(upstreamOrigin, db, ctx, bucket));
   const counts = bootstrap.counts || {};
   const ranked = buildRankedCatalog(group, q, counts);
   const safeOffset = Math.max(0, Math.floor(offset));
@@ -133,9 +138,17 @@ export async function queryCatalogPage(
   }
 
   if (needStrokes.length > 0) {
-    const fetched = await fetchAtlasBatch(upstreamOrigin, needStrokes, db);
+    const fetched = await fetchAtlasBatch(upstreamOrigin, needStrokes, db, ctx);
     for (const [id, entry] of Object.entries(fetched)) {
       if (entry?.s?.length) pageAtlas[id] = entry;
+    }
+  }
+
+  let incomplete = false;
+  for (const id of needStrokes) {
+    if (!pageAtlas[id]?.s?.length) {
+      incomplete = true;
+      break;
     }
   }
 
@@ -146,6 +159,7 @@ export async function queryCatalogPage(
     offset: safeOffset,
     limit: safeLimit,
     hasMore: safeOffset + slice.length < ranked.length,
+    incomplete,
   };
 }
 

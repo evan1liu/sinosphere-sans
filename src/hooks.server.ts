@@ -4,12 +4,16 @@ import { detectRequestLanguage } from '$lib/server/i18n';
 import { resolveGlyphParam } from '$lib/server/catalogQuery';
 import { resolveUpstreamOrigin, UPSTREAM_UA } from '$lib/server/upstream';
 import { handleApiRequest } from '$lib/server/api/router';
+import { edgeKey, getEdgeCache } from '$lib/server/api/routerCache';
 
 const LOCAL_API_PATHS = new Set([
   '/api/catalog-page',
   '/api/round',
   '/api/glyph-meta',
   '/api/i18n',
+  '/api/font.ttf',
+  '/api/font-manifest',
+  '/api/admin/rebuild-font',
 ]);
 
 const LEGACY_REDIRECT_HOSTS = new Set(['www.sinosphere-sans.com', 'sinosphere-sans.pages.dev']);
@@ -130,6 +134,7 @@ export const handle: Handle = async ({ event, resolve }) => {
   event.locals.upstreamOrigin = upstreamOrigin;
   event.locals.canonicalOrigin = canonicalOrigin;
   event.locals.db = db;
+  event.locals.bucket = platform?.env?.FONT_BUCKET ?? null;
   event.locals.ctx = platform?.context ?? null;
   event.locals.lang = detectRequestLanguage(cookies.get('ss_lang'), request.headers.get('accept-language'));
 
@@ -207,9 +212,42 @@ export const handle: Handle = async ({ event, resolve }) => {
     }
   }
 
+  // 4. Edge-cache anonymous homepage SSR HTML per language (15s TTL + 60s SWR) to absorb viral surges
+  const canEdgeCacheHome =
+    request.method === 'GET' &&
+    url.pathname === '/' &&
+    !url.search &&
+    Boolean(db) &&
+    !isPreviewHost;
+  const homeCacheKey = canEdgeCacheHome ? edgeKey(`/__ssr_home__/${event.locals.lang}`) : null;
+  const edge = canEdgeCacheHome ? getEdgeCache() : null;
+  if (edge && homeCacheKey) {
+    try {
+      const hit = await edge.match(homeCacheKey);
+      if (hit) {
+        const headers = new Headers(hit.headers);
+        headers.set('X-Cache', 'EDGE-HIT');
+        return decorateResponse(new Response(hit.body, { status: hit.status, headers }), isPreviewHost, backendTag);
+      }
+    } catch { /* ignore edge read failure */ }
+  }
+
   const response = await resolve(event, {
     transformPageChunk: ({ html }) => html.replace('%sveltekit.lang%', event.locals.lang),
   });
+
+  if (edge && homeCacheKey && response.status === 200) {
+    const htmlBody = await response.text();
+    const outHeaders = new Headers(response.headers);
+    outHeaders.set('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+    outHeaders.set('Vary', 'Cookie, Accept-Language');
+    if (platform?.context?.waitUntil) {
+      const storeHeaders = new Headers(outHeaders);
+      storeHeaders.set('Cache-Control', 'public, max-age=15');
+      platform.context.waitUntil(edge.put(homeCacheKey, new Response(htmlBody, { status: 200, headers: storeHeaders })));
+    }
+    return decorateResponse(new Response(htmlBody, { status: 200, headers: outHeaders }), isPreviewHost, backendTag);
+  }
 
   return decorateResponse(response, isPreviewHost, backendTag);
 };

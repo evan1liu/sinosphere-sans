@@ -139,11 +139,11 @@
             </a>
           {/each}
 
-          <button
-            type="button"
+          <a
             id="drawer-download-font-btn"
+            href="/api/font.ttf"
+            download="SinosphereSans-Regular.ttf"
             class="drawer-nav-item"
-            disabled={downloadingFont}
             onclick={() => {
               menuOpen = false;
               onDownloadFont();
@@ -151,9 +151,9 @@
           >
             <span style="display:inline-flex;align-items:center;gap:8px;">
               <Icon name="download" size={15} />
-              <span>{downloadingFont ? t(dict, 'buildingFont') : t(dict, 'downloadFont')}</span>
+              <span>{t(dict, 'downloadFont')}</span>
             </span>
-          </button>
+          </a>
         </nav>
 
         <div style="margin-top:24px;padding-top:16px;border-top:1px solid var(--hairline);">

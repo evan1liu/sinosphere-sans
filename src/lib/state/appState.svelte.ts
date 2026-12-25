@@ -2,7 +2,7 @@ import { getContext, setContext, untrack } from 'svelte';
 import type { AtlasEntry, LangCode, RegionId, ReplayPayload, SiteStats } from '$lib/types';
 import type { Dict } from '$lib/i18n';
 import { loadStoredNickname } from '$lib/utils/identity';
-import { downloadCommunityFont } from '$lib/utils/fontDownload';
+import { downloadCommunityFont, fetchFontManifest, type FontManifestSummary } from '$lib/utils/fontDownload';
 import { trackEvent } from '$lib/utils/telemetry';
 
 const APP_STATE_KEY = Symbol('sinosphere_app_state');
@@ -25,11 +25,13 @@ export class AppState {
   selectedOriginId = $state<RegionId | null>(null);
   downloadingFont = $state<boolean>(false);
   fontDownloadToast = $state<boolean>(false);
+  fontManifest = $state<FontManifestSummary | null>(null);
   sessionOpen = $state<boolean>(false);
   sharedReplay = $state<ReplayPayload | null>(null);
   drawingNonce = $state<number>(0);
 
   private drawingListeners = new Set<DrawingSavedListener>();
+  private fontToastTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(initial?: InitialAppData) {
     if (initial) this.hydrateFromServer(initial);
@@ -39,7 +41,7 @@ export class AppState {
     untrack(() => {
       this.lang = data.lang;
       this.dict = data.dict;
-      this.stats = data.stats;
+      this.mergeStats(data.stats);
       this.logoAtlas = { ...this.logoAtlas, ...data.logoAtlas };
       if (typeof window !== 'undefined' && !this.contributorName) {
         this.contributorName = loadStoredNickname();
@@ -49,7 +51,32 @@ export class AppState {
 
   mergeStats(next: Partial<SiteStats> | null | undefined): void {
     if (!next) return;
-    this.stats = { ...this.stats, ...next };
+    const prev = this.stats;
+    const mergedRegionContributors = next.regionContributors
+      ? { ...(prev.regionContributors || {}), ...next.regionContributors }
+      : prev.regionContributors;
+    if (mergedRegionContributors && prev.regionContributors && next.regionContributors) {
+      for (const k of Object.keys(mergedRegionContributors)) {
+        mergedRegionContributors[k] = Math.max(prev.regionContributors[k] || 0, next.regionContributors[k] || 0);
+      }
+    }
+    const mergedRegionDrawings = next.regionDrawings
+      ? { ...(prev.regionDrawings || {}), ...next.regionDrawings }
+      : prev.regionDrawings;
+    if (mergedRegionDrawings && prev.regionDrawings && next.regionDrawings) {
+      for (const k of Object.keys(mergedRegionDrawings)) {
+        mergedRegionDrawings[k] = Math.max(prev.regionDrawings[k] || 0, next.regionDrawings[k] || 0);
+      }
+    }
+    this.stats = {
+      ...prev,
+      ...next,
+      totalDrawings: Math.max(prev.totalDrawings || 0, next.totalDrawings ?? 0),
+      totalContributors: Math.max(prev.totalContributors || 0, next.totalContributors ?? 0),
+      uniqueDrawn: Math.max(prev.uniqueDrawn || 0, next.uniqueDrawn ?? 0),
+      ...(mergedRegionContributors ? { regionContributors: mergedRegionContributors } : {}),
+      ...(mergedRegionDrawings ? { regionDrawings: mergedRegionDrawings } : {}),
+    };
   }
 
   mergeLogoAtlas(entries: Record<string, AtlasEntry> | null | undefined): void {
@@ -107,6 +134,31 @@ export class AppState {
         trackEvent('lang_change', { dim: res.lang, lang: res.lang });
       }
     } catch { /* non-blocking */ }
+  }
+
+  notifyFontDownload(source = 'drawer'): void {
+    this.fontDownloadToast = true;
+    trackEvent('font_download_start', { dim: source, lang: this.lang });
+    if (this.fontToastTimer) clearTimeout(this.fontToastTimer);
+    if (typeof window !== 'undefined') {
+      this.fontToastTimer = setTimeout(() => {
+        this.fontDownloadToast = false;
+        this.fontToastTimer = null;
+      }, 12000);
+    }
+    if (!this.fontManifest) {
+      void fetchFontManifest().then((m) => {
+        if (m) this.fontManifest = m;
+      });
+    }
+  }
+
+  dismissFontToast(): void {
+    this.fontDownloadToast = false;
+    if (this.fontToastTimer) {
+      clearTimeout(this.fontToastTimer);
+      this.fontToastTimer = null;
+    }
   }
 
   async triggerDownloadFont(source = 'drawer'): Promise<void> {

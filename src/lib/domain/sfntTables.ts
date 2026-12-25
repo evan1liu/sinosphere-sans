@@ -212,27 +212,48 @@ export function buildMetricTables(m: FontMetricInputs): {
   return { head: head.toUint8Array(), hhea: hhea.toUint8Array(), maxp: maxp.toUint8Array(), 'OS/2': os2.toUint8Array(), post: post.toUint8Array() };
 }
 
-export function packSfnt(tablePairs: ReadonlyArray<[string, Uint8Array]>): Uint8Array {
-  const sorted = tablePairs.slice().sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+export interface SfntTableRecord {
+  tag: string;
+  checksum: number;
+  offset: number;
+  length: number;
+}
+
+export function buildSfntDirectoryHeader(records: ReadonlyArray<SfntTableRecord>): { header: Uint8Array; totalChecksum: number } {
+  const sorted = records.slice().sort((a, b) => (a.tag < b.tag ? -1 : a.tag > b.tag ? 1 : 0));
   const numTables = sorted.length;
   let maxPow2 = 1, entrySelector = 0;
   while (maxPow2 * 2 <= numTables) { maxPow2 *= 2; entrySelector++; }
-  let cursor = 12 + numTables * 16, headOffset = -1;
+  const header = new Uint8Array(12 + numTables * 16);
+  const view = new DataView(header.buffer);
+  view.setUint32(0, 0x00010000, false); view.setUint16(4, numTables, false);
+  view.setUint16(6, maxPow2 * 16, false); view.setUint16(8, entrySelector, false);
+  view.setUint16(10, numTables * 16 - maxPow2 * 16, false);
+  let tableSum = 0;
+  for (let i = 0, pos = 12; i < sorted.length; i++, pos += 16) {
+    const r = sorted[i];
+    for (let k = 0; k < 4; k++) header[pos + k] = r.tag.charCodeAt(k);
+    view.setUint32(pos + 4, r.checksum, false); view.setUint32(pos + 8, r.offset, false); view.setUint32(pos + 12, r.length, false);
+    tableSum = (tableSum + r.checksum) >>> 0;
+  }
+  return { header, totalChecksum: (tableSum + calcTableChecksum(header)) >>> 0 };
+}
+
+export function packSfnt(tablePairs: ReadonlyArray<[string, Uint8Array]>): Uint8Array {
+  const sorted = tablePairs.slice().sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  let cursor = 12 + sorted.length * 16, headOffset = -1;
   const records = sorted.map(([tag, data]) => {
     const offset = cursor;
     if (tag === 'head') headOffset = offset;
     cursor += (data.length + 3) & ~3;
-    return { tag, data, offset, checksum: calcTableChecksum(data) };
+    return { tag, data, offset, length: data.length, checksum: calcTableChecksum(data) };
   });
-  const out = new Uint8Array(cursor), view = new DataView(out.buffer);
-  view.setUint32(0, 0x00010000, false); view.setUint16(4, numTables, false);
-  view.setUint16(6, maxPow2 * 16, false); view.setUint16(8, entrySelector, false); view.setUint16(10, numTables * 16 - maxPow2 * 16, false);
-  for (let i = 0, pos = 12; i < records.length; i++, pos += 16) {
-    const r = records[i];
-    for (let k = 0; k < 4; k++) out[pos + k] = r.tag.charCodeAt(k);
-    view.setUint32(pos + 4, r.checksum, false); view.setUint32(pos + 8, r.offset, false); view.setUint32(pos + 12, r.data.length, false);
-    out.set(r.data, r.offset);
+  const { header, totalChecksum } = buildSfntDirectoryHeader(records);
+  const out = new Uint8Array(cursor);
+  out.set(header, 0);
+  for (const r of records) out.set(r.data, r.offset);
+  if (headOffset >= 0) {
+    new DataView(out.buffer, out.byteOffset, out.byteLength).setUint32(headOffset + 8, (0xb1b0afba - totalChecksum) >>> 0, false);
   }
-  if (headOffset >= 0) view.setUint32(headOffset + 8, (0xb1b0afba - calcTableChecksum(out)) >>> 0, false);
   return out;
 }

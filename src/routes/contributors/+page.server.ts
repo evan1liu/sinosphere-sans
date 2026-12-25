@@ -5,7 +5,7 @@ import { CANONICAL_ORIGIN } from '$lib/constants';
 
 export const load: PageServerLoad = async ({ url, locals, parent }) => {
   const [page, parentData] = await Promise.all([
-    fetchContributorsPage(locals.upstreamOrigin, null, locals.db),
+    fetchContributorsPage(locals.upstreamOrigin, null, locals.db, locals.ctx),
     parent(),
   ]);
   const origin = locals.isProductionHost ? CANONICAL_ORIGIN : url.origin;

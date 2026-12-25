@@ -1,8 +1,9 @@
 import type { RequestHandler } from './$types';
 import { buildCharSitemapXml, SITEMAP_PAGE_SIZE } from '$lib/server/seo';
-import { fetchBootstrapCached } from '$lib/server/upstream';
+import { getRequestBootstrap } from '$lib/server/upstream';
 import { lookupGlyphById } from '$lib/server/catalog';
 import { CANONICAL_ORIGIN } from '$lib/constants';
+import { readDb } from '$lib/server/api/d1Types';
 
 const MAX_PAGES = 15;
 
@@ -20,19 +21,25 @@ export const GET: RequestHandler = async ({ params, url, locals }) => {
   let slice: Array<{ char: string; count: number; lastmod?: string }> = [];
 
   if (locals.db) {
-    const res = await locals.db
-      .prepare('SELECT glyph_id, char, drawing_count, updated_at FROM glyphs WHERE drawing_count > 0 ORDER BY drawing_count DESC, glyph_id ASC LIMIT ? OFFSET ?')
-      .bind(SITEMAP_PAGE_SIZE, offset)
-      .all<{ glyph_id: string; char: string; drawing_count: number; updated_at?: string }>();
-    slice = (res.results || [])
-      .filter((r) => r.char && Number(r.drawing_count) > 0)
-      .map((r) => ({
-        char: r.char.trim(),
-        count: Number(r.drawing_count),
-        lastmod: /^\d{4}-\d{2}-\d{2}/.test(String(r.updated_at || '')) ? String(r.updated_at).slice(0, 10) : undefined,
-      }));
-  } else {
-    const bootstrap = await fetchBootstrapCached(locals.upstreamOrigin);
+    try {
+      // Omit `updated_at` (col 14, AFTER ~461 MB `groups_json`) so SQLite never walks overflow pages!
+      const res = await readDb(locals.db)
+        .prepare('SELECT glyph_id, char, drawing_count FROM glyphs WHERE drawing_count > 0 ORDER BY drawing_count DESC, glyph_id ASC LIMIT ? OFFSET ?')
+        .bind(SITEMAP_PAGE_SIZE, offset)
+        .all<{ glyph_id: string; char: string; drawing_count: number }>();
+      slice = (res.results || [])
+        .filter((r) => r.char && Number(r.drawing_count) > 0)
+        .map((r) => ({
+          char: r.char.trim(),
+          count: Number(r.drawing_count),
+        }));
+    } catch {
+      slice = [];
+    }
+  }
+
+  if (slice.length === 0) {
+    const bootstrap = await getRequestBootstrap(locals);
     const counts = bootstrap.counts || {};
     const allRows: Array<{ id: string; char: string; count: number }> = [];
     for (const [id, n] of Object.entries(counts)) {

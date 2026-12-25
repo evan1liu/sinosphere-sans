@@ -15,6 +15,7 @@
     dict: Dict;
     onOpenGlyph: (meta: GlyphMeta) => void;
     onLoadMore: () => void;
+    onEnsureStrokes?: (ids: string[]) => void;
   }
 
   let {
@@ -27,6 +28,7 @@
     dict,
     onOpenGlyph,
     onLoadMore,
+    onEnsureStrokes,
   }: Props = $props();
 
   const OVERSCAN_PX = 1200;
@@ -115,29 +117,98 @@
     return () => obs.disconnect();
   });
 
-  // Viewport wave trigger for scrolled-in cards beyond initial SSR wave
+  // Single shared viewport observer so ALL visible cards (including top cards on reload!)
+  // animate cleanly from stroke #1 on client viewport entry while keeping SSR HTML complete.
+  const cardNodes = new Map<string, HTMLElement>();
+  const inViewIds = new Set<string>();
+  const revealedIds = new Set<string>();
+  let sharedCardObs: IntersectionObserver | null = null;
+
+  function flushReveals(): void {
+    if (inViewIds.size === 0) return;
+    const c = cols > 0 ? cols : 6;
+    const ready: Array<{ id: string; idx: number }> = [];
+    const missing: string[] = [];
+
+    for (const id of inViewIds) {
+      if (revealedIds.has(id)) {
+        inViewIds.delete(id);
+        continue;
+      }
+      const entry = atlas[id];
+      if (!hasStrokes(entry)) {
+        if ((entry?.n || 0) > 0) missing.push(id);
+        continue;
+      }
+      const el = cardNodes.get(id);
+      const idx = Number(el?.dataset.gridIdx) || 0;
+      ready.push({ id, idx });
+    }
+
+    if (missing.length > 0) onEnsureStrokes?.(missing);
+    if (ready.length === 0) return;
+
+    let minRow = Infinity;
+    for (const item of ready) {
+      const row = Math.floor(item.idx / c);
+      if (row < minRow) minRow = row;
+    }
+    const additions: Record<string, number> = {};
+    for (const item of ready) {
+      const col = item.idx % c;
+      const rowOffset = Math.min(4, Math.max(0, Math.floor(item.idx / c) - minRow));
+      additions[item.id] = Math.round(col * 75 + rowOffset * 55) / 1000;
+      revealedIds.add(item.id);
+      inViewIds.delete(item.id);
+      const el = cardNodes.get(item.id);
+      if (el) sharedCardObs?.unobserve(el);
+    }
+    revealedMap = { ...revealedMap, ...additions };
+  }
+
   $effect(() => {
     void activeGroup;
+    revealedIds.clear();
+    inViewIds.clear();
     revealedMap = {};
+    if (typeof IntersectionObserver === 'undefined') return;
+
+    const obs = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const id = (entry.target as HTMLElement).dataset.glyphId || '';
+          if (!id || revealedIds.has(id)) continue;
+          if (entry.isIntersecting) inViewIds.add(id);
+          else inViewIds.delete(id);
+        }
+        flushReveals();
+      },
+      { threshold: 0.01 }
+    );
+    sharedCardObs = obs;
+    for (const node of cardNodes.values()) obs.observe(node);
+
+    return () => {
+      obs.disconnect();
+      if (sharedCardObs === obs) sharedCardObs = null;
+    };
   });
 
-  function observeCard(idx: number) {
+  // Trigger wave cleanly when async strokes arrive for cards already in the viewport
+  $effect(() => {
+    void atlas;
+    untrack(() => flushReveals());
+  });
+
+  function registerCard(id: string) {
     return (node: HTMLElement) => {
-      if (idx < 60 || typeof IntersectionObserver === 'undefined') return;
-      const id = node.dataset.glyphId || '';
-      const obs = new IntersectionObserver(
-        (entries) => {
-          if (!entries.some((e) => e.isIntersecting)) return;
-          if (id && revealedMap[id] === undefined) {
-            const c = cols > 0 ? cols : 6;
-            revealedMap = { ...revealedMap, [id]: Math.round((idx % c) * 75) / 1000 };
-          }
-          obs.disconnect();
-        },
-        { threshold: 0.01 }
-      );
-      obs.observe(node);
-      return () => obs.disconnect();
+      cardNodes.set(id, node);
+      if (!revealedIds.has(id)) sharedCardObs?.observe(node);
+      return () => {
+        if (cardNodes.get(id) === node) cardNodes.delete(id);
+        inViewIds.delete(id);
+        sharedCardObs?.unobserve(node);
+      };
     };
   }
 
@@ -175,7 +246,7 @@
       {const liveTick = $derived(liveUpdateNonce[g.id] || 0)}
       {const waveDelay = $derived(revealedMap[g.id])}
       <a
-        {@attach observeCard(idx)}
+        {@attach registerCard(g.id)}
         href={`/char/${encodeURIComponent(g.char)}`}
         data-glyph-id={g.id}
         data-grid-idx={idx}

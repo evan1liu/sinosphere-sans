@@ -1,12 +1,16 @@
-import type { D1Database, ExecutionCtx } from './d1Types';
+import type { AtlasEntry, BootstrapPayload } from '$lib/types';
+import type { D1Database, ExecutionCtx, R2Bucket } from './d1Types';
 import { sanitizeAnonId } from './storeCore';
-import type { StatsSummary } from './storeQueries';
+import { queryBootstrapPayload, type StatsSummary } from './storeQueries';
 
 export const CACHE_ORIGIN = 'https://cache.sinosphere.internal/v4';
 const ISO_STALE_MS = 10 * 60 * 1000;
 const ANON_RATE_WINDOW_MS = 10 * 60 * 1000;
 const ANON_RATE_MAX = 150;
-export const LIVE_STATS_TTL_MS = 20000;
+export const LIVE_STATS_TTL_MS = 60_000;
+const ATLAS_ENTRY_TTL_MS = 60_000;
+const ATLAS_ENTRY_STALE_MS = 15 * 60_000;
+const ATLAS_ENTRY_CACHE_MAX = 4000;
 
 export const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -19,13 +23,70 @@ const VALID_ANON = /^[a-zA-Z0-9_-]{6,48}$/;
 const LETTER_ID_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
 
 interface IsoEntry { body: string; expiresAt: number; staleUntil: number }
+interface CachedAtlasItem { entry: AtlasEntry; expiresAt: number; staleUntil: number }
 
 export const isoCache = new Map<string, IsoEntry>();
+export const inFlight = new Map<string, Promise<unknown>>();
+const atlasEntryCache = new Map<string, CachedAtlasItem>();
 const anonHitsByIp = new Map<string, number[]>();
 export let liveStatsCache: { stats: StatsSummary; expiresAt: number } | null = null;
 
 export function setLiveStatsCache(val: { stats: StatsSummary; expiresAt: number } | null): void {
   liveStatsCache = val;
+}
+
+export function seedLiveStatsFromBootstrap(stats: Partial<StatsSummary> | null | undefined): void {
+  if (!stats || typeof stats.totalDrawings !== 'number') return;
+  if (liveStatsCache && Date.now() < liveStatsCache.expiresAt) return;
+  liveStatsCache = {
+    stats: {
+      totalDrawings: Number(stats.totalDrawings) || 0,
+      totalContributors: Number(stats.totalContributors) || 0,
+      uniqueDrawn: Number(stats.uniqueDrawn) || 0,
+      regionContributors: { cn: 0, jp: 0, kr: 0, tw: 0, hk: 0, other: 0, ...(stats.regionContributors || {}) },
+      regionDrawings: { cn: 0, jp: 0, kr: 0, tw: 0, hk: 0, other: 0, ...(stats.regionDrawings || {}) },
+    },
+    expiresAt: Date.now() + LIVE_STATS_TTL_MS,
+  };
+}
+
+export function singleFlight<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const existing = inFlight.get(key) as Promise<T> | undefined;
+  if (existing) return existing;
+  const pending = Promise.resolve()
+    .then(fn)
+    .finally(() => {
+      if (inFlight.get(key) === pending) inFlight.delete(key);
+    });
+  inFlight.set(key, pending);
+  return pending;
+}
+
+export function getCachedAtlasEntry(id: string, allowStale = false): AtlasEntry | null {
+  const hit = atlasEntryCache.get(id);
+  if (!hit) return null;
+  const now = Date.now();
+  if (now < hit.expiresAt) return hit.entry;
+  if (allowStale && now < hit.staleUntil) return hit.entry;
+  return null;
+}
+
+export function setCachedAtlasEntry(id: string, entry: AtlasEntry | null | undefined): void {
+  if (!id || !entry || !Array.isArray(entry.s) || entry.s.length === 0) return;
+  const ts = Date.now();
+  if (atlasEntryCache.size >= ATLAS_ENTRY_CACHE_MAX && !atlasEntryCache.has(id)) {
+    const oldest = atlasEntryCache.keys().next().value;
+    if (oldest) atlasEntryCache.delete(oldest);
+  }
+  atlasEntryCache.delete(id);
+  atlasEntryCache.set(id, { entry, expiresAt: ts + ATLAS_ENTRY_TTL_MS, staleUntil: ts + ATLAS_ENTRY_STALE_MS });
+}
+
+export function setCachedAtlasEntries(map: Record<string, AtlasEntry> | null | undefined): void {
+  if (!map) return;
+  for (const [id, entry] of Object.entries(map)) {
+    setCachedAtlasEntry(id, entry);
+  }
 }
 
 export const normRegionBucket = (r: string | null | undefined): string =>
@@ -115,7 +176,19 @@ export function setIsoCacheEntry(path: string, body: string, isoTtlMs: number, s
 
 export async function cachedJson(
   path: string,
-  { isoTtlMs, edgeTtlSec, swrSec, staleMs = ISO_STALE_MS }: { isoTtlMs: number; edgeTtlSec: number; swrSec: number; staleMs?: number },
+  {
+    isoTtlMs,
+    edgeTtlSec,
+    swrSec,
+    staleMs = ISO_STALE_MS,
+    shouldCache,
+  }: {
+    isoTtlMs: number;
+    edgeTtlSec: number;
+    swrSec: number;
+    staleMs?: number;
+    shouldCache?: (value: unknown) => boolean;
+  },
   ctx: ExecutionCtx | null | undefined,
   computeFn: () => Promise<unknown>
 ): Promise<Response> {
@@ -125,21 +198,27 @@ export async function cachedJson(
   if (isoHit && now < isoHit.expiresAt) return rawJson(isoHit.body, 200, { 'Cache-Control': cc, 'X-Cache': 'ISO-HIT' });
   const edge = getEdgeCache();
   const key = edgeKey(path);
-  const runRefresh = async (): Promise<string> => {
-    const body = JSON.stringify(await computeFn());
-    setIsoCacheEntry(path, body, isoTtlMs, staleMs);
-    if (edge && ctx?.waitUntil) {
-      ctx.waitUntil(edge.put(key, rawJson(body, 200, { 'Cache-Control': `public, max-age=${edgeTtlSec}` })));
-    }
-    return body;
-  };
+  const runRefresh = () =>
+    singleFlight<{ body: string; cacheable: boolean }>(`cj:${path}`, async () => {
+      const value = await computeFn();
+      const cacheable = shouldCache ? Boolean(shouldCache(value)) : true;
+      const body = JSON.stringify(value);
+      if (cacheable) {
+        setIsoCacheEntry(path, body, isoTtlMs, staleMs);
+        if (edge && ctx?.waitUntil) {
+          ctx.waitUntil(edge.put(key, rawJson(body, 200, { 'Cache-Control': `public, max-age=${edgeTtlSec}` })));
+        }
+      }
+      return { body, cacheable };
+    });
+
   if (isoHit && now < isoHit.staleUntil) {
-    if (ctx?.waitUntil) {
+    if (ctx?.waitUntil && !inFlight.has(`cj:${path}`)) {
       ctx.waitUntil(runRefresh().catch(() => {}));
-      return rawJson(isoHit.body, 200, { 'Cache-Control': cc, 'X-Cache': 'ISO-STALE' });
     }
+    return rawJson(isoHit.body, 200, { 'Cache-Control': cc, 'X-Cache': 'ISO-STALE' });
   }
-  if (edge) {
+  if (edge && !inFlight.has(`cj:${path}`)) {
     try {
       const hit = await edge.match(key);
       if (hit) {
@@ -150,15 +229,132 @@ export async function cachedJson(
     } catch { /* ignore edge cache read failure */ }
   }
   try {
-    return rawJson(await runRefresh(), 200, { 'Cache-Control': cc, 'X-Cache': 'MISS' });
+    const { body, cacheable } = await runRefresh();
+    if (!cacheable) {
+      if (isoHit?.body) return rawJson(isoHit.body, 200, { 'Cache-Control': cc, 'X-Cache': 'ISO-STALE-FALLBACK' });
+      return rawJson(body, 200, { 'Cache-Control': 'no-store', 'X-Cache': 'BYPASS' });
+    }
+    return rawJson(body, 200, { 'Cache-Control': cc, 'X-Cache': 'MISS' });
   } catch (err) {
     if (isoHit?.body) return rawJson(isoHit.body, 200, { 'Cache-Control': cc, 'X-Cache': 'ISO-STALE-FALLBACK' });
     throw err;
   }
 }
 
+const pendingSiteMetrics = new Map<string, number>();
+let lastMetricsFlushMs = 0;
+const METRICS_FLUSH_INTERVAL_MS = 5000;
+const METRICS_FLUSH_BATCH_THRESHOLD = 25;
+
+/**
+ * Coalesces site_metrics increments in-memory under Workers traffic and flushes asynchronously
+ * via ctx.waitUntil so visitor arrivals never contend with D1 drawing write locks or 500.
+ * When ctx is null (e.g. unit tests), flushes immediately and non-fatally.
+ */
+export async function recordSiteMetricsBuffered(
+  db: D1Database,
+  keys: string[],
+  ctx: ExecutionCtx | null | undefined
+): Promise<void> {
+  if (keys.length === 0) return;
+  const sql = `INSERT INTO site_metrics (key, count, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET count = site_metrics.count + excluded.count, updated_at = excluded.updated_at`;
+
+  if (!ctx?.waitUntil) {
+    const counts = new Map<string, number>();
+    for (const k of keys) counts.set(k, (counts.get(k) || 0) + 1);
+    const nowIso = new Date().toISOString();
+    try {
+      await db.batch(Array.from(counts.entries()).map(([k, delta]) => db.prepare(sql).bind(k, delta, nowIso)));
+    } catch { /* non-fatal metrics write */ }
+    return;
+  }
+
+  for (const k of keys) pendingSiteMetrics.set(k, (pendingSiteMetrics.get(k) || 0) + 1);
+  let totalPending = 0;
+  for (const v of pendingSiteMetrics.values()) totalPending += v;
+  const now = Date.now();
+  if (totalPending < METRICS_FLUSH_BATCH_THRESHOLD && now - lastMetricsFlushMs < METRICS_FLUSH_INTERVAL_MS) return;
+
+  lastMetricsFlushMs = now;
+  const snapshot = Array.from(pendingSiteMetrics.entries());
+  pendingSiteMetrics.clear();
+  const nowIso = new Date(now).toISOString();
+  ctx.waitUntil(
+    db.batch(snapshot.map(([k, delta]) => db.prepare(sql).bind(k, delta, nowIso))).catch(() => {
+      // Re-queue dropped deltas (bounded) only if still small
+      if (pendingSiteMetrics.size < 64) {
+        for (const [k, delta] of snapshot) pendingSiteMetrics.set(k, (pendingSiteMetrics.get(k) || 0) + delta);
+      }
+    })
+  );
+}
+
+const BOOTSTRAP_R2_KEY = 'cache/bootstrap.json';
+const BOOTSTRAP_R2_TTL_MS = 60_000;
+
+/**
+ * Global R2-backed bootstrap compute shared across all 300+ Cloudflare PoPs:
+ * reads `cache/bootstrap.json` from FONT_BUCKET (60s global TTL) before ever touching D1,
+ * cutting full-table D1 bootstrap scans by ~150x and serving stale R2 snapshot if D1 is busy.
+ */
+export async function computeBootstrapViaR2(
+  db: D1Database,
+  ctx: ExecutionCtx | null | undefined,
+  bucket?: R2Bucket | null
+): Promise<BootstrapPayload> {
+  let staleR2: BootstrapPayload | null = null;
+  if (bucket) {
+    try {
+      const obj = await bucket.get(BOOTSTRAP_R2_KEY);
+      if (obj) {
+        const parsed = (await obj.json().catch(() => null)) as { generatedAt?: number; data?: BootstrapPayload } | BootstrapPayload | null;
+        const wrapped = parsed && typeof parsed === 'object' && 'data' in parsed && parsed.data?.ok
+          ? { generatedAt: Number(parsed.generatedAt) || obj.uploaded?.getTime() || 0, data: parsed.data }
+          : parsed && typeof parsed === 'object' && 'ok' in parsed && (parsed as BootstrapPayload).ok
+            ? { generatedAt: obj.uploaded?.getTime() || 0, data: parsed as BootstrapPayload }
+            : null;
+        if (wrapped?.data?.ok) {
+          staleR2 = wrapped.data;
+          if (Date.now() - wrapped.generatedAt < BOOTSTRAP_R2_TTL_MS) {
+            seedLiveStatsFromBootstrap(wrapped.data.stats);
+            setCachedAtlasEntries(wrapped.data.atlas);
+            return wrapped.data;
+          }
+        }
+      }
+    } catch { /* non-fatal R2 read failure; fall through to D1 */ }
+  }
+
+  try {
+    const fresh = await queryBootstrapPayload(db);
+    seedLiveStatsFromBootstrap(fresh.stats);
+    setCachedAtlasEntries(fresh.atlas);
+    if (bucket) {
+      const putPromise = bucket
+        .put(BOOTSTRAP_R2_KEY, JSON.stringify({ generatedAt: Date.now(), data: fresh }), {
+          httpMetadata: { contentType: 'application/json; charset=utf-8', cacheControl: 'public, max-age=60' },
+        })
+        .catch(() => {});
+      if (ctx?.waitUntil) ctx.waitUntil(putPromise);
+      else await putPromise;
+    }
+    return fresh;
+  } catch (err) {
+    if (staleR2) {
+      seedLiveStatsFromBootstrap(staleR2.stats);
+      setCachedAtlasEntries(staleR2.atlas);
+      return staleR2;
+    }
+    throw err;
+  }
+}
+
 export function resetWorkerCachesForTest(): void {
   isoCache.clear();
+  inFlight.clear();
+  atlasEntryCache.clear();
   anonHitsByIp.clear();
+  pendingSiteMetrics.clear();
+  lastMetricsFlushMs = 0;
   liveStatsCache = null;
 }

@@ -12,12 +12,31 @@ import {
 import type { GlyphState, StrokeGroup } from '$lib/domain/averagingTypes';
 import type { ApplyDrawingSummary } from '$lib/domain/averagingLive';
 import type { AtlasEntry, GlyphDetail, GlyphMeta, Point, Stroke } from '$lib/types';
-import type { D1Database, D1GlyphRow } from './d1Types';
+import type { D1Database, D1GlyphRow, ExecutionCtx } from './d1Types';
 
 export const VALID_REGIONS = new Set(['cn', 'jp', 'kr', 'tw', 'hk', 'tw_hk', 'other']);
 const MAX_CAS_ATTEMPTS = 8;
 const SELF_HEAL_MILESTONES = new Set([4, 8, 12, 16, 24, 36, 50]);
-const shouldSelfHeal = (n: number): boolean => SELF_HEAL_MILESTONES.has(n) || (n > 50 && n % 25 === 0);
+export const shouldSelfHeal = (n: number): boolean => SELF_HEAL_MILESTONES.has(n) || (n > 50 && n % 25 === 0);
+
+export function isRetryableD1Error(err: unknown): boolean {
+  const msg = String((err as Error)?.message || err || '');
+  return /overloaded|7429|SQLITE_BUSY|database is locked|timeout|temporarily unavailable/i.test(msg);
+}
+
+export async function runWithD1Retry<T>(fn: () => Promise<T>, maxRetries = 3, baseMs = 120): Promise<T> {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (!isRetryableD1Error(err) || attempt >= maxRetries) throw err;
+      attempt++;
+      const jitter = Math.floor(Math.random() * 80);
+      await new Promise((r) => setTimeout(r, baseMs * Math.pow(2, attempt - 1) + jitter));
+    }
+  }
+}
 
 export interface StoredAtlasEntry extends AtlasEntry {
   v?: number;
@@ -116,7 +135,7 @@ export function reconstructGroupsFromPublicGlyph(glyph: Partial<GlyphState>): Re
   };
 }
 
-function buildGlyphRowValues(state: GlyphState, atlasEntry: StoredAtlasEntry, nowIso: string): unknown[] {
+export function buildGlyphRowValues(state: GlyphState, atlasEntry: StoredAtlasEntry, nowIso: string): unknown[] {
   return [
     state.char, state.drawingCount, state.strokeCount, state.dominantGroupKey || String(state.strokeCount || 0),
     JSON.stringify(state.meanStrokes || []), JSON.stringify(state.groups || {}), JSON.stringify(state.consensusOrder || []),
@@ -125,36 +144,118 @@ function buildGlyphRowValues(state: GlyphState, atlasEntry: StoredAtlasEntry, no
   ];
 }
 
+export function buildGlyphCasWriteStmt(
+  db: D1Database,
+  meta: Pick<GlyphMeta, 'id' | 'char'>,
+  existingRow: D1GlyphRow | null | undefined,
+  nextState: GlyphState,
+  atlasEntry: StoredAtlasEntry,
+  nowIso: string
+) {
+  const vals = buildGlyphRowValues(nextState, atlasEntry, nowIso);
+  return !existingRow
+    ? db.prepare(
+        `INSERT INTO glyphs (glyph_id, char, drawing_count, stroke_count, dominant_group_key,
+          mean_strokes_json, groups_json, consensus_order_json, dominant_share,
+          order_variants_json, order_timeline_json, atlas_json, version, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?) ON CONFLICT(glyph_id) DO NOTHING`
+      ).bind(meta.id, ...vals)
+    : db.prepare(
+        `UPDATE glyphs SET char = ?, drawing_count = ?, stroke_count = ?, dominant_group_key = ?,
+          mean_strokes_json = ?, groups_json = ?, consensus_order_json = ?, dominant_share = ?,
+          order_variants_json = ?, order_timeline_json = ?, atlas_json = ?, updated_at = ?,
+          version = version + 1 WHERE glyph_id = ? AND version = ?`
+      ).bind(...vals, meta.id, Number(existingRow.version) || 0);
+}
+
 export async function persistHealedGlyph(db: D1Database, state: GlyphState, expectedVersion: number | undefined): Promise<boolean> {
   const nowIso = state.updatedAt || new Date().toISOString();
   const vals = buildGlyphRowValues(state, toAtlasEntry(state), nowIso);
-  const writeRes = await db.prepare(
-    `UPDATE glyphs SET char = ?, drawing_count = MAX(drawing_count, ?), stroke_count = ?, dominant_group_key = ?,
-      mean_strokes_json = ?, groups_json = ?, consensus_order_json = ?, dominant_share = ?,
-      order_variants_json = ?, order_timeline_json = ?, atlas_json = ?, updated_at = ?,
-      version = version + 1 WHERE glyph_id = ? AND version = ?`
-  ).bind(...vals, state.glyphId, Number(expectedVersion) || 0).run();
+  const writeRes = await runWithD1Retry(() =>
+    db.prepare(
+      `UPDATE glyphs SET char = ?, drawing_count = MAX(drawing_count, ?), stroke_count = ?, dominant_group_key = ?,
+        mean_strokes_json = ?, groups_json = ?, consensus_order_json = ?, dominant_share = ?,
+        order_variants_json = ?, order_timeline_json = ?, atlas_json = ?, updated_at = ?,
+        version = version + 1 WHERE glyph_id = ? AND version = ?`
+    ).bind(...vals, state.glyphId, Number(expectedVersion) || 0).run()
+  );
   return (writeRes?.meta?.changes || 0) === 1;
+}
+
+const activeHeals = new Set<string>();
+
+/**
+ * Offloads the 200-row drawings scan + recompute self-heal off the hot drawing write path
+ * into ctx.waitUntil so POST /api/drawings never contends on read/write locks.
+ */
+export function scheduleDeferredGlyphHeal(
+  db: D1Database,
+  meta: Pick<GlyphMeta, 'id' | 'char'>,
+  ctx: ExecutionCtx | null | undefined
+): void {
+  if (!ctx?.waitUntil || activeHeals.has(meta.id)) return;
+  activeHeals.add(meta.id);
+  const task = (async () => {
+    try {
+      const [glyphRes, rawRes] = await db.batch([
+        db.prepare('SELECT * FROM glyphs WHERE glyph_id = ?').bind(meta.id),
+        db.prepare(
+          `SELECT owner_id, session_id, region, strokes_json, created_at FROM drawings WHERE glyph_id = ? AND owner_id != 'migrated' ORDER BY created_at DESC LIMIT 200`
+        ).bind(meta.id),
+      ]);
+      const row = glyphRes.results?.[0] as unknown as D1GlyphRow | undefined;
+      if (!row) return;
+      const state = deserializeGlyphRow(row, meta);
+      const rawRows = (rawRes.results || []) as Record<string, unknown>[];
+      if (rawRows.length >= 3 && rawRows.length >= Math.min(20, Math.ceil(state.drawingCount * 0.5))) {
+        const healed = recomputeGlyphFromDrawings(meta, [...rawRows].reverse(), { drawingCount: state.drawingCount });
+        if (healed.strokeCount > 0 && healed.meanStrokes.length > 0) {
+          await persistHealedGlyph(db, healed, row.version);
+        }
+      }
+    } catch { /* non-fatal background self-heal */ } finally {
+      activeHeals.delete(meta.id);
+    }
+  })();
+  ctx.waitUntil(task);
 }
 
 export async function applyDrawingWithCas(
   db: D1Database,
   meta: Pick<GlyphMeta, 'id' | 'char'>,
   strokes: Stroke[],
-  { region, nowIso, ownerId = null, sessionId = null }: { region: string; nowIso: string; ownerId?: string | null; sessionId?: string | null }
+  {
+    region,
+    nowIso,
+    ownerId = null,
+    sessionId = null,
+    ctx = null,
+    deferHeal = Boolean(ctx?.waitUntil),
+  }: {
+    region: string;
+    nowIso: string;
+    ownerId?: string | null;
+    sessionId?: string | null;
+    ctx?: ExecutionCtx | null;
+    deferHeal?: boolean;
+  }
 ): Promise<{ accepted: false; reason: string } | { accepted: true; nextState: GlyphState; atlasEntry: StoredAtlasEntry; summary: ApplyDrawingSummary }> {
   for (let attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt++) {
-    const existingRow = await db.prepare('SELECT * FROM glyphs WHERE glyph_id = ?').bind(meta.id).first<D1GlyphRow>();
+    const existingRow = await runWithD1Retry(() =>
+      db.prepare('SELECT * FROM glyphs WHERE glyph_id = ?').bind(meta.id).first<D1GlyphRow>()
+    );
     const currentState = existingRow ? deserializeGlyphRow(existingRow, meta) : emptyGlyphState(meta, null);
     const applied = applyDrawingToGlyph(currentState, strokes, { region, nowIso });
     if (!applied.accepted) return { accepted: false, reason: applied.reason };
 
     let nextState = applied.state;
     const needsHeal = shouldSelfHeal(nextState.drawingCount) || (nextState.drawingCount >= 3 && (currentState.algoVersion || 0) < ALGO_VERSION);
-    if (needsHeal) {
-      const rawRes = await db.prepare(
-        `SELECT owner_id, session_id, region, strokes_json, created_at FROM drawings WHERE glyph_id = ? AND owner_id != 'migrated' ORDER BY created_at DESC LIMIT 200`
-      ).bind(meta.id).all<Record<string, unknown>>();
+    if (needsHeal && !deferHeal) {
+      const rawRes = await runWithD1Retry(() =>
+        db.prepare(
+          `SELECT owner_id, session_id, region, strokes_json, created_at FROM drawings WHERE glyph_id = ? AND owner_id != 'migrated' ORDER BY created_at DESC LIMIT 200`
+        ).bind(meta.id).all<Record<string, unknown>>()
+      );
       const rawRows = rawRes?.results || [];
       const combinedCount = rawRows.length + 1;
       if (combinedCount >= 3 && combinedCount >= Math.min(20, Math.ceil(nextState.drawingCount * 0.5))) {
@@ -164,22 +265,14 @@ export async function applyDrawingWithCas(
       }
     }
     const atlasEntry = toAtlasEntry(nextState);
-    const vals = buildGlyphRowValues(nextState, atlasEntry, nowIso);
-    const writeRes = !existingRow
-      ? await db.prepare(
-          `INSERT INTO glyphs (glyph_id, char, drawing_count, stroke_count, dominant_group_key,
-            mean_strokes_json, groups_json, consensus_order_json, dominant_share,
-            order_variants_json, order_timeline_json, atlas_json, version, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?) ON CONFLICT(glyph_id) DO NOTHING`
-        ).bind(meta.id, ...vals).run()
-      : await db.prepare(
-          `UPDATE glyphs SET char = ?, drawing_count = ?, stroke_count = ?, dominant_group_key = ?,
-            mean_strokes_json = ?, groups_json = ?, consensus_order_json = ?, dominant_share = ?,
-            order_variants_json = ?, order_timeline_json = ?, atlas_json = ?, updated_at = ?,
-            version = version + 1 WHERE glyph_id = ? AND version = ?`
-        ).bind(...vals, meta.id, Number(existingRow.version) || 0).run();
-    if ((writeRes?.meta?.changes || 0) === 1) return { accepted: true, nextState, atlasEntry, summary: applied.summary };
-    await new Promise((r) => setTimeout(r, 10 + Math.floor(Math.random() * 25)));
+    const writeRes = await runWithD1Retry(() =>
+      buildGlyphCasWriteStmt(db, meta, existingRow, nextState, atlasEntry, nowIso).run()
+    );
+    if ((writeRes?.meta?.changes || 0) === 1) {
+      if (needsHeal && deferHeal) scheduleDeferredGlyphHeal(db, meta, ctx);
+      return { accepted: true, nextState, atlasEntry, summary: applied.summary };
+    }
+    await new Promise((r) => setTimeout(r, 15 + Math.floor(Math.random() * 35)));
   }
   throw new Error('High contention saving glyph; please retry.');
 }

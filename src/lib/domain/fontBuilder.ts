@@ -1,7 +1,7 @@
 /**
  * Zero-dependency OpenType / TrueType (.ttf) community font generator for Sinosphere Sans.
  */
-import type { Stroke } from '$lib/types';
+import type { Point, Stroke } from '../types';
 import {
   FONT_UNITS_PER_EM, FONT_ASCENDER, FONT_DESCENDER, DEFAULT_HALF_WIDTH,
   smoothStrokePoints, expandStrokesToContours,
@@ -15,6 +15,8 @@ export {
   FONT_UNITS_PER_EM, FONT_ASCENDER, FONT_DESCENDER, DEFAULT_HALF_WIDTH,
   smoothStrokePoints, expandStrokesToContours, calcTableChecksum,
 };
+
+export const OPTICAL_METRICS_VERSION = 'tight-v1';
 
 export interface FontGlyphEntry {
   char?: string;
@@ -35,19 +37,177 @@ export interface FontBuildOptions extends FontNameOptions {
 
 export interface FontBundlePart { filename: string; familyName: string; bytes: Uint8Array; }
 
+export interface OpticalMetricsPolicy {
+  sideBearing: number;
+  minSideBearing: number;
+  minAdvance: number;
+  maxAdvance: number;
+  targetScale: number;
+}
+
+export interface OpticalMetricsResult {
+  contours: Stroke[];
+  advanceWidth: number;
+}
+
+export interface GlyphScratch {
+  flags: Uint8Array;
+  xBytes: Uint8Array;
+  yBytes: Uint8Array;
+}
+
+export interface EncodedGlyphInfo {
+  empty: boolean;
+  xMin: number;
+  yMin: number;
+  xMax: number;
+  yMax: number;
+  numPoints: number;
+  numContours: number;
+}
+
 const isNarrowCodepoint = (cp: number): boolean =>
   cp === 0x0020 || cp === 0x00a0 || cp === 0x00b7 || (cp >= 0x0021 && cp <= 0x007e) || (cp >= 0xff61 && cp <= 0xffdc);
-const defaultAdvanceWidth = (cp: number, upm: number): number => (isNarrowCodepoint(cp) ? Math.round(upm * 0.5) : upm);
 
-function makeNotdefContours(upm: number, ascender: number, descender: number): Stroke[] {
+const isKanaCodepoint = (cp: number): boolean =>
+  (cp >= 0x3040 && cp <= 0x30ff) || (cp >= 0x31f0 && cp <= 0x31ff);
+
+const isCjkPunctCodepoint = (cp: number): boolean =>
+  (cp >= 0x3001 && cp <= 0x303f && cp !== 0x3005 && cp !== 0x3006) ||
+  (cp >= 0x2010 && cp <= 0x203f) ||
+  (cp >= 0xff01 && cp <= 0xff60);
+
+export function defaultAdvanceWidth(cp: number, upm: number): number {
+  if (cp === 0x0020 || cp === 0x00a0) return Math.round(upm * 0.40);
+  if (cp === 0x3000) return Math.round(upm * 0.84);
+  return isNarrowCodepoint(cp) ? Math.round(upm * 0.5) : upm;
+}
+
+export function getOpticalMetricsPolicy(cp: number, upm: number): OpticalMetricsPolicy {
+  const sf = upm / 1000;
+  if (isNarrowCodepoint(cp)) {
+    return {
+      sideBearing: 46 * sf,
+      minSideBearing: 34 * sf,
+      minAdvance: 260 * sf,
+      maxAdvance: 660 * sf,
+      targetScale: 1.10,
+    };
+  }
+  if (isCjkPunctCodepoint(cp)) {
+    return {
+      sideBearing: 54 * sf,
+      minSideBearing: 40 * sf,
+      minAdvance: 380 * sf,
+      maxAdvance: 880 * sf,
+      targetScale: 1.10,
+    };
+  }
+  if (isKanaCodepoint(cp)) {
+    return {
+      sideBearing: 48 * sf,
+      minSideBearing: 38 * sf,
+      minAdvance: 500 * sf,
+      maxAdvance: 880 * sf,
+      targetScale: 1.11,
+    };
+  }
+  return {
+    sideBearing: 52 * sf,
+    minSideBearing: 42 * sf,
+    minAdvance: 620 * sf,
+    maxAdvance: 920 * sf,
+    targetScale: 1.11,
+  };
+}
+
+/**
+ * Scales contours isotropically around the optical canvas center (upm/2, ascender - upm/2),
+ * clamps cleanly inside vertical ascender/descender bounds and horizontal maxAdvance margins,
+ * and shifts contour x coordinates so glyf.xMin === targetLSB (preserving hmtx.lsb === glyf.xMin).
+ */
+export function applyOpticalMetrics(
+  contours: ReadonlyArray<Stroke>,
+  cp: number,
+  opts: { unitsPerEm?: number; ascender?: number; descender?: number } = {}
+): OpticalMetricsResult {
+  const upm = typeof opts.unitsPerEm === 'number' && Number.isFinite(opts.unitsPerEm) ? Math.round(opts.unitsPerEm) : FONT_UNITS_PER_EM;
+  const ascender = typeof opts.ascender === 'number' && Number.isFinite(opts.ascender) ? Math.round(opts.ascender) : FONT_ASCENDER;
+  const descender = typeof opts.descender === 'number' && Number.isFinite(opts.descender) ? Math.round(opts.descender) : FONT_DESCENDER;
+
+  if (!contours || contours.length === 0) {
+    return { contours: [], advanceWidth: defaultAdvanceWidth(cp, upm) };
+  }
+
+  let rawXMin = Infinity, rawYMin = Infinity, rawXMax = -Infinity, rawYMax = -Infinity;
+  let totalPts = 0;
+  for (let c = 0; c < contours.length; c++) {
+    const ct = contours[c];
+    for (let i = 0; i < ct.length; i++) {
+      const x = ct[i][0], y = ct[i][1];
+      if (x < rawXMin) rawXMin = x;
+      if (x > rawXMax) rawXMax = x;
+      if (y < rawYMin) rawYMin = y;
+      if (y > rawYMax) rawYMax = y;
+      totalPts++;
+    }
+  }
+  if (totalPts === 0 || !Number.isFinite(rawXMin)) {
+    return { contours: [], advanceWidth: defaultAdvanceWidth(cp, upm) };
+  }
+
+  const sf = upm / 1000;
+  const policy = getOpticalMetricsPolicy(cp, upm);
+  const cy = ascender - upm * 0.5;
+  const padY = Math.round(24 * sf);
+  const maxY = ascender - padY;
+  const minY = descender + padY;
+
+  const scaleUp = rawYMax > cy ? (maxY - cy) / (rawYMax - cy) : Infinity;
+  const scaleDn = rawYMin < cy ? (cy - minY) / (cy - rawYMin) : Infinity;
+  const rawW = Math.max(0, rawXMax - rawXMin);
+  const maxInkW = Math.max(1, policy.maxAdvance - 2 * policy.minSideBearing);
+  const scaleX = rawW > 0 ? maxInkW / rawW : policy.targetScale;
+
+  let effScale = Math.min(policy.targetScale, scaleUp, scaleDn, scaleX);
+  if (!Number.isFinite(effScale) || effScale <= 0) effScale = 1;
+  else if (effScale < 0.2) effScale = 0.2;
+
+  const scaledW = rawW * effScale;
+  // Thin single-stroke ideographs (e.g. 丨 U+4E28) center inside a balanced 520-unit box
+  // rather than collapsing to 120 or forcing a full 620-unit gap.
+  const effectiveMinAdv =
+    rawW < 260 * sf && policy.minAdvance > 520 * sf ? Math.round(520 * sf) : Math.round(policy.minAdvance);
+  const rawAdv = Math.round(scaledW + 2 * policy.sideBearing);
+  const advanceWidth = Math.max(effectiveMinAdv, Math.min(Math.round(policy.maxAdvance), rawAdv));
+  const targetLSB = Math.round((advanceWidth - scaledW) * 0.5);
+
+  const transformed: Stroke[] = new Array(contours.length);
+  for (let c = 0; c < contours.length; c++) {
+    const ct = contours[c];
+    const next: Stroke = new Array(ct.length);
+    for (let i = 0; i < ct.length; i++) {
+      const nx = Math.round((ct[i][0] - rawXMin) * effScale + targetLSB);
+      const ny = Math.round(cy + (ct[i][1] - cy) * effScale);
+      next[i] = [nx, ny] as Point;
+    }
+    transformed[c] = next;
+  }
+
+  return { contours: transformed, advanceWidth };
+}
+
+export function makeNotdefContours(upm: number, ascender: number, descender: number): Stroke[] {
   const sf = upm / 1000, x0 = Math.round(120 * sf), x1 = Math.round(880 * sf);
   const y0 = Math.round(descender + 100 * sf), y1 = Math.round(ascender - 100 * sf), t = Math.max(20, Math.round(60 * sf));
   return [[[x0, y0], [x0, y1], [x1, y1], [x1, y0]], [[x0 + t, y0 + t], [x1 - t, y0 + t], [x1 - t, y1 - t], [x0 + t, y1 - t]]];
 }
 
-interface GlyphScratch { flags: Uint8Array; xBytes: Uint8Array; yBytes: Uint8Array; }
+export function createGlyphScratch(): GlyphScratch {
+  return { flags: new Uint8Array(1024), xBytes: new Uint8Array(2048), yBytes: new Uint8Array(2048) };
+}
 
-function encodeSimpleGlyph(glyf: ByteWriter, contours: Stroke[], scratch: GlyphScratch) {
+export function encodeSimpleGlyph(glyf: ByteWriter, contours: ReadonlyArray<Stroke>, scratch: GlyphScratch): EncodedGlyphInfo {
   if (!contours || contours.length === 0) return { empty: true, xMin: 0, yMin: 0, xMax: 0, yMax: 0, numPoints: 0, numContours: 0 };
   let totalPoints = 0, xMin = 32767, yMin = 32767, xMax = -32768, yMax = -32768;
   for (let c = 0; c < contours.length; c++) {
@@ -99,7 +259,7 @@ function encodeSimpleGlyph(glyf: ByteWriter, contours: Stroke[], scratch: GlyphS
   return { empty: false, xMin, yMin, xMax, yMax, numPoints: totalPoints, numContours };
 }
 
-function recordUnicodeRange(cp: number, ur: number[], state: { cp1: number }): void {
+export function recordUnicodeRange(cp: number, ur: number[], state: { cp1: number }): void {
   const set = (bit: number) => { ur[bit >>> 5] = (ur[bit >>> 5] | (1 << (bit & 31))) >>> 0; };
   if (cp <= 0x007f) set(0);
   else if (cp >= 0x1100 && cp <= 0x11ff) { set(28); state.cp1 |= 1 << 19; }
@@ -117,7 +277,25 @@ function recordUnicodeRange(cp: number, ur: number[], state: { cp1: number }): v
   else if (cp > 0xffff) set(57);
 }
 
-function extractValidCodepoint(entry: FontGlyphEntry | null | undefined): number {
+export function addCjkCompatAliases(
+  mappedGlyphs: MappedGlyph[],
+  unicodeRange: number[],
+  cpState: { cp1: number }
+): void {
+  const gidByCp = new Map(mappedGlyphs.map((m) => [m.cp, m.gid]));
+  for (let cp = 0xf900; cp <= 0xfad9; cp++) {
+    if (gidByCp.has(cp)) continue;
+    const canon = String.fromCodePoint(cp).normalize('NFC').codePointAt(0);
+    const canonGid = canon && canon !== cp ? gidByCp.get(canon) : undefined;
+    if (canonGid) {
+      mappedGlyphs.push({ cp, gid: canonGid });
+      recordUnicodeRange(cp, unicodeRange, cpState);
+    }
+  }
+  mappedGlyphs.sort((a, b) => a.cp - b.cp);
+}
+
+export function extractValidCodepoint(entry: FontGlyphEntry | null | undefined): number {
   if (!entry) return -1;
   const cp = typeof entry.codepoint === 'number' && Number.isInteger(entry.codepoint)
     ? entry.codepoint
@@ -148,12 +326,12 @@ export function buildTrueTypeFont(glyphEntries: Iterable<FontGlyphEntry> = [], o
   if (numGlyphs > 65535) throw new RangeError(`TrueType SFNT supports at most 65,535 glyphs (received ${numGlyphs})`);
 
   const glyf = new ByteWriter(Math.max(4096, numGlyphs * 320)), loca = new ByteWriter((numGlyphs + 1) * 4), hmtx = new ByteWriter(numGlyphs * 4);
-  const scratch: GlyphScratch = { flags: new Uint8Array(1024), xBytes: new Uint8Array(2048), yBytes: new Uint8Array(2048) };
+  const scratch = createGlyphScratch();
   let maxPoints = 0, maxContours = 0, anyNonEmpty = false;
   let xMin = 32767, yMin = 32767, xMax = -32768, yMax = -32768;
   let advanceWidthMax = 0, minLSB = 32767, minRSB = 32767, xMaxExtent = -32768, sumAdv = 0, cntAdv = 0;
 
-  const emitGlyph = (contours: Stroke[], advIn: number): void => {
+  const emitGlyph = (contours: ReadonlyArray<Stroke>, advIn: number): void => {
     const aw = Math.max(0, Math.min(65535, Math.round(advIn)));
     if (aw > advanceWidthMax) advanceWidthMax = aw;
     if (aw > 0) { sumAdv += aw; cntAdv++; }
@@ -175,23 +353,21 @@ export function buildTrueTypeFont(glyphEntries: Iterable<FontGlyphEntry> = [], o
   emitGlyph(makeNotdefContours(unitsPerEm, ascender, descender), unitsPerEm);
   const mappedGlyphs: MappedGlyph[] = new Array(sortedCodepoints.length);
   const unicodeRange = [0, 0, 0, 0], cpState = { cp1: 1 }, expandOpts = { ascender };
+  const metricOpts = { unitsPerEm, ascender, descender };
   for (let i = 0; i < sortedCodepoints.length; i++) {
     const cp = sortedCodepoints[i], entry = byCodepoint.get(cp)!;
     mappedGlyphs[i] = { cp, gid: i + 1 };
     recordUnicodeRange(cp, unicodeRange, cpState);
-    const aw = typeof entry.advanceWidth === 'number' && Number.isFinite(entry.advanceWidth) && entry.advanceWidth >= 0
-      ? entry.advanceWidth : defaultAdvanceWidth(cp, unitsPerEm);
-    const contours = Array.isArray(entry.contours) ? entry.contours : expandStrokesToContours(entry.strokes, halfWidth, expandOpts);
-    emitGlyph(contours, aw);
+    const rawContours = Array.isArray(entry.contours) ? entry.contours : expandStrokesToContours(entry.strokes, halfWidth, expandOpts);
+    const hasExplicitAdv = typeof entry.advanceWidth === 'number' && Number.isFinite(entry.advanceWidth) && entry.advanceWidth >= 0;
+    if (hasExplicitAdv) {
+      emitGlyph(rawContours, entry.advanceWidth!);
+    } else {
+      const fitted = applyOpticalMetrics(rawContours, cp, metricOpts);
+      emitGlyph(fitted.contours, fitted.advanceWidth);
+    }
   }
-  const gidByCp = new Map(mappedGlyphs.map((m) => [m.cp, m.gid]));
-  for (let cp = 0xf900; cp <= 0xfad9; cp++) {
-    if (gidByCp.has(cp)) continue;
-    const canon = String.fromCodePoint(cp).normalize('NFC').codePointAt(0);
-    const canonGid = canon && canon !== cp ? gidByCp.get(canon) : undefined;
-    if (canonGid) { mappedGlyphs.push({ cp, gid: canonGid }); recordUnicodeRange(cp, unicodeRange, cpState); }
-  }
-  mappedGlyphs.sort((a, b) => a.cp - b.cp);
+  addCjkCompatAliases(mappedGlyphs, unicodeRange, cpState);
   loca.u32(glyf.len);
   if (!anyNonEmpty) { xMin = yMin = xMax = yMax = minLSB = minRSB = xMaxExtent = 0; }
 

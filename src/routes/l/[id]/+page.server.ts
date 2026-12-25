@@ -30,7 +30,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
     else if ((bootstrap.counts?.[glyphId] || 0) > 0) missingIds.push(glyphId);
   }
   if (missingIds.length > 0) {
-    const fetched = await fetchAtlasBatch(locals.upstreamOrigin, missingIds, locals.db);
+    const fetched = await fetchAtlasBatch(locals.upstreamOrigin, missingIds, locals.db, locals.ctx);
     Object.assign(initialAtlas, fetched);
   }
 

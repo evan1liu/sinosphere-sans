@@ -1,5 +1,6 @@
-import type { AtlasEntry, BootstrapPayload, Stroke } from '$lib/types';
-import type { D1Database } from './d1Types';
+import { simplify } from '$lib/domain/averaging';
+import type { AtlasEntry, BootstrapPayload, Point, Stroke } from '$lib/types';
+import { readDb, type D1Database } from './d1Types';
 import { compactAtlasEntry, safeJsonParse, type StoredAtlasEntry } from './storeCore';
 
 export interface StatsSummary {
@@ -10,6 +11,24 @@ export interface StatsSummary {
   regionDrawings: Record<string, number>;
 }
 
+/**
+ * Compact `mean_strokes_json` (column 6, BEFORE the ~461 MB `groups_json` overflow column)
+ * into a grid-ready AtlasEntry without forcing SQLite to traverse `groups_json` overflow pages.
+ */
+export function compactStrokesToAtlasEntry(drawingCount: unknown, meanStrokesJson: unknown): AtlasEntry | null {
+  const n = Number(drawingCount) || 0;
+  const raw = safeJsonParse<Stroke[] | null>(meanStrokesJson, null);
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const compact: Stroke[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const st = raw[i];
+    if (!Array.isArray(st) || st.length === 0) continue;
+    const simp = simplify(st, 10).map(([x, y]): Point => [Math.round(x), Math.round(y)]);
+    if (simp.length > 0) compact.push(simp);
+  }
+  return compact.length > 0 ? { n, s: compact } : null;
+}
+
 export async function queryAtlasBatch(
   db: D1Database,
   ids: string[] = []
@@ -18,19 +37,21 @@ export async function queryAtlasBatch(
     new Set((Array.isArray(ids) ? ids : []).map((id) => String(id || '').trim()).filter((id) => /^U\+[0-9A-F]{4,6}$/i.test(id)))
   ).slice(0, 240);
   if (clean.length === 0) return { ok: true, atlas: {} };
+  const rdb = readDb(db);
   const atlas: Record<string, AtlasEntry> = {};
   const stmts = [];
-  for (let i = 0; i < clean.length; i += 80) {
-    const chunk = clean.slice(i, i + 80);
+  // Read ONLY columns 1, 3, 6 (BEFORE column 7 `groups_json` ~461 MB) to avoid overflow page scans (~56x less D1 I/O).
+  for (let i = 0; i < clean.length; i += 60) {
+    const chunk = clean.slice(i, i + 60);
     const placeholders = chunk.map(() => '?').join(',');
     stmts.push(
-      db.prepare(`SELECT glyph_id, atlas_json FROM glyphs WHERE glyph_id IN (${placeholders}) AND drawing_count > 0`).bind(...chunk)
+      rdb.prepare(`SELECT glyph_id, drawing_count, mean_strokes_json FROM glyphs WHERE glyph_id IN (${placeholders}) AND drawing_count > 0`).bind(...chunk)
     );
   }
-  const batches = await db.batch<{ glyph_id: string; atlas_json: string }>(stmts);
+  const batches = await rdb.batch<{ glyph_id: string; drawing_count: number; mean_strokes_json: string }>(stmts);
   for (const res of batches) {
     for (const row of res.results || []) {
-      const entry = compactAtlasEntry(safeJsonParse<StoredAtlasEntry | null>(row.atlas_json, null));
+      const entry = compactStrokesToAtlasEntry(row.drawing_count, row.mean_strokes_json);
       if (entry) atlas[row.glyph_id] = entry;
     }
   }
@@ -63,14 +84,17 @@ export async function queryStatsSummary(db: D1Database): Promise<StatsSummary> {
 }
 
 export async function queryBootstrapPayload(db: D1Database): Promise<BootstrapPayload & { wallCredits: never[] }> {
+  const rdb = readDb(db);
   const activeSinceIso = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-  const [countsRes, pinnedAtlasRes, topAtlasRes, regionRes, onlineRes, recentFeedRes] = await db.batch([
-    db.prepare('SELECT glyph_id, drawing_count FROM glyphs WHERE drawing_count > 0'),
-    db.prepare(`SELECT glyph_id, atlas_json FROM glyphs WHERE glyph_id IN ('U+611B','U+6F22','U+5B57','U+5708','U+5171','U+66F8') AND drawing_count > 0`),
-    db.prepare('SELECT glyph_id, atlas_json FROM glyphs WHERE drawing_count > 0 ORDER BY drawing_count DESC LIMIT 72'),
-    db.prepare('SELECT region, COUNT(*) AS people, COALESCE(SUM(drawing_count), 0) AS drawings FROM wall_credits WHERE drawing_count > 0 GROUP BY region'),
-    db.prepare('SELECT COUNT(*) AS online_now FROM wall_credits WHERE drawing_count > 0 AND updated_at >= ?').bind(activeSinceIso),
-    db.prepare(`SELECT id, glyph_id, char, region, created_at FROM drawings WHERE owner_id != 'migrated' ORDER BY created_at DESC LIMIT 12`),
+  // Read `drawing_count, mean_strokes_json` (cols 3 & 6, BEFORE the ~461 MB `groups_json` col 7) for top 72 glyphs.
+  // Keep `atlas_json` ONLY for the 6 pinned logo/featured glyphs to preserve stroke order & dominance share metadata.
+  const [countsRes, pinnedAtlasRes, topAtlasRes, regionRes, onlineRes, recentFeedRes] = await rdb.batch([
+    rdb.prepare('SELECT glyph_id, drawing_count FROM glyphs WHERE drawing_count > 0'),
+    rdb.prepare(`SELECT glyph_id, atlas_json FROM glyphs WHERE glyph_id IN ('U+611B','U+6F22','U+5B57','U+5708','U+5171','U+66F8') AND drawing_count > 0`),
+    rdb.prepare('SELECT glyph_id, drawing_count, mean_strokes_json FROM glyphs WHERE drawing_count > 0 ORDER BY drawing_count DESC LIMIT 72'),
+    rdb.prepare('SELECT region, COUNT(*) AS people, COALESCE(SUM(drawing_count), 0) AS drawings FROM wall_credits WHERE drawing_count > 0 GROUP BY region'),
+    rdb.prepare('SELECT COUNT(*) AS online_now FROM wall_credits WHERE drawing_count > 0 AND updated_at >= ?').bind(activeSinceIso),
+    rdb.prepare(`SELECT id, glyph_id, char, region, created_at FROM drawings WHERE owner_id != 'migrated' ORDER BY created_at DESC LIMIT 12`),
   ]);
 
   const counts: Record<string, number> = {};
@@ -82,9 +106,14 @@ export async function queryBootstrapPayload(db: D1Database): Promise<BootstrapPa
   }
   const feedRows = (recentFeedRes?.results || []) as Array<{ id: string; glyph_id: string; char: string; region?: string; created_at?: string }>;
   const atlas: Record<string, AtlasEntry> = {};
-  for (const row of [...(pinnedAtlasRes.results || []), ...(topAtlasRes.results || [])] as Array<{ glyph_id: string; atlas_json: string }>) {
+  for (const row of (pinnedAtlasRes.results || []) as Array<{ glyph_id: string; atlas_json: string }>) {
     if (atlas[row.glyph_id]) continue;
     const entry = compactAtlasEntry(safeJsonParse<StoredAtlasEntry | null>(row.atlas_json, null));
+    if (entry) atlas[row.glyph_id] = entry;
+  }
+  for (const row of (topAtlasRes.results || []) as Array<{ glyph_id: string; drawing_count: number; mean_strokes_json: string }>) {
+    if (atlas[row.glyph_id]) continue;
+    const entry = compactStrokesToAtlasEntry(row.drawing_count, row.mean_strokes_json);
     if (entry) atlas[row.glyph_id] = entry;
   }
   const regionContributors: Record<string, number> = { cn: 0, jp: 0, kr: 0, tw: 0, hk: 0, other: 0 };
@@ -125,12 +154,14 @@ export async function queryBootstrapPayload(db: D1Database): Promise<BootstrapPa
 export async function queryFontPack(
   db: D1Database
 ): Promise<{ ok: true; count: number; glyphs: Array<{ id: string; c: string; s: Stroke[] }> }> {
-  const res = await db
-    .prepare('SELECT glyph_id, char, atlas_json FROM glyphs WHERE drawing_count > 0 ORDER BY drawing_count DESC')
-    .all<{ glyph_id: string; char: string; atlas_json: string }>();
+  const rdb = readDb(db);
+  // Read `mean_strokes_json` (col 6, BEFORE ~461 MB `groups_json` col 7) — ~56x less D1 I/O!
+  const res = await rdb
+    .prepare('SELECT glyph_id, char, mean_strokes_json FROM glyphs WHERE drawing_count > 0 ORDER BY drawing_count DESC')
+    .all<{ glyph_id: string; char: string; mean_strokes_json: string }>();
   const glyphs: Array<{ id: string; c: string; s: Stroke[] }> = [];
   for (const row of res.results || []) {
-    const entry = compactAtlasEntry(safeJsonParse<StoredAtlasEntry | null>(row.atlas_json, null));
+    const entry = compactStrokesToAtlasEntry(1, row.mean_strokes_json);
     if (entry?.s && entry.s.length > 0 && row.char) glyphs.push({ id: row.glyph_id, c: row.char, s: entry.s });
   }
   return { ok: true, count: glyphs.length, glyphs };
