@@ -36,7 +36,7 @@ import {
 import { runAdminImport } from './import.js';
 import { handleTelemetryBatch, queryDailyMetrics, recordApiTelemetry } from './telemetry.js';
 
-const CACHE_ORIGIN = 'https://cache.sinosphere.internal/v3';
+const CACHE_ORIGIN = 'https://cache.sinosphere.internal/v4';
 const ISO_STALE_MS = 10 * 60 * 1000;
 const ANON_RATE_WINDOW_MS = 10 * 60 * 1000;
 const ANON_RATE_MAX = 150;
