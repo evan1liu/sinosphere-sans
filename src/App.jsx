@@ -950,7 +950,6 @@ export default function App() {
                           strokeWidth={STROKE_WIDTH.STANDARD}
                           showGrid="tian"
                           colorByOrder
-                          showNumbers
                           animateWave
                         />
                       ) : (

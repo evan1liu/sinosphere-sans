@@ -25,11 +25,6 @@ import {
 import GlyphSvg from './GlyphSvg.jsx';
 import { getAnonIdSync } from '../utils/identity.js';
 
-function shortRomanization(reading) {
-  if (!reading) return '';
-  return reading.split('/')[0].trim();
-}
-
 export default function DrawingSessionModal({
   lang = 'en',
   atlas = {},
@@ -431,9 +426,6 @@ export default function DrawingSessionModal({
                 >
                   {currentGlyph.char}
                 </span>
-                <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12.5px', color: 'var(--ink-muted)' }}>
-                  {shortRomanization(currentGlyph.reading)}
-                </span>
               </div>
 
               <button
@@ -462,7 +454,6 @@ export default function DrawingSessionModal({
                   strokes={allPreviewStrokes}
                   strokeWidth={STROKE_WIDTH.STANDARD}
                   colorByOrder
-                  showNumbers
                   showGrid="tian"
                   ghostChar={currentGlyph.char}
                   className="canvas-ink-svg"
@@ -614,16 +605,14 @@ export default function DrawingSessionModal({
                   const sCount = item.strokes.length;
                   const visibleCount = replaying ? Math.min(sCount, playTick) : sCount;
                   const activeStep = replaying && playTick <= sCount ? playTick - 1 : -1;
-                  const reading = shortRomanization(meta?.reading);
                   return (
                     <div key={`${item.glyphId}-${idx}-${replayNonce}`} className={`results-card-cell ${item.isCrossRegion ? 'is-cross' : ''}`}>
                       <div className="cell-flags-top"><span className="cell-flags">{meta?.flags || ''}</span></div>
                       <div className="results-glyph-box">
-                        <GlyphSvg strokes={item.strokes} strokeWidth={STROKE_WIDTH.COMPACT} colorByOrder showNumbers visibleCount={visibleCount} activeStep={activeStep} />
+                        <GlyphSvg strokes={item.strokes} strokeWidth={STROKE_WIDTH.COMPACT} colorByOrder visibleCount={visibleCount} activeStep={activeStep} />
                       </div>
                       <div className="results-card-footer">
                         <span className="results-ref-char">{meta?.char || ''}</span>
-                        {reading && <span className="results-ref-reading">{reading}</span>}
                         <span className="results-ref-strokes">{sCount}</span>
                       </div>
                     </div>

@@ -29,15 +29,6 @@
   letter-spacing: 0.5px;
 }
 
-.quick-draw-reading {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--ink-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .quick-draw-body {
   display: flex;
   flex-direction: column;

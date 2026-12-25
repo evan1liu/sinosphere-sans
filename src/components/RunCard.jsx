@@ -11,10 +11,6 @@ export const REGION_FLAG_MAP = {
   tw_hk: '🇹🇼',
 };
 
-function shortRomanization(reading) {
-  return reading ? reading.split('/')[0].trim() : '';
-}
-
 export function formatRelativeTime(iso, lang, nowMs) {
   const ts = Date.parse(iso || '');
   if (!Number.isFinite(ts)) return '';
@@ -39,7 +35,7 @@ const RunGlyphStrip = memo(function RunGlyphStrip({ runId, items, onOpenGlyph })
             key={`${runId}-${item.id || idx}`}
             type="button"
             className="run-glyph-tile"
-            title={`${item.char}${meta?.reading ? ` (${shortRomanization(meta.reading)})` : ''}`}
+            title={meta?.flags ? `${item.char} ${meta.flags}` : item.char}
             onClick={() => meta && onOpenGlyph(meta)}
           >
             <div className="run-glyph-box">

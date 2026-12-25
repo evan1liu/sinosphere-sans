@@ -63,19 +63,6 @@ function paintPad(canvas, cssSize, ghostChar, committed, live) {
     if (pts.length === 1) { ctx.beginPath(); ctx.arc(map(pts[0][0]), map(pts[0][1]), lw / 2, 0, Math.PI * 2); ctx.fill(); }
     else { traceSmoothStroke(ctx, pts, map, map); ctx.stroke(); }
   }
-  if (committed.length > 0) {
-    const r = Math.max(6.5, map(23));
-    ctx.font = `700 ${Math.max(8, Math.round(map(26)))}px "JetBrains Mono", ui-monospace, monospace`;
-    ctx.lineWidth = Math.max(1.4, map(5));
-    for (let i = 0; i < committed.length; i++) {
-      const pt = committed[i]?.[0];
-      if (!pt) continue;
-      const col = orderStepColor(i, all.length), sx = map(pt[0]), sy = map(pt[1]);
-      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(sx, sy, r, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = col; ctx.stroke();
-      ctx.fillStyle = col; ctx.fillText(String(i + 1), sx, sy + 0.5);
-    }
-  }
   ctx.restore();
 }
 
@@ -188,7 +175,6 @@ export default function QuickDrawGlyphModal({ lang = 'en', glyphMeta, initialReg
       setError(err?.message || 'Drawing could not be saved.'); setSubmitting(false);
     }
   };
-  const reading = glyphMeta.reading ? String(glyphMeta.reading).split('/')[0].trim() : '';
 
   return (
     <div
@@ -207,7 +193,6 @@ export default function QuickDrawGlyphModal({ lang = 'en', glyphMeta, initialReg
           <div className="quick-draw-target">
             <span className="quick-draw-char">{glyphMeta.char}</span>
             {glyphMeta.flags && <span className="quick-draw-flags">{glyphMeta.flags}</span>}
-            {reading && <span className="quick-draw-reading">{reading}</span>}
           </div>
           <button type="button" className="menu-trigger" disabled={submitting} onClick={() => onClose?.()} aria-label={t(lang, 'close')}><X size={20} /></button>
         </div>

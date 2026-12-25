@@ -575,18 +575,6 @@ a {
   transition: color 0.15s ease;
 }
 
-.cell-roman-bottom {
-  width: 100%;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ink-muted);
-  line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  pointer-events: none;
-}
-
 /* =========================================================================
    Modal Studio (Stroke Order Over Time Inspector)
    ========================================================================= */
@@ -979,7 +967,6 @@ a {
 }
 .results-card-footer { width: 100%; display: flex; align-items: baseline; justify-content: center; gap: 6px; padding-top: 2px; min-width: 0; }
 .results-ref-char { font-family: var(--font-cjk); font-size: 16px; font-weight: 600; color: var(--ink); line-height: 1.1; flex-shrink: 0; }
-.results-ref-reading { font-family: var(--font-mono); font-size: 11px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .results-ref-strokes { font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); flex-shrink: 0; }
 
 .runs-feed {

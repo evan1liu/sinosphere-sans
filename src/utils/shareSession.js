@@ -809,8 +809,14 @@ function strokeColor(idx, total) {
 
 /**
  * Draws a crisp 1080x1350 PNG summary card of all 10 hand-drawn characters
- * with stroke-order colors, stroke numbers, nickname, chosen country badge, and site URL.
+ * with stroke-order colors, nickname, chosen country badge, and site URL.
  */
+export function formatSessionCardFooter(char, strokeCount, lang = 'en') {
+  const refChar = String(char || '');
+  const strokesTxt = t(lang, 'strokesUnit', { n: strokeCount });
+  return refChar ? `${refChar}  ${strokesTxt}` : strokesTxt;
+}
+
 export async function renderSessionCardBlob({
   originId = 'other',
   nickname = '',
@@ -943,34 +949,14 @@ export async function renderSessionCardBlob({
           traceSmoothStroke(ctx, pts, (px) => gx + (px / 1000) * gSize, (py) => gy + (py / 1000) * gSize);
           ctx.stroke();
         }
-
-        // Start dot with stroke number for clarity (compact)
-        const [x0, y0] = pts[0];
-        const sx0 = gx + (x0 / 1000) * gSize;
-        const sy0 = gy + (y0 / 1000) * gSize;
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(sx0, sy0, 9.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = col;
-        ctx.lineWidth = 1.8;
-        ctx.stroke();
-        ctx.fillStyle = col;
-        ctx.font = '700 10.5px "JetBrains Mono", monospace';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(String(sIdx + 1), sx0, sy0 + 0.5);
       });
 
-      // Reference character + optional romanization + stroke count bottom
-      const roman = (meta?.reading || '').split('/')[0].trim();
-      const refChar = meta?.char || '';
-      const strokesTxt = t(lang, 'strokesUnit', { n: strokes.length });
+      // Reference character + stroke count bottom (per-region pronunciations live in Character Detail Modal)
       ctx.fillStyle = '#161614';
       ctx.font = `700 20px ${uiFont}`;
       ctx.textAlign = 'center';
       ctx.fillText(
-        roman ? `${refChar}  ${roman}  ${strokesTxt}` : `${refChar}  ${strokesTxt}`,
+        formatSessionCardFooter(meta?.char, strokes.length, lang),
         x + cellW / 2,
         y + cellH - 22
       );
