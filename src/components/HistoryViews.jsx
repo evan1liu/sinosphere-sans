@@ -7,16 +7,9 @@ import RunCard, { REGION_FLAG_MAP, formatRelativeTime } from './RunCard.jsx';
 import '../history.css';
 
 export default function HistoryViews({
-  view,
-  onNavigate,
-  onBack,
-  lang,
-  stats,
-  currentOwnerId,
-  onAdoptAnonId,
-  onStartDrawing,
-  onOpenGlyph,
-  onReplayRun,
+  view, onNavigate, onBack, lang, stats, currentOwnerId,
+  selectedContributorId = null, onSelectContributorId,
+  onAdoptAnonId, onStartDrawing, onOpenGlyph, onReplayRun,
 }) {
   const [recentRuns, setRecentRuns] = useState([]);
   const [topContributors, setTopContributors] = useState([]);
@@ -33,9 +26,29 @@ export default function HistoryViews({
     return () => clearInterval(tick);
   }, []);
 
+  const loadContributorRuns = useCallback((ownerId, initialMeta = null) => {
+    if (!ownerId) return;
+    setSelectedContributor((prev) => initialMeta ? { ...initialMeta } : prev?.id === ownerId ? prev : { id: ownerId, region: 'other', drawingCount: 0 });
+    setContributorRuns([]);
+    setRunsFailed(false);
+    setLoadingRuns(true);
+    fetch(`/api/contributors/${encodeURIComponent(ownerId)}`)
+      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+      .then((data) => {
+        if (data.ok) {
+          if (data.contributor) setSelectedContributor((prev) => ({ ...prev, ...data.contributor }));
+          setContributorRuns(Array.isArray(data.runs) ? data.runs : []);
+          setNowMs(Date.now());
+        } else setRunsFailed(true);
+      })
+      .catch(() => setRunsFailed(true))
+      .finally(() => setLoadingRuns(false));
+  }, []);
+
   useEffect(() => {
-    if (view !== 'contributors') setSelectedContributor(null);
-  }, [view]);
+    if (view !== 'contributors' || !selectedContributorId) { setSelectedContributor(null); return; }
+    loadContributorRuns(selectedContributorId);
+  }, [view, selectedContributorId, loadContributorRuns]);
 
   useEffect(() => {
     if (view !== 'history') return undefined;
@@ -78,33 +91,12 @@ export default function HistoryViews({
     return () => { cancelled = true; };
   }, [view, currentOwnerId, stats.totalDrawings, onAdoptAnonId]);
 
-  const handleOpenContributor = useCallback(
-    (c) => {
-      if (!c?.id) return;
-      if (view !== 'contributors') onNavigate('contributors');
-      setSelectedContributor(c);
-      setContributorRuns([]);
-      setRunsFailed(false);
-      setLoadingRuns(true);
-      fetch(`/api/contributors/${encodeURIComponent(c.id)}`)
-        .then((r) => {
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          return r.json();
-        })
-        .then((data) => {
-          if (data.ok) {
-            if (data.contributor) setSelectedContributor((prev) => ({ ...prev, ...data.contributor }));
-            setContributorRuns(Array.isArray(data.runs) ? data.runs : []);
-            setNowMs(Date.now());
-          } else {
-            setRunsFailed(true);
-          }
-        })
-        .catch(() => setRunsFailed(true))
-        .finally(() => setLoadingRuns(false));
-    },
-    [view, onNavigate]
-  );
+  const handleOpenContributor = useCallback((c) => {
+    if (!c?.id) return;
+    if (onSelectContributorId) { setSelectedContributor(c); onSelectContributorId(c.id); return; }
+    if (view !== 'contributors') onNavigate('contributors');
+    loadContributorRuns(c.id, c);
+  }, [view, onNavigate, onSelectContributorId, loadContributorRuns]);
 
   const contributorLabel = (c) => {
     const rKey = ORIGIN_BY_ID[c.region] ? c.region : 'other';
@@ -294,7 +286,7 @@ export default function HistoryViews({
       {view === 'contributors' && selectedContributor && (
         <div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '16px' }}>
-            <button type="button" className="btn-ghost" id="back-to-contributors-btn" onClick={() => setSelectedContributor(null)}>
+            <button type="button" className="btn-ghost" id="back-to-contributors-btn" onClick={() => { setSelectedContributor(null); onSelectContributorId?.(null); }}>
               <ArrowLeft size={14} />
               <span>{t(lang, 'backToContributors')}</span>
             </button>
@@ -315,7 +307,7 @@ export default function HistoryViews({
             </div>
           ) : runsFailed ? (
             <div className="lab-panel" style={{ padding: '28px 20px', textAlign: 'center', color: 'var(--ink-muted)', fontSize: '13px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
-              <button type="button" className="btn-ghost" onClick={() => handleOpenContributor(selectedContributor)}>
+              <button type="button" className="btn-ghost" onClick={() => loadContributorRuns(selectedContributor.id, selectedContributor)}>
                 {t(lang, 'retry')}
               </button>
             </div>
