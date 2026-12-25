@@ -1,17 +1,18 @@
 import type { PageServerLoad } from './$types';
 import { fetchGlyphDetail, getRequestBootstrap } from '$lib/server/upstream';
-import { compactMeta, normalizeGroup, queryCatalogPage, resolveGlyphParam } from '$lib/server/catalogQuery';
+import { clampSearchQuery, compactMeta, normalizeGroup, queryCatalogPage, resolveGlyphParam } from '$lib/server/catalogQuery';
 import { getRegionalReadings } from '$lib/server/regionalReadings';
 import { buildCharSeo, buildHomeSeo } from '$lib/server/seo';
 import { CANONICAL_ORIGIN, VALID_SHOWDOWN_REGIONS } from '$lib/constants';
 import { normalizeHistoricalScript } from '$lib/domain/catalogRanges';
+import { CATALOG_INITIAL_LIMIT } from '$lib/utils/matrixScroll';
 import type { GlyphDetail, GlyphMeta, RegionalReading } from '$lib/types';
 
 export const load: PageServerLoad = async ({ url, locals }) => {
   const origin = locals.isProductionHost ? CANONICAL_ORIGIN : url.origin;
   const activeGroup = normalizeGroup(url.searchParams.get('group') ?? url.searchParams.get('tab'));
   const activeScript = normalizeHistoricalScript(url.searchParams.get('script'));
-  const searchQuery = String(url.searchParams.get('q') || '').trim().slice(0, 64);
+  const searchQuery = clampSearchQuery(url.searchParams.get('q'));
   const rawChar = (url.searchParams.get('char') || url.searchParams.get('g') || '').trim();
   const rawRegion = String(url.searchParams.get('region') || '').trim().toLowerCase();
 
@@ -21,7 +22,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
     script: activeScript,
     q: searchQuery,
     offset: 0,
-    limit: 60,
+    limit: CATALOG_INITIAL_LIMIT,
     bootstrapInput: bootstrap,
     db: locals.db,
     ctx: locals.ctx,

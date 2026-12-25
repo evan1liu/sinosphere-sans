@@ -38,6 +38,11 @@ const setOrDel = (params: URLSearchParams, k: string, v: string): void => {
   else params.delete(k);
 };
 
+const clampQuery = (raw: string | null | undefined): string => {
+  const t = String(raw || '').trim();
+  return t.length <= 64 ? t : Array.from(t).slice(0, 64).join('');
+};
+
 const normPath = (raw: string | null | undefined): string => {
   const p = String(raw || '/') || '/';
   return p.length > 1 ? p.replace(/\/+$/, '') || '/' : '/';
@@ -126,7 +131,7 @@ export function parseUrlState(
     view, letterId, legacyHashView, glyph,
     region: glyph && VALID_SHOWDOWN_REGIONS.has(region) ? region : null,
     tab: VALID_TABS.has(tab) ? tab : 'all',
-    q: String(p.get('q') || '').trim().slice(0, 64),
+    q: clampQuery(p.get('q')),
     contributor: VALID_CONTRIBUTOR.test(cid) ? cid : null,
   };
 }
@@ -157,7 +162,7 @@ export function buildUrlWithState(
   const hasChar = Boolean(extractCharTokenFromPath(pathname) || p.has('char') || p.has('g'));
   if ('region' in patch) { const r = String(patch.region || '').trim().toLowerCase(); setOrDel(p, 'region', hasChar && VALID_SHOWDOWN_REGIONS.has(r) ? r : ''); }
   if ('tab' in patch) { const tab = String(patch.tab || '').trim().toLowerCase(); setOrDel(p, 'tab', VALID_TABS.has(tab) && tab !== 'all' ? tab : ''); }
-  if ('q' in patch) setOrDel(p, 'q', String(patch.q || '').trim().slice(0, 64));
+  if ('q' in patch) setOrDel(p, 'q', clampQuery(patch.q));
   if ('contributor' in patch) { const cid = String(patch.contributor || '').trim(); setOrDel(p, 'contributor', VALID_CONTRIBUTOR.test(cid) ? cid : ''); }
   const qs = p.toString();
   return `${pathname}${qs ? `?${qs}` : ''}${hash}`;

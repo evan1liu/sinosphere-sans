@@ -63,7 +63,7 @@ export function paintDrawingPad(
     Number.isFinite(expectedStrokeCount) && expectedStrokeCount > 0 ? expectedStrokeCount : 0,
     ghostEstimatedStrokes
   );
-  const lw = Math.max(2.5, map(adaptiveStrokeWidth(STROKE_WIDTH.STANDARD, densityCount)));
+  const lw = Math.max(1.5, map(adaptiveStrokeWidth(STROKE_WIDTH.STANDARD, densityCount)));
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.lineWidth = lw;

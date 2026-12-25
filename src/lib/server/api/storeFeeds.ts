@@ -1,8 +1,13 @@
-import type { ContributorEntry, DrawingRun } from '$lib/types';
+import { normalizeRegionId } from '$lib/constants';
+import { simplify } from '$lib/domain/averaging';
+import type { ContributorEntry, DrawingRun, GlyphDrawingItem, GlyphDrawingsResponse, Point, RegionId, Stroke } from '$lib/types';
 import { readDb, type D1CreditRow, type D1Database, type D1DrawingRow } from './d1Types';
+import { safeJsonParse } from './storeCore';
 import {
   buildDrawingsKeysetStmt,
+  buildGlyphDrawingsKeysetStmt,
   encodeCursor,
+  makeDrawingCursor,
   paginateDrawingsIntoRuns,
   type ContributorsCursor,
   type DrawingsCursor,
@@ -22,6 +27,10 @@ export {
 const DEFAULT_HISTORY_LIMIT = 25;
 const DEFAULT_CONTRIBUTORS_LIMIT = 50;
 const DEFAULT_CONTRIBUTOR_RUNS_LIMIT = 20;
+const DEFAULT_GLYPH_DRAWINGS_LIMIT = 24;
+const MAX_GLYPH_DRAWINGS_LIMIT = 48;
+const MAX_GLYPH_DRAWING_STROKES = 96;
+const GLYPH_DRAWINGS_REGIONS = new Set<RegionId>(['cn', 'jp', 'kr', 'tw', 'hk', 'other']);
 const CREDIT_COLS = 'id, display_name, is_anonymous, region, drawing_count, updated_at';
 const RANK_ORDER = 'ORDER BY drawing_count DESC, updated_at DESC, id ASC';
 const AHEAD_WHERE_SQL = `WHERE drawing_count > ?1 OR (drawing_count = ?1 AND updated_at > ?2) OR (drawing_count = ?1 AND updated_at = ?2 AND id < ?3)`;
@@ -168,5 +177,86 @@ export async function queryHistoryPayload(
         contributorName: d.contributor_name || 'Anonymous', matchedOrder: d.matched_order || '', createdAt: d.created_at || null,
       })),
     } : {}),
+  };
+}
+
+export function normalizeGlyphDrawingsRegion(raw: unknown): RegionId | null {
+  const key = String(raw || '').trim().toLowerCase();
+  if (!key || key === 'all') return null;
+  if (key === 'tw_hk') return 'tw';
+  return GLYPH_DRAWINGS_REGIONS.has(key as RegionId) ? (key as RegionId) : null;
+}
+
+function compactGlyphGalleryStrokes(raw: unknown): Stroke[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Stroke[] = [];
+  for (const stroke of raw) {
+    if (out.length >= MAX_GLYPH_DRAWING_STROKES) break;
+    if (!Array.isArray(stroke) || stroke.length === 0) continue;
+    const pts: Point[] = [];
+    for (const pt of stroke) {
+      if (Array.isArray(pt) && pt.length >= 2) {
+        const x = Number(pt[0]);
+        const y = Number(pt[1]);
+        if (Number.isFinite(x) && Number.isFinite(y)) pts.push([x, y]);
+      }
+    }
+    if (pts.length === 0) continue;
+    out.push(simplify(pts, 12).map(([x, y]): Point => [Math.round(x), Math.round(y)]));
+  }
+  return out;
+}
+
+export async function queryGlyphDrawings(
+  db: D1Database,
+  glyphId: string,
+  {
+    cursor = null,
+    region = null,
+    limit = DEFAULT_GLYPH_DRAWINGS_LIMIT,
+  }: { cursor?: DrawingsCursor | null; region?: string | null; limit?: number } = {}
+): Promise<GlyphDrawingsResponse> {
+  const rdb = readDb(db);
+  const rawLimit = Number(limit);
+  const pageSize = Number.isFinite(rawLimit)
+    ? Math.max(1, Math.min(MAX_GLYPH_DRAWINGS_LIMIT, Math.trunc(rawLimit)))
+    : DEFAULT_GLYPH_DRAWINGS_LIMIT;
+  const cleanRegion = normalizeGlyphDrawingsRegion(region);
+  const rawRows = (
+    (
+      await buildGlyphDrawingsKeysetStmt(rdb, {
+        glyphId,
+        region: cleanRegion,
+        cursor,
+        queryLimit: pageSize + 1,
+      }).all()
+    ).results || []
+  ) as unknown as Array<Pick<D1DrawingRow, 'rowid' | 'id' | 'region' | 'strokes_json' | 'matched_order' | 'created_at'>>;
+
+  const hasMore = rawRows.length > pageSize;
+  const pageRows = hasMore ? rawRows.slice(0, pageSize) : rawRows;
+  const lastRow = pageRows[pageRows.length - 1];
+  const drawings: GlyphDrawingItem[] = [];
+
+  for (const row of pageRows) {
+    const strokes = compactGlyphGalleryStrokes(safeJsonParse<unknown>(row.strokes_json, null));
+    if (strokes.length === 0) continue;
+    drawings.push({
+      id: row.id,
+      region: normalizeRegionId(row.region),
+      strokes,
+      strokeCount: strokes.length,
+      matchedOrder: row.matched_order || '',
+      createdAt: row.created_at || null,
+    });
+  }
+
+  return {
+    ok: true,
+    glyphId,
+    region: cleanRegion,
+    drawings,
+    nextCursor: hasMore ? makeDrawingCursor(lastRow) : null,
+    hasMore,
   };
 }

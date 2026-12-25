@@ -8,6 +8,17 @@
   import { getAppState } from '$lib/state/appState.svelte';
   import { mergeAtlasEntry, mergeAtlasMap } from '$lib/state/statsMerge';
   import { handleLegacyHomeHashes, buildHomeQueryUrl } from '$lib/utils/homeUrl';
+  import {
+    CATALOG_APPEND_LIMIT,
+    CATALOG_INITIAL_LIMIT,
+    IDLE_PREWARM_DELAY_MS,
+    IDLE_PREWARM_PAGES,
+    MAX_CONCURRENT_CATALOG_PAGES,
+    RUNWAY_ROWS_THRESHOLD,
+    createAtlasBatchScheduler,
+    createCatalogPagePump,
+  } from '$lib/utils/matrixScroll';
+  import { recordShallowNavigation } from '$lib/utils/navigation';
   import { trackEvent } from '$lib/utils/telemetry';
   import type { AtlasEntry, GlyphDetail, GlyphMeta, GroupId, RecentFeedItem, RegionalReading } from '$lib/types';
   import SpecimenHero from '$lib/components/SpecimenHero.svelte';
@@ -19,13 +30,17 @@
   const appState = getAppState();
 
   const init = untrack(() => data);
-  let activeGroup = $state<GroupId>(init.activeGroup);
-  let activeScript = $state<HistoricalScriptId>(init.activeScript);
-  let searchQuery = $state<string>(init.searchQuery);
-  let items = $state<GlyphMeta[]>(init.items);
-  let atlas = $state<Record<string, AtlasEntry>>({ ...init.atlas });
+  const initNav = untrack(() => ({
+    group: page.state.homeGroup ?? init.activeGroup,
+    script: page.state.homeScript ?? init.activeScript,
+    query: page.state.homeQuery ?? init.searchQuery,
+  }));
+  let activeGroup = $state<GroupId>(initNav.group);
+  let activeScript = $state<HistoricalScriptId>(initNav.script);
+  let searchQuery = $state<string>(initNav.query);
+  let items = $state.raw<GlyphMeta[]>(init.items);
+  let atlas = $state.raw<Record<string, AtlasEntry>>({ ...init.atlas });
   let hasMore = $state<boolean>(init.hasMore);
-  let loadingMore = $state(false);
   let recentFeed = $state<RecentFeedItem[]>(init.recentFeed);
   let liveUpdateNonce = $state<Record<string, number>>({});
 
@@ -45,10 +60,119 @@
       : data.homeTitle || data.seo.title
   );
 
-  let queryVersion = 0;
+  let sliceGen = 0;
+  let initialLoading = false;
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
-  const atlasInFlight = new Set<string>();
-  const atlasRetries = new Map<string, number>();
+  let prewarmRaf = 0;
+  let prewarmTimer: ReturnType<typeof setTimeout> | null = null;
+  let initialFetchController: AbortController | null = null;
+  const appendControllers = new Map<number, AbortController>();
+  const pagePump = createCatalogPagePump({
+    initialOffset: init.items.length,
+    total: init.total,
+    hasMore: init.hasMore,
+  });
+  let lastDataRef = init;
+  let loadedSliceKey = `${init.activeGroup}|${init.activeScript}|${init.searchQuery.trim()}`;
+
+  const atlasScheduler = createAtlasBatchScheduler({
+    getAtlas: () => atlas,
+    fetchBatch: async (ids) => {
+      const res = (await fetch(`/api/atlas?ids=${encodeURIComponent(ids.join(','))}`).then((r) => r.json())) as {
+        ok?: boolean;
+        atlas?: Record<string, AtlasEntry>;
+      };
+      return res?.ok && res.atlas ? res.atlas : null;
+    },
+    onMerged: (incoming) => {
+      atlas = mergeAtlasSafe(atlas, incoming);
+    },
+  });
+
+  function cancelPendingPrewarm(): void {
+    if (prewarmRaf) { cancelAnimationFrame(prewarmRaf); prewarmRaf = 0; }
+    if (prewarmTimer) { clearTimeout(prewarmTimer); prewarmTimer = null; }
+  }
+
+  function abortInFlightCatalogFetches(): void {
+    initialFetchController?.abort();
+    initialFetchController = null;
+    for (const ctrl of appendControllers.values()) ctrl.abort();
+    appendControllers.clear();
+  }
+
+  function resetCatalogPipeline(next: { initialOffset: number; total?: number; hasMore: boolean }): number {
+    cancelPendingPrewarm();
+    abortInFlightCatalogFetches();
+    atlasScheduler.clearPending();
+    sliceGen += 1;
+    initialLoading = false;
+    pagePump.reset(next);
+    return sliceGen;
+  }
+
+  function scheduleIdlePrewarm(): void {
+    if (typeof window === 'undefined' || !hasMore || initialLoading) return;
+    cancelPendingPrewarm();
+    const gen = sliceGen;
+    prewarmRaf = requestAnimationFrame(() => {
+      prewarmRaf = 0;
+      prewarmTimer = setTimeout(() => {
+        prewarmTimer = null;
+        if (gen !== sliceGen || !hasMore || initialLoading) return;
+        pumpCatalogPages(IDLE_PREWARM_PAGES);
+      }, IDLE_PREWARM_DELAY_MS);
+    });
+  }
+
+  // Sync homepage tab / historical script / search query on browser Back/Forward & route re-entry
+  $effect(() => {
+    const currentData = data;
+    const stateGroup = page.state.homeGroup;
+    const stateScript = page.state.homeScript;
+    const stateQuery = page.state.homeQuery;
+
+    if (currentData !== lastDataRef) {
+      lastDataRef = currentData;
+      if (stateGroup === undefined) {
+        if (searchTimer) { clearTimeout(searchTimer); searchTimer = null; }
+        resetCatalogPipeline({
+          initialOffset: currentData.items.length,
+          total: currentData.total,
+          hasMore: currentData.hasMore,
+        });
+        activeGroup = currentData.activeGroup;
+        activeScript = currentData.activeScript;
+        searchQuery = currentData.searchQuery;
+        items = currentData.items;
+        atlas = mergeAtlasSafe(untrack(() => atlas), currentData.atlas);
+        hasMore = currentData.hasMore;
+        recentFeed = currentData.recentFeed;
+        initialModalGlyph = currentData.modalGlyph;
+        studioDetail = currentData.modalDetail;
+        studioReadings = currentData.modalReadings;
+        initialModalRegion = currentData.modalRegion;
+        loadedSliceKey = `${currentData.activeGroup}|${currentData.activeScript}|${currentData.searchQuery.trim()}`;
+        scheduleIdlePrewarm();
+        return;
+      }
+    }
+
+    const targetGroup = stateGroup ?? currentData.activeGroup;
+    const targetScript = stateScript ?? currentData.activeScript;
+    const targetQuery = stateQuery ?? currentData.searchQuery;
+    const targetKey = `${targetGroup}|${targetScript}|${targetQuery.trim()}`;
+    if (targetKey === loadedSliceKey) return;
+
+    if (searchTimer) { clearTimeout(searchTimer); searchTimer = null; }
+    activeGroup = targetGroup;
+    activeScript = targetScript;
+    if (untrack(() => searchQuery).trim() !== targetQuery.trim()) {
+      searchQuery = targetQuery;
+    }
+    loadedSliceKey = targetKey;
+    void fetchInitialCatalogSlice(targetGroup, targetQuery, targetScript);
+  });
 
   function mergeAtlasSafe(
     prev: Record<string, AtlasEntry>,
@@ -57,95 +181,182 @@
     return mergeAtlasMap(prev, incoming);
   }
 
-  async function recoverMissingStrokes(ids: string[]): Promise<void> {
-    const candidates = ids.filter((id) => {
+  function recoverMissingStrokes(ids: string[]): void {
+    atlasScheduler.enqueue(ids);
+  }
+
+  function queueMissingFromItems(list: GlyphMeta[]): void {
+    const missingIds: string[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const id = list[i].id;
       const entry = atlas[id];
-      return (entry?.n || 0) > 0 && !entry?.s?.length && !atlasInFlight.has(id) && (atlasRetries.get(id) || 0) < 2;
-    }).slice(0, 60);
-    if (candidates.length === 0) return;
-
-    let maxAttempt = 0;
-    for (const id of candidates) {
-      atlasInFlight.add(id);
-      const nextTry = (atlasRetries.get(id) || 0) + 1;
-      atlasRetries.set(id, nextTry);
-      if (nextTry > maxAttempt) maxAttempt = nextTry;
+      if ((entry?.n || 0) > 0 && !entry?.s?.length) missingIds.push(id);
     }
+    if (missingIds.length > 0) recoverMissingStrokes(missingIds);
+  }
 
-    try {
-      await new Promise((r) => setTimeout(r, maxAttempt === 1 ? 450 : 1500));
-      const res = (await fetch(`/api/atlas?ids=${encodeURIComponent(candidates.join(','))}`).then((r) => r.json())) as {
-        ok?: boolean; atlas?: Record<string, AtlasEntry>;
-      };
-      if (res?.ok && res.atlas) {
-        atlas = mergeAtlasSafe(atlas, res.atlas);
-        for (const [id, entry] of Object.entries(res.atlas)) {
-          if (entry?.s?.length) atlasRetries.delete(id);
+  function pumpCatalogPages(maxToSchedule = MAX_CONCURRENT_CATALOG_PAGES): void {
+    if (!hasMore || initialLoading) return;
+    const offsets = pagePump.takeNextOffsets(maxToSchedule);
+    if (offsets.length === 0) return;
+
+    const gen = sliceGen;
+    const group = activeGroup;
+    const script = activeScript;
+    const q = searchQuery;
+
+    for (const offset of offsets) {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      if (ctrl) appendControllers.set(offset, ctrl);
+      const qs = new URLSearchParams({ group, q, offset: String(offset), limit: String(CATALOG_APPEND_LIMIT) });
+      if (group === 'historical') qs.set('script', script);
+
+      void (async () => {
+        try {
+          const response = await fetch(`/api/catalog-page?${qs}`, ctrl ? { signal: ctrl.signal } : undefined);
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const res = (await response.json()) as {
+            ok?: boolean; items?: GlyphMeta[]; atlas?: Record<string, AtlasEntry>; hasMore?: boolean; total?: number;
+          };
+          if (gen !== sliceGen) return;
+          if (!res?.ok) { pagePump.markFailed(offset); return; }
+          if (res.atlas) atlas = mergeAtlasSafe(atlas, res.atlas);
+          const { flushedItems, hasMore: nextHasMore, cancelOffsets } = pagePump.resolvePage(offset, {
+            items: res.items || [],
+            hasMore: Boolean(res.hasMore),
+            total: res.total,
+          });
+          for (const cancelOff of cancelOffsets) {
+            appendControllers.get(cancelOff)?.abort();
+            appendControllers.delete(cancelOff);
+          }
+          if (flushedItems.length > 0) {
+            const seen = new Set(items.map((it) => it.id));
+            const unique = flushedItems.filter((it) => {
+              if (seen.has(it.id)) return false;
+              seen.add(it.id);
+              return true;
+            });
+            if (unique.length > 0) items = [...items, ...unique];
+            queueMissingFromItems(flushedItems);
+          }
+          hasMore = nextHasMore;
+        } catch {
+          if (gen === sliceGen && !ctrl?.signal.aborted) pagePump.markFailed(offset);
+        } finally {
+          if (appendControllers.get(offset) === ctrl) appendControllers.delete(offset);
         }
-      }
-    } catch { /* non-blocking */ } finally {
-      for (const id of candidates) atlasInFlight.delete(id);
+      })();
     }
   }
 
-  async function fetchCatalogSlice(
+  function handleEnsureBuffer(remainingRows: number): void {
+    if (!hasMore || initialLoading) return;
+    if (remainingRows < RUNWAY_ROWS_THRESHOLD) pumpCatalogPages(MAX_CONCURRENT_CATALOG_PAGES);
+  }
+
+  async function fetchInitialCatalogSlice(
     group: GroupId,
     q: string,
-    offset: number,
-    append: boolean,
     script: HistoricalScriptId = activeScript
   ): Promise<void> {
-    const v = ++queryVersion;
-    loadingMore = true;
+    const gen = resetCatalogPipeline({ initialOffset: 0, total: 0, hasMore: false });
+    initialLoading = true;
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    initialFetchController = ctrl;
     try {
-      const qs = new URLSearchParams({ group, q, offset: String(offset), limit: append ? '96' : '72' });
+      const qs = new URLSearchParams({ group, q, offset: '0', limit: String(CATALOG_INITIAL_LIMIT) });
       if (group === 'historical') qs.set('script', script);
-      const res = (await fetch(`/api/catalog-page?${qs}`).then((r) => r.json())) as {
-        ok?: boolean; items?: GlyphMeta[]; atlas?: Record<string, AtlasEntry>; hasMore?: boolean;
+      const res = (await fetch(`/api/catalog-page?${qs}`, ctrl ? { signal: ctrl.signal } : undefined).then((r) => r.json())) as {
+        ok?: boolean; items?: GlyphMeta[]; atlas?: Record<string, AtlasEntry>; hasMore?: boolean; total?: number;
       };
-      if (v !== queryVersion || !res?.ok) return;
-      if (append) {
-        const seen = new Set(items.map((it) => it.id));
-        items = [...items, ...(res.items || []).filter((it) => !seen.has(it.id))];
-      } else {
-        items = res.items || [];
-      }
+      if (gen !== sliceGen || !res?.ok) return;
+      const nextItems = res.items || [];
+      items = nextItems;
       if (res.atlas) atlas = mergeAtlasSafe(atlas, res.atlas);
       hasMore = Boolean(res.hasMore);
-      const missingIds = (res.items || [])
-        .map((it) => it.id)
-        .filter((id) => (atlas[id]?.n || 0) > 0 && !atlas[id]?.s?.length);
-      if (missingIds.length > 0) void recoverMissingStrokes(missingIds);
-      if (!append && q.trim()) {
-        trackEvent('search_query', { dim: (res.items || []).length > 0 ? 'hit' : 'miss', lang: appState.lang });
+      pagePump.reset({ initialOffset: nextItems.length, total: res.total ?? 0, hasMore });
+      initialLoading = false;
+      queueMissingFromItems(nextItems);
+      if (q.trim()) {
+        trackEvent('search_query', { dim: nextItems.length > 0 ? 'hit' : 'miss', lang: appState.lang });
       }
+      if (hasMore) pumpCatalogPages(IDLE_PREWARM_PAGES);
     } catch { /* non-blocking */ } finally {
-      if (v === queryVersion) loadingMore = false;
+      if (gen === sliceGen) {
+        initialLoading = false;
+        if (initialFetchController === ctrl) initialFetchController = null;
+      }
     }
   }
 
   function handleSelectGroup(next: GroupId): void {
     if (next === activeGroup) return;
+    if (searchTimer) {
+      clearTimeout(searchTimer);
+      searchTimer = null;
+    }
     activeGroup = next;
-    replaceState(buildHomeQueryUrl(next, searchQuery, activeScript), {});
-    void fetchCatalogSlice(next, searchQuery, 0, false, activeScript);
+    const trimmedQ = searchQuery.trim();
+    loadedSliceKey = `${next}|${activeScript}|${trimmedQ}`;
+    const nextUrl = buildHomeQueryUrl(next, searchQuery, activeScript);
+    pushState(nextUrl, {
+      homeGroup: next,
+      homeScript: activeScript,
+      homeQuery: trimmedQ,
+    });
+    recordShallowNavigation('push', nextUrl);
+    void fetchInitialCatalogSlice(next, searchQuery, activeScript);
   }
 
   function handleSelectScript(nextScript: HistoricalScriptId): void {
     if (nextScript === activeScript && activeGroup === 'historical') return;
+    if (searchTimer) {
+      clearTimeout(searchTimer);
+      searchTimer = null;
+    }
     activeGroup = 'historical';
     activeScript = nextScript;
-    replaceState(buildHomeQueryUrl('historical', searchQuery, nextScript), {});
-    void fetchCatalogSlice('historical', searchQuery, 0, false, nextScript);
+    const trimmedQ = searchQuery.trim();
+    loadedSliceKey = `historical|${nextScript}|${trimmedQ}`;
+    const nextUrl = buildHomeQueryUrl('historical', searchQuery, nextScript);
+    pushState(nextUrl, {
+      homeGroup: 'historical',
+      homeScript: nextScript,
+      homeQuery: trimmedQ,
+    });
+    recordShallowNavigation('push', nextUrl);
+    void fetchInitialCatalogSlice('historical', searchQuery, nextScript);
   }
 
-  function handleSearchChange(nextQ: string): void {
+  function handleSearchChange(nextQ: string, immediate = false): void {
     searchQuery = nextQ;
-    replaceState(buildHomeQueryUrl(activeGroup, nextQ, activeScript), {});
-    if (searchTimer) clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => {
-      void fetchCatalogSlice(activeGroup, nextQ, 0, false, activeScript);
-    }, 180);
+    if (searchTimer) {
+      clearTimeout(searchTimer);
+      searchTimer = null;
+    }
+    const run = () => {
+      searchTimer = null;
+      const trimmedQ = nextQ.trim();
+      loadedSliceKey = `${activeGroup}|${activeScript}|${trimmedQ}`;
+      const nextUrl = buildHomeQueryUrl(activeGroup, nextQ, activeScript);
+      if (typeof window !== 'undefined') {
+        const curUrl = `${window.location.pathname}${window.location.search}`;
+        if (curUrl !== nextUrl || page.state.homeQuery !== trimmedQ) {
+          const prevState = $state.snapshot(page.state);
+          replaceState(nextUrl, {
+            ...prevState,
+            homeGroup: activeGroup,
+            homeScript: activeScript,
+            homeQuery: trimmedQ,
+          });
+          recordShallowNavigation('replace', nextUrl);
+        }
+      }
+      void fetchInitialCatalogSlice(activeGroup, nextQ, activeScript);
+    };
+    if (immediate) run();
+    else searchTimer = setTimeout(run, 180);
   }
 
   function handleOpenGlyph(meta: GlyphMeta): void {
@@ -155,7 +366,17 @@
     studioReadings = [];
     initialModalRegion = null;
     const homeUrl = buildHomeQueryUrl(activeGroup, searchQuery, activeScript);
-    pushState(`/char/${encodeURIComponent(plainMeta.char)}`, { modalGlyph: plainMeta, modalRegion: null, homeUrl });
+    const targetUrl = `/char/${encodeURIComponent(plainMeta.char)}`;
+    pushState(targetUrl, {
+      modalGlyph: plainMeta,
+      modalRegion: null,
+      modalPushed: true,
+      homeUrl,
+      homeGroup: activeGroup,
+      homeScript: activeScript,
+      homeQuery: searchQuery.trim(),
+    });
+    recordShallowNavigation('push', targetUrl);
   }
 
   async function handleOpenCharById(char: string, glyphId: string): Promise<void> {
@@ -173,7 +394,15 @@
     const plainMeta = $state.snapshot(studioGlyph);
     const prevState = $state.snapshot(page.state);
     const target = `/char/${encodeURIComponent(plainMeta.char)}${r ? `?region=${encodeURIComponent(r)}` : ''}`;
-    replaceState(target, { ...prevState, modalGlyph: plainMeta, modalRegion: r });
+    replaceState(target, {
+      ...prevState,
+      modalGlyph: plainMeta,
+      modalRegion: r,
+      homeGroup: activeGroup,
+      homeScript: activeScript,
+      homeQuery: searchQuery.trim(),
+    });
+    recordShallowNavigation('replace', target);
   }
 
   function handleCloseGlyph(): void {
@@ -181,10 +410,19 @@
     studioReadings = [];
     initialModalGlyph = null;
     initialModalRegion = null;
-    if (page.state.modalGlyph) {
+    if (page.state.modalPushed) {
       window.history.back();
     } else {
-      replaceState(buildHomeQueryUrl(activeGroup, searchQuery, activeScript), { modalGlyph: null, modalRegion: null });
+      const homeUrl = buildHomeQueryUrl(activeGroup, searchQuery, activeScript);
+      replaceState(homeUrl, {
+        modalGlyph: null,
+        modalRegion: null,
+        modalPushed: false,
+        homeGroup: activeGroup,
+        homeScript: activeScript,
+        homeQuery: searchQuery.trim(),
+      });
+      recordShallowNavigation('replace', homeUrl);
     }
   }
 
@@ -245,11 +483,15 @@
       }
     } catch { /* ignore */ }
 
+    scheduleIdlePrewarm();
+
     const poll = setInterval(() => { if (document.visibilityState === 'visible') void pollBootstrap(); }, 60000);
     const onVisible = () => { if (document.visibilityState === 'visible') void pollBootstrap(); };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       unsubDrawings();
+      cancelPendingPrewarm();
+      abortInFlightCatalogFetches();
       clearInterval(poll);
       document.removeEventListener('visibilitychange', onVisible);
       if (searchTimer) clearTimeout(searchTimer);
@@ -274,10 +516,10 @@
 
   <MatrixGrid
     {items} {atlas} {liveUpdateNonce} activeGroup={activeGroup === 'historical' ? (`historical:${activeScript}` as GroupId) : activeGroup}
-    {hasMore} {loadingMore} dict={appState.dict}
+    {hasMore} dict={appState.dict}
     onOpenGlyph={handleOpenGlyph}
-    onLoadMore={() => { if (!loadingMore && hasMore) void fetchCatalogSlice(activeGroup, searchQuery, items.length, true, activeScript); }}
-    onEnsureStrokes={(ids) => void recoverMissingStrokes(ids)}
+    onEnsureBuffer={handleEnsureBuffer}
+    onEnsureStrokes={recoverMissingStrokes}
   />
 
   {#if DesktopQrComp && !qrDismissed && !studioGlyph && !appState.sessionOpen && !appState.sharedReplay}

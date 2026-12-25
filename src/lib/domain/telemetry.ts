@@ -101,7 +101,9 @@ export function normalizeRouteTemplate(rawPath: string | null | undefined): stri
   if (p.length > 1) p = p.replace(/\/+$/, '') || '/';
   if (EXACT_ROUTES.has(p)) return p;
   if (p.startsWith('/char/') && p.length > 6) return '/char/:char';
-  if (p.startsWith('/api/glyphs/') && p.length > 12) return '/api/glyphs/:id';
+  if (p.startsWith('/api/glyphs/') && p.length > 12) {
+    return p.slice(12).endsWith('/drawings') ? '/api/glyphs/:id/drawings' : '/api/glyphs/:id';
+  }
   if (p.startsWith('/api/letters/') && p.length > 13) return '/api/letters/:id';
   if (p.startsWith('/api/contributors/') && p.length > 18) return '/api/contributors/:id/runs';
   if (p.startsWith('/l/') && p.length > 3) return '/l/:id';

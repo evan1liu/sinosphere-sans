@@ -23,8 +23,9 @@ const CJK_STACK = '"PingFang TC", "Hiragino Sans", "PingFang SC", "Apple SD Goth
 const BMP_GHOST_FONT = `${CJK_STACK}, "SinosphereExt", sans-serif`;
 const EXT_GHOST_FONT = `"SinosphereExt", ${CJK_STACK}, sans-serif`;
 
-const PROBE_SIZE = 144, PROBE_EM = 72, PROBE_ORIGIN_X = 72, PROBE_ORIGIN_Y = 100;
-const PROBE_ALPHA_THRESHOLD = 12, PROBE_CROSS_THRESHOLD = 110, CACHE_LIMIT = 1000;
+export const GHOST_PROBE_SIZE = 256;
+const PROBE_SIZE = GHOST_PROBE_SIZE, PROBE_EM = 128, PROBE_ORIGIN_X = 128, PROBE_ORIGIN_Y = 178;
+const PROBE_ALPHA_THRESHOLD = 12, PROBE_CROSS_THRESHOLD = 128, CACHE_LIMIT = 1000;
 
 export interface InkBounds { minX: number; minY: number; maxX: number; maxY: number; }
 export interface CrossingStats { meanH: number; p90H: number; meanV: number; p90V: number; }
@@ -47,9 +48,9 @@ export function estimateStrokeCountFromCrossings(stats: CrossingStats | null | u
   if (!stats) return 0;
   const { meanH, p90H, meanV, p90V } = stats;
   if (![meanH, p90H, meanV, p90V].every((v) => Number.isFinite(v) && v >= 0)) return 0;
-  const complexity = 0.55 * (meanH + meanV) + 0.45 * (p90H + p90V);
-  if (complexity <= 0) return 0;
-  return Math.round(clamp(1 + 0.45 * Math.pow(Math.max(0, complexity - 1.5), 1.72), 1, 72));
+  const areaDensity = 0.65 * (meanH * meanV) + 0.35 * (p90H * p90V);
+  if (areaDensity <= 0) return 0;
+  return Math.round(clamp(0.96 * areaDensity, 1, 72));
 }
 
 export function computeGhostOpticalFit(probe: ProbeMetrics | null, opts: GhostOpticalOptions = {}): GhostOpticalTransform {

@@ -10,10 +10,15 @@ import {
   resample,
   simplify,
 } from '$lib/domain/averaging';
-import { remapOrderVariantsAndTimeline, summarizeDominantOrderVariants } from '$lib/domain/averagingGroups';
-import { OVERFLOW_ORDER_KEY, type GlyphState, type StrokeGroup } from '$lib/domain/averagingTypes';
+import {
+  groupSupport,
+  remapOrderVariantsAndTimeline,
+  simplifySumToStrokes,
+  summarizeDominantOrderVariants,
+} from '$lib/domain/averagingGroups';
+import { OVERFLOW_ORDER_KEY, linesOf, type GlyphState, type OrderVariantRecord, type StrokeGroup } from '$lib/domain/averagingTypes';
 import type { ApplyDrawingSummary } from '$lib/domain/averagingLive';
-import type { AtlasEntry, GlyphDetail, GlyphMeta, Point, Stroke } from '$lib/types';
+import type { AtlasEntry, GlyphDetail, GlyphMeta, Point, Stroke, StrokeCountStyleSummary } from '$lib/types';
 import type { D1Database, D1GlyphRow, ExecutionCtx } from './d1Types';
 
 export const VALID_REGIONS = new Set(['cn', 'jp', 'kr', 'tw', 'hk', 'tw_hk', 'other']);
@@ -90,6 +95,90 @@ export function compactAtlasEntry(entry: StoredAtlasEntry | null): AtlasEntry | 
   };
 }
 
+export function buildStrokeCountBreakdown(
+  state: GlyphState,
+  dbStrokeCounts?: ReadonlyArray<{ strokeCount: number; count: number }> | null,
+  opts: { allowLegacySingleFallback?: boolean } = {}
+): StrokeCountStyleSummary[] {
+  const domSc = state.strokeCount || (state.meanStrokes || []).length;
+  const groupBySc = new Map<number, { totalCount: number; bestGroup: StrokeGroup; bestSupport: number }>();
+
+  for (const [key, g] of Object.entries(state.groups || {})) {
+    if (!g || !(g.n > 0) || !Array.isArray(g.sum)) continue;
+    const sc = linesOf(key);
+    if (!Number.isFinite(sc) || sc <= 0 || g.sum.length !== sc) continue;
+    const sup = groupSupport(g);
+    const existing = groupBySc.get(sc);
+    if (!existing) {
+      groupBySc.set(sc, { totalCount: sup, bestGroup: g, bestSupport: sup });
+    } else {
+      existing.totalCount += sup;
+      if (sup > existing.bestSupport || (sup === existing.bestSupport && g.n > existing.bestGroup.n)) {
+        existing.bestGroup = g;
+        existing.bestSupport = sup;
+      }
+    }
+  }
+
+  const resolveStyle = (sc: number, count: number): StrokeCountStyleSummary => {
+    const grp = groupBySc.get(sc);
+    let meanStrokes: Stroke[] | undefined;
+    if (sc === domSc && Array.isArray(state.meanStrokes) && state.meanStrokes.length === sc) {
+      meanStrokes = state.meanStrokes;
+    } else if (grp) {
+      meanStrokes = simplifySumToStrokes(grp.bestGroup.sum, grp.bestGroup.n);
+    }
+
+    let consensusOrder: number[] | undefined;
+    if (sc === domSc && Array.isArray(state.consensusOrder) && state.consensusOrder.length === sc) {
+      consensusOrder = state.consensusOrder;
+    } else {
+      const varSummary = summarizeDominantOrderVariants(state.orderVariants, sc);
+      if (varSummary && varSummary.consensusOrder.length === sc) {
+        consensusOrder = varSummary.consensusOrder;
+      } else if (meanStrokes && meanStrokes.length === sc) {
+        consensusOrder = Array.from({ length: sc }, (_, i) => i);
+      }
+    }
+
+    return {
+      strokeCount: sc,
+      count,
+      ...(meanStrokes && meanStrokes.length === sc ? { meanStrokes } : {}),
+      ...(consensusOrder && consensusOrder.length === sc ? { consensusOrder } : {}),
+    };
+  };
+
+  const dbRows = Array.isArray(dbStrokeCounts)
+    ? dbStrokeCounts
+        .map((r) => ({ strokeCount: Math.trunc(Number(r.strokeCount) || 0), count: Math.trunc(Number(r.count) || 0) }))
+        .filter((r) => r.strokeCount > 0 && r.count > 0)
+    : [];
+
+  if (dbRows.length > 0) {
+    const merged = new Map<number, number>();
+    for (const r of dbRows) merged.set(r.strokeCount, (merged.get(r.strokeCount) || 0) + r.count);
+    return Array.from(merged.entries())
+      .sort((a, b) => b[1] - a[1] || b[0] - a[0])
+      .slice(0, 32)
+      .map(([sc, cnt]) => resolveStyle(sc, cnt));
+  }
+
+  if (groupBySc.size > 0) {
+    return Array.from(groupBySc.entries())
+      .map(([sc, info]) => [sc, Math.max(1, Math.round(info.totalCount))] as const)
+      .sort((a, b) => b[1] - a[1] || b[0] - a[0])
+      .slice(0, 32)
+      .map(([sc, cnt]) => resolveStyle(sc, cnt));
+  }
+
+  if (opts.allowLegacySingleFallback && domSc > 0 && (state.drawingCount || 0) > 0) {
+    return [resolveStyle(domSc, state.drawingCount)];
+  }
+
+  return [];
+}
+
 export function toPublicGlyph(state: GlyphState): GlyphDetail {
   const { groups: _g, algoVersion: _v, orderVariants = {}, dominantGroupKey, ...rest } = state;
   const sc = state.strokeCount || (state.meanStrokes || []).length;
@@ -101,7 +190,13 @@ export function toPublicGlyph(state: GlyphState): GlyphDetail {
       return !sc || parseOrderKey(k).length === sc;
     })
   );
-  return { ...rest, dominantGroupKey: dominantGroupKey ?? undefined, orderVariants: filtered };
+  const breakdown = buildStrokeCountBreakdown(state);
+  return {
+    ...rest,
+    dominantGroupKey: dominantGroupKey ?? undefined,
+    orderVariants: filtered,
+    ...(breakdown.length > 0 ? { strokeCountBreakdown: breakdown } : {}),
+  };
 }
 
 export function deserializeGlyphRow(row: D1GlyphRow, meta: Pick<GlyphMeta, 'id' | 'char'>): GlyphState {
@@ -193,10 +288,11 @@ export async function persistHealedGlyph(db: D1Database, state: GlyphState, expe
 
 /**
  * Merges a self-heal recompute into existing glyph state.
- * Only replaces lifetime orderVariants/orderTimeline when rawRows covered the complete history;
- * on partial windows (>= 200 or < drawingCount), performs a geometry-only heal and preserves
- * lifetime orderVariants/orderTimeline (remapping canonical stroke indices via Hungarian match
- * when strokeCount is unchanged so zero lifetime counts are ever wiped).
+ * Only replaces lifetime orderVariants/orderTimeline when rawRows covered the complete history
+ * or when the winning stroke count itself changed; on partial windows (>= 200 or < drawingCount)
+ * with the same strokeCount, performs a geometry-only heal and preserves lifetime
+ * orderVariants/orderTimeline (remapping canonical stroke indices via Hungarian match so zero
+ * lifetime counts are ever wiped).
  */
 export function applyHealToGlyphState(
   prevState: GlyphState,
@@ -208,6 +304,30 @@ export function applyHealToGlyphState(
 
   const hasExistingVariants = Object.keys(prevState.orderVariants || {}).length > 0;
   if (!hasExistingVariants) return healed;
+
+  const mergeAltSideOrderVariants = (
+    base: Record<string, OrderVariantRecord>,
+    fromExtra: Record<string, OrderVariantRecord>,
+    domSc: number
+  ): Record<string, OrderVariantRecord> => {
+    const out: Record<string, OrderVariantRecord> = { ...base };
+    const existingSideStrokeCounts = new Set(
+      Object.keys(out)
+        .filter((k) => k !== OVERFLOW_ORDER_KEY)
+        .map((k) => parseOrderKey(k).length)
+        .filter((len) => len > 0 && len !== domSc)
+    );
+    let sideCount = Object.keys(out).filter((k) => k !== OVERFLOW_ORDER_KEY && parseOrderKey(k).length !== domSc).length;
+    for (const [k, v] of Object.entries(fromExtra || {})) {
+      if (sideCount >= 24) break;
+      if (k === OVERFLOW_ORDER_KEY || !v) continue;
+      const len = parseOrderKey(k).length;
+      if (len <= 0 || len === domSc || existingSideStrokeCounts.has(len) || out[k]) continue;
+      out[k] = { ...v, regions: { ...(v.regions || {}) } };
+      sideCount++;
+    }
+    return out;
+  };
 
   const drawingCount = Math.max(prevState.drawingCount || 0, healed.drawingCount || 0);
   const oldMean = prevState.meanStrokes || [];
@@ -224,21 +344,23 @@ export function applyHealToGlyphState(
     return {
       ...healed,
       drawingCount,
-      orderVariants: remapped.orderVariants,
+      orderVariants: mergeAltSideOrderVariants(remapped.orderVariants, healed.orderVariants, healed.strokeCount),
       orderTimeline: remapped.orderTimeline,
       consensusOrder: remapped.summary?.consensusOrder ?? healed.consensusOrder,
       dominantShare: remapped.summary?.dominantShare ?? healed.dominantShare,
     };
   }
 
-  const existingSummary = summarizeDominantOrderVariants(prevState.orderVariants, healed.strokeCount);
+  // Winning strokeCount changed (e.g. stale 3-stroke majority -> 4-stroke majority): adopt healed's
+  // canonically indexed dominant orderVariants, timeline, consensusOrder, and dominantShare while
+  // keeping healed's freshly aligned alt-group orders and any non-conflicting prior side variants.
   return {
     ...healed,
     drawingCount,
-    orderVariants: prevState.orderVariants,
-    orderTimeline: prevState.orderTimeline,
-    consensusOrder: existingSummary?.consensusOrder ?? healed.consensusOrder,
-    dominantShare: existingSummary?.dominantShare ?? healed.dominantShare,
+    orderVariants: mergeAltSideOrderVariants(healed.orderVariants, prevState.orderVariants, healed.strokeCount),
+    orderTimeline: healed.orderTimeline,
+    consensusOrder: healed.consensusOrder,
+    dominantShare: healed.dominantShare,
   };
 }
 

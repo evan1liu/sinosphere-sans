@@ -15,7 +15,7 @@
     searchQuery: string;
     onSelectGroup: (group: GroupId) => void;
     onSelectScript?: (script: HistoricalScriptId) => void;
-    onSearchChange: (q: string) => void;
+    onSearchChange: (q: string, immediate?: boolean) => void;
     onStartDrawing: () => void;
     onStartHistoricalDrawing?: () => void;
     onOpenChar?: (char: string, glyphId: string) => void;
@@ -188,8 +188,22 @@
           <input
             bind:this={searchInputEl}
             type="search"
+            enterkeyhint="search"
+            autocapitalize="off"
+            autocorrect="off"
+            spellcheck={false}
             value={searchQuery}
             oninput={(e) => onSearchChange(e.currentTarget.value)}
+            oncompositionend={(e) => onSearchChange(e.currentTarget.value, true)}
+            onkeydown={(e) => {
+              if (e.key === 'Enter' && !e.isComposing) {
+                e.preventDefault();
+                onSearchChange(e.currentTarget.value, true);
+              } else if (e.key === 'Escape') {
+                onSearchChange('', true);
+                searchOpen = false;
+              }
+            }}
             placeholder={`${t(dict, 'allGroups')}…`}
             aria-label="Search characters"
           />
@@ -198,7 +212,7 @@
             class="ex-search-clear"
             aria-label={t(dict, 'close')}
             onclick={() => {
-              onSearchChange('');
+              onSearchChange('', true);
               searchOpen = false;
             }}
           >

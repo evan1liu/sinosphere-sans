@@ -47,6 +47,9 @@ export const TIGHT_DIST_TIE_GAP = 6;
 export const CONSISTENT_CURSIVE_MIN_TIGHT = 3;
 export const CONSISTENT_CURSIVE_DIST_RATIO = 0.72;
 export const CONSISTENT_CURSIVE_MAX_SHARP = 4;
+export const MAX_SUB_CLUSTERS = 3;
+export const MAX_ALT_STROKE_GROUPS = 4;
+export const ALT_GROUP_MIN_SHARE = 0.05;
 
 export const densityScale = (strokeCount: number): number => Math.max(0.78, 1 / (1 + 0.045 * Math.max(0, strokeCount - 6)));
 export const maxStrokeScale = (strokeCount: number): number => Math.max(0.84, 1 / (1 + 0.018 * Math.max(0, strokeCount - 6)));

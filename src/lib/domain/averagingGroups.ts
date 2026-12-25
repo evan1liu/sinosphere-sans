@@ -6,7 +6,7 @@ import {
 import { lineUpWithOrder } from './averagingAlign';
 import {
   CONSISTENT_CURSIVE_MAX_SHARP, CONSISTENT_CURSIVE_MIN_TIGHT,
-  MAX_GROUP_WEIGHT, MAX_ORDER_VARIANTS, MAX_TIMELINE_POINTS, MIN_STROKE_TANGENT_COS,
+  MAX_GROUP_WEIGHT, MAX_ORDER_VARIANTS, MAX_SUB_CLUSTERS, MAX_TIMELINE_POINTS, MIN_STROKE_TANGENT_COS,
   OVERFLOW_ORDER_KEY, PULL, SCRIBBLE_TIE_GAP, SPLIT_SHARE, VALID_ORDER_REGIONS, linesOf, mergeDistFor,
   mergeMaxStrokeFor, tenth, type OrderTimelineRecord, type OrderVariantRecord, type StrokeGroup,
 } from './averagingTypes';
@@ -87,9 +87,41 @@ export function dominantGroupKey(groups: Record<string, StrokeGroup> | null | un
     }
   }
 
+  type GroupEntry = (typeof entries)[number];
+  const pickBestEntry = (pool: GroupEntry[]): GroupEntry => {
+    let bestEff = -Infinity;
+    for (const e of pool) if (e.effSup > bestEff) bestEff = e.effSup;
+    const topEff = pool.filter((e) => Math.abs(e.effSup - bestEff) < 1e-6);
+    if (topEff.length === 1) return topEff[0];
+    let bestN = -Infinity;
+    for (const e of topEff) if (e.n > bestN) bestN = e.n;
+    const tied = topEff.filter((e) => Math.abs(e.n - bestN) < 1e-6);
+    if (tied.length === 1) return tied[0];
+    const minCurl = Math.min(...tied.map((s) => s.scribble));
+    return tied.filter((s) => s.scribble <= minCurl + SCRIBBLE_TIE_GAP).sort((a, b) => b.lines - a.lines || a.num - b.num)[0];
+  };
+
+  // Aggregate multi-cluster coherent support per stroke count (top MAX_SUB_CLUSTERS clusters with
+  // support >= 2), while keeping the single largest cluster within the winning stroke count as primary.
+  const byStrokeCount = new Map<number, GroupEntry[]>();
+  for (const e of entries) {
+    const list = byStrokeCount.get(e.lines) || [];
+    list.push(e);
+    byStrokeCount.set(e.lines, list);
+  }
+  const bucketWinners = Array.from(byStrokeCount.values()).map((bucketEntries) => {
+    const primary = pickBestEntry(bucketEntries);
+    const coherentSum = bucketEntries
+      .filter((e) => e.sup >= 2 && e.effSup >= 1.5)
+      .sort((a, b) => b.effSup - a.effSup || b.n - a.n)
+      .slice(0, MAX_SUB_CLUSTERS)
+      .reduce((sum, e) => sum + e.effSup, 0);
+    return { primary, bucketSupport: Math.max(primary.effSup, coherentSum) };
+  });
+
   let maxSup = -Infinity;
-  for (const e of entries) if (e.effSup > maxSup) maxSup = e.effSup;
-  const topSup = entries.filter((e) => Math.abs(e.effSup - maxSup) < 1e-6);
+  for (const b of bucketWinners) if (b.bucketSupport > maxSup) maxSup = b.bucketSupport;
+  const topSup = bucketWinners.filter((b) => Math.abs(b.bucketSupport - maxSup) < 1e-6).map((b) => b.primary);
   if (topSup.length === 1) return topSup[0].key;
 
   let maxN = -Infinity;
@@ -307,7 +339,7 @@ export function advanceOrderState(
   const sideEntries = Object.entries(allVariants)
     .filter(([k]) => parseOrderKey(k).length !== domStrokeCount)
     .sort((a, b) => (b[1].count - a[1].count) || (b[1].weight - a[1].weight))
-    .slice(0, 6);
+    .slice(0, 24);
   const prunedVariants: Record<string, OrderVariantRecord> = Object.fromEntries([...domEntries, ...sideEntries]);
   if (overflowRecord && overflowRecord.count > 0) {
     prunedVariants[OVERFLOW_ORDER_KEY] = overflowRecord;

@@ -19,6 +19,7 @@
   } from '$lib/domain/donations';
   import { flushTelemetry, trackEvent } from '$lib/utils/telemetry';
   import { t } from '$lib/i18n';
+  import BackButton from '$lib/components/BackButton.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import SeoHead from '$lib/components/SeoHead.svelte';
 
@@ -164,10 +165,7 @@
 <SeoHead seo={data.seo} />
 
 <main class="page-container">
-  <a href="/" class="page-back-btn">
-    <Icon name="arrow-left" size={15} />
-    <span>{t(appState.dict, 'back')}</span>
-  </a>
+  <BackButton fallbackHref="/" />
 
   <div class="donations-shell">
     <header class="donations-header">

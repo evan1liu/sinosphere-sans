@@ -6,8 +6,8 @@
   import { t } from '$lib/i18n';
   import { buildReplayFromRun, mergeRuns } from '$lib/utils/feedHelpers';
   import type { DrawingRun, GlyphMeta } from '$lib/types';
+  import BackButton from '$lib/components/BackButton.svelte';
   import RunCard from '$lib/components/RunCard.svelte';
-  import Icon from '$lib/components/Icon.svelte';
   import SeoHead from '$lib/components/SeoHead.svelte';
   import '$lib/styles/history.css';
 
@@ -97,10 +97,13 @@
 
 <main class="page-container" style="padding-bottom:64px;">
   <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:16px;">
-    <a href="/contributors" class="btn-ghost" id="back-to-contributors-btn">
-      <Icon name="arrow-left" size={14} />
-      <span>{t(appState.dict, 'backToContributors')}</span>
-    </a>
+    <BackButton
+      fallbackHref="/contributors"
+      label={t(appState.dict, 'backToContributors')}
+      id="back-to-contributors-btn"
+      class="btn-ghost"
+      iconSize={14}
+    />
     <div style="display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;">
       {#if data.contributor.rank}
         <span class="contributor-rank-num" style="min-width:auto;">#{data.contributor.rank.toLocaleString()}</span>

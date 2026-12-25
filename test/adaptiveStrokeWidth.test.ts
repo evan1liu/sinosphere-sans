@@ -21,46 +21,52 @@ function makeStrokes(count: number, includeDot = false): Stroke[] {
   });
 }
 
-describe('adaptiveStrokeWidth smooth single-continuum density curve', () => {
-  it('gently thickens sparse glyphs (k=1..9), anchors at k=10 (1.00x), has smooth derivative across k=9..12, and thins flatly down to 0.65x floor', () => {
+describe('adaptiveStrokeWidth smooth single-continuum S-taper density curve', () => {
+  it('keeps everyday 1–23 stroke glyphs cohesive around k=10 (1.00x), has smooth derivative across k=9..12, and S-tapers ultra-dense glyphs down to 0.32x floor', () => {
     for (const base of [STROKE_WIDTH.STANDARD, STROKE_WIDTH.COMPACT, STROKE_WIDTH.SMALL, DEFAULT_HALF_WIDTH, 9.8]) {
       expect(adaptiveStrokeWidth(base, 10)).toBe(base);
       for (const bad of [-3, 0, Number.NaN]) expect(adaptiveStrokeWidth(base, bad)).toBe(base);
     }
-    expect(adaptiveStrokeWidth(0, 58)).toBe(0);
+    expect(adaptiveStrokeWidth(0, 56)).toBe(0);
 
     const anchors: ReadonlyArray<readonly [number, number]> = [
-      [1, 1.10], [2, 1.08], [4, 1.06], [7, 1.03], [10, 1.0],
-      [13, 0.98], [17, 0.95], [18, 0.94], [20, 0.93], [22, 0.91], [23, 0.91],
-      [29, 0.88], [48, 0.80], [58, 0.77], [64, 0.76], [84, 0.72],
+      [1, 1.09], [2, 1.08], [4, 1.06], [7, 1.03], [10, 1.0],
+      [13, 0.97], [17, 0.93], [18, 0.92], [20, 0.90], [22, 0.88], [23, 0.87],
+      [29, 0.79], [36, 0.695], [48, 0.54], [56, 0.46], [58, 0.44], [64, 0.39], [72, 0.33], [84, 0.32],
     ];
     for (const [k, approx] of anchors) {
       const ratio = adaptiveStrokeWidth(100, k) / 100;
       expect(ratio).toBeCloseTo(approx, 2);
-      expect(ratio).toBeGreaterThanOrEqual(0.65);
+      expect(ratio).toBeGreaterThanOrEqual(0.32);
     }
 
-    // Smooth derivative across k=9..12 (zero binary piecewise kink at k=10)
+    // Everyday cohesive anchors vs ultra-dense S-taper separation
+    expect(adaptiveStrokeWidth(100, 20) / 100).toBeGreaterThanOrEqual(0.88);
+    expect(adaptiveStrokeWidth(100, 23) / 100).toBeGreaterThanOrEqual(0.85);
+    expect(adaptiveStrokeWidth(100, 56) / 100).toBeLessThanOrEqual(0.48);
+    expect(adaptiveStrokeWidth(100, 64) / 100).toBeLessThanOrEqual(0.42);
+
+    // Smooth derivative across k=9..12 (zero piecewise kink at k=10)
     const step = (k: number) => adaptiveStrokeWidth(100, k - 1) - adaptiveStrokeWidth(100, k);
     const [d9, d10, d11, d12] = [step(9), step(10), step(11), step(12)];
-    expect(d9).toBeGreaterThan(d10);
-    expect(d10).toBeGreaterThan(d11);
-    expect(d11).toBeGreaterThan(d12);
-    expect(d12).toBeGreaterThan(0);
-    expect(d11 / d10).toBeGreaterThan(0.93);
-    expect(d11 / d10).toBeLessThan(1.0);
+    for (const d of [d9, d10, d11, d12]) expect(d).toBeGreaterThan(0);
+    expect(Math.abs(d9 - d10)).toBeLessThan(0.01);
+    expect(Math.abs(d11 - d10)).toBeLessThan(0.01);
+    expect(Math.abs(d12 - d11)).toBeLessThan(0.02);
+    expect(d11 / d10).toBeGreaterThan(0.98);
+    expect(d11 / d10).toBeLessThan(1.02);
 
     let prev = adaptiveStrokeWidth(STROKE_WIDTH.STANDARD, 1);
     for (let k = 2; k <= 200; k++) {
       const cur = adaptiveStrokeWidth(STROKE_WIDTH.STANDARD, k);
       expect(cur).toBeLessThanOrEqual(prev);
-      if (k <= 128) expect(cur).toBeLessThan(prev);
-      expect(cur).toBeGreaterThanOrEqual(STROKE_WIDTH.STANDARD * 0.65 - 1e-9);
+      if (k <= 74) expect(cur).toBeLessThan(prev);
+      expect(cur).toBeGreaterThanOrEqual(STROKE_WIDTH.STANDARD * 0.32 - 1e-9);
       prev = cur;
     }
-    expect(adaptiveStrokeWidth(STROKE_WIDTH.STANDARD, 127) / STROKE_WIDTH.STANDARD).toBeCloseTo(0.65, 3);
-    for (const k of [128, 140, 200, 500]) {
-      expect(adaptiveStrokeWidth(STROKE_WIDTH.STANDARD, k)).toBeCloseTo(STROKE_WIDTH.STANDARD * 0.65, 6);
+    expect(adaptiveStrokeWidth(STROKE_WIDTH.STANDARD, 73) / STROKE_WIDTH.STANDARD).toBeGreaterThan(0.32);
+    for (const k of [74, 84, 140, 200, 500]) {
+      expect(adaptiveStrokeWidth(STROKE_WIDTH.STANDARD, k)).toBeCloseTo(STROKE_WIDTH.STANDARD * 0.32, 6);
     }
   });
 
@@ -70,12 +76,14 @@ describe('adaptiveStrokeWidth smooth single-continuum density curve', () => {
 
     const w2 = widthOf(expandGlyphStrokes([vert, ...makeStrokes(1)], DEFAULT_HALF_WIDTH)[0]);
     const w10 = widthOf(expandGlyphStrokes([vert, ...makeStrokes(9)], DEFAULT_HALF_WIDTH)[0]);
+    const w56 = widthOf(expandGlyphStrokes([vert, ...makeStrokes(55)], DEFAULT_HALF_WIDTH)[0]);
     const w58 = widthOf(expandGlyphStrokes([vert, ...makeStrokes(57)], DEFAULT_HALF_WIDTH)[0]);
 
     expect(w10).toBe(DEFAULT_HALF_WIDTH * 2);
     expect(w2).toBeGreaterThan(w10);
-    expect(w58).toBeLessThan(w10 * 0.82);
-    expect(w58).toBeGreaterThanOrEqual(Math.floor(DEFAULT_HALF_WIDTH * 2 * 0.65));
+    expect(w56).toBeLessThanOrEqual(w10 * 0.48);
+    expect(w58).toBeLessThan(w10 * 0.48);
+    expect(w58).toBeGreaterThanOrEqual(Math.floor(DEFAULT_HALF_WIDTH * 2 * 0.32));
 
     const ttf = buildTrueTypeFont(
       [
@@ -127,20 +135,26 @@ describe('adaptiveStrokeWidth smooth single-continuum density curve', () => {
       return { lw, dotR };
     };
 
-    const m2 = paint(320, 2);
-    const m10 = paint(320, 10);
-    const m58 = paint(320, 58);
-    const firstOf58 = paint(320, 1, 58);
+    const m2 = paint(333, 2);
+    const m10 = paint(333, 10);
+    const m56 = paint(333, 56);
+    const m58 = paint(333, 58);
+    const firstOf56 = paint(333, 1, 56);
     const compact58 = paint(150, 58);
+    const compact84 = paint(150, 84);
 
     expect(m2.lw).toBeGreaterThan(m10.lw);
-    expect(m10.lw).toBeCloseTo((STROKE_WIDTH.STANDARD / 1000) * 320, 4);
-    expect(m58.lw).toBeCloseTo((adaptiveStrokeWidth(STROKE_WIDTH.STANDARD, 58) / 1000) * 320, 4);
-    expect(m58.dotR).toBeCloseTo(m58.lw / 2, 4);
-    expect(firstOf58.dotR).toBeCloseTo(m58.lw / 2, 4);
-    // Compact 150px canvas: 58-stroke width (~4.76px) must not clamp up to old 5px floor
-    expect(compact58.lw).toBeLessThan(5);
-    expect(compact58.lw).toBeGreaterThanOrEqual(4.0);
+    expect(m10.lw).toBeCloseTo((STROKE_WIDTH.STANDARD / 1000) * 333, 4);
+    expect(m56.lw).toBeCloseTo((adaptiveStrokeWidth(STROKE_WIDTH.STANDARD, 56) / 1000) * 333, 4);
+    expect(m56.lw).toBeLessThan(6.5);
+    expect(m58.lw).toBeCloseTo((adaptiveStrokeWidth(STROKE_WIDTH.STANDARD, 58) / 1000) * 333, 4);
+    expect(m56.dotR).toBeCloseTo(m56.lw / 2, 4);
+    expect(firstOf56.dotR).toBeCloseTo(m56.lw / 2, 4);
+    // Compact 150px canvas: 58-stroke (~2.69px) and 84-stroke (~1.97px) must not clamp up to old 2.5px/5px floors
+    expect(compact58.lw).toBeCloseTo((adaptiveStrokeWidth(STROKE_WIDTH.STANDARD, 58) / 1000) * 150, 4);
+    expect(compact84.lw).toBeCloseTo((adaptiveStrokeWidth(STROKE_WIDTH.STANDARD, 84) / 1000) * 150, 4);
+    expect(compact84.lw).toBeLessThan(2.2);
+    expect(compact84.lw).toBeGreaterThan(1.5);
   });
 
   it('adapts cell lineWidth and dot radii in renderSessionCardBlob PNG export', async () => {

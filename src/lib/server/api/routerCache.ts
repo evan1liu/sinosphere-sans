@@ -77,6 +77,9 @@ export const isoCache = new Map<string, IsoEntry>();
 const DEFAULT_REFRESH_LEASE_TTL_MS = 15_000;
 const REFRESH_LEASES_MAX = 256;
 const refreshLeases = new Map<string, number>();
+export const STALE_MAJORITY_COOLDOWN_MS = 10 * 60 * 1000;
+const STALE_MAJORITY_CHECK_MAX = 500;
+export const staleMajorityCheckAt = new Map<string, number>();
 const atlasEntryCache = new Map<string, CachedAtlasItem>();
 const anonHitsByIp = new Map<string, number[]>();
 const donateHitsByIp = new Map<string, number[]>();
@@ -146,6 +149,20 @@ export async function runWithRefreshLease<T>(
   } finally {
     if (refreshLeases.get(key) === expiresAt) refreshLeases.delete(key);
   }
+}
+
+export function markStaleMajorityChecked(glyphId: string, now = Date.now()): void {
+  if (staleMajorityCheckAt.size >= STALE_MAJORITY_CHECK_MAX && !staleMajorityCheckAt.has(glyphId)) {
+    for (const [k, ts] of staleMajorityCheckAt.entries()) {
+      if (now - ts >= STALE_MAJORITY_COOLDOWN_MS) staleMajorityCheckAt.delete(k);
+    }
+    if (staleMajorityCheckAt.size >= STALE_MAJORITY_CHECK_MAX) {
+      const oldest = staleMajorityCheckAt.keys().next().value;
+      if (oldest !== undefined) staleMajorityCheckAt.delete(oldest);
+    }
+  }
+  staleMajorityCheckAt.delete(glyphId);
+  staleMajorityCheckAt.set(glyphId, now);
 }
 
 /**
@@ -492,6 +509,7 @@ export async function computeBootstrapViaR2(
 export function resetWorkerCachesForTest(): void {
   isoCache.clear();
   refreshLeases.clear();
+  staleMajorityCheckAt.clear();
   atlasEntryCache.clear();
   anonHitsByIp.clear();
   donateHitsByIp.clear();

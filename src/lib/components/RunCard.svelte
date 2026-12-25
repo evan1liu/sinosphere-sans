@@ -1,23 +1,12 @@
 <script module lang="ts">
-  import { t, type Dict } from '$lib/i18n';
-
-  export function formatRelativeTime(iso: string | null | undefined, dict: Dict, nowMs: number): string {
-    const ts = Date.parse(iso || '');
-    if (!Number.isFinite(ts)) return '';
-    const diffSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
-    if (diffSec < 10) return t(dict, 'justNow');
-    if (diffSec < 60) return t(dict, 'secondsAgo', { n: diffSec });
-    const diffMin = Math.floor(diffSec / 60);
-    if (diffMin < 60) return t(dict, 'minutesAgo', { n: diffMin });
-    const diffHr = Math.floor(diffMin / 60);
-    if (diffHr < 24) return t(dict, 'hoursAgo', { n: diffHr });
-    return t(dict, 'daysAgo', { n: Math.floor(diffHr / 24) });
-  }
+  export { formatRelativeTime } from '$lib/utils/timeAgo';
 </script>
 
 <script lang="ts">
   import { ORIGIN_BY_ID, REGION_FLAG_MAP } from '$lib/constants';
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
+  import { t, type Dict } from '$lib/i18n';
+  import { formatRelativeTime } from '$lib/utils/timeAgo';
   import type { DrawingRun, GlyphMeta } from '$lib/types';
   import GlyphSvg from './GlyphSvg.svelte';
   import Icon from './Icon.svelte';

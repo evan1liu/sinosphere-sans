@@ -1,13 +1,15 @@
 import { CORE_CATALOG_COUNT, isLegacyCompatGlyphId } from '$lib/constants';
 import { isCoreCatalogGlyphId, isExtCatalogGlyphId, lookupGlyphById } from '$lib/server/catalog';
-import { ALGO_VERSION, applyDrawingToGlyph, orderKeyFromArray, recomputeGlyphFromDrawings, validateStrokes } from '$lib/domain/averaging';
+import { ALGO_VERSION, applyDrawingToGlyph, orderKeyFromArray, parseOrderKey, recomputeGlyphFromDrawings, validateStrokes } from '$lib/domain/averaging';
+import { OVERFLOW_ORDER_KEY } from '$lib/domain/averagingTypes';
 import { computeRegionalShowdown } from '$lib/domain/regionalShowdown';
-import type { AtlasEntry, GlyphDetail, GlyphMeta, Stroke } from '$lib/types';
+import type { AtlasEntry, GlyphDetail, GlyphMeta, GlyphStrokeOrderResponse, Stroke } from '$lib/types';
 import { readDb, type D1Database, type D1GlyphRow, type D1LetterRow, type D1PreparedStatement, type ExecutionCtx, type WorkerEnv } from './d1Types';
 import {
   applyDrawingWithCas,
   applyHealToGlyphState,
   buildGlyphCasWriteStmt,
+  buildStrokeCountBreakdown,
   compactAtlasEntry,
   deserializeGlyphRow,
   emptyGlyphState,
@@ -22,6 +24,7 @@ import {
 import { queryStatsSummary } from './storeQueries';
 import {
   LIVE_STATS_TTL_MS,
+  STALE_MAJORITY_COOLDOWN_MS,
   cachedJson,
   checkAnonRateLimit,
   edgeKey,
@@ -31,6 +34,7 @@ import {
   jsonRes,
   liveStatsCache,
   makeShortId,
+  markStaleMajorityChecked,
   normRegionBucket,
   resolveAnonId,
   runWithRefreshLease,
@@ -38,6 +42,7 @@ import {
   setCachedAtlasEntry,
   setIsoCacheEntry,
   setLiveStatsCache,
+  staleMajorityCheckAt,
   uidCookie,
 } from './routerCache';
 
@@ -54,26 +59,61 @@ export async function queryGlyphDetailFromDb(
   const meta = lookupGlyphById(glyphId);
   if (!meta) return null;
   const rdb = readDb(db);
-  const [glyphRes, rawRes, regTotalsRes] = await rdb.batch([
+  const [glyphRes, rawRes, regTotalsRes, strokeTotalsRes] = await rdb.batch([
     rdb.prepare('SELECT * FROM glyphs WHERE glyph_id = ?').bind(meta.id),
     rdb.prepare(`SELECT owner_id, session_id, region, strokes_json, created_at FROM drawings WHERE glyph_id = ? AND owner_id != 'migrated' ORDER BY created_at DESC LIMIT 200`).bind(meta.id),
     rdb.prepare(`SELECT region, COUNT(*) AS cnt FROM drawings WHERE glyph_id = ? AND owner_id != 'migrated' GROUP BY region`).bind(meta.id),
+    rdb.prepare(
+      `SELECT stroke_count, COUNT(*) AS cnt FROM (
+         SELECT CASE WHEN json_valid(strokes_json) AND json_type(strokes_json) = 'array' THEN json_array_length(strokes_json) ELSE 0 END AS stroke_count
+         FROM drawings
+         WHERE glyph_id = ? AND owner_id != 'migrated'
+       ) WHERE stroke_count > 0 GROUP BY stroke_count ORDER BY cnt DESC, stroke_count DESC LIMIT 32`
+    ).bind(meta.id),
   ]);
   const row = glyphRes.results?.[0] as unknown as D1GlyphRow | undefined;
   let state = row ? deserializeGlyphRow(row, meta) : emptyGlyphState(meta, null);
   const rawRows = (rawRes.results || []) as Record<string, unknown>[];
-  if (
-    row &&
-    (state.algoVersion || 0) < ALGO_VERSION &&
+  const dbStrokeCounts = ((strokeTotalsRes?.results || []) as Array<{ stroke_count?: number; cnt?: number }>)
+    .map((r) => ({ strokeCount: Number(r.stroke_count) || 0, count: Number(r.cnt) || 0 }))
+    .filter((r) => r.strokeCount > 0 && r.count > 0);
+  const hasHealWindow =
+    Boolean(row) &&
     state.drawingCount >= 2 &&
     rawRows.length >= 2 &&
-    rawRows.length >= Math.min(20, Math.ceil(state.drawingCount * 0.5))
-  ) {
+    rawRows.length >= Math.min(20, Math.ceil(state.drawingCount * 0.5));
+  const needsAlgoHeal = hasHealWindow && (state.algoVersion || 0) < ALGO_VERSION;
+  const topDbSc = dbStrokeCounts[0];
+  const storedScCount = dbStrokeCounts.find((r) => r.strokeCount === state.strokeCount)?.count ?? 0;
+  const staleMajorityCandidate =
+    Boolean(topDbSc) &&
+    state.strokeCount > 0 &&
+    topDbSc.strokeCount !== state.strokeCount &&
+    topDbSc.count >= Math.max(4, Math.ceil(storedScCount * 1.15));
+  const nowMs = Date.now();
+  const lastMajorityCheck = staleMajorityCheckAt.get(meta.id);
+  const needsStaleMajorityCheck =
+    hasHealWindow &&
+    !needsAlgoHeal &&
+    staleMajorityCandidate &&
+    (lastMajorityCheck === undefined || nowMs - lastMajorityCheck >= STALE_MAJORITY_COOLDOWN_MS);
+
+  if (row && (needsAlgoHeal || needsStaleMajorityCheck)) {
+    if (needsStaleMajorityCheck) markStaleMajorityChecked(meta.id, nowMs);
     const healed = recomputeGlyphFromDrawings(meta, [...rawRows].reverse(), { drawingCount: state.drawingCount });
-    if (healed.strokeCount > 0 && healed.meanStrokes.length > 0) {
+    if (needsAlgoHeal && staleMajorityCandidate && topDbSc && healed.strokeCount !== topDbSc.strokeCount) {
+      markStaleMajorityChecked(meta.id, nowMs);
+    }
+    const shouldApply =
+      healed.strokeCount > 0 &&
+      healed.meanStrokes.length > 0 &&
+      (needsAlgoHeal || (Boolean(topDbSc) && healed.strokeCount === topDbSc.strokeCount));
+    if (shouldApply) {
       const isCompleteHistory = rawRows.length < 200 && rawRows.length >= state.drawingCount;
       state = applyHealToGlyphState(state, healed, isCompleteHistory);
       const toPersist = state;
+      const atlasEntry = toAtlasEntry(toPersist);
+      setCachedAtlasEntry(meta.id, compactAtlasEntry(atlasEntry) || atlasEntry);
       const healKey = `heal:${meta.id}`;
       if (ctx?.waitUntil) {
         if (!isRefreshActive(healKey)) {
@@ -93,10 +133,122 @@ export async function queryGlyphDetailFromDb(
     }
   }
   const pub = toPublicGlyph(state);
+  const breakdown = buildStrokeCountBreakdown(state, dbStrokeCounts, { allowLegacySingleFallback: true });
+  if (breakdown.length > 0) {
+    pub.strokeCountBreakdown = breakdown;
+  }
   if (rawRows.length > 0 || Object.keys(regionTotals).length > 0) {
     pub.regionalShowdown = computeRegionalShowdown(state, rawRows, { regionTotals }) ?? undefined;
   }
   return pub;
+}
+
+export async function queryGlyphStrokeCountOrderDetail(
+  db: D1Database,
+  glyphId: string,
+  targetStrokes: number
+): Promise<GlyphStrokeOrderResponse | null> {
+  const meta = lookupGlyphById(glyphId);
+  if (!meta) return null;
+  const rdb = readDb(db);
+  const [countRes, rawRes] = await rdb.batch([
+    rdb
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM drawings
+         WHERE glyph_id = ? AND owner_id != 'migrated'
+           AND json_valid(strokes_json) AND json_type(strokes_json) = 'array'
+           AND json_array_length(strokes_json) = ?`
+      )
+      .bind(meta.id, targetStrokes),
+    rdb
+      .prepare(
+        `SELECT owner_id, session_id, region, strokes_json, created_at FROM drawings
+         WHERE glyph_id = ? AND owner_id != 'migrated'
+           AND json_valid(strokes_json) AND json_type(strokes_json) = 'array'
+           AND json_array_length(strokes_json) = ?
+         ORDER BY created_at DESC LIMIT 200`
+      )
+      .bind(meta.id, targetStrokes),
+  ]);
+  const totalForCount = Number((countRes.results?.[0] as { cnt?: number } | undefined)?.cnt) || 0;
+  const rawRows = (rawRes.results || []) as Record<string, unknown>[];
+  if (rawRows.length === 0) {
+    return {
+      ok: true,
+      glyphId: meta.id,
+      char: meta.char,
+      strokeCount: targetStrokes,
+      totalDrawings: totalForCount,
+      inlierCount: 0,
+      meanStrokes: [],
+      consensusOrder: [],
+      dominantShare: 100,
+      orderVariants: {},
+      orderTimeline: [],
+    };
+  }
+  const totalDrawings = Math.max(totalForCount, rawRows.length);
+  const computed = recomputeGlyphFromDrawings(meta, [...rawRows].reverse(), {
+    drawingCount: totalDrawings,
+  });
+  const filtered = Object.fromEntries(
+    Object.entries(computed.orderVariants || {}).filter(([k, v]) => {
+      if (k === OVERFLOW_ORDER_KEY) {
+        return (v?.count || 0) > 0 && (!v?.strokeCount || v.strokeCount === targetStrokes);
+      }
+      return parseOrderKey(k).length === targetStrokes;
+    })
+  );
+  const inlierCount = computed.recomputeStats.orderTalliedCount ?? computed.recomputeStats.inlierCount ?? 0;
+  return {
+    ok: true,
+    glyphId: meta.id,
+    char: meta.char,
+    strokeCount: targetStrokes,
+    totalDrawings,
+    inlierCount,
+    meanStrokes: computed.meanStrokes,
+    consensusOrder: computed.consensusOrder,
+    dominantShare: computed.dominantShare,
+    orderVariants: filtered,
+    orderTimeline: computed.orderTimeline,
+  };
+}
+
+export async function handleGlyphStrokeOrderGet(
+  db: D1Database,
+  glyphId: string,
+  targetStrokes: number,
+  ctx: ExecutionCtx | null
+): Promise<Response> {
+  const meta = lookupGlyphById(glyphId);
+  if (!meta) return jsonRes({ ok: false, error: 'Unknown glyph.' }, 404);
+  if (!Number.isInteger(targetStrokes) || targetStrokes < 1 || targetStrokes > 96) {
+    return jsonRes({ ok: false, error: 'Invalid stroke count.' }, 400);
+  }
+  return await cachedJson(
+    `/api/glyphs/${encodeURIComponent(meta.id)}/stroke-order?strokes=${targetStrokes}`,
+    { isoTtlMs: 30000, edgeTtlSec: 30, swrSec: 120 },
+    ctx,
+    async () => {
+      const detail = await queryGlyphStrokeCountOrderDetail(db, meta.id, targetStrokes);
+      return (
+        detail ?? {
+          ok: true as const,
+          glyphId: meta.id,
+          char: meta.char,
+          strokeCount: targetStrokes,
+          totalDrawings: 0,
+          inlierCount: 0,
+          meanStrokes: [],
+          consensusOrder: [],
+          dominantShare: 100,
+          orderVariants: {},
+          orderTimeline: [],
+        }
+      );
+    }
+  );
 }
 
 export async function handleGlyphGet(db: D1Database, glyphId: string, ctx: ExecutionCtx | null): Promise<Response> {
@@ -303,9 +455,13 @@ export async function handleDrawingsPost(request: Request, db: D1Database, ctx: 
   const compactEntry = compactAtlasEntry(cas.atlasEntry) || cas.atlasEntry;
   setCachedAtlasEntry(meta.id, compactEntry);
   const glyphPath = `/api/glyphs/${encodeURIComponent(meta.id)}`;
+  const strokeOrderPath = `${glyphPath}/stroke-order?strokes=${cas.summary.drawnNormalized.length}`;
   setIsoCacheEntry(glyphPath, JSON.stringify({ ok: true, glyph: publicGlyph }), 15000);
+  isoCache.delete(strokeOrderPath);
   const edge = getEdgeCache();
-  if (edge && ctx?.waitUntil) ctx.waitUntil(edge.delete(edgeKey(glyphPath)));
+  if (edge && ctx?.waitUntil) {
+    ctx.waitUntil(Promise.all([edge.delete(edgeKey(glyphPath)), edge.delete(edgeKey(strokeOrderPath))]));
+  }
 
   return jsonRes(
     {
@@ -540,8 +696,17 @@ export async function handleDrawingsBatchPost(request: Request, db: D1Database, 
     const compactEntry = compactAtlasEntry(finalAtlas) || finalAtlas;
     setCachedAtlasEntry(w.meta.id, compactEntry);
     const glyphPath = `/api/glyphs/${encodeURIComponent(w.meta.id)}`;
+    const drawnStrokeCounts = Array.from(new Set(w.items.map((it) => it.drawnNormalized.length)));
     setIsoCacheEntry(glyphPath, JSON.stringify({ ok: true, glyph: toPublicGlyph(finalState) }), 15000);
-    if (edge && ctx?.waitUntil) ctx.waitUntil(edge.delete(edgeKey(glyphPath)));
+    for (const sc of drawnStrokeCounts) isoCache.delete(`${glyphPath}/stroke-order?strokes=${sc}`);
+    if (edge && ctx?.waitUntil) {
+      ctx.waitUntil(
+        Promise.all([
+          edge.delete(edgeKey(glyphPath)),
+          ...drawnStrokeCounts.map((sc) => edge.delete(edgeKey(`${glyphPath}/stroke-order?strokes=${sc}`))),
+        ])
+      );
+    }
 
     for (const it of w.items) {
       results[it.idx] = { glyphId: w.meta.id, ok: true, atlasEntry: compactEntry, drawingId: it.drawingId };

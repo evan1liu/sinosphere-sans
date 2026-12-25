@@ -1,10 +1,11 @@
 import { simplify } from '$lib/domain/averaging';
-import type { DrawingRun, Point, Stroke } from '$lib/types';
+import type { DrawingRun, Point, RegionId, Stroke } from '$lib/types';
 import type { D1Database, D1DrawingRow, D1PreparedStatement } from './d1Types';
 import { safeJsonParse } from './storeCore';
 
 const SESSION_GAP_MS = 15 * 60 * 1000;
 const DRAWING_COLS = 'rowid, id, owner_id, session_id, contributor_name, glyph_id, char, region, strokes_json, matched_order, created_at';
+const GLYPH_GALLERY_COLS = 'rowid, id, region, strokes_json, matched_order, created_at';
 
 export interface DrawingsCursor { t: string; r: number }
 export interface ContributorsCursor { c: number; u: string; i: string; r: number }
@@ -46,10 +47,82 @@ export function parseContributorsCursor(raw: unknown): ContributorsCursor | null
   return { c, u, i, r };
 }
 
-const makeDrawingCursor = (row: D1DrawingRow | undefined): string | null =>
+export const makeDrawingCursor = (row: Pick<D1DrawingRow, 'rowid' | 'created_at'> | undefined): string | null =>
   row?.created_at && Number.isSafeInteger(Number(row.rowid)) && Number(row.rowid) > 0
     ? encodeCursor({ t: row.created_at, r: Number(row.rowid) })
     : null;
+
+export function buildGlyphDrawingsKeysetStmt(
+  db: D1Database,
+  {
+    glyphId,
+    region = null,
+    cursor = null,
+    queryLimit,
+  }: {
+    glyphId: string;
+    region?: RegionId | null;
+    cursor?: DrawingsCursor | null;
+    queryLimit: number;
+  }
+): D1PreparedStatement {
+  const ord = 'ORDER BY created_at DESC, rowid ASC';
+  const nonEmptyStrokes = `strokes_json != '[]' AND length(strokes_json) > 2`;
+
+  if (!cursor) {
+    if (!region) {
+      return db
+        .prepare(`SELECT ${GLYPH_GALLERY_COLS} FROM drawings WHERE glyph_id = ?1 AND ${nonEmptyStrokes} ${ord} LIMIT ?2`)
+        .bind(glyphId, queryLimit);
+    }
+    if (region === 'tw') {
+      return db
+        .prepare(
+          `SELECT ${GLYPH_GALLERY_COLS} FROM drawings WHERE glyph_id = ?1 AND region IN ('tw', 'tw_hk') AND ${nonEmptyStrokes} ${ord} LIMIT ?2`
+        )
+        .bind(glyphId, queryLimit);
+    }
+    return db
+      .prepare(
+        `SELECT ${GLYPH_GALLERY_COLS} FROM drawings WHERE glyph_id = ?1 AND region = ?2 AND ${nonEmptyStrokes} ${ord} LIMIT ?3`
+      )
+      .bind(glyphId, region, queryLimit);
+  }
+
+  if (!region) {
+    return db
+      .prepare(
+        `SELECT * FROM (
+           SELECT * FROM (SELECT ${GLYPH_GALLERY_COLS} FROM drawings WHERE glyph_id = ?1 AND created_at = ?2 AND rowid > ?3 AND ${nonEmptyStrokes} ${ord} LIMIT ?4)
+           UNION ALL
+           SELECT * FROM (SELECT ${GLYPH_GALLERY_COLS} FROM drawings WHERE glyph_id = ?1 AND created_at < ?2 AND ${nonEmptyStrokes} ${ord} LIMIT ?4)
+         ) ${ord} LIMIT ?4`
+      )
+      .bind(glyphId, cursor.t, cursor.r, queryLimit);
+  }
+
+  if (region === 'tw') {
+    return db
+      .prepare(
+        `SELECT * FROM (
+           SELECT * FROM (SELECT ${GLYPH_GALLERY_COLS} FROM drawings WHERE glyph_id = ?1 AND created_at = ?2 AND rowid > ?3 AND region IN ('tw', 'tw_hk') AND ${nonEmptyStrokes} ${ord} LIMIT ?4)
+           UNION ALL
+           SELECT * FROM (SELECT ${GLYPH_GALLERY_COLS} FROM drawings WHERE glyph_id = ?1 AND created_at < ?2 AND region IN ('tw', 'tw_hk') AND ${nonEmptyStrokes} ${ord} LIMIT ?4)
+         ) ${ord} LIMIT ?4`
+      )
+      .bind(glyphId, cursor.t, cursor.r, queryLimit);
+  }
+
+  return db
+    .prepare(
+      `SELECT * FROM (
+         SELECT * FROM (SELECT ${GLYPH_GALLERY_COLS} FROM drawings WHERE glyph_id = ?1 AND created_at = ?2 AND rowid > ?3 AND region = ?4 AND ${nonEmptyStrokes} ${ord} LIMIT ?5)
+         UNION ALL
+         SELECT * FROM (SELECT ${GLYPH_GALLERY_COLS} FROM drawings WHERE glyph_id = ?1 AND created_at < ?2 AND region = ?4 AND ${nonEmptyStrokes} ${ord} LIMIT ?5)
+       ) ${ord} LIMIT ?5`
+    )
+    .bind(glyphId, cursor.t, cursor.r, region, queryLimit);
+}
 
 export function buildDrawingsKeysetStmt(
   db: D1Database,

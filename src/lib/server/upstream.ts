@@ -18,6 +18,7 @@ import {
 import { queryGlyphDetailFromDb } from '$lib/server/api/routerDrawings';
 import { runWithD1Retry } from '$lib/server/api/storeCore';
 import { mergeAtlasEntry } from '$lib/state/statsMerge';
+import { CATALOG_PAGE_MAX_LIMIT } from '$lib/utils/matrixScroll';
 import {
   computeBootstrapViaR2,
   edgeKey,
@@ -119,11 +120,19 @@ export function getRequestBootstrap(locals: App.Locals): Promise<BootstrapPayloa
   return locals.bootstrapPromise;
 }
 
-function parseIsoBootstrap(body: string | undefined): BootstrapPayload | null {
-  if (!body) return null;
+const parsedIsoBootstrapCache = new WeakMap<object, BootstrapPayload>();
+
+function parseIsoBootstrap(hit: { body?: string } | undefined): BootstrapPayload | null {
+  if (!hit?.body) return null;
+  const cached = parsedIsoBootstrapCache.get(hit);
+  if (cached) return cached;
   try {
-    const parsed = JSON.parse(body) as BootstrapPayload | null;
-    return parsed?.ok ? parsed : null;
+    const parsed = JSON.parse(hit.body) as BootstrapPayload | null;
+    if (parsed?.ok) {
+      parsedIsoBootstrapCache.set(hit, parsed);
+      return parsed;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -139,7 +148,7 @@ export async function fetchBootstrapCached(
 
   if (db) {
     const isoHit = isoCache.get('/api/bootstrap');
-    const parsedIso = parseIsoBootstrap(isoHit?.body);
+    const parsedIso = parseIsoBootstrap(isoHit);
     if (isoHit && parsedIso && now < isoHit.expiresAt) return parsedIso;
 
     const refresh = () =>
@@ -174,9 +183,11 @@ export async function fetchBootstrapCached(
         const edgeHit = await edge.match(edgeKey('/api/bootstrap'));
         if (edgeHit) {
           const body = await edgeHit.text();
-          const data = parseIsoBootstrap(body);
+          const data = parseIsoBootstrap({ body });
           if (data) {
             setIsoCacheEntry('/api/bootstrap', body, BOOTSTRAP_TTL_MS, BOOTSTRAP_STALE_MS);
+            const stored = isoCache.get('/api/bootstrap');
+            if (stored) parsedIsoBootstrapCache.set(stored, data);
             seedLiveStatsFromBootstrap(data.stats);
             setCachedAtlasEntries(data.atlas);
             return data;
@@ -221,7 +232,10 @@ export async function fetchAtlasBatch(
   db?: D1Database | null,
   ctx?: ExecutionCtx | null
 ): Promise<Record<string, AtlasEntry>> {
-  const clean = Array.from(new Set(ids.filter((id) => /^U\+[0-9A-F]{4,6}$/i.test(id)))).slice(0, 180);
+  const clean = Array.from(new Set(ids.filter((id) => /^U\+[0-9A-F]{4,6}$/i.test(id)))).slice(
+    0,
+    CATALOG_PAGE_MAX_LIMIT
+  );
   if (clean.length === 0) return {};
 
   if (db) {

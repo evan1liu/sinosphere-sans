@@ -12,6 +12,7 @@
   import { isStaleChunkError, recoverFromStaleChunk } from '$lib/utils/chunkRecovery';
   import { hydrateAnonId } from '$lib/utils/identity';
   import { formatFontSizeMb } from '$lib/utils/fontDownload';
+  import { recordAfterNavigate, syncNavigationHistory } from '$lib/utils/navigation';
   import { initTelemetryListeners, trackEvent } from '$lib/utils/telemetry';
   import { t } from '$lib/i18n';
   import Header from '$lib/components/Header.svelte';
@@ -68,8 +69,10 @@
     }
   });
 
-  afterNavigate(({ from, to }) => {
+  afterNavigate((nav) => {
     pendingNavHref = '';
+    recordAfterNavigate(nav);
+    const { from, to } = nav;
     const p = to?.url.pathname || '/';
     if (!from || from.url.pathname === p) return;
     const view = p === '/' ? 'matrix'
@@ -94,6 +97,7 @@
     };
     window.addEventListener('vite:preloadError', onPreloadError);
     window.addEventListener('unhandledrejection', onUnhandledRejection);
+    window.addEventListener('popstate', syncNavigationHistory);
 
     initTelemetryListeners();
     void hydrateAnonId();
@@ -123,6 +127,7 @@
     return () => {
       window.removeEventListener('vite:preloadError', onPreloadError);
       window.removeEventListener('unhandledrejection', onUnhandledRejection);
+      window.removeEventListener('popstate', syncNavigationHistory);
     };
   });
 </script>

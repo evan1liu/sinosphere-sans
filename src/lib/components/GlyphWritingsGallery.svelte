@@ -1,0 +1,200 @@
+<script lang="ts">
+  import { REGION_FLAG_MAP } from '$lib/constants';
+  import { STROKE_WIDTH } from '$lib/domain/strokePath';
+  import { t, type Dict } from '$lib/i18n';
+  import { formatCompactTimeAgo, formatRelativeTime } from '$lib/utils/timeAgo';
+  import type { GlyphDrawingItem, GlyphDrawingsResponse } from '$lib/types';
+  import GlyphSvg from './GlyphSvg.svelte';
+
+  interface Props {
+    dict: Dict;
+    glyphId: string;
+    region?: string | null;
+    reloadNonce?: number;
+    selectedDrawingId?: string | null;
+    onSelectDrawing: (drawing: GlyphDrawingItem) => void;
+  }
+
+  let { dict, glyphId, region = null, reloadNonce = 0, selectedDrawingId = null, onSelectDrawing }: Props = $props();
+
+  let items = $state<GlyphDrawingItem[]>([]);
+  let nextCursor = $state<string | null>(null);
+  let hasMore = $state(false);
+  let loadingInitial = $state(true);
+  let loadingMore = $state(false);
+  let loadError = $state(false);
+  let nowMs = $state(Date.now());
+  let scrollEl = $state<HTMLDivElement | null>(null);
+  let sentinelEl = $state<HTMLDivElement | null>(null);
+
+  let activeController: AbortController | null = null;
+  let requestSeq = 0;
+
+  function buildFeedUrl(id: string, reg: string | null, cursor: string | null): string {
+    const params = new URLSearchParams({ limit: '24' });
+    if (reg && reg !== 'all') params.set('region', reg);
+    if (cursor) params.set('cursor', cursor);
+    return `/api/glyphs/${encodeURIComponent(id)}/drawings?${params.toString()}`;
+  }
+
+  function tileAriaLabel(item: GlyphDrawingItem): string {
+    const parts = [
+      t(dict, `region_${item.region}`),
+      t(dict, 'strokesUnit', { n: item.strokeCount }),
+      formatRelativeTime(item.createdAt, dict, nowMs),
+    ];
+    return parts.filter(Boolean).join(', ');
+  }
+
+  async function fetchPage(reset: boolean): Promise<void> {
+    if (!glyphId) return;
+    if (!reset && (!nextCursor || loadingInitial || loadingMore)) return;
+
+    const seq = ++requestSeq;
+    if (reset) {
+      activeController?.abort();
+      items = [];
+      nextCursor = null;
+      hasMore = false;
+      loadingInitial = true;
+      loadingMore = false;
+      loadError = false;
+    } else {
+      loadingMore = true;
+      loadError = false;
+    }
+
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    activeController = controller;
+    try {
+      const res = await fetch(buildFeedUrl(glyphId, region ?? null, reset ? null : nextCursor), {
+        signal: controller?.signal,
+        cache: 'no-cache',
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as Partial<GlyphDrawingsResponse>;
+      if (seq !== requestSeq) return;
+      if (!data?.ok || !Array.isArray(data.drawings)) throw new Error('Invalid drawings payload');
+
+      if (reset) {
+        items = data.drawings;
+      } else {
+        const seen = new Set(items.map((it) => it.id));
+        const added = data.drawings.filter((it) => it?.id && !seen.has(it.id));
+        if (added.length > 0) items = [...items, ...added];
+      }
+      nextCursor = data.nextCursor || null;
+      hasMore = Boolean(data.hasMore && data.nextCursor);
+      nowMs = Date.now();
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError' || seq !== requestSeq) return;
+      loadError = true;
+    } finally {
+      if (seq === requestSeq) {
+        if (activeController === controller) activeController = null;
+        loadingInitial = false;
+        loadingMore = false;
+      }
+    }
+  }
+
+  $effect(() => {
+    void glyphId;
+    void region;
+    void reloadNonce;
+    if (typeof window === 'undefined') return;
+    void fetchPage(true);
+    return () => {
+      requestSeq += 1;
+      activeController?.abort();
+      activeController = null;
+    };
+  });
+
+  $effect(() => {
+    if (typeof window === 'undefined') return;
+    const tick = setInterval(() => { nowMs = Date.now(); }, 60000);
+    return () => clearInterval(tick);
+  });
+
+  $effect(() => {
+    const root = scrollEl;
+    const el = sentinelEl;
+    const canLoad = hasMore && !loadingInitial && !loadingMore && !loadError;
+    if (!canLoad || !el || typeof IntersectionObserver === 'undefined') return;
+    const obs = new IntersectionObserver(
+      (entries) => { if (entries.some((e) => e.isIntersecting)) void fetchPage(false); },
+      { root: root || null, rootMargin: '180px' }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  });
+</script>
+
+{#if loadingInitial}
+  <div class="writings-status" role="status" aria-live="polite">{t(dict, 'loading')}</div>
+{:else if loadError && items.length === 0}
+  <div class="writings-empty">
+    <button type="button" class="btn-ghost" onclick={() => fetchPage(true)}>{t(dict, 'retry')}</button>
+  </div>
+{:else if items.length === 0}
+  <div class="writings-empty">{t(dict, 'noWritingsYet')}</div>
+{:else}
+  <div class="writings-scroll" bind:this={scrollEl}>
+    <div class="writings-grid" id="glyph-writings-grid">
+      {#each items as item (item.id)}
+        {const isSelected = $derived(selectedDrawingId === item.id)}
+        <button
+          type="button"
+          class="writing-tile {isSelected ? 'active' : ''}"
+          aria-pressed={isSelected}
+          aria-label={tileAriaLabel(item)}
+          onclick={() => onSelectDrawing(item)}
+        >
+          <span class="writing-tile-glyph">
+            <GlyphSvg strokes={item.strokes} strokeWidth={STROKE_WIDTH.STANDARD} color="#161614" autoFit />
+          </span>
+          <span class="writing-tile-footer">
+            <span class="writing-tile-flag" aria-hidden="true">{REGION_FLAG_MAP[item.region] || '🌐'}</span>
+            <span class="writing-tile-time">{formatCompactTimeAgo(item.createdAt, nowMs)}</span>
+          </span>
+        </button>
+      {/each}
+    </div>
+
+    {#if hasMore || loadingMore || loadError}
+      <div class="writings-load-more" bind:this={sentinelEl}>
+        {#if loadingMore}
+          <span class="writings-load-status" role="status" aria-live="polite">{t(dict, 'loading')}</span>
+        {:else if loadError}
+          <button type="button" class="btn-ghost" onclick={() => fetchPage(false)}>{t(dict, 'retry')}</button>
+        {:else}
+          <button type="button" class="btn-ghost" onclick={() => fetchPage(false)}>{t(dict, 'loadMore')}</button>
+        {/if}
+      </div>
+    {/if}
+  </div>
+{/if}
+
+<style>
+  .writings-status { padding: 24px 12px; text-align: center; color: var(--ink-muted); font-size: 13px; }
+  .writings-empty { padding: 22px 14px; text-align: center; background: var(--paper); border-radius: var(--radius-sm); border: 1px solid var(--hairline); color: var(--ink-muted); font-size: 13px; }
+  .writings-scroll { max-height: 430px; overflow-y: auto; padding-right: 2px; }
+  @media (max-width: 820px) { .writings-scroll { max-height: 360px; } }
+  .writings-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  @media (min-width: 960px) { .writings-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .writing-tile {
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 4px;
+    width: 100%; padding: 7px 6px 6px; background: var(--paper); border: 1px solid var(--hairline);
+    border-radius: var(--radius-sm); color: var(--ink); text-align: center;
+    transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+  }
+  .writing-tile:hover { border-color: var(--ink-muted); background: var(--surface); }
+  .writing-tile.active { background: var(--surface); border-color: var(--seal); box-shadow: 0 0 0 1px var(--seal); }
+  .writing-tile-glyph { width: 100%; aspect-ratio: 1 / 1; display: flex; align-items: center; justify-content: center; padding: 2px; }
+  .writing-tile-footer { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 0 2px; line-height: 1; min-height: 15px; }
+  .writing-tile-flag { font-size: 12px; line-height: 1; flex-shrink: 0; }
+  .writing-tile-time { font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .writings-load-more { display: flex; justify-content: center; align-items: center; padding: 12px 4px 4px; }
+  .writings-load-status { font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); padding: 6px 12px; }
+</style>

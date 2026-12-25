@@ -5,20 +5,187 @@ import {
 } from './strokeGeometry';
 import { warp } from './averagingAlign';
 import {
-  advanceOrderState, extractMeanStrokes, orderKeyFromArray, parseOrderKey, simplifySumToStrokes,
+  advanceOrderState, dominantGroupKey, orderKeyFromArray, parseOrderKey, simplifySumToStrokes,
 } from './averagingGroups';
 import {
-  evaluateCandidateBucket, selectWinningBucket, type EvaluatedBucket, type ValidBucketItem,
+  bucketCoherentSupport, evaluateCandidateBucket, selectWinningBucket,
+  type AlignedBucketEntry, type EvaluatedBucket, type ValidBucketItem,
 } from './averagingMedoid';
 import {
-  ALGO_VERSION, BATCH_OUTLIER_DIST_FLOOR, BATCH_OUTLIER_MAX_STROKE, MAX_GROUP_WEIGHT,
-  MIN_SHAPE_SIM_BATCH, MIN_SHAPE_SIM_LIVE, MIN_STROKE_TANGENT_COS, OUTLIER_SKIP_FAR,
-  OUTLIER_SKIP_MAX_STROKE_FAR, PULL, SMALL_RECOVERY_HIGH_COS, SMALL_RECOVERY_MAX_SCRIBBLE,
-  SMALL_RECOVERY_MAX_SHARE_DIFF, SMALL_RECOVERY_MIN_COS, SMALL_RECOVERY_SIM,
-  VALID_ORDER_REGIONS, huberWeight, tenth,
+  ALGO_VERSION, ALT_GROUP_MIN_SHARE, BATCH_OUTLIER_DIST_FLOOR, BATCH_OUTLIER_MAX_STROKE,
+  MAX_ALT_STROKE_GROUPS, MAX_GROUP_WEIGHT, MIN_SHAPE_SIM_BATCH, MIN_SHAPE_SIM_LIVE,
+  MIN_STROKE_TANGENT_COS, OUTLIER_SKIP_FAR, OUTLIER_SKIP_MAX_STROKE_FAR, PULL,
+  SMALL_RECOVERY_HIGH_COS, SMALL_RECOVERY_MAX_SCRIBBLE, SMALL_RECOVERY_MAX_SHARE_DIFF,
+  SMALL_RECOVERY_MIN_COS, SMALL_RECOVERY_SIM, VALID_ORDER_REGIONS, huberWeight, tenth,
   type OrderTimelineRecord, type OrderVariantRecord, type RawDrawingRecord,
   type RecomputedGlyphState, type StrokeGroup,
 } from './averagingTypes';
+
+interface CanonicalInlier extends AlignedBucketEntry {
+  aligned: Stroke[];
+  weight: number;
+}
+
+interface BuiltCanonicalGroup {
+  group: StrokeGroup;
+  canonicalInliers: CanonicalInlier[];
+  canonicalPerm: number[];
+  invPerm: number[];
+  meanStrokes: Stroke[];
+}
+
+function buildCanonicalGroupFromBucket(bucket: EvaluatedBucket): BuiltCanonicalGroup {
+  const { m, strokeCount, medoid, alignedEntries, distCutoff, batchMaxStroke, tightInliers } = bucket;
+  let selectedInliers = tightInliers;
+  if (selectedInliers.length === 1 && m >= 2) {
+    if (m >= 4) {
+      const batchKept = alignedEntries.filter(
+        (e) =>
+          e.sim >= MIN_SHAPE_SIM_BATCH &&
+          e.dist <= distCutoff &&
+          e.maxStrokeDist <= batchMaxStroke &&
+          e.minCos >= MIN_STROKE_TANGENT_COS
+      );
+      if (batchKept.length >= 2) selectedInliers = batchKept;
+    } else if (medoid.scribbleScore <= SMALL_RECOVERY_MAX_SCRIBBLE && (medoid.maxSharp || 0) <= 1) {
+      const smallKept = alignedEntries.filter((e) => {
+        if (e.item === medoid) return true;
+        if (
+          e.dist > BATCH_OUTLIER_DIST_FLOOR ||
+          e.maxStrokeDist > BATCH_OUTLIER_MAX_STROKE ||
+          e.item.scribbleScore > SMALL_RECOVERY_MAX_SCRIBBLE ||
+          (e.item.maxSharp || 0) > 1
+        ) return false;
+        const denseAgree = e.sim >= SMALL_RECOVERY_SIM && e.minCos >= SMALL_RECOVERY_MIN_COS;
+        const structuralAgree =
+          e.sim >= MIN_SHAPE_SIM_LIVE &&
+          e.measuredTangentCount >= 1 &&
+          e.minCos >= SMALL_RECOVERY_HIGH_COS &&
+          e.shareDiff <= SMALL_RECOVERY_MAX_SHARE_DIFF;
+        return denseAgree || structuralAgree;
+      });
+      if (smallKept.length >= 2) selectedInliers = smallKept;
+    }
+  }
+
+  const medoidTargets = medoid.resampled.map((line) => (isClosed(line) ? smoothCloseLoop(line) : line));
+  const inliers = selectedInliers.map((e) => ({
+    ...e,
+    aligned: e.item === medoid ? medoidTargets : e.unwarped.map((line, s) => warp(line, medoidTargets[s])),
+  }));
+
+  const orderTallies = new Map<string, number>();
+  for (const e of inliers) {
+    const k = orderKeyFromArray(e.drawnOrderOfCanonical);
+    orderTallies.set(k, (orderTallies.get(k) || 0) + 1);
+  }
+  const canonicalPerm = parseOrderKey([...orderTallies.entries()].sort((a, b) => b[1] - a[1])[0][0]);
+  const invPerm = new Array<number>(strokeCount);
+  canonicalPerm.forEach((oldIdx, newIdx) => { invPerm[oldIdx] = newIdx; });
+
+  const canonicalInliers: CanonicalInlier[] = inliers.map((e) => ({
+    ...e,
+    aligned: canonicalPerm.map((oldIdx) => e.aligned[oldIdx]),
+    canonicalToDrawn: canonicalPerm.map((oldIdx) => e.canonicalToDrawn[oldIdx]),
+    reversedFlags: canonicalPerm.map((oldIdx) => e.reversedFlags[oldIdx]),
+    drawnOrderOfCanonical: e.drawnOrderOfCanonical.map((oldIdx) => invPerm[oldIdx]),
+    // In a 2-hand cluster, both peers are symmetric (d(A,B) === d(B,A)), so avoid biasing 3:1 toward the arbitrary medoid
+    weight: inliers.length <= 2 ? 1 : huberWeight(e.dist),
+  }));
+
+  for (let s = 0; s < strokeCount; s++) {
+    let fwdW = 0, revW = 0;
+    for (const e of canonicalInliers) { if (e.reversedFlags[s]) revW += e.weight; else fwdW += e.weight; }
+    if (revW > fwdW) for (const e of canonicalInliers) e.aligned[s] = [...e.aligned[s]].reverse();
+    if (isClosed(medoid.resampled[canonicalPerm[s]])) {
+      for (const e of canonicalInliers) e.aligned[s] = smoothCloseLoop(e.aligned[s]);
+      const totalW = fwdW + revW || 1, ringLen = POINTS - 1;
+      const refLoop: Point[] = Array.from({ length: ringLen }, (_, p) => {
+        let sx = 0, sy = 0;
+        for (const e of canonicalInliers) { sx += e.aligned[s][p][0] * e.weight; sy += e.aligned[s][p][1] * e.weight; }
+        return [sx / totalW, sy / totalW];
+      });
+      let sumCos = 0, sumSin = 0;
+      for (const e of canonicalInliers) {
+        const rawStart = e.item.resampled[e.canonicalToDrawn[s]][0];
+        let bestP = 0, bestD2 = Infinity;
+        for (let p = 0; p < ringLen; p++) {
+          const dx = refLoop[p][0] - rawStart[0], dy = refLoop[p][1] - rawStart[1], d2 = dx * dx + dy * dy;
+          if (d2 < bestD2) { bestD2 = d2; bestP = p; }
+        }
+        const angle = (2 * Math.PI * bestP) / ringLen;
+        sumCos += e.weight * Math.cos(angle); sumSin += e.weight * Math.sin(angle);
+      }
+      if (Math.hypot(sumCos, sumSin) > totalW * 0.1) {
+        const shift = Math.round(((Math.atan2(sumSin, sumCos) / (2 * Math.PI) + 1) % 1) * ringLen) % ringLen;
+        if (shift > 0) for (const e of canonicalInliers) { const ring = e.aligned[s].slice(0, ringLen), rot = [...ring.slice(shift), ...ring.slice(0, shift)]; e.aligned[s] = [...rot, rot[0]]; }
+      }
+    }
+  }
+
+  const finalSum: Stroke[] = Array.from({ length: strokeCount }, () => Array.from({ length: POINTS }, (): Point => [0, 0]));
+  let finalN = 0;
+  for (const entry of canonicalInliers) {
+    const w = entry.weight;
+    for (let s = 0; s < strokeCount; s++) {
+      for (let p = 0; p < POINTS; p++) {
+        finalSum[s][p][0] += entry.aligned[s][p][0] * w;
+        finalSum[s][p][1] += entry.aligned[s][p][1] * w;
+      }
+    }
+    finalN = Math.round((finalN + w) * 10000) / 10000;
+  }
+
+  let storedN = finalN;
+  let storedSum: Stroke[] = finalSum.map((line) => line.map(([x, y]): Point => [tenth(x), tenth(y)]));
+  if (storedN > MAX_GROUP_WEIGHT) {
+    const scale = MAX_GROUP_WEIGHT / storedN;
+    storedSum = storedSum.map((line) => line.map(([x, y]): Point => [tenth(x * scale), tenth(y * scale)]));
+    storedN = MAX_GROUP_WEIGHT;
+  }
+
+  const group: StrokeGroup = {
+    n: storedN,
+    count: Math.max(canonicalInliers.length, bucketCoherentSupport(bucket)),
+    sum: storedSum,
+  };
+  return { group, canonicalInliers, canonicalPerm, invPerm, meanStrokes: simplifySumToStrokes(storedSum, storedN) };
+}
+
+function collectAltOrderVariants(
+  bucket: EvaluatedBucket,
+  built: BuiltCanonicalGroup,
+  fallbackNow: string
+): Array<[string, OrderVariantRecord]> {
+  const inlierItems = new Set(built.canonicalInliers.map((e) => e.item));
+  const tallies = new Map<string, OrderVariantRecord>();
+  for (const e of bucket.alignedEntries) {
+    const validForOrder =
+      inlierItems.has(e.item) ||
+      (!e.item.isScribble &&
+        e.sim >= MIN_SHAPE_SIM_LIVE &&
+        e.dist <= OUTLIER_SKIP_FAR &&
+        e.maxStrokeDist <= OUTLIER_SKIP_MAX_STROKE_FAR);
+    if (!validForOrder) continue;
+    const key = orderKeyFromArray(e.drawnOrderOfCanonical.map((oldIdx) => built.invPerm[oldIdx]));
+    const ts = e.item.createdAt || fallbackNow;
+    const existing = tallies.get(key) || {
+      count: 0,
+      weight: 0,
+      regions: { cn: 0, jp: 0, kr: 0, tw: 0, hk: 0, other: 0 },
+      firstSeenAt: ts,
+      lastSeenAt: ts,
+    };
+    existing.count += 1;
+    existing.weight = Math.round((existing.weight + 1) * 1000) / 1000;
+    const regKey = VALID_ORDER_REGIONS.has(e.item.region) ? e.item.region : 'other';
+    existing.regions[regKey] = (existing.regions[regKey] || 0) + 1;
+    if (ts < (existing.firstSeenAt || ts)) existing.firstSeenAt = ts;
+    if (ts > (existing.lastSeenAt || ts)) existing.lastSeenAt = ts;
+    tallies.set(key, existing);
+  }
+  return Array.from(tallies.entries()).sort((a, b) => (b[1].count - a[1].count) || (b[1].weight - a[1].weight));
+}
 
 export function recomputeGlyphFromDrawings(
   meta: { id?: string; glyphId?: string; char?: string } | null | undefined,
@@ -78,115 +245,69 @@ export function recomputeGlyphFromDrawings(
   for (const item of poolValid) { const list = buckets.get(item.strokeCount) || []; list.push(item); buckets.set(item.strokeCount, list); }
   const sortedBuckets = Array.from(buckets.entries()).sort((a, b) => b[1].length - a[1].length || b[0] - a[0]);
   const evaluated: EvaluatedBucket[] = [];
-  let maxTightSize = 0;
+  const evaluatedBySc = new Map<number, EvaluatedBucket>();
+  let maxCoherentSupport = 0;
   for (const [strokeCount, items] of sortedBuckets) {
-    const minNeeded = maxTightSize <= 4 ? 1 : maxTightSize;
-    if (maxTightSize > 1 && items.length < minNeeded) continue;
+    const minNeeded = maxCoherentSupport <= 4 ? 1 : maxCoherentSupport;
+    if (maxCoherentSupport > 1 && items.length < minNeeded) continue;
     const cand = evaluateCandidateBucket(strokeCount, items);
     evaluated.push(cand);
-    if (cand.tightSize > maxTightSize) maxTightSize = cand.tightSize;
+    evaluatedBySc.set(strokeCount, cand);
+    const support = bucketCoherentSupport(cand);
+    if (support > maxCoherentSupport) maxCoherentSupport = support;
   }
 
-  const { m, strokeCount: winningStrokeCount, medoidIdx, medoid, alignedEntries, medianDist, mad, distCutoff, batchMaxStroke, tightInliers } = selectWinningBucket(evaluated, maxTightSize, refStrokeCount);
-
-  let selectedInliers = tightInliers;
-  if (selectedInliers.length === 1 && m >= 2) {
-    if (m >= 4) {
-      const batchKept = alignedEntries.filter((e) => e.sim >= MIN_SHAPE_SIM_BATCH && e.dist <= distCutoff && e.maxStrokeDist <= batchMaxStroke && e.minCos >= MIN_STROKE_TANGENT_COS);
-      if (batchKept.length >= 2) selectedInliers = batchKept;
-    } else if (medoid.scribbleScore <= SMALL_RECOVERY_MAX_SCRIBBLE && (medoid.maxSharp || 0) <= 1) {
-      const smallKept = alignedEntries.filter((e) => {
-        if (e.item === medoid) return true;
-        if (
-          e.dist > BATCH_OUTLIER_DIST_FLOOR ||
-          e.maxStrokeDist > BATCH_OUTLIER_MAX_STROKE ||
-          e.item.scribbleScore > SMALL_RECOVERY_MAX_SCRIBBLE ||
-          (e.item.maxSharp || 0) > 1
-        ) return false;
-        const denseAgree = e.sim >= SMALL_RECOVERY_SIM && e.minCos >= SMALL_RECOVERY_MIN_COS;
-        const structuralAgree =
-          e.sim >= MIN_SHAPE_SIM_LIVE &&
-          e.measuredTangentCount >= 1 &&
-          e.minCos >= SMALL_RECOVERY_HIGH_COS &&
-          e.shareDiff <= SMALL_RECOVERY_MAX_SHARE_DIFF;
-        return denseAgree || structuralAgree;
-      });
-      if (smallKept.length >= 2) selectedInliers = smallKept;
-    }
-  }
-  const medoidTargets = medoid.resampled.map((line) => (isClosed(line) ? smoothCloseLoop(line) : line));
-  const inliers = selectedInliers.map((e) => ({ ...e, aligned: e.item === medoid ? medoidTargets : e.unwarped.map((line, s) => warp(line, medoidTargets[s])) }));
-
-  const orderTallies = new Map<string, number>();
-  for (const e of inliers) { const k = orderKeyFromArray(e.drawnOrderOfCanonical); orderTallies.set(k, (orderTallies.get(k) || 0) + 1); }
-  const canonicalPerm = parseOrderKey([...orderTallies.entries()].sort((a, b) => b[1] - a[1])[0][0]);
-  const invPerm = new Array<number>(winningStrokeCount);
-  canonicalPerm.forEach((oldIdx, newIdx) => { invPerm[oldIdx] = newIdx; });
-
-  const canonicalInliers = inliers.map((e) => ({
-    ...e,
-    aligned: canonicalPerm.map((oldIdx) => e.aligned[oldIdx]),
-    canonicalToDrawn: canonicalPerm.map((oldIdx) => e.canonicalToDrawn[oldIdx]),
-    reversedFlags: canonicalPerm.map((oldIdx) => e.reversedFlags[oldIdx]),
-    drawnOrderOfCanonical: e.drawnOrderOfCanonical.map((oldIdx) => invPerm[oldIdx]),
-    // In a 2-hand cluster, both peers are symmetric (d(A,B) === d(B,A)), so avoid biasing 3:1 toward the arbitrary medoid
-    weight: inliers.length <= 2 ? 1 : huberWeight(e.dist),
-  }));
-
-  for (let s = 0; s < winningStrokeCount; s++) {
-    let fwdW = 0, revW = 0;
-    for (const e of canonicalInliers) { if (e.reversedFlags[s]) revW += e.weight; else fwdW += e.weight; }
-    if (revW > fwdW) for (const e of canonicalInliers) e.aligned[s] = [...e.aligned[s]].reverse();
-    if (isClosed(medoid.resampled[canonicalPerm[s]])) {
-      for (const e of canonicalInliers) e.aligned[s] = smoothCloseLoop(e.aligned[s]);
-      const totalW = fwdW + revW || 1, ringLen = POINTS - 1;
-      const refLoop: Point[] = Array.from({ length: ringLen }, (_, p) => {
-        let sx = 0, sy = 0;
-        for (const e of canonicalInliers) { sx += e.aligned[s][p][0] * e.weight; sy += e.aligned[s][p][1] * e.weight; }
-        return [sx / totalW, sy / totalW];
-      });
-      let sumCos = 0, sumSin = 0;
-      for (const e of canonicalInliers) {
-        const rawStart = e.item.resampled[e.canonicalToDrawn[s]][0];
-        let bestP = 0, bestD2 = Infinity;
-        for (let p = 0; p < ringLen; p++) {
-          const dx = refLoop[p][0] - rawStart[0], dy = refLoop[p][1] - rawStart[1], d2 = dx * dx + dy * dy;
-          if (d2 < bestD2) { bestD2 = d2; bestP = p; }
-        }
-        const angle = (2 * Math.PI * bestP) / ringLen;
-        sumCos += e.weight * Math.cos(angle); sumSin += e.weight * Math.sin(angle);
-      }
-      if (Math.hypot(sumCos, sumSin) > totalW * 0.1) {
-        const shift = Math.round(((Math.atan2(sumSin, sumCos) / (2 * Math.PI) + 1) % 1) * ringLen) % ringLen;
-        if (shift > 0) for (const e of canonicalInliers) { const ring = e.aligned[s].slice(0, ringLen), rot = [...ring.slice(shift), ...ring.slice(0, shift)]; e.aligned[s] = [...rot, rot[0]]; }
-      }
-    }
-  }
+  const winningBucket = selectWinningBucket(evaluated, maxCoherentSupport, refStrokeCount);
+  const { m, strokeCount: winningStrokeCount, medoidIdx, alignedEntries, medianDist, mad } = winningBucket;
+  const winBuilt = buildCanonicalGroupFromBucket(winningBucket);
+  const { canonicalInliers, canonicalPerm, invPerm, meanStrokes } = winBuilt;
 
   const domKey = String(winningStrokeCount);
-  const finalSum: Stroke[] = Array.from({ length: winningStrokeCount }, () => Array.from({ length: POINTS }, (): Point => [0, 0]));
-  let finalN = 0;
-  for (const entry of canonicalInliers) {
-    const w = entry.weight;
-    for (let s = 0; s < winningStrokeCount; s++) {
-      for (let p = 0; p < POINTS; p++) {
-        finalSum[s][p][0] += entry.aligned[s][p][0] * w;
-        finalSum[s][p][1] += entry.aligned[s][p][1] * w;
-      }
+  const groups: Record<string, StrokeGroup> = { [domKey]: winBuilt.group };
+
+  // Preserve top coherent alternative stroke-count groups (up to MAX_ALT_STROKE_GROUPS = 4,
+  // with count >= 2 or >= 5% of valid drawings) so alternative stroke counts keep crisp crowd means.
+  const altCandidates: Array<{ bucket: EvaluatedBucket; built: BuiltCanonicalGroup; support: number }> = [];
+  let altEvaluatedCount = 0;
+  for (const [strokeCount, items] of sortedBuckets) {
+    if (strokeCount === winningStrokeCount) continue;
+    if (items.length < 2 && items.length < valid.length * ALT_GROUP_MIN_SHARE) continue;
+    if (altEvaluatedCount >= MAX_ALT_STROKE_GROUPS * 2) break;
+    altEvaluatedCount++;
+    const altBucket = evaluatedBySc.get(strokeCount) ?? evaluateCandidateBucket(strokeCount, items);
+    const altBuilt = buildCanonicalGroupFromBucket(altBucket);
+    const isCoherentAlt =
+      altBucket.m >= 2
+        ? altBuilt.canonicalInliers.length >= 2
+        : altBucket.m >= valid.length * ALT_GROUP_MIN_SHARE &&
+          !altBucket.medoid.isScribble &&
+          altBucket.medoid.scribbleScore <= SMALL_RECOVERY_MAX_SCRIBBLE &&
+          (altBucket.medoid.maxSharp || 0) <= 1;
+    if (!isCoherentAlt) continue;
+    altCandidates.push({
+      bucket: altBucket,
+      built: altBuilt,
+      support: Math.max(altBuilt.canonicalInliers.length, bucketCoherentSupport(altBucket)),
+    });
+  }
+  altCandidates.sort((a, b) => b.support - a.support || b.bucket.m - a.bucket.m || b.bucket.strokeCount - a.bucket.strokeCount);
+
+  const preservedAlts = altCandidates.slice(0, MAX_ALT_STROKE_GROUPS);
+  const altSideOrders: Array<[string, OrderVariantRecord]> = [];
+  const winGroupCount = winBuilt.group.count ?? canonicalInliers.length;
+  for (const alt of preservedAlts) {
+    const altKey = String(alt.bucket.strokeCount);
+    const altGroup: StrokeGroup = { ...alt.built.group };
+    if (dominantGroupKey({ ...groups, [altKey]: altGroup }) !== domKey) {
+      if (winGroupCount <= 1) continue;
+      altGroup.count = Math.max(1, winGroupCount - 1);
+      if (dominantGroupKey({ ...groups, [altKey]: altGroup }) !== domKey) continue;
     }
-    finalN = Math.round((finalN + w) * 10000) / 10000;
+    groups[altKey] = altGroup;
+    const altOrders = collectAltOrderVariants(alt.bucket, alt.built, fallbackNow);
+    if (altOrders.length > 0) altSideOrders.push(...altOrders.slice(0, 5));
   }
 
-  let storedN = finalN;
-  let storedSum: Stroke[] = finalSum.map((line) => line.map(([x, y]): Point => [tenth(x), tenth(y)]));
-  if (storedN > MAX_GROUP_WEIGHT) {
-    const scale = MAX_GROUP_WEIGHT / storedN;
-    storedSum = storedSum.map((line) => line.map(([x, y]): Point => [tenth(x * scale), tenth(y * scale)]));
-    storedN = MAX_GROUP_WEIGHT;
-  }
-
-  const groups: Record<string, StrokeGroup> = { [domKey]: { n: storedN, count: canonicalInliers.length, sum: storedSum } };
-  const { strokes: meanStrokes } = extractMeanStrokes(groups);
   const meanGrid = buildInkGridUnit(fitBox(meanStrokes));
   const meanCoherence = canonicalInliers.reduce((acc, e) => acc + gridDot(e.item.grid, meanGrid), 0) / canonicalInliers.length;
 
@@ -243,6 +364,10 @@ export function recomputeGlyphFromDrawings(
       forceSnapshot: isLast,
     });
     orderVariants = lastOrderSummary.prunedVariants;
+  }
+
+  for (const [altOrderKey, altOrderRec] of altSideOrders.slice(0, 24)) {
+    if (!orderVariants[altOrderKey]) orderVariants[altOrderKey] = altOrderRec;
   }
 
   return {

@@ -81,6 +81,13 @@ export interface RegionalShowdown {
   regions: RegionalShowdownEntry[];
 }
 
+export interface StrokeCountStyleSummary {
+  strokeCount: number;
+  count: number;
+  meanStrokes?: Stroke[];
+  consensusOrder?: number[];
+}
+
 export interface GlyphDetail {
   glyphId: string;
   char: string;
@@ -94,6 +101,39 @@ export interface GlyphDetail {
   orderTimeline: TimelinePoint[];
   updatedAt?: string | null;
   regionalShowdown?: RegionalShowdown;
+  strokeCountBreakdown?: StrokeCountStyleSummary[];
+}
+
+export interface GlyphDrawingItem {
+  id: string;
+  region: RegionId;
+  strokes: Stroke[];
+  strokeCount: number;
+  matchedOrder: string;
+  createdAt: string | null;
+}
+
+export interface GlyphDrawingsResponse {
+  ok: true;
+  glyphId: string;
+  region: RegionId | null;
+  drawings: GlyphDrawingItem[];
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
+export interface GlyphStrokeOrderResponse {
+  ok: true;
+  glyphId: string;
+  char: string;
+  strokeCount: number;
+  totalDrawings: number;
+  inlierCount: number;
+  meanStrokes: Stroke[];
+  consensusOrder: number[];
+  dominantShare: number;
+  orderVariants: Record<string, OrderVariantEntry>;
+  orderTimeline: TimelinePoint[];
 }
 
 export interface RecentFeedItem {

@@ -7,6 +7,11 @@ import {
   lookupGlyphById,
   rankCatalogForView,
 } from '$lib/server/catalog';
+import {
+  foldReadingToken,
+  searchRegionalReadingCodepoints,
+  segmentPinyinCompound,
+} from '$lib/server/regionalReadings';
 import type { AtlasEntry, GlyphMeta, GroupId } from '$lib/types';
 import { VALID_GROUPS } from '$lib/constants';
 import {
@@ -19,8 +24,16 @@ import {
 } from '$lib/domain/catalogRanges';
 import { isKnownMissingV2Glyph } from '$lib/domain/tofuGuard';
 import { mergeAtlasEntry } from '$lib/state/statsMerge';
+import { CATALOG_PAGE_MAX_LIMIT } from '$lib/utils/matrixScroll';
 import type { D1Database, ExecutionCtx, R2Bucket } from '$lib/server/api/d1Types';
 import { fetchAtlasBatch, fetchBootstrapCached } from './upstream';
+
+/** Surrogate-pair-safe query clamp (never splits astral glyphs like `𰻞` U+30EDE). */
+export function clampSearchQuery(raw: string | null | undefined, maxCodepoints = 64): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  return trimmed.length <= maxCodepoints ? trimmed : Array.from(trimmed).slice(0, maxCodepoints).join('');
+}
 
 export function normalizeGroup(raw: string | null | undefined): GroupId {
   const g = String(raw || '').trim().toLowerCase();
@@ -50,16 +63,241 @@ export function compactMeta(g: GlyphMeta): GlyphMeta {
   };
 }
 
+const U_CODEPOINT_RE = /^U\+([0-9A-Fa-f]{4,6})$/i;
+const HEX_CODEPOINT_RE = /^0x([0-9A-Fa-f]{4,6})$/i;
+const ASTRAL_HEX_RE = /^([1-3][0-9A-Fa-f]{4})$/i;
+
+function parseCodepointToken(token: string): GlyphMeta | undefined {
+  if (U_CODEPOINT_RE.test(token)) return lookupGlyphById(token.toUpperCase());
+  const hexMatch = HEX_CODEPOINT_RE.exec(token);
+  if (hexMatch) {
+    const cp = Number.parseInt(hexMatch[1], 16);
+    const canonHex = cp.toString(16).toUpperCase().padStart(4, '0');
+    if (hexMatch[1].toUpperCase() !== canonHex) return undefined;
+    return lookupGlyphById('U+' + canonHex);
+  }
+  if (ASTRAL_HEX_RE.test(token)) return lookupGlyphById('U+' + token.toUpperCase());
+  return undefined;
+}
+
+function extractDirectGlyphs(rawQ: string): { glyphs: GlyphMeta[]; residualText: string } {
+  const glyphs: GlyphMeta[] = [];
+  const seen = new Set<string>();
+  const residualParts: string[] = [];
+  const push = (meta: GlyphMeta | undefined): void => {
+    if (!meta || seen.has(meta.id)) return;
+    seen.add(meta.id);
+    glyphs.push(meta);
+  };
+
+  for (const rawTok of rawQ.split(/[\s,;()[\]{}?!]+/)) {
+    if (!rawTok) continue;
+    const byCp = parseCodepointToken(rawTok);
+    if (byCp) { push(byCp); continue; }
+    let left = '';
+    for (const ch of Array.from(rawTok)) {
+      const meta = lookupGlyphByChar(ch);
+      if (meta) push(meta);
+      else left += ch;
+    }
+    if (left) residualParts.push(left);
+  }
+  return { glyphs, residualText: residualParts.join(' ').trim() };
+}
+
+interface CoreMeaningEntry { meta: GlyphMeta; lower: string; words: string[]; }
+let coreSearchIndex: {
+  readingByKey: Map<string, GlyphMeta[]>;
+  meaningEntries: CoreMeaningEntry[];
+} | null = null;
+
+function getCoreSearchIndex(): NonNullable<typeof coreSearchIndex> {
+  if (coreSearchIndex) return coreSearchIndex;
+  const readingByKey = new Map<string, GlyphMeta[]>();
+  const meaningEntries: CoreMeaningEntry[] = [];
+  const addReading = (key: string, meta: GlyphMeta): void => {
+    const arr = readingByKey.get(key);
+    if (!arr) readingByKey.set(key, [meta]);
+    else if (arr[arr.length - 1] !== meta) arr.push(meta);
+  };
+
+  for (let i = 0; i < CATALOG.length; i++) {
+    const g = CATALOG[i];
+    if (g.reading) {
+      for (const rawTok of g.reading.split(/[/,\s]+/)) {
+        if (!rawTok) continue;
+        const info = foldReadingToken(rawTok);
+        if (!info.plain) continue;
+        addReading(info.plain, g);
+        if (info.tone) addReading(info.plain + info.tone, g);
+        if (info.vForm) {
+          addReading(info.vForm, g);
+          if (info.tone) addReading(info.vForm + info.tone, g);
+        }
+        if (/^[a-z]+[1-6]$/.test(info.plain)) addReading(info.plain.slice(0, -1), g);
+      }
+    }
+    if (g.meaning) {
+      const lower = g.meaning.toLowerCase();
+      meaningEntries.push({ meta: g, lower, words: lower.split(/[^a-z0-9]+/).filter(Boolean) });
+    }
+  }
+  coreSearchIndex = { readingByKey, meaningEntries };
+  return coreSearchIndex;
+}
+
+const cpToGlyphId = (cp: number): string => 'U+' + cp.toString(16).toUpperCase().padStart(4, '0');
+const matchesGroup = (meta: GlyphMeta, groupId: GroupId): boolean =>
+  groupId === 'all' || meta.groups.includes(groupId);
+
+function interleaveRankedLists(lists: GlyphMeta[][], perRound = 4): GlyphMeta[] {
+  const out: GlyphMeta[] = [];
+  const seen = new Set<string>();
+  const cursors = lists.map(() => 0);
+  let progressed = true;
+  while (progressed) {
+    progressed = false;
+    for (let li = 0; li < lists.length; li++) {
+      const list = lists[li];
+      let added = 0;
+      while (cursors[li] < list.length && added < perRound) {
+        const item = list[cursors[li]++];
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          out.push(item);
+          added++;
+          progressed = true;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function matchSingleTextToken(
+  token: string,
+  groupId: GroupId,
+  counts: Record<string, number>,
+  allowCompound: boolean
+): GlyphMeta[] {
+  const info = foldReadingToken(token);
+  if (!info.plain) return [];
+  const { readingByKey, meaningEntries } = getCoreSearchIndex();
+  const seen = new Set<string>();
+  const exactHits: GlyphMeta[] = [];
+  const partialHits: GlyphMeta[] = [];
+
+  const pushUnique = (target: GlyphMeta[], meta: GlyphMeta | undefined): void => {
+    if (!meta || seen.has(meta.id) || !matchesGroup(meta, groupId)) return;
+    seen.add(meta.id);
+    target.push(meta);
+  };
+
+  // 1. Core reading exact (tone-exact → toneless)
+  let coreExact: GlyphMeta[] | undefined;
+  if (info.vForm) coreExact = (info.tone ? readingByKey.get(info.vForm + info.tone) : undefined) ?? readingByKey.get(info.vForm);
+  if (!coreExact && info.tone) coreExact = readingByKey.get(info.plain + info.tone);
+  if (!coreExact) coreExact = readingByKey.get(info.plain);
+  if (!coreExact && /^[a-z]+[1-6]$/.test(info.plain)) coreExact = readingByKey.get(info.plain.slice(0, -1));
+  if (coreExact) for (const m of coreExact) pushUnique(exactHits, m);
+
+  // 2. All 61,604 Unihan regional readings (BMP URO/Ext A + Ext B–H like 𰻞/𰻝/𱿗)
+  const regExact = searchRegionalReadingCodepoints(token, { allowPrefix: false }).exact;
+  for (let i = 0; i < regExact.length; i++) pushUnique(exactHits, lookupGlyphById(cpToGlyphId(regExact[i])));
+
+  // 3. Core meaning exact word + prefix/substring fallback
+  const meaningKey = info.plain;
+  for (let i = 0; i < meaningEntries.length; i++) {
+    const entry = meaningEntries[i];
+    if (entry.words.includes(meaningKey)) {
+      pushUnique(exactHits, entry.meta);
+    } else if (meaningKey.length >= 2 && entry.words.some((w) => w.startsWith(meaningKey))) {
+      pushUnique(partialHits, entry.meta);
+    } else if (meaningKey.length >= 3 && entry.lower.includes(meaningKey)) {
+      pushUnique(partialHits, entry.meta);
+    }
+  }
+
+  // 4. Incomplete-syllable reading prefix fallback when exact reading has 0 hits
+  if (exactHits.length === 0) {
+    const prefixKey = info.vForm || info.plain;
+    if (prefixKey.length >= 3 && !/[0-9]/.test(prefixKey)) {
+      const regPrefix = searchRegionalReadingCodepoints(token, { allowPrefix: true }).prefix;
+      for (let i = 0; i < regPrefix.length; i++) pushUnique(partialHits, lookupGlyphById(cpToGlyphId(regPrefix[i])));
+      for (const [key, metas] of readingByKey) {
+        if (!key.startsWith(prefixKey) || key === prefixKey || /[1-6]$/.test(key)) continue;
+        for (const m of metas) pushUnique(partialHits, m);
+      }
+    }
+  }
+
+  if (exactHits.length === 0 && partialHits.length === 0 && allowCompound) {
+    const segs = segmentPinyinCompound(token);
+    if (segs) return matchTokenSequence(segs, groupId, counts);
+  }
+
+  const rankedExact = exactHits.length > 1 ? rankCatalogForView(exactHits, groupId, counts) : exactHits;
+  const rankedPartial = partialHits.length > 1 ? rankCatalogForView(partialHits, groupId, counts) : partialHits;
+  return rankedPartial.length > 0 ? [...rankedExact, ...rankedPartial] : rankedExact;
+}
+
+function matchTokenSequence(rawTokens: string[], groupId: GroupId, counts: Record<string, number>): GlyphMeta[] {
+  const uniqueTokens: string[] = [];
+  const seenTok = new Set<string>();
+  for (const t of rawTokens) {
+    const norm = t.toLowerCase();
+    if (!norm || seenTok.has(norm)) continue;
+    seenTok.add(norm);
+    uniqueTokens.push(t);
+    if (uniqueTokens.length >= 8) break;
+  }
+  if (uniqueTokens.length === 0) return [];
+  if (uniqueTokens.length === 1) return matchSingleTextToken(uniqueTokens[0], groupId, counts, true);
+
+  const perTokenLists: GlyphMeta[][] = [];
+  for (const tok of uniqueTokens) {
+    const hits = matchSingleTextToken(tok, groupId, counts, true);
+    if (hits.length > 0) perTokenLists.push(hits);
+  }
+  if (perTokenLists.length === 0) return [];
+  if (perTokenLists.length === 1) return perTokenLists[0];
+  return interleaveRankedLists(perTokenLists, 4);
+}
+
+function matchTextQuery(residualText: string, groupId: GroupId, counts: Record<string, number>): GlyphMeta[] {
+  const tokens = residualText.split(/[\s'"`()[\]{}?!.:;/\\-]+/).filter(Boolean);
+  if (tokens.length === 0) return [];
+  if (tokens.length === 1) return matchSingleTextToken(tokens[0], groupId, counts, true);
+
+  const phraseLower = residualText.toLowerCase();
+  const phraseHits: GlyphMeta[] = [];
+  for (const entry of getCoreSearchIndex().meaningEntries) {
+    if (entry.lower.includes(phraseLower) && matchesGroup(entry.meta, groupId)) phraseHits.push(entry.meta);
+  }
+  const rankedPhrase = phraseHits.length > 1 ? rankCatalogForView(phraseHits, groupId, counts) : phraseHits;
+  const tokenHits = matchTokenSequence(tokens, groupId, counts);
+  if (rankedPhrase.length === 0) return tokenHits;
+  const seen = new Set(rankedPhrase.map((g) => g.id));
+  return [...rankedPhrase, ...tokenHits.filter((g) => !seen.has(g.id))];
+}
+
+const rankedCatalogCache = new WeakMap<Record<string, number>, Map<GroupId, GlyphMeta[]>>();
+
 export function buildRankedCatalog(
   groupId: GroupId,
   searchQuery: string,
   counts: Record<string, number>
 ): GlyphMeta[] {
-  const base = getCatalogByGroup(groupId);
-  const rawQ = String(searchQuery || '').trim().slice(0, 64);
+  const rawQ = clampSearchQuery(searchQuery);
   if (!rawQ) {
+    const canCache = counts && typeof counts === 'object';
+    if (canCache) {
+      const hit = rankedCatalogCache.get(counts)?.get(groupId);
+      if (hit) return hit;
+    }
+    const base = getCatalogByGroup(groupId);
     let list = base;
-    if (groupId === 'all' && counts && typeof counts === 'object') {
+    if (groupId === 'all' && canCache) {
       const drawnExt: GlyphMeta[] = [];
       for (const [id, n] of Object.entries(counts)) {
         if ((n || 0) <= 0) continue;
@@ -68,32 +306,46 @@ export function buildRankedCatalog(
       }
       if (drawnExt.length > 0) list = [...base, ...drawnExt];
     }
-    return rankCatalogForView(list, groupId, counts);
+    const ranked = rankCatalogForView(list, groupId, counts);
+    if (canCache) {
+      let byGroup = rankedCatalogCache.get(counts);
+      if (!byGroup) {
+        byGroup = new Map<GroupId, GlyphMeta[]>();
+        rankedCatalogCache.set(counts, byGroup);
+      }
+      byGroup.set(groupId, ranked);
+    }
+    return ranked;
   }
 
-  const q = rawQ.toLowerCase();
-  const matched = base.filter(
-    (g) =>
-      g.char.includes(rawQ) ||
-      (g.reading && g.reading.toLowerCase().includes(q)) ||
-      (g.meaning && g.meaning.toLowerCase().includes(q))
-  );
-  const seenIds = new Set(matched.map((g) => g.id));
-  const extras: GlyphMeta[] = [];
-  const byId = lookupGlyphById(rawQ.toUpperCase());
-  if (byId && !seenIds.has(byId.id) && (groupId === 'all' || byId.groups.includes(groupId))) {
-    seenIds.add(byId.id);
-    extras.push(byId);
+  const base = getCatalogByGroup(groupId);
+  void base;
+
+  const { glyphs: directGlyphs, residualText } = extractDirectGlyphs(rawQ);
+  const directInTab: GlyphMeta[] = [];
+  const directCrossTab: GlyphMeta[] = [];
+  for (const g of directGlyphs) {
+    if (matchesGroup(g, groupId)) directInTab.push(g);
+    else directCrossTab.push(g);
   }
-  for (const ch of Array.from(rawQ)) {
-    const meta = lookupGlyphByChar(ch);
-    if (meta && !seenIds.has(meta.id) && (groupId === 'all' || meta.groups.includes(groupId))) {
-      seenIds.add(meta.id);
-      extras.push(meta);
+
+  let textMatches = residualText ? matchTextQuery(residualText, groupId, counts) : [];
+  if (groupId !== 'all' && directInTab.length === 0 && textMatches.length === 0 && residualText) {
+    textMatches = matchTextQuery(residualText, 'all', counts);
+  }
+
+  const out: GlyphMeta[] = [];
+  const seenIds = new Set<string>();
+  for (const list of [directInTab, directCrossTab, textMatches]) {
+    for (let i = 0; i < list.length; i++) {
+      const g = list[i];
+      if (!seenIds.has(g.id)) {
+        seenIds.add(g.id);
+        out.push(g);
+      }
     }
   }
-  const combined = extras.length > 0 ? [...extras, ...matched] : matched;
-  return rankCatalogForView(combined, groupId, counts);
+  return out;
 }
 
 const HISTORICAL_SEARCH_ALIASES: ReadonlyArray<readonly [HistoricalScriptId, RegExp]> = [
@@ -116,27 +368,29 @@ function sliceHistoricalCatalog(
   offset: number,
   limit: number
 ): { items: GlyphMeta[]; total: number } {
-  const rawQ = String(searchQuery || '').trim().slice(0, 64);
+  const rawQ = clampSearchQuery(searchQuery);
   let targetScript: HistoricalScriptId = normalizeHistoricalScript(scriptId);
 
   if (rawQ) {
-    const direct: GlyphMeta[] = [];
-    const seen = new Set<string>();
-    const addIfMatch = (meta: GlyphMeta | undefined) => {
-      if (!meta || seen.has(meta.id)) return;
+    const { glyphs: directGlyphs } = extractDirectGlyphs(rawQ);
+    const directInScript: GlyphMeta[] = [];
+    const directCross: GlyphMeta[] = [];
+    for (const meta of directGlyphs) {
       const cp = meta.char.codePointAt(0) ?? -1;
-      if (!matchesHistoricalScript(cp, targetScript)) return;
-      seen.add(meta.id);
-      direct.push(meta);
-    };
-    addIfMatch(lookupGlyphById(rawQ.toUpperCase()));
-    for (const ch of Array.from(rawQ)) addIfMatch(lookupGlyphByChar(ch));
-    if (direct.length > 0) {
-      return { items: direct.slice(offset, offset + limit), total: direct.length };
+      if (matchesHistoricalScript(cp, targetScript)) directInScript.push(meta);
+      else directCross.push(meta);
+    }
+    if (directInScript.length > 0) {
+      const merged = [...directInScript, ...directCross];
+      return { items: merged.slice(offset, offset + limit), total: merged.length };
     }
     const aliasHit = HISTORICAL_SEARCH_ALIASES.find(([, re]) => re.test(rawQ));
-    if (!aliasHit) return { items: [], total: 0 };
-    targetScript = aliasHit[0];
+    if (aliasHit) {
+      targetScript = aliasHit[0];
+    } else {
+      const fallback = buildRankedCatalog('all', rawQ, counts);
+      return { items: fallback.slice(offset, offset + limit), total: fallback.length };
+    }
   }
 
   // 1. Collect only drawn characters within this historical script (typically small), sorted by count DESC
@@ -223,7 +477,7 @@ export async function queryCatalogPage(
   const bootstrap = bootstrapInput || (await fetchBootstrapCached(upstreamOrigin, db, ctx, bucket));
   const counts = bootstrap.counts || {};
   const safeOffset = Math.max(0, Math.floor(offset));
-  const safeLimit = Math.max(1, Math.min(180, Math.floor(limit)));
+  const safeLimit = Math.max(1, Math.min(CATALOG_PAGE_MAX_LIMIT, Math.floor(limit)));
   let slice: GlyphMeta[];
   let total: number;
   if (group === 'historical') {
@@ -268,13 +522,19 @@ export async function queryCatalogPage(
     }
   }
 
+  const hasMore =
+    slice.length > 0 &&
+    (group === 'historical'
+      ? slice.length === safeLimit && safeOffset + slice.length < total
+      : safeOffset + slice.length < total);
+
   return {
     items: slice,
     atlas: pageAtlas,
     total,
     offset: safeOffset,
     limit: safeLimit,
-    hasMore: safeOffset + slice.length < total,
+    hasMore,
     incomplete,
   };
 }

@@ -6,7 +6,7 @@ import { compile } from 'svelte/compiler';
 import { STROKE_WIDTH, adaptiveStrokeWidth } from '$lib/domain/strokePath';
 import {
   CARD_DEFAULT_VIEWBOX_SIZE, CARD_MIN_VIEWBOX_SIZE, GHOST_BASE_FONT_RATIO,
-  GHOST_MAX_SCALE, GHOST_MIN_SCALE, GHOST_TARGET_INK_RATIO,
+  GHOST_MAX_SCALE, GHOST_MIN_SCALE, GHOST_PROBE_SIZE, GHOST_TARGET_INK_RATIO,
   computeGhostOpticalFit, computeStrokeCardFrame, estimateStrokeCountFromCrossings,
   invalidateGhostOpticalCache, measureGhostOpticalFit, resetGhostOpticalCacheForTest,
   resolveGhostFontFamily, scanInkMetricsFromRgba,
@@ -85,29 +85,37 @@ describe('ghostOpticalFit & card framing', () => {
     expect(empty.estimatedStrokeCount).toBe(0);
   });
 
-  it('estimates optical stroke complexity monotonically across sparse, medium, dense, and ultra-dense glyphs', () => {
+  it('estimates optical stroke complexity monotonically across sparse, medium, dense, and ultra-dense 2D compound glyphs', () => {
     expect(estimateStrokeCountFromCrossings({ meanH: 1.0, p90H: 1, meanV: 1.0, p90V: 1 })).toBe(1); // 一
     expect(estimateStrokeCountFromCrossings({ meanH: 1.8, p90H: 2, meanV: 1.8, p90V: 2 })).toBe(3); // 口
     const med = estimateStrokeCountFromCrossings({ meanH: 2.9, p90H: 4, meanV: 3.8, p90V: 5.5 }); // 愛/語
     const dense = estimateStrokeCountFromCrossings({ meanH: 3.0, p90H: 4, meanV: 9.0, p90V: 12 }); // ~30-stroke Ext B-J
+    const biang = estimateStrokeCountFromCrossings({ meanH: 5.7, p90H: 9, meanV: 6.4, p90V: 11 }); // 𰻞 56-stroke 2D compound
     const ultra = estimateStrokeCountFromCrossings({ meanH: 8.5, p90H: 12, meanV: 11.0, p90V: 14.5 }); // 𱁬
     expect(med).toBeGreaterThanOrEqual(10);
     expect(med).toBeLessThanOrEqual(15);
     expect(dense).toBeGreaterThanOrEqual(26);
     expect(dense).toBeLessThanOrEqual(38);
-    expect(ultra).toBeGreaterThanOrEqual(55);
+    expect(biang).toBeGreaterThanOrEqual(52);
+    expect(biang).toBeLessThanOrEqual(62);
+    expect(ultra).toBeGreaterThanOrEqual(56);
     expect(ultra).toBeLessThanOrEqual(72);
 
-    // End-to-end RGBA scanline test: sparse 1-bar vs dense 10x4 grid
-    const sparseScan = scanInkMetricsFromRgba(makeGridRgba(144, 144, 42, 70, 102, 76, 1, 0), 144, 144);
-    const denseScan = scanInkMetricsFromRgba(makeGridRgba(144, 144, 40, 36, 104, 100, 10, 4), 144, 144);
+    // End-to-end RGBA scanline test at GHOST_PROBE_SIZE: sparse 1-bar, dense 10x4 grid, ultra-dense 𰻞-like 11x9 grid
+    const S = GHOST_PROBE_SIZE;
+    const sparseScan = scanInkMetricsFromRgba(makeGridRgba(S, S, 76, 124, 180, 134, 1, 0), S, S);
+    const denseScan = scanInkMetricsFromRgba(makeGridRgba(S, S, 72, 64, 184, 178, 10, 4), S, S);
+    const biangScan = scanInkMetricsFromRgba(makeGridRgba(S, S, 68, 60, 188, 176, 11, 9), S, S);
     expect(estimateStrokeCountFromCrossings(sparseScan?.crossings)).toBeLessThanOrEqual(2);
     expect(estimateStrokeCountFromCrossings(denseScan?.crossings)).toBeGreaterThanOrEqual(24);
+    expect(estimateStrokeCountFromCrossings(biangScan?.crossings)).toBeGreaterThanOrEqual(56);
+    expect(estimateStrokeCountFromCrossings(biangScan?.crossings)).toBeLessThanOrEqual(72);
   });
 
-  it('caches offscreen measurements, skips caching blank glyphs, invalidates on font load, and drives Stroke-1 pen thinning in paintDrawingPad', () => {
+  it('caches offscreen measurements, skips caching blank glyphs, invalidates on font load, and drives Stroke-1 S-taper pen thinning in paintDrawingPad', () => {
+    const S = GHOST_PROBE_SIZE;
     let probeDraws = 0;
-    let currentBuf = new Uint8ClampedArray(144 * 144 * 4);
+    let currentBuf = new Uint8ClampedArray(S * S * 4);
     const probeCtx = {
       fillStyle: '', textAlign: 'left', textBaseline: 'alphabetic', font: '',
       clearRect() {},
@@ -123,7 +131,7 @@ describe('ghostOpticalFit & card framing', () => {
     expect(probeDraws).toBe(1);
 
     // Once WOFF2 loads, dense Ext B-J glyph is measured once and cached
-    currentBuf = makeGridRgba(144, 144, 46, 44, 98, 92, 10, 4);
+    currentBuf = makeGridRgba(S, S, 82, 78, 174, 164, 10, 4);
     const fit1 = measureGhostOpticalFit('𠾼');
     const fit2 = measureGhostOpticalFit('𠾼');
     expect(fit1.measured).toBe(true);
@@ -149,12 +157,21 @@ describe('ghostOpticalFit & card framing', () => {
       fillText() { ghostFont = this.font; ghostBaseline = this.textBaseline; },
       stroke() { strokeLw = this.lineWidth; },
     };
-    const padCanvas = { width: 0, height: 0, clientWidth: 340, getContext: () => padCtx } as unknown as HTMLCanvasElement;
-    paintDrawingPad(padCanvas, 340, '𠾼', [[[200, 200], [800, 200]]], null, 0);
+    const padCanvas = { width: 0, height: 0, clientWidth: 333, getContext: () => padCtx } as unknown as HTMLCanvasElement;
+    paintDrawingPad(padCanvas, 333, '𠾼', [[[200, 200], [800, 200]]], null, 0);
     expect(ghostBaseline).toBe('alphabetic');
     expect(ghostFont).toContain('SinosphereExt');
-    expect(strokeLw).toBeCloseTo((adaptiveStrokeWidth(STROKE_WIDTH.STANDARD, fit1.estimatedStrokeCount) / 1000) * 340, 3);
-    expect(strokeLw).toBeLessThan((STROKE_WIDTH.STANDARD / 1000) * 340 * 0.92);
+    expect(strokeLw).toBeCloseTo((adaptiveStrokeWidth(STROKE_WIDTH.STANDARD, fit1.estimatedStrokeCount) / 1000) * 333, 3);
+    expect(strokeLw).toBeLessThan((STROKE_WIDTH.STANDARD / 1000) * 333 * 0.85);
+
+    // Ultra-dense 𰻞 (expectedStrokeCount=0): Stroke 1 immediately draws thin (<= 0.48x) on a 333px mobile pad
+    currentBuf = makeGridRgba(S, S, 68, 60, 188, 176, 11, 9);
+    const fitBiang = measureGhostOpticalFit('𰻞');
+    expect(fitBiang.estimatedStrokeCount).toBeGreaterThanOrEqual(56);
+    expect(fitBiang.estimatedStrokeCount).toBeLessThanOrEqual(72);
+    paintDrawingPad(padCanvas, 333, '𰻞', [[[200, 200], [800, 200]]], null, 0);
+    expect(strokeLw).toBeCloseTo((adaptiveStrokeWidth(STROKE_WIDTH.STANDARD, fitBiang.estimatedStrokeCount) / 1000) * 333, 3);
+    expect(strokeLw).toBeLessThanOrEqual((STROKE_WIDTH.STANDARD / 1000) * 333 * 0.48);
   });
 
   it('computes strictly 1:1 tight card viewBoxes without distorting 一/丨, blowing up dots, or clipping 84-stroke glyphs', () => {

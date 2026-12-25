@@ -1,18 +1,29 @@
 import { ARRIVAL_KIND_SET, REFERRER_BUCKETS, REFERRER_BUCKET_SET, classifyReferrerBucket } from '$lib/domain/arrivalMetrics';
+import { resolveGlyphParam } from '$lib/server/catalogQuery';
 import { mergeAtlasMap } from '$lib/state/statsMerge';
+import type { RegionId } from '$lib/types';
 import type { ExecutionCtx, WorkerEnv } from './d1Types';
 import { runAdminImport } from './import';
 import { queryAtlasBatch, queryBootstrapPayload, queryFontPack } from './storeQueries';
 import {
+  normalizeGlyphDrawingsRegion,
   parseContributorsCursor,
   parseDrawingsCursor,
   queryContributorRank,
   queryContributorRuns,
+  queryGlyphDrawings,
   queryHistoryPayload,
   queryTopContributors,
 } from './storeFeeds';
 import { handleTelemetryBatch, queryDailyMetrics, recordApiTelemetry, writeAePoint } from './telemetry';
-import { handleDrawingsBatchPost, handleDrawingsPost, handleGlyphGet, handleLetterGet, handleLettersPost } from './routerDrawings';
+import {
+  handleDrawingsBatchPost,
+  handleDrawingsPost,
+  handleGlyphGet,
+  handleGlyphStrokeOrderGet,
+  handleLetterGet,
+  handleLettersPost,
+} from './routerDrawings';
 import {
   CORS_HEADERS,
   bumpMetric,
@@ -39,6 +50,29 @@ export { resetWorkerCachesForTest };
 
 const TRACKED_EVENTS = new Set(['replay_share']);
 const nowMs = (): number => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now());
+
+function resolveGlyphSubrouteParam(
+  pathname: string,
+  suffix: string
+): { ok: true; meta: NonNullable<ReturnType<typeof resolveGlyphParam>> } | { ok: false; response: Response } {
+  const rawTail = pathname.slice('/api/glyphs/'.length);
+  if (rawTail.length <= suffix.length) return { ok: false, response: jsonRes({ ok: false, error: 'Invalid glyph.' }, 400) };
+  const rawGlyphSeg = rawTail.slice(0, -suffix.length);
+  if (!rawGlyphSeg || rawGlyphSeg.includes('/')) return { ok: false, response: jsonRes({ ok: false, error: 'Invalid glyph.' }, 400) };
+  let decodedGlyph = '';
+  try {
+    decodedGlyph = decodeURIComponent(rawGlyphSeg).trim();
+  } catch {
+    return { ok: false, response: jsonRes({ ok: false, error: 'Invalid glyph.' }, 400) };
+  }
+  const isHexId = /^U\+[0-9A-F]{4,6}$/i.test(decodedGlyph);
+  if (!decodedGlyph || decodedGlyph.includes('/') || (!isHexId && Array.from(decodedGlyph).length !== 1)) {
+    return { ok: false, response: jsonRes({ ok: false, error: 'Invalid glyph.' }, 400) };
+  }
+  const meta = resolveGlyphParam(decodedGlyph);
+  if (!meta) return { ok: false, response: jsonRes({ ok: false, error: 'Unknown glyph.' }, 404) };
+  return { ok: true, meta };
+}
 
 export async function handleApiRequest(request: Request, env: WorkerEnv, ctx: ExecutionCtx | null = null): Promise<Response> {
   const url = new URL(request.url);
@@ -199,6 +233,39 @@ async function routeApiRequest(
     writeAePoint(env, { indexes: [`ev:${body.event}`], blobs: ['metric', body.event], doubles: [1] });
     await recordSiteMetricsBuffered(db, [body.event], ctx);
     return jsonRes({ ok: true });
+  }
+  if (pathname.startsWith('/api/glyphs/') && pathname.endsWith('/drawings') && isRead) {
+    const resolved = resolveGlyphSubrouteParam(pathname, '/drawings');
+    if (!resolved.ok) return resolved.response;
+    const { meta } = resolved;
+
+    const rawCursor = url.searchParams.get('cursor');
+    const cursor = rawCursor ? parseDrawingsCursor(rawCursor) : null;
+    if (rawCursor && !cursor) return jsonRes({ ok: false, error: 'Invalid cursor.' }, 400);
+
+    const rawRegion = url.searchParams.get('region');
+    let region: RegionId | null = null;
+    if (rawRegion !== null && rawRegion.trim() !== '' && rawRegion.trim().toLowerCase() !== 'all') {
+      region = normalizeGlyphDrawingsRegion(rawRegion);
+      if (!region) return jsonRes({ ok: false, error: 'Invalid region.' }, 400);
+    }
+
+    const rawLimit = url.searchParams.get('limit');
+    const parsedLimit = rawLimit ? Number.parseInt(rawLimit, 10) : 24;
+    const limit = Number.isFinite(parsedLimit) ? Math.max(1, Math.min(48, parsedLimit)) : 24;
+    const payload = await queryGlyphDrawings(db, meta.id, { cursor, region, limit });
+    return jsonRes(payload, 200, { 'Cache-Control': 'private, no-cache' });
+  }
+  if (pathname.startsWith('/api/glyphs/') && pathname.endsWith('/stroke-order') && isRead) {
+    const resolved = resolveGlyphSubrouteParam(pathname, '/stroke-order');
+    if (!resolved.ok) return resolved.response;
+    const rawStrokes = (url.searchParams.get('strokes') || '').trim();
+    if (!/^\d{1,3}$/.test(rawStrokes)) return jsonRes({ ok: false, error: 'Invalid stroke count.' }, 400);
+    const strokes = Number.parseInt(rawStrokes, 10);
+    if (!Number.isInteger(strokes) || strokes < 1 || strokes > 96) {
+      return jsonRes({ ok: false, error: 'Invalid stroke count.' }, 400);
+    }
+    return handleGlyphStrokeOrderGet(db, resolved.meta.id, strokes, ctx);
   }
   if (pathname.startsWith('/api/glyphs/') && isRead) {
     return handleGlyphGet(db, decodeURIComponent(pathname.slice('/api/glyphs/'.length)), ctx);

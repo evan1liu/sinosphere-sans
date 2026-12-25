@@ -10,6 +10,7 @@
   import { mergeAtlasMap } from '$lib/state/statsMerge';
   import { t, type Dict } from '$lib/i18n';
   import type { AtlasEntry, GlyphMeta, LangCode, LetterData, SubmitDrawingParams, SubmitDrawingResult } from '$lib/types';
+  import BackButton from './BackButton.svelte';
   import LetterComposerBar from './LetterComposerBar.svelte';
   import LetterPaper from './LetterPaper.svelte';
   import Icon from './Icon.svelte';
@@ -198,7 +199,7 @@
 
 <main class="page-container letter-page">
   <h1 class="sr-only">{t(dict, 'navLetter')}</h1>
-  <a href="/" class="page-back-btn" id="letter-back-btn"><Icon name="arrow-left" size={15} /><span>{t(dict, 'back')}</span></a>
+  <BackButton fallbackHref="/" id="letter-back-btn" label={t(dict, 'back')} />
 
   {#if !isReading}
     <LetterComposerBar

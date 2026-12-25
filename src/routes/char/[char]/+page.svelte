@@ -1,14 +1,16 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { replaceState } from '$app/navigation';
+  import { page } from '$app/state';
   import type { PageData } from './$types';
   import { getAppState } from '$lib/state/appState.svelte';
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
+  import { recordShallowNavigation } from '$lib/utils/navigation';
   import { t } from '$lib/i18n';
   import type { GlyphDetail } from '$lib/types';
+  import BackButton from '$lib/components/BackButton.svelte';
   import CharDetailPanel from '$lib/components/CharDetailPanel.svelte';
   import GlyphSvg from '$lib/components/GlyphSvg.svelte';
-  import Icon from '$lib/components/Icon.svelte';
   import SeoHead from '$lib/components/SeoHead.svelte';
 
   let { data }: { data: PageData } = $props();
@@ -20,7 +22,7 @@
 
   $effect(() => {
     glyphDetail = data.glyphDetail;
-    selectedRegion = data.selectedRegion;
+    selectedRegion = page.state.modalRegion !== undefined ? page.state.modalRegion : data.selectedRegion;
   });
 
   function handleSelectRegion(r: string | null): void {
@@ -29,7 +31,9 @@
       const u = new URL(window.location.href);
       if (r) u.searchParams.set('region', r);
       else u.searchParams.delete('region');
-      replaceState(u.pathname + u.search, {});
+      const nextUrl = u.pathname + u.search;
+      replaceState(nextUrl, { modalRegion: r });
+      recordShallowNavigation('replace', nextUrl);
     }
   }
 
@@ -53,10 +57,7 @@
 <SeoHead seo={data.seo} />
 
 <main class="page-container">
-  <a href="/" class="page-back-btn">
-    <Icon name="arrow-left" size={15} />
-    <span>{t(appState.dict, 'back')}</span>
-  </a>
+  <BackButton fallbackHref="/" />
 
   <header class="char-page-header">
     <div class="char-page-title-row">

@@ -16,7 +16,11 @@ declare global {
     interface PageState {
       modalGlyph?: import('$lib/types').GlyphMeta | null;
       modalRegion?: string | null;
+      modalPushed?: boolean;
       homeUrl?: string;
+      homeGroup?: import('$lib/types').GroupId;
+      homeScript?: import('$lib/domain/catalogRanges').HistoricalScriptId;
+      homeQuery?: string;
     }
     interface Platform {
       env?: {

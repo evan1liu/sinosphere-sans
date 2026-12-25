@@ -10,6 +10,7 @@
   import { buildReplayFromRun, mergeContributors, mergeRuns } from '$lib/utils/feedHelpers';
   import RunCard, { formatRelativeTime } from '$lib/components/RunCard.svelte';
   import type { ContributorEntry, DrawingRun, GlyphMeta, RankPayload } from '$lib/types';
+  import BackButton from '$lib/components/BackButton.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import SeoHead from '$lib/components/SeoHead.svelte';
   import '$lib/styles/history.css';
@@ -153,10 +154,7 @@
 <SeoHead seo={data.seo} />
 
 <main class="page-container" style="padding-bottom:64px;">
-  <a href="/" class="page-back-btn">
-    <Icon name="arrow-left" size={15} />
-    <span>{t(appState.dict, 'back')}</span>
-  </a>
+  <BackButton fallbackHref="/" />
 
   <div class="lab-hero" style="margin-bottom:16px;">
     <h1>{t(appState.dict, 'navContributors')}</h1>

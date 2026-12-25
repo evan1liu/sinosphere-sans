@@ -1,7 +1,19 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { SvelteMap } from 'svelte/reactivity';
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
   import { t, type Dict } from '$lib/i18n';
+  import {
+    INITIAL_WAVE_MAX_IDX,
+    INITIAL_WAVE_SCROLL_Y_MAX,
+    LOAD_AHEAD_MARGIN_PX,
+    OVERSCAN_PX,
+    OVERSCAN_STROKE_LOOKAHEAD,
+    VIRTUALIZE_MIN_ITEMS,
+    computeVirtualWindowMetrics,
+    computeWaveDelaySec,
+    shouldAnimateInitialWave,
+  } from '$lib/utils/matrixScroll';
   import type { AtlasEntry, GlyphMeta, GroupId } from '$lib/types';
   import GlyphSvg from './GlyphSvg.svelte';
 
@@ -11,10 +23,9 @@
     liveUpdateNonce: Record<string, number>;
     activeGroup: GroupId;
     hasMore: boolean;
-    loadingMore: boolean;
     dict: Dict;
     onOpenGlyph: (meta: GlyphMeta) => void;
-    onLoadMore: () => void;
+    onEnsureBuffer: (remainingRows: number) => void;
     onEnsureStrokes?: (ids: string[]) => void;
   }
 
@@ -24,14 +35,12 @@
     liveUpdateNonce,
     activeGroup,
     hasMore,
-    loadingMore,
     dict,
     onOpenGlyph,
-    onLoadMore,
+    onEnsureBuffer,
     onEnsureStrokes,
   }: Props = $props();
 
-  const OVERSCAN_PX = 1200;
   const hasStrokes = (e: AtlasEntry | undefined): e is AtlasEntry & { s: NonNullable<AtlasEntry['s']> } =>
     Boolean(e && Array.isArray(e.s) && e.s.length > 0);
 
@@ -41,8 +50,10 @@
   let cardH = $state(146);
   let gap = $state(14);
   let startRow = $state(0);
-  let endRow = $state(9999);
-  let revealedMap = $state<Record<string, number>>({});
+  let endRow = $state(24);
+  let hasScrolled = false;
+  let hasScrolledPastTop = false;
+  const waveDelayMap = new SvelteMap<string, number>();
 
   function measureGrid(): void {
     if (!gridEl || typeof window === 'undefined') return;
@@ -64,66 +75,82 @@
     }
   }
 
-  function syncVirtualWindow(): void {
-    if (!gridEl || typeof window === 'undefined' || cols <= 0 || items.length <= 240) {
-      startRow = 0;
-      endRow = 9999;
-      return;
+  function syncVirtualWindow(fromScroll = false): void {
+    if (!gridEl || typeof window === 'undefined' || cols <= 0) return;
+    const scrollY = window.scrollY || 0;
+    if (fromScroll) hasScrolled = true;
+    if (scrollY > INITIAL_WAVE_SCROLL_Y_MAX) hasScrolledPastTop = true;
+
+    const metrics = computeVirtualWindowMetrics({
+      itemCount: items.length,
+      cols,
+      cardH,
+      gap,
+      gridRectTop: gridEl.getBoundingClientRect().top,
+      viewportHeight: window.innerHeight || 800,
+      overscanPx: OVERSCAN_PX,
+    });
+
+    if (startRow !== metrics.startRow) startRow = metrics.startRow;
+    if (endRow !== metrics.endRow) endRow = metrics.endRow;
+
+    if (hasMore && metrics.needsMoreBuffer && (fromScroll || hasScrolled || scrollY > 0)) {
+      onEnsureBuffer(metrics.remainingRows);
     }
-    const stride = cardH + gap;
-    const totalRows = Math.ceil(items.length / cols);
-    const rect = gridEl.getBoundingClientRect();
-    const vh = window.innerHeight || 800;
-    const relTop = -(rect.top + 16);
-    const nextStart = Math.max(0, Math.floor((relTop - OVERSCAN_PX) / stride));
-    const nextEnd = Math.min(totalRows, Math.ceil((relTop + vh + OVERSCAN_PX) / stride));
-    startRow = nextStart;
-    endRow = Math.max(nextStart + 1, nextEnd);
   }
 
   $effect(() => {
     if (!gridEl || typeof window === 'undefined') return;
     untrack(() => {
       measureGrid();
-      syncVirtualWindow();
+      syncVirtualWindow(false);
     });
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => { measureGrid(); syncVirtualWindow(); }) : null;
+    const ro = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(() => { measureGrid(); syncVirtualWindow(false); })
+      : null;
     ro?.observe(gridEl);
     let rafId = 0;
     const onScroll = () => {
-      if (!rafId) rafId = requestAnimationFrame(() => { rafId = 0; syncVirtualWindow(); });
+      hasScrolled = true;
+      if (window.scrollY > INITIAL_WAVE_SCROLL_Y_MAX) hasScrolledPastTop = true;
+      if (!rafId) rafId = requestAnimationFrame(() => { rafId = 0; syncVirtualWindow(true); });
+    };
+    const onResize = () => {
+      if (!rafId) rafId = requestAnimationFrame(() => { rafId = 0; measureGrid(); syncVirtualWindow(false); });
     };
     window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', onScroll, { passive: true });
+    window.addEventListener('resize', onResize, { passive: true });
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
       ro?.disconnect();
       window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('resize', onScroll);
+      window.removeEventListener('resize', onResize);
     };
   });
 
   $effect(() => {
-    // Recompute window when items length changes
+    // Recompute virtual window & runway buffer whenever new pages arrive
     void items.length;
-    untrack(() => syncVirtualWindow());
+    untrack(() => syncVirtualWindow(false));
   });
 
-  // Seamless auto-pagination via IntersectionObserver (zero manual "+ 240" button!)
+  // High-margin IntersectionObserver backup on a 1px invisible sentinel (zero visible "Loading..." text!)
   $effect(() => {
-    if (!hasMore || loadingMore || !sentinelEl || typeof IntersectionObserver === 'undefined') return;
+    if (!hasMore || !sentinelEl || typeof IntersectionObserver === 'undefined') return;
     const obs = new IntersectionObserver(
       (entries) => {
-        if (entries.some((e) => e.isIntersecting)) onLoadMore();
+        if (entries.some((e) => e.isIntersecting) && (hasScrolled || window.scrollY > 0)) {
+          onEnsureBuffer(0);
+        }
       },
-      { rootMargin: '1200px' }
+      { rootMargin: `${LOAD_AHEAD_MARGIN_PX}px` }
     );
     obs.observe(sentinelEl);
     return () => obs.disconnect();
   });
 
-  // Single shared viewport observer so ALL visible cards (including top cards on reload!)
-  // animate cleanly from stroke #1 on client viewport entry while keeping SSR HTML complete.
+  // Initial above-the-fold wave observer (ONLY top cards idx < 48 before scrolling past hero;
+  // scrolled-down cards render 100% complete strokes immediately on frame 1).
   const cardNodes = new Map<string, HTMLElement>();
   const inViewIds = new Set<string>();
   const revealedIds = new Set<string>();
@@ -132,6 +159,8 @@
   function flushReveals(): void {
     if (inViewIds.size === 0) return;
     const c = cols > 0 ? cols : 6;
+    const scrollY = typeof window !== 'undefined' ? window.scrollY || 0 : 0;
+    if (scrollY > INITIAL_WAVE_SCROLL_Y_MAX) hasScrolledPastTop = true;
     const ready: Array<{ id: string; idx: number }> = [];
     const missing: string[] = [];
 
@@ -147,6 +176,12 @@
       }
       const el = cardNodes.get(id);
       const idx = Number(el?.dataset.gridIdx) || 0;
+      if (!shouldAnimateInitialWave(idx, scrollY, hasScrolledPastTop)) {
+        revealedIds.add(id);
+        inViewIds.delete(id);
+        if (el) sharedCardObs?.unobserve(el);
+        continue;
+      }
       ready.push({ id, idx });
     }
 
@@ -158,24 +193,23 @@
       const row = Math.floor(item.idx / c);
       if (row < minRow) minRow = row;
     }
-    const additions: Record<string, number> = {};
     for (const item of ready) {
       const col = item.idx % c;
       const rowOffset = Math.min(4, Math.max(0, Math.floor(item.idx / c) - minRow));
-      additions[item.id] = Math.round(col * 75 + rowOffset * 55) / 1000;
+      waveDelayMap.set(item.id, computeWaveDelaySec(col, rowOffset));
       revealedIds.add(item.id);
       inViewIds.delete(item.id);
       const el = cardNodes.get(item.id);
       if (el) sharedCardObs?.unobserve(el);
     }
-    revealedMap = { ...revealedMap, ...additions };
   }
 
   $effect(() => {
     void activeGroup;
     revealedIds.clear();
     inViewIds.clear();
-    revealedMap = {};
+    waveDelayMap.clear();
+    hasScrolledPastTop = typeof window !== 'undefined' && (window.scrollY || 0) > INITIAL_WAVE_SCROLL_Y_MAX;
     if (typeof IntersectionObserver === 'undefined') return;
 
     const obs = new IntersectionObserver(
@@ -199,34 +233,50 @@
     };
   });
 
-  // Trigger wave cleanly when async strokes arrive for cards already in the viewport
+  // Trigger initial wave cleanly when async strokes arrive for top-of-page cards already in viewport
   $effect(() => {
     void atlas;
     untrack(() => flushReveals());
   });
 
-  function registerCard(id: string) {
+  function registerCard(id: string, idx: number) {
     return (node: HTMLElement) => {
+      if (idx >= INITIAL_WAVE_MAX_IDX || hasScrolledPastTop) return;
       cardNodes.set(id, node);
       if (!revealedIds.has(id)) sharedCardObs?.observe(node);
       return () => {
         if (cardNodes.get(id) === node) cardNodes.delete(id);
         inViewIds.delete(id);
+        waveDelayMap.delete(id);
         sharedCardObs?.unobserve(node);
       };
     };
   }
 
-  const virtualizing = $derived(cols > 0 && items.length > 240);
+  const virtualizing = $derived(cols > 0 && items.length > VIRTUALIZE_MIN_ITEMS);
   const totalRows = $derived(cols > 0 ? Math.ceil(items.length / cols) : 0);
-  const startIdx = $derived(virtualizing ? startRow * cols : 0);
-  const endIdx = $derived(virtualizing ? Math.min(items.length, endRow * cols) : items.length);
+  const clampedEndRow = $derived(Math.min(totalRows, endRow));
+  const startIdx = $derived(virtualizing ? Math.min(items.length, startRow * cols) : 0);
+  const endIdx = $derived(virtualizing ? Math.min(items.length, clampedEndRow * cols) : items.length);
   const visibleItems = $derived(items.slice(startIdx, endIdx));
   const topSpacerPx = $derived(virtualizing && startRow > 0 ? startRow * (cardH + gap) : 0);
   const bottomSpacerPx = $derived(
-    virtualizing && endRow < totalRows ? Math.max(0, totalRows - endRow) * (cardH + gap) : 0
+    virtualizing && clampedEndRow < totalRows ? Math.max(0, totalRows - clampedEndRow) * (cardH + gap) : 0
   );
   const drawingsLabel = $derived(t(dict, 'drawings'));
+
+  // Proactively prefetch missing strokes across the entire overscan window + lookahead ahead
+  $effect(() => {
+    if (!onEnsureStrokes || items.length === 0) return;
+    const scanEnd = Math.min(items.length, endIdx + OVERSCAN_STROKE_LOOKAHEAD);
+    const missing: string[] = [];
+    for (let i = startIdx; i < scanEnd; i++) {
+      const id = items[i].id;
+      const entry = atlas[id];
+      if ((entry?.n || 0) > 0 && !hasStrokes(entry)) missing.push(id);
+    }
+    if (missing.length > 0) untrack(() => onEnsureStrokes(missing));
+  });
 
   function handleCardClick(e: MouseEvent, g: GlyphMeta): void {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
@@ -249,9 +299,9 @@
       {const entry = $derived(atlas[g.id])}
       {const count = $derived(entry?.n || 0)}
       {const liveTick = $derived(liveUpdateNonce[g.id] || 0)}
-      {const waveDelay = $derived(revealedMap[g.id])}
+      {const waveDelay = $derived(waveDelayMap.get(g.id))}
       <a
-        {@attach registerCard(g.id)}
+        {@attach registerCard(g.id, idx)}
         href={`/char/${encodeURIComponent(g.char)}`}
         data-glyph-id={g.id}
         data-grid-idx={idx}
@@ -285,9 +335,5 @@
 </div>
 
 {#if hasMore}
-  <div bind:this={sentinelEl} class="matrix-load-more feed-load-more">
-    <span class="feed-load-more-status" role="status" aria-live="polite">
-      {loadingMore ? t(dict, 'loading') : '\u00a0'}
-    </span>
-  </div>
+  <div bind:this={sentinelEl} style="height:1px;width:100%;" aria-hidden="true"></div>
 {/if}

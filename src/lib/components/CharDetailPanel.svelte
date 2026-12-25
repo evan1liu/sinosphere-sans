@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { ORDER_PALETTE, parseOrderKey } from '$lib/constants';
+  import { onMount, untrack } from 'svelte';
+  import { ORDER_PALETTE, REGION_FLAG_MAP, parseOrderKey } from '$lib/constants';
   import { OVERFLOW_ORDER_KEY } from '$lib/domain/averagingTypes';
   import { getRegionalEntry } from '$lib/domain/regionalShowdown';
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
@@ -17,12 +17,37 @@
   } from '$lib/utils/ucdMeta';
   import { getAppState } from '$lib/state/appState.svelte';
   import type {
-    AtlasEntry, GlyphDetail, GlyphMeta, LangCode, RegionalReading, SubmitDrawingParams, SubmitDrawingResult,
+    AtlasEntry,
+    GlyphDetail,
+    GlyphDrawingItem,
+    GlyphMeta,
+    LangCode,
+    OrderVariantEntry,
+    RegionalReading,
+    Stroke,
+    SubmitDrawingParams,
+    SubmitDrawingResult,
+    TimelinePoint,
   } from '$lib/types';
   import GlyphSvg from './GlyphSvg.svelte';
+  import GlyphWritingsGallery from './GlyphWritingsGallery.svelte';
   import RegionalShowdownBar from './RegionalShowdownBar.svelte';
   import StrokeOrderVariants, { type VariantRow } from './StrokeOrderVariants.svelte';
   import Icon from './Icon.svelte';
+
+  interface StrokeCountOrderPayload {
+    ok: true;
+    glyphId: string;
+    char: string;
+    strokeCount: number;
+    totalDrawings: number;
+    inlierCount: number;
+    meanStrokes: Stroke[];
+    consensusOrder: number[];
+    dominantShare: number;
+    orderVariants: Record<string, OrderVariantEntry>;
+    orderTimeline: TimelinePoint[];
+  }
 
   const appState = getAppState();
 
@@ -50,6 +75,17 @@
 
   let internalRegion = $state<string | null>(null);
   let selectedOrderKey = $state<string | null>(null);
+  let selectedStrokeCount = $state<number | null>(null);
+  let styleOrderCache = $state<Record<number, StrokeCountOrderPayload>>({});
+  let styleOrderLoading = $state(false);
+  let styleOrderError = $state(false);
+  let styleOrderRetryNonce = $state(0);
+  let styleOrderController: AbortController | null = null;
+  let styleOrderSeq = 0;
+  let activeRightTab = $state<'order' | 'writings'>('order');
+  let selectedDrawing = $state<GlyphDrawingItem | null>(null);
+  let writingsReloadNonce = $state(0);
+  let heroFrameEl = $state<HTMLDivElement | null>(null);
   let mounted = $state(false);
   let playing = $state(true);
   let playStep = $state(1);
@@ -69,9 +105,27 @@
         : atlasEntry?.s || []
   );
   const strokeCount = $derived(crowdStrokes.length);
+  const isViewingAltStyle = $derived(
+    !activeRegionEntry && selectedStrokeCount != null && selectedStrokeCount > 0 && selectedStrokeCount !== strokeCount
+  );
+  const activeStyleEntry = $derived(
+    isViewingAltStyle
+      ? glyphDetail?.strokeCountBreakdown?.find((b) => b.strokeCount === selectedStrokeCount) ?? null
+      : null
+  );
+  const activeStyleDetail = $derived<StrokeCountOrderPayload | null>(
+    isViewingAltStyle && selectedStrokeCount != null ? (styleOrderCache[selectedStrokeCount] ?? null) : null
+  );
 
   const overflowOrderCount = $derived.by((): number => {
     if (activeRegionEntry) return 0;
+    if (isViewingAltStyle) {
+      const ov = activeStyleDetail?.orderVariants?.[OVERFLOW_ORDER_KEY] as { count?: number; strokeCount?: number } | undefined;
+      if (!ov || !ov.count) return 0;
+      const targetSc = activeStyleDetail?.strokeCount || selectedStrokeCount || 0;
+      if (targetSc && ov.strokeCount && ov.strokeCount !== targetSc) return 0;
+      return Number(ov.count) || 0;
+    }
     const ov = glyphDetail?.orderVariants?.[OVERFLOW_ORDER_KEY] as { count?: number; strokeCount?: number } | undefined;
     if (!ov || !ov.count) return 0;
     if (strokeCount && ov.strokeCount && ov.strokeCount !== strokeCount) return 0;
@@ -94,6 +148,27 @@
         color: ORDER_PALETTE[idx % ORDER_PALETTE.length],
       }));
     }
+    if (isViewingAltStyle) {
+      if (!activeStyleDetail) return [];
+      const targetSc = activeStyleDetail.strokeCount || selectedStrokeCount || 0;
+      const entries = Object.entries(activeStyleDetail.orderVariants || {})
+        .filter(([key]) => key !== OVERFLOW_ORDER_KEY && (!targetSc || parseOrderKey(key).length === targetSc))
+        .map(([key, v]) => ({ key, count: v.count || 0, weight: v.weight || 0, regions: v.regions || {} }))
+        .filter((e) => e.count > 0)
+        .sort((a, b) => (b.count - a.count) || (b.weight - a.weight));
+      const total =
+        Math.max(
+          activeStyleDetail.inlierCount || 0,
+          entries.reduce((s, e) => s + e.count, 0) + overflowOrderCount
+        ) || 1;
+      return entries.map((e, idx) => ({
+        key: e.key,
+        count: e.count,
+        share: Math.round((e.count / total) * 100),
+        regions: e.regions,
+        color: ORDER_PALETTE[idx % ORDER_PALETTE.length],
+      }));
+    }
     const entries = Object.entries(glyphDetail?.orderVariants || {})
       .filter(([key]) => key !== OVERFLOW_ORDER_KEY && (!strokeCount || parseOrderKey(key).length === strokeCount))
       .map(([key, v]) => ({ key, count: v.count || 0, weight: v.weight || 0, regions: v.regions || {} }))
@@ -110,17 +185,121 @@
   });
 
   const activeOrderArray = $derived.by(() => {
-    if (selectedOrderKey) return parseOrderKey(selectedOrderKey);
+    if (selectedOrderKey) {
+      const parsed = parseOrderKey(selectedOrderKey);
+      if (parsed.length === strokeCount) return parsed;
+    }
     if (activeRegionEntry?.consensusOrder?.length === strokeCount) return activeRegionEntry.consensusOrder;
     if (glyphDetail?.consensusOrder?.length === strokeCount) return glyphDetail.consensusOrder;
     if (atlasEntry?.o?.length === strokeCount) return atlasEntry.o;
     return crowdStrokes.map((_, i) => i);
   });
 
-  const timeline = $derived(activeRegionEntry ? activeRegionEntry.orderTimeline || [] : glyphDetail?.orderTimeline || []);
+  const timeline = $derived(
+    activeRegionEntry
+      ? activeRegionEntry.orderTimeline || []
+      : isViewingAltStyle
+        ? activeStyleDetail?.orderTimeline || []
+        : glyphDetail?.orderTimeline || []
+  );
   const totalDrawings = $derived(activeRegionEntry?.drawingCount || glyphDetail?.drawingCount || atlasEntry?.n || 0);
-  const shownVisibleCount = $derived(mounted ? playStep : strokeCount);
-  const shownActiveStep = $derived(mounted && playStep > 0 ? playStep - 1 : -1);
+  const activeStrokeCountTotal = $derived(
+    isViewingAltStyle ? (activeStyleDetail?.totalDrawings || activeStyleEntry?.count || 0) : 0
+  );
+  const activeInlierCount = $derived(
+    activeRegionEntry
+      ? (activeRegionEntry.inlierCount ?? null)
+      : isViewingAltStyle
+        ? (activeStyleDetail ? activeStyleDetail.inlierCount : null)
+        : null
+  );
+  const variantsLoading = $derived(isViewingAltStyle ? styleOrderLoading : loading);
+  const variantsError = $derived(isViewingAltStyle ? styleOrderError : false);
+  const activeStyleStrokes = $derived(
+    isViewingAltStyle
+      ? activeStyleDetail?.meanStrokes?.length
+        ? activeStyleDetail.meanStrokes
+        : activeStyleEntry?.meanStrokes?.length
+          ? activeStyleEntry.meanStrokes
+          : null
+      : null
+  );
+  const activeStyleOrder = $derived.by(() => {
+    if (activeStyleDetail?.meanStrokes?.length) {
+      const len = activeStyleDetail.meanStrokes.length;
+      if (activeStyleDetail.consensusOrder?.length === len) return activeStyleDetail.consensusOrder;
+      return activeStyleDetail.meanStrokes.map((_, i) => i);
+    }
+    if (!activeStyleEntry?.meanStrokes?.length) return null;
+    const len = activeStyleEntry.meanStrokes.length;
+    if (activeStyleEntry.consensusOrder?.length === len) return activeStyleEntry.consensusOrder;
+    return activeStyleEntry.meanStrokes.map((_, i) => i);
+  });
+  const isViewingSingle = $derived(Boolean(selectedDrawing && selectedDrawing.strokes.length > 0));
+  const heroStrokes = $derived(
+    isViewingSingle && selectedDrawing
+      ? selectedDrawing.strokes
+      : activeStyleStrokes ?? crowdStrokes
+  );
+  const heroStrokeCount = $derived(heroStrokes.length);
+  const heroOrderArray = $derived.by(() => {
+    if (isViewingSingle) return heroStrokes.map((_, i) => i);
+    if (selectedOrderKey) {
+      const parsed = parseOrderKey(selectedOrderKey);
+      if (parsed.length === heroStrokeCount) return parsed;
+    }
+    if (activeStyleStrokes) {
+      return activeStyleOrder ?? activeStyleStrokes.map((_, i) => i);
+    }
+    return activeOrderArray;
+  });
+  const shownVisibleCount = $derived(
+    mounted ? Math.min(playStep, Math.max(1, heroStrokeCount)) : heroStrokeCount
+  );
+  const shownActiveStep = $derived(mounted && shownVisibleCount > 0 ? shownVisibleCount - 1 : -1);
+
+  async function loadStrokeCountOrder(glyphId: string, targetStrokes: number): Promise<void> {
+    const seq = ++styleOrderSeq;
+    styleOrderController?.abort();
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    styleOrderController = controller;
+    styleOrderLoading = true;
+    styleOrderError = false;
+    try {
+      const res = await fetch(
+        `/api/glyphs/${encodeURIComponent(glyphId)}/stroke-order?strokes=${targetStrokes}`,
+        { signal: controller?.signal, cache: 'no-cache' }
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as Partial<StrokeCountOrderPayload>;
+      if (seq !== styleOrderSeq) return;
+      if (!data?.ok || !Array.isArray(data.meanStrokes)) {
+        throw new Error('Invalid stroke-order payload');
+      }
+      const payload: StrokeCountOrderPayload = {
+        ok: true,
+        glyphId: data.glyphId ?? glyphId,
+        char: data.char ?? glyphMeta.char,
+        strokeCount: Number(data.strokeCount) || targetStrokes,
+        totalDrawings: Number(data.totalDrawings) || 0,
+        inlierCount: Number(data.inlierCount) || 0,
+        meanStrokes: data.meanStrokes,
+        consensusOrder: Array.isArray(data.consensusOrder) ? data.consensusOrder : [],
+        dominantShare: Number(data.dominantShare) || 0,
+        orderVariants: data.orderVariants && typeof data.orderVariants === 'object' ? data.orderVariants : {},
+        orderTimeline: Array.isArray(data.orderTimeline) ? data.orderTimeline : [],
+      };
+      styleOrderCache = { ...styleOrderCache, [targetStrokes]: payload };
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError' || seq !== styleOrderSeq) return;
+      styleOrderError = true;
+    } finally {
+      if (seq === styleOrderSeq) {
+        if (styleOrderController === controller) styleOrderController = null;
+        styleOrderLoading = false;
+      }
+    }
+  }
 
   onMount(() => { mounted = true; playStep = 1; playing = true; });
 
@@ -131,9 +310,58 @@
   });
 
   $effect(() => {
+    void glyphMeta.id;
+    activeRightTab = 'order';
+  });
+
+  $effect(() => {
     void glyphMeta.id; void activeRegion;
     selectedOrderKey = null;
+    selectedDrawing = null;
+    selectedStrokeCount = null;
     if (mounted) { playStep = 1; playing = true; }
+  });
+
+  $effect(() => {
+    void glyphMeta.id;
+    void activeRegion;
+    void writingsReloadNonce;
+    styleOrderSeq += 1;
+    styleOrderController?.abort();
+    styleOrderController = null;
+    styleOrderCache = {};
+    styleOrderLoading = false;
+    styleOrderError = false;
+  });
+
+  $effect(() => {
+    const id = glyphMeta.id;
+    const target = selectedStrokeCount;
+    const isRegion = Boolean(activeRegionEntry);
+    const domCount = strokeCount;
+    void writingsReloadNonce;
+    void styleOrderRetryNonce;
+    if (typeof window === 'undefined') return;
+    if (!id || isRegion || target == null || target <= 0 || target === domCount) {
+      styleOrderSeq += 1;
+      styleOrderController?.abort();
+      styleOrderController = null;
+      styleOrderLoading = false;
+      styleOrderError = false;
+      return;
+    }
+    const cached = untrack(() => styleOrderCache[target]);
+    if (cached) {
+      styleOrderLoading = false;
+      styleOrderError = false;
+      return;
+    }
+    void loadStrokeCountOrder(id, target);
+    return () => {
+      styleOrderSeq += 1;
+      styleOrderController?.abort();
+      styleOrderController = null;
+    };
   });
 
   $effect(() => {
@@ -157,8 +385,8 @@
   });
 
   $effect(() => {
-    if (!mounted || !playing || strokeCount === 0 || quickDrawOpen) return;
-    const timer = setInterval(() => { playStep = playStep >= strokeCount ? 1 : playStep + 1; }, 620);
+    if (!mounted || !playing || heroStrokeCount === 0 || quickDrawOpen) return;
+    const timer = setInterval(() => { playStep = playStep >= heroStrokeCount ? 1 : playStep + 1; }, 620);
     return () => clearInterval(timer);
   });
 
@@ -173,6 +401,48 @@
     if (onSelectRegion) onSelectRegion(clean); else internalRegion = clean;
   }
 
+  function handleSelectDrawing(drawing: GlyphDrawingItem): void {
+    const next = selectedDrawing?.id === drawing.id ? null : drawing;
+    selectedDrawing = next;
+    selectedStrokeCount = null;
+    if (mounted) {
+      playStep = 1;
+      playing = true;
+    }
+    if (next && heroFrameEl && typeof heroFrameEl.getBoundingClientRect === 'function') {
+      const rect = heroFrameEl.getBoundingClientRect();
+      if (rect.top < 0 || rect.bottom > window.innerHeight) {
+        heroFrameEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }
+  }
+
+  function handleSelectStrokeCount(nextStrokeCount: number | null): void {
+    const normalized = nextStrokeCount != null && nextStrokeCount !== strokeCount ? nextStrokeCount : null;
+    if (normalized === selectedStrokeCount && !selectedDrawing && !selectedOrderKey) return;
+    selectedDrawing = null;
+    selectedOrderKey = null;
+    selectedStrokeCount = normalized;
+    if (mounted) {
+      playStep = 1;
+      playing = true;
+    }
+  }
+
+  function handleRetryStyleOrder(): void {
+    if (!isViewingAltStyle || selectedStrokeCount == null) return;
+    styleOrderRetryNonce += 1;
+  }
+
+  function resetToCrowdAverage(): void {
+    selectedDrawing = null;
+    selectedStrokeCount = null;
+    if (mounted) {
+      playStep = 1;
+      playing = true;
+    }
+  }
+
   async function openQuickDraw(): Promise<void> {
     if (!QuickDrawComp) QuickDrawComp = (await import('./QuickDrawGlyphModal.svelte')).default;
     trackEvent('quick_draw_opened', { dim: appState.selectedOriginId || 'other', lang });
@@ -183,6 +453,9 @@
     const res = await submitDrawingApi(params);
     if (res.ok) {
       trackEvent('quick_draw_submitted', { dim: params.region || 'other', lang });
+      selectedDrawing = null;
+      selectedStrokeCount = null;
+      writingsReloadNonce += 1;
       if (res.stats) appState.mergeStats(res.stats);
       if (res.atlasEntry) appState.notifyDrawingSaved(params.glyphId, res.atlasEntry);
       if (res.glyph) {
@@ -251,24 +524,54 @@
   <div style="display:flex;flex-direction:column;gap:12px;">
     <RegionalShowdownBar {dict} regionalShowdown={glyphDetail?.regionalShowdown} selectedRegion={activeRegion} onSelectRegion={handleRegionSelect} />
 
-    <div class="inspect-hero-frame" id="stroke-order-hero">
-      {#if loading && strokeCount === 0}
+    <div class="inspect-hero-frame" id="stroke-order-hero" bind:this={heroFrameEl}>
+      {#if loading && heroStrokeCount === 0}
         <div class="inspect-hero-empty">{t(dict, 'loading')}</div>
-      {:else if strokeCount > 0}
-        <GlyphSvg strokes={crowdStrokes} order={activeOrderArray} strokeWidth={STROKE_WIDTH.STANDARD} colorByOrder showNumbers showGrid="tian" visibleCount={shownVisibleCount} activeStep={shownActiveStep} class="canvas-ink-svg" />
+      {:else if heroStrokeCount > 0}
+        {#key selectedDrawing?.id ?? (isViewingAltStyle ? `style-${selectedStrokeCount}` : 'crowd')}
+          <GlyphSvg
+            strokes={heroStrokes}
+            order={heroOrderArray}
+            strokeWidth={STROKE_WIDTH.STANDARD}
+            colorByOrder
+            showNumbers
+            showGrid="tian"
+            visibleCount={shownVisibleCount}
+            activeStep={shownActiveStep}
+            class="canvas-ink-svg"
+          />
+        {/key}
       {:else}
         <GlyphSvg strokes={[]} showGrid="tian" ghostChar={glyphMeta.char} class="canvas-ink-svg" />
       {/if}
     </div>
 
-    {#if strokeCount > 0 || showInlineDrawButton}
+    {#if heroStrokeCount > 0 || showInlineDrawButton}
       <div style="display:flex;flex-direction:column;gap:8px;">
         <div class="char-detail-controls">
           <div class="char-detail-actions">
-            {#if strokeCount > 0}
-              <button type="button" class="btn-ghost" id="hero-play-toggle" style="padding:6px 11px;font-size:12.5px;" onclick={() => { if (!playing && playStep >= strokeCount) playStep = 1; playing = !playing; }}>
+            {#if heroStrokeCount > 0}
+              <button
+                type="button"
+                class="btn-ghost"
+                id="hero-play-toggle"
+                style="padding:6px 11px;font-size:12.5px;"
+                onclick={() => { if (!playing && playStep >= heroStrokeCount) playStep = 1; playing = !playing; }}
+              >
                 <Icon name={playing ? 'pause' : 'play'} size={13} />
                 <span>{playing ? t(dict, 'pause') : t(dict, 'play')}</span>
+              </button>
+            {/if}
+            {#if isViewingSingle}
+              <button
+                type="button"
+                class="btn-ghost"
+                id="hero-reset-average"
+                style="padding:6px 11px;font-size:12.5px;"
+                onclick={resetToCrowdAverage}
+              >
+                <Icon name="rotate-ccw" size={13} />
+                <span>{t(dict, 'backToAverage')}</span>
               </button>
             {/if}
             {#if showInlineDrawButton}
@@ -279,17 +582,23 @@
             {/if}
           </div>
 
-          {#if strokeCount > 0}
+          {#if heroStrokeCount > 0}
             <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:12px;font-family:var(--font-mono);color:var(--ink-muted);">
-              <span>{t(dict, 'strokeProgress', { cur: Math.min(shownVisibleCount, strokeCount), total: strokeCount })}</span>
-              <span>{totalDrawings.toLocaleString()} {totalDrawings === 1 ? t(dict, 'drawingSingular') : t(dict, 'drawings')}</span>
+              <span>{t(dict, 'strokeProgress', { cur: Math.min(shownVisibleCount, heroStrokeCount), total: heroStrokeCount })}</span>
+              {#if isViewingSingle && selectedDrawing}
+                <span>{REGION_FLAG_MAP[selectedDrawing.region] || '🌐'} {t(dict, 'viewingSingleWriting')}</span>
+              {:else if isViewingAltStyle && activeStrokeCountTotal > 0}
+                <span>{activeStrokeCountTotal.toLocaleString()} {activeStrokeCountTotal === 1 ? t(dict, 'drawingSingular') : t(dict, 'drawings')}</span>
+              {:else}
+                <span>{totalDrawings.toLocaleString()} {totalDrawings === 1 ? t(dict, 'drawingSingular') : t(dict, 'drawings')}</span>
+              {/if}
             </div>
           {/if}
         </div>
 
-        {#if strokeCount > 0}
+        {#if heroStrokeCount > 0}
           <input
-            type="range" min={1} max={strokeCount} value={Math.min(shownVisibleCount || 1, strokeCount)}
+            type="range" min={1} max={heroStrokeCount} value={Math.min(shownVisibleCount || 1, heroStrokeCount)}
             aria-label={t(dict, 'strokeOrderTitle')}
             oninput={(e) => { playing = false; playStep = Number(e.currentTarget.value); }}
             style="width:100%;accent-color:var(--seal);"
@@ -300,13 +609,71 @@
   </div>
 
   <div style="display:flex;flex-direction:column;gap:14px;">
-    <StrokeOrderVariants
-      {lang} {dict} char={glyphMeta.char} {loading} {strokeCount} {totalDrawings}
-      inlierCount={activeRegionEntry?.inlierCount ?? null}
-      overflowCount={overflowOrderCount}
-      {sortedVariants} {selectedOrderKey} {timeline}
-      onSelectOrder={(key) => { selectedOrderKey = key; playStep = 1; playing = true; }}
-    />
+    <div class="lab-panel char-right-panel">
+      <div class="char-panel-tabs" role="tablist" aria-label={t(dict, 'strokeOrderTitle')}>
+        <button
+          type="button"
+          role="tab"
+          id="char-tab-order"
+          class="char-panel-tab {activeRightTab === 'order' ? 'active' : ''}"
+          aria-selected={activeRightTab === 'order'}
+          aria-controls="char-panel-order"
+          onclick={() => (activeRightTab = 'order')}
+        >
+          <span>{t(dict, 'tabStrokeOrder')}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="char-tab-writings"
+          class="char-panel-tab {activeRightTab === 'writings' ? 'active' : ''}"
+          aria-selected={activeRightTab === 'writings'}
+          aria-controls="char-panel-writings"
+          onclick={() => (activeRightTab = 'writings')}
+        >
+          <span>{t(dict, 'tabWritings')}</span>
+          <span class="char-panel-tab-count">{totalDrawings.toLocaleString()}</span>
+        </button>
+      </div>
+
+      {#if activeRightTab === 'order'}
+        <div id="char-panel-order" role="tabpanel" aria-labelledby="char-tab-order">
+          <StrokeOrderVariants
+            {lang}
+            {dict}
+            char={glyphMeta.char}
+            loading={variantsLoading}
+            error={variantsError}
+            {strokeCount}
+            {totalDrawings}
+            inlierCount={activeInlierCount}
+            overflowCount={overflowOrderCount}
+            {sortedVariants}
+            {selectedOrderKey}
+            {timeline}
+            strokeCountBreakdown={activeRegionEntry ? undefined : glyphDetail?.strokeCountBreakdown}
+            {selectedStrokeCount}
+            activeStrokeCount={isViewingAltStyle ? selectedStrokeCount : null}
+            activeStrokeCountTotal={isViewingAltStyle ? activeStrokeCountTotal : null}
+            embedded
+            onSelectOrder={(key) => { selectedDrawing = null; selectedOrderKey = key; playStep = 1; playing = true; }}
+            onSelectStrokeCount={handleSelectStrokeCount}
+            onRetry={isViewingAltStyle ? handleRetryStyleOrder : undefined}
+          />
+        </div>
+      {:else}
+        <div id="char-panel-writings" role="tabpanel" aria-labelledby="char-tab-writings">
+          <GlyphWritingsGallery
+            {dict}
+            glyphId={glyphMeta.id}
+            region={activeRegion}
+            reloadNonce={writingsReloadNonce}
+            selectedDrawingId={selectedDrawing?.id ?? null}
+            onSelectDrawing={handleSelectDrawing}
+          />
+        </div>
+      {/if}
+    </div>
   </div>
 </div>
 
@@ -318,7 +685,68 @@
     onSubmitDrawing={handleQuickSubmit}
     onClose={(res) => {
       setQuickDraw(false);
-      if (res?.ok) { selectedOrderKey = null; playStep = 1; playing = true; }
+      if (res?.ok) { selectedOrderKey = null; selectedDrawing = null; selectedStrokeCount = null; playStep = 1; playing = true; }
     }}
   />
 {/if}
+
+<style>
+  .char-right-panel {
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .char-panel-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    padding: 3px;
+    background: var(--paper);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius-sm);
+  }
+
+  .char-panel-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 6px 10px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--ink-muted);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.25;
+    white-space: nowrap;
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  }
+
+  .char-panel-tab:hover {
+    color: var(--ink);
+  }
+
+  .char-panel-tab.active {
+    background: var(--surface);
+    border-color: var(--hairline-strong);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(22, 22, 20, 0.05);
+  }
+
+  .char-panel-tab-count {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .char-panel-tab.active .char-panel-tab-count {
+    color: var(--ink-soft);
+  }
+</style>
