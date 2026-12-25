@@ -21,6 +21,9 @@
   border: 1px solid var(--hairline);
   border-radius: var(--radius-md);
   text-align: left;
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
   transition: border-color 0.14s ease, background 0.14s ease;
 }
 
@@ -83,6 +86,9 @@
   margin: -2px -4px;
   border-radius: var(--radius-sm);
   font: inherit;
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
   transition: background 0.12s ease;
 }
 

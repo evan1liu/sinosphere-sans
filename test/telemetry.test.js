@@ -65,6 +65,13 @@ test('container classifier, route normalizer, error sanitizer, and event sanitiz
   }
 
   assert.equal(normalizeRouteTemplate('/api/bootstrap?x=1'), '/api/bootstrap');
+  assert.equal(normalizeRouteTemplate('/char/%E6%84%9B'), '/char/:char');
+  assert.equal(normalizeRouteTemplate('/char/%F0%B0%BB%9E?region=kr'), '/char/:char');
+  assert.equal(normalizeRouteTemplate('/letter'), '/letter');
+  assert.equal(normalizeRouteTemplate('/history/'), '/history');
+  assert.equal(normalizeRouteTemplate('/contributors?contributor=anon_1'), '/contributors');
+  assert.equal(normalizeRouteTemplate('/about'), '/about');
+  assert.equal(normalizeRouteTemplate('/donations'), '/donations');
   assert.equal(normalizeRouteTemplate('/api/glyphs/U%2B5C71'), '/api/glyphs/:id');
   assert.equal(normalizeRouteTemplate('/api/letters/ab12cd34'), '/api/letters/:id');
   assert.equal(normalizeRouteTemplate('/api/contributors/anon_secret1/runs?cursor=c'), '/api/contributors/:id/runs');

@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../../shared/i18n.js';
 import { STROKE_WIDTH } from '../../shared/strokePath.js';
+import { charHref, isPlainLeftClick } from '../utils/urlState.js';
 import GlyphSvg from './GlyphSvg.jsx';
 
 const PAGE_SIZE = 180;
@@ -32,10 +33,11 @@ const MatrixGlyphCard = memo(function MatrixGlyphCard({
 
   const count = entry?.n || 0;
   return (
-    <button
-      ref={btnRef} type="button" data-glyph-id={glyph.id} data-grid-idx={idx}
+    <a
+      ref={btnRef} href={charHref(glyph.char)} data-glyph-id={glyph.id} data-grid-idx={idx}
       className={`m-card ${count > 0 ? 'is-drawn' : ''} ${glyph.id === 'U+611B' ? 'pinned-love' : ''} ${liveTick > 0 ? 'is-live-updated' : ''}`}
-      title={`${glyph.char} ${glyph.flags}`} onClick={() => onOpen(glyph)}
+      title={`${glyph.char} ${glyph.flags}`}
+      onClick={(e) => { if (isPlainLeftClick(e)) { e.preventDefault(); onOpen(glyph); } }}
     >
       <div className="cell-flags-top"><span className="cell-flags">{glyph.flags}</span></div>
       <div className="cell-glyph-wrap" style={hasStrokesOf(entry) && waveDelay === undefined && liveTick === 0 ? { opacity: 0 } : undefined}>
@@ -48,7 +50,7 @@ const MatrixGlyphCard = memo(function MatrixGlyphCard({
       <div className="cell-count-bottom" title={count > 0 ? `${count} ${drawingsLabel}` : undefined}>
         {count > 0 ? count.toLocaleString() : '\u00a0'}
       </div>
-    </button>
+    </a>
   );
 });
 

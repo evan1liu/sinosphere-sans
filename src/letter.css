@@ -287,6 +287,7 @@
   border-radius: 1px;
   border: 1px solid var(--lp-rule);
 }
+.letter-glyph-cell.is-clickable { text-decoration: none; color: inherit; cursor: pointer; }
 .letter-glyph-cell.is-clickable:hover { background: rgba(128, 120, 105, 0.1); border-color: var(--lp-frame); }
 .letter-glyph-cell.is-drawable-missing { border: 1px dashed var(--seal-border); cursor: pointer; }
 .letter-glyph-cell.is-drawable-missing:hover { border-color: var(--seal); background: var(--seal-soft); }

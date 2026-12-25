@@ -4,6 +4,7 @@ import { CATALOG_BY_ID, REGION_OPTIONS } from '../../shared/catalog.js';
 import { t } from '../../shared/i18n.js';
 import { STROKE_WIDTH } from '../../shared/strokePath.js';
 import { ORIGIN_BY_ID } from '../utils/shareSession.js';
+import { charHref, isPlainLeftClick } from '../utils/urlState.js';
 import GlyphSvg from './GlyphSvg.jsx';
 
 export const REGION_FLAG_MAP = {
@@ -30,13 +31,13 @@ const RunGlyphStrip = memo(function RunGlyphStrip({ runId, items, onOpenGlyph })
       {items.map((item, idx) => {
         const meta = CATALOG_BY_ID[item.glyphId];
         const hasStrokes = Array.isArray(item.strokes) && item.strokes.length > 0;
-        return (
-          <button
+        return meta ? (
+          <a
             key={`${runId}-${item.id || idx}`}
-            type="button"
+            href={charHref(meta.char)}
             className="run-glyph-tile"
-            title={meta?.flags ? `${item.char} ${meta.flags}` : item.char}
-            onClick={() => meta && onOpenGlyph(meta)}
+            title={meta.flags ? `${item.char} ${meta.flags}` : item.char}
+            onClick={(e) => { if (isPlainLeftClick(e)) { e.preventDefault(); onOpenGlyph(meta); } }}
           >
             <div className="run-glyph-box">
               {hasStrokes ? (
@@ -48,7 +49,20 @@ const RunGlyphStrip = memo(function RunGlyphStrip({ runId, items, onOpenGlyph })
               )}
             </div>
             <span className="run-glyph-char">{item.char}</span>
-          </button>
+          </a>
+        ) : (
+          <div key={`${runId}-${item.id || idx}`} className="run-glyph-tile" title={item.char}>
+            <div className="run-glyph-box">
+              {hasStrokes ? (
+                <GlyphSvg strokes={item.strokes} strokeWidth={STROKE_WIDTH.SMALL} colorByOrder />
+              ) : (
+                <span style={{ fontFamily: 'var(--font-cjk)', fontSize: '26px', color: 'var(--ink)' }}>
+                  {item.char}
+                </span>
+              )}
+            </div>
+            <span className="run-glyph-char">{item.char}</span>
+          </div>
         );
       })}
     </div>
@@ -69,20 +83,19 @@ const RunCard = memo(function RunCard({ run, lang, nowMs, onOpenGlyph, onReplayR
       <div className="run-card-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: '1 1 auto', minWidth: 0, maxWidth: '100%', flexWrap: 'wrap' }}>
           {onOpenOwner && run.ownerId ? (
-            <button
-              type="button"
+            <a
+              href={`/contributors?contributor=${encodeURIComponent(run.ownerId)}`}
               className="run-owner-btn"
-              onClick={() =>
-                onOpenOwner({
-                  id: run.ownerId,
-                  displayName: run.contributorName || '',
-                  region: regionKey,
-                })
-              }
+              onClick={(e) => {
+                if (isPlainLeftClick(e)) {
+                  e.preventDefault();
+                  onOpenOwner({ id: run.ownerId, displayName: run.contributorName || '', region: regionKey });
+                }
+              }}
             >
               <span style={{ fontSize: '16px', lineHeight: 1, flexShrink: 0 }}>{REGION_FLAG_MAP[run.region] || '🌐'}</span>
               <span style={{ fontWeight: 600, fontSize: '13.5px', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
-            </button>
+            </a>
           ) : (
             <>
               <span style={{ fontSize: '16px', lineHeight: 1, flexShrink: 0 }}>{REGION_FLAG_MAP[run.region] || '🌐'}</span>

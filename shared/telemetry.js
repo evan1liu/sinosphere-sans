@@ -88,7 +88,8 @@ export function classifyClientContainer(userAgent) {
 }
 
 const EXACT_ROUTES = new Set([
-  '/', '/api/bootstrap', '/api/drawings', '/api/atlas', '/api/letters', '/api/rank',
+  '/', '/letter', '/history', '/contributors', '/about', '/donations',
+  '/api/bootstrap', '/api/drawings', '/api/atlas', '/api/letters', '/api/rank',
   '/api/history', '/api/contributors', '/api/metrics', '/api/metrics/event',
   '/api/telemetry', '/api/font-pack', '/api/health', '/api/identity',
   '/api/contributor-name', '/api/admin/import',
@@ -99,6 +100,7 @@ export function normalizeRouteTemplate(rawPath) {
   if (!p.startsWith('/')) p = `/${p}`;
   if (p.length > 1) p = p.replace(/\/+$/, '') || '/';
   if (EXACT_ROUTES.has(p)) return p;
+  if (p.startsWith('/char/') && p.length > 6) return '/char/:char';
   if (p.startsWith('/api/glyphs/') && p.length > 12) return '/api/glyphs/:id';
   if (p.startsWith('/api/letters/') && p.length > 13) return '/api/letters/:id';
   if (p.startsWith('/api/contributors/') && p.length > 18) return '/api/contributors/:id/runs';

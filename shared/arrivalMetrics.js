@@ -59,10 +59,12 @@ export function classifyReferrerBucket(rawReferrer, selfHost = 'sinosphere-sans.
 }
 
 export function classifyArrivalKind({ pathname = '/', search = '', hash = '' } = {}) {
-  const p = String(pathname || '/');
+  const rawPath = String(pathname || '/');
+  const p = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') || '/' : '/';
   const h = String(hash || '');
-  if (/^\/l\/[a-z0-9]{6,16}\/?$/i.test(p) || h.startsWith('#letter=')) return 'arrival_letter';
+  if (p === '/letter' || /^\/l\/[a-z0-9]{6,16}$/i.test(p) || h.startsWith('#letter=')) return 'arrival_letter';
   if (h.startsWith('#replay=')) return 'arrival_replay';
+  if (/^\/char\/[^/]+$/.test(p)) return 'arrival_char';
   const params = new URLSearchParams(String(search || ''));
   if (params.get('char') || params.get('g')) return 'arrival_char';
   if (params.get('contributor')) return 'arrival_contributor';

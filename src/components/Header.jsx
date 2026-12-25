@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Download, Menu, X } from 'lucide-react';
 import { LANGUAGES, t } from '../../shared/i18n.js';
 import { getStripeDonationUrl } from '../../shared/donations.js';
+import { isPlainLeftClick, viewHref } from '../utils/urlState.js';
 import LiveLogoWordmark from './LiveLogoWordmark.jsx';
 
 const NAV_ITEMS = [
@@ -32,14 +33,19 @@ export default function Header({
       <header className="site-header">
         <div className="site-header-inner">
           <div className="header-left">
-            <button
-              type="button"
+            <a
+              href="/"
               className="brand-btn"
-              onClick={() => onNavigate('matrix')}
+              onClick={(e) => {
+                if (isPlainLeftClick(e)) {
+                  e.preventDefault();
+                  onNavigate('matrix');
+                }
+              }}
               aria-label="漢字圈共書 · Sinosphere Sans"
             >
               <LiveLogoWordmark atlas={atlas} />
-            </button>
+            </a>
           </div>
 
           <div className="header-right">
@@ -98,17 +104,20 @@ export default function Header({
 
               <nav className="drawer-nav">
                 {NAV_ITEMS.filter((item) => item.id !== 'donations' || Boolean(getStripeDonationUrl())).map((item) => (
-                  <button
+                  <a
                     key={item.id}
-                    type="button"
+                    href={viewHref(item.id)}
                     className={`drawer-nav-item ${view === item.id ? 'active' : ''}`}
-                    onClick={() => {
-                      onNavigate(item.id);
-                      setMenuOpen(false);
+                    onClick={(e) => {
+                      if (isPlainLeftClick(e)) {
+                        e.preventDefault();
+                        onNavigate(item.id);
+                        setMenuOpen(false);
+                      }
                     }}
                   >
                     <span>{t(lang, item.labelKey)}</span>
-                  </button>
+                  </a>
                 ))}
                 {onDownloadFont && (
                   <button

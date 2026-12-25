@@ -8,6 +8,15 @@ const SITE = 'Sinosphere Sans · 漢字圈共書';
 const REGIONS = { cn: 'China', jp: 'Japan', kr: 'Korea', tw: 'Taiwan', hk: 'Hong Kong', other: 'Global' };
 const LANGS = { cn: 'zh-Hans', jp: 'ja', kr: 'ko', tw: 'zh-Hant', hk: 'zh-Hant' };
 const CRAWLERS = ['Googlebot', 'Bingbot', 'Yeti', 'Baiduspider', 'OAI-SearchBot', 'ChatGPT-User', 'PerplexityBot', 'Claude-SearchBot', 'ClaudeBot', 'Applebot'];
+const SHOWCASE_CHARS = ['愛', '月', '必', '永', '水', '木', '火', '心', '人', '日', '山', '川', '보', '한', '가', 'あ', 'の', '書', '龍', '花'];
+const STATIC_PAGES = {
+  '/letter': { title: 'Write a Letter', type: 'WebPage', desc: () => 'Compose and share an animated handwritten East Asian letter rendered stroke-by-stroke from crowd-averaged Sinosphere Sans characters across China, Japan, Korea, Taiwan & Hong Kong.' },
+  '/history': { title: 'Recent Drawing History', type: 'CollectionPage', desc: (s) => `Live stream of recent crowd handwriting runs on Sinosphere Sans (${s}). Watch stroke-by-stroke replays across China, Japan, Korea, Taiwan & Hong Kong.` },
+  '/contributors': { title: 'Top Contributors', type: 'CollectionPage', desc: (s) => `Community leaderboard of contributors building Sinosphere Sans — ${s}. Explore individual handwriting runs and stroke-order contributions.` },
+  '/about': { title: 'About & Method', type: 'AboutPage', license: CC0_URL, desc: () => 'How Sinosphere Sans averages crowd handwriting and stroke order across China, Japan, Korea, Taiwan & Hong Kong — MIT open-source code and CC0 1.0 public-domain typeface & dataset.' },
+  '/donations': { title: 'Support & Donations', type: 'WebPage', desc: () => 'Support hosting and infrastructure for Sinosphere Sans, a free MIT open-source and CC0 1.0 public-domain crowd-drawn East Asian typeface and stroke-order dataset.' },
+};
+const normPathname = (p) => { const s = String(p || '/') || '/'; return s.length > 1 ? s.replace(/\/+$/, '') || '/' : '/'; };
 
 const normOrigin = (origin, url) => {
   const raw = String(origin || '').trim().replace(/\/+$/, '');
@@ -36,14 +45,43 @@ function fmtReadings(readings, fallback = '') {
   return String(fallback || '').trim();
 }
 
+export function extractCharPathToken(pathname) {
+  const m = /^\/char\/([^/]+)\/?$/.exec(String(pathname || ''));
+  if (!m) return '';
+  try { return decodeURIComponent(m[1]).trim(); } catch { return ''; }
+}
+
+export function resolveCatalogToken(rawToken) {
+  const tok = String(rawToken || '').trim();
+  if (!tok) return null;
+  if (/^U\+[0-9A-Fa-f]{4,6}$/i.test(tok)) return CATALOG_BY_ID[tok.toUpperCase()] || null;
+  const chars = Array.from(tok);
+  return chars.length === 1 ? CATALOG_BY_CHAR[chars[0]] || null : CATALOG_BY_ID[tok.toUpperCase()] || null;
+}
+
 function resolveGlyph(urlObj, glyphState) {
-  const tok = String(urlObj.searchParams.get('char') || urlObj.searchParams.get('g') || '').trim();
-  let meta = /^U\+[0-9A-Fa-f]{4,6}$/i.test(tok) ? CATALOG_BY_ID[tok.toUpperCase()] : tok ? CATALOG_BY_CHAR[Array.from(tok)[0]] : null;
+  let meta = resolveCatalogToken(extractCharPathToken(urlObj.pathname)) || resolveCatalogToken(urlObj.searchParams.get('char') || urlObj.searchParams.get('g') || '');
   if (!meta && glyphState?.glyphId) meta = CATALOG_BY_ID[String(glyphState.glyphId).toUpperCase()] || null;
   if (!meta && glyphState?.char) meta = CATALOG_BY_CHAR[Array.from(String(glyphState.char))[0]] || null;
   if (!meta && !glyphState?.char) return null;
   const char = meta?.char || Array.from(String(glyphState.char))[0];
   return { meta, char, codepoint: meta?.id || `U+${char.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}` };
+}
+
+function renderNoscriptNav(includeHome = true) {
+  const links = [...(includeHome ? [['/', 'Sinosphere Sans']] : []), ['/letter', 'Write a Letter'], ['/history', 'History'], ['/contributors', 'Contributors'], ['/about', 'About'], ['/donations', 'Donations']];
+  return `<nav aria-label="Primary navigation">${links.map(([h, l]) => `<a href="${h}">${escHtml(l)}</a>`).join(' · ')}</nav>`;
+}
+
+function renderCharLinks(topChars, { exclude = '', limit = 80 } = {}) {
+  const seen = new Set(exclude ? [exclude] : []), out = [];
+  for (const item of [...(Array.isArray(topChars) ? topChars : []), ...SHOWCASE_CHARS]) {
+    const ch = typeof item === 'string' ? item.trim() : typeof item?.char === 'string' ? item.char.trim() : '';
+    if (!ch || seen.has(ch)) continue;
+    seen.add(ch); out.push(ch);
+    if (out.length >= limit) break;
+  }
+  return out.length ? `<section aria-label="Popular characters"><h2>Popular characters</h2><p>${out.map((ch) => `<a href="/char/${encodeURIComponent(ch)}">${escHtml(ch)}</a>`).join(' ')}</p></section>` : '';
 }
 
 export function buildRobotsTxt(origin = DEFAULT_ORIGIN) {
@@ -71,14 +109,14 @@ export function buildLlmsTxt(origin = DEFAULT_ORIGIN, stats = {}) {
     `- [Bootstrap & Live Stats](${base}/api/bootstrap): Live counts, regional stats, and top averaged glyphs (JSON).`,
     `- [Glyph Consensus & Regional Showdown](${base}/api/glyphs/{glyphId}): Averaged strokes, consensus order, variant shares, timeline, and regional comparison by Unicode ID (e.g. U+6708).`,
     `- [Full Community Font Pack](${base}/api/font-pack): All averaged glyph outlines used to build the CC0 .ttf font (JSON).`,
-    `- [Character Page](${base}/?char={char}): Per-character averaged shape, crowd stroke order, and regional showdown.`, '',
+    `- [Character Page](${base}/char/{char}): Per-character averaged shape, crowd stroke order, and regional showdown.`, '',
     '## Example Pages',
-    `- [月 (U+6708) — Shared CJKV](${base}/?char=${encodeURIComponent('月')}): Cross-Sinosphere averaged shape and stroke order.`,
-    `- [愛 (U+611B) — Traditional Hanzi / Kanji](${base}/?char=${encodeURIComponent('愛')}): Community benchmark character.`,
-    `- [必 (U+5FC5) — Regional Divergence](${base}/?char=${encodeURIComponent('必')}): Competing China, Japan, Korea, Taiwan & Hong Kong stroke orders.`,
-    `- [보 (U+BCF4) — Korean Hangul](${base}/?char=${encodeURIComponent('보')}): Hangul syllable stroke-order consensus.`,
-    `- [あ (U+3042) — Japanese Hiragana](${base}/?char=${encodeURIComponent('あ')}): Hiragana averaged outline and order.`,
-    `- [Write a Letter](${base}/#letter) · [History](${base}/#history) · [Contributors](${base}/#contributors) · [About](${base}/#about)`, '',
+    `- [月 (U+6708) — Shared CJKV](${base}/char/${encodeURIComponent('月')}): Cross-Sinosphere averaged shape and stroke order.`,
+    `- [愛 (U+611B) — Traditional Hanzi / Kanji](${base}/char/${encodeURIComponent('愛')}): Community benchmark character.`,
+    `- [必 (U+5FC5) — Regional Divergence](${base}/char/${encodeURIComponent('必')}): Competing China, Japan, Korea, Taiwan & Hong Kong stroke orders.`,
+    `- [보 (U+BCF4) — Korean Hangul](${base}/char/${encodeURIComponent('보')}): Hangul syllable stroke-order consensus.`,
+    `- [あ (U+3042) — Japanese Hiragana](${base}/char/${encodeURIComponent('あ')}): Hiragana averaged outline and order.`,
+    `- [Write a Letter](${base}/letter) · [History](${base}/history) · [Contributors](${base}/contributors) · [About](${base}/about) · [Donations](${base}/donations)`, '',
   ].join('\n');
 }
 
@@ -86,10 +124,11 @@ export const SITEMAP_PAGE_SIZE = 10000;
 
 const CORE_SITEMAP_PATHS = [
   { path: '/', priority: '1.00', changefreq: 'daily' },
-  { path: '/#letter', priority: '0.80', changefreq: 'weekly' },
-  { path: '/#history', priority: '0.80', changefreq: 'daily' },
-  { path: '/#contributors', priority: '0.70', changefreq: 'daily' },
-  { path: '/#about', priority: '0.70', changefreq: 'monthly' },
+  { path: '/letter', priority: '0.80', changefreq: 'weekly' },
+  { path: '/history', priority: '0.80', changefreq: 'daily' },
+  { path: '/contributors', priority: '0.70', changefreq: 'daily' },
+  { path: '/about', priority: '0.70', changefreq: 'monthly' },
+  { path: '/donations', priority: '0.50', changefreq: 'monthly' },
 ];
 
 function renderUrlsetXml(urls) {
@@ -146,7 +185,7 @@ export function buildCharSitemapXml(origin = DEFAULT_ORIGIN, glyphRows = []) {
   const rows = normalizeSitemapRows(glyphRows, { minCount: 1, limit: SITEMAP_PAGE_SIZE });
   const maxLog = Math.max(Math.log10((rows[0]?.count || 1) + 1), 3);
   const urls = rows.map((r) => ({
-    loc: `${base}/?char=${encodeURIComponent(r.char)}`,
+    loc: `${base}/char/${encodeURIComponent(r.char)}`,
     lastmod: r.lastmod,
     changefreq: 'weekly',
     priority: (0.5 + 0.4 * Math.min(1, Math.log10(r.count + 1) / maxLog)).toFixed(2),
@@ -161,7 +200,7 @@ export function buildSitemapXml(origin = DEFAULT_ORIGIN, glyphRows = []) {
   const urls = [
     ...CORE_SITEMAP_PATHS.map((p) => ({ loc: `${base}${p.path}`, priority: p.priority, changefreq: p.changefreq })),
     ...top.map((r) => ({
-      loc: `${base}/?char=${encodeURIComponent(r.char)}`,
+      loc: `${base}/char/${encodeURIComponent(r.char)}`,
       lastmod: r.lastmod,
       changefreq: 'weekly',
       priority: (0.5 + 0.4 * Math.min(1, Math.log10(r.count + 1) / maxLog)).toFixed(2),
@@ -170,13 +209,15 @@ export function buildSitemapXml(origin = DEFAULT_ORIGIN, glyphRows = []) {
   return renderUrlsetXml(urls);
 }
 
-export function injectDynamicHtmlMeta(html, { origin, url = '/', glyphState = null, stats = null, readings = null, letter = null } = {}) {
+export function injectDynamicHtmlMeta(html, { origin, url = '/', glyphState = null, stats = null, readings = null, letter = null, topChars = [] } = {}) {
   const base = normOrigin(origin, url);
   let urlObj;
   try { urlObj = url instanceof URL ? url : new URL(String(url || '/'), base); } catch { urlObj = new URL('/', base); }
+  const normPath = normPathname(urlObj.pathname);
   const catalogCount = Number(stats?.catalogCount) || TOTAL_CATALOG_COUNT;
   const resolved = resolveGlyph(urlObj, glyphState);
-  const letterMatch = /^\/l\/([a-z0-9]{6,16})$/i.exec(urlObj.pathname);
+  const letterMatch = /^\/l\/([a-z0-9]{6,16})$/i.exec(normPath);
+  const staticSpec = !resolved && !letterMatch && Object.hasOwn(STATIC_PAGES, normPath) ? STATIC_PAGES[normPath] : null;
   let title, desc, canonical, ogType = 'website', jsonLd, noscript;
 
   if (resolved) {
@@ -192,7 +233,7 @@ export function injectDynamicHtmlMeta(html, { origin, url = '/', glyphState = nu
     const meaning = String(meta?.meaning || '').trim();
     const countLabel = `${fmtNum(count)} ${count === 1 ? 'drawing' : 'drawings'}`;
 
-    canonical = `${base}/?char=${encodeURIComponent(char)}`;
+    canonical = `${base}/char/${encodeURIComponent(char)}`;
     ogType = 'article';
     title = `${char} (${codepoint}) Stroke Order & Crowd Shape — ${SITE}`;
     const facts = [
@@ -233,7 +274,7 @@ export function injectDynamicHtmlMeta(html, { origin, url = '/', glyphState = nu
       ...(order ? [['Consensus Stroke Order', share !== null ? `${order} (${share}% dominant share)` : order]] : []),
       ['Community Drawings', countLabel],
     ];
-    noscript = `<noscript><main><h1>${escHtml(char)} (${escHtml(codepoint)}) — ${escHtml(SITE)}</h1><p>${escHtml(desc)}</p><dl>${rows.map(([k, v]) => `<dt>${escHtml(k)}</dt><dd>${escHtml(v)}</dd>`).join('')}</dl><p><a href="${escHtml(`${base}/api/glyphs/${encodeURIComponent(codepoint)}`)}">JSON API</a> · <a href="${escHtml(`${base}/`)}">Sinosphere Sans</a></p></main></noscript>`;
+    noscript = `<noscript><main><h1>${escHtml(char)} (${escHtml(codepoint)}) — ${escHtml(SITE)}</h1><p>${escHtml(desc)}</p><dl>${rows.map(([k, v]) => `<dt>${escHtml(k)}</dt><dd>${escHtml(v)}</dd>`).join('')}</dl>${renderNoscriptNav(true)}${renderCharLinks(topChars, { exclude: char, limit: 18 })}<p><a href="${escHtml(`${base}/api/glyphs/${encodeURIComponent(codepoint)}`)}">JSON API</a></p></main></noscript>`;
   } else if (letterMatch) {
     canonical = `${base}/l/${encodeURIComponent(letterMatch[1])}`;
     ogType = 'article';
@@ -242,7 +283,15 @@ export function injectDynamicHtmlMeta(html, { origin, url = '/', glyphState = nu
     title = to ? `A Handwritten Letter for ${to} — ${SITE}` : `Handwritten Sinosphere Letter — ${SITE}`;
     desc = snippet ? `Animated letter in Sinosphere Sans community strokes${from ? ` from ${from}` : ''}: "${snippet}"` : 'Watch an animated handwritten letter rendered stroke-by-stroke in crowd-averaged Sinosphere Sans characters.';
     jsonLd = { '@context': 'https://schema.org', '@type': 'CreativeWork', name: title, url: canonical, description: desc, isPartOf: { '@type': 'WebApplication', name: SITE, url: `${base}/` } };
-    noscript = `<noscript><main><h1>${escHtml(title)}</h1><p>${escHtml(desc)}</p><p><a href="${escHtml(`${base}/`)}">Sinosphere Sans</a></p></main></noscript>`;
+    noscript = `<noscript><main><h1>${escHtml(title)}</h1><p>${escHtml(desc)}</p>${renderNoscriptNav(true)}</main></noscript>`;
+  } else if (staticSpec) {
+    const drawings = Number(stats?.totalDrawings) || 0, contributors = Number(stats?.totalContributors) || 0, unique = Number(stats?.uniqueDrawn) || 0;
+    const summary = drawings > 0 ? `${fmtNum(drawings)} drawings by ${fmtNum(contributors)} contributors across ${fmtNum(unique)} characters (${fmtNum(catalogCount)} catalog)` : `${fmtNum(catalogCount)} Sinosphere characters`;
+    canonical = `${base}${normPath}`;
+    title = `${staticSpec.title} — ${SITE}`;
+    desc = staticSpec.desc(summary);
+    jsonLd = { '@context': 'https://schema.org', '@type': staticSpec.type, name: title, url: canonical, description: desc, ...(staticSpec.license ? { license: staticSpec.license } : {}), isPartOf: { '@type': 'WebApplication', name: SITE, url: `${base}/` } };
+    noscript = `<noscript><main><h1>${escHtml(title)}</h1><p>${escHtml(desc)}</p>${renderNoscriptNav(true)}</main></noscript>`;
   } else {
     canonical = `${base}/`;
     const drawings = Number(stats?.totalDrawings) || 0, contributors = Number(stats?.totalContributors) || 0, unique = Number(stats?.uniqueDrawn) || 0;
@@ -267,7 +316,7 @@ export function injectDynamicHtmlMeta(html, { origin, url = '/', glyphState = nu
         },
       ],
     };
-    noscript = `<noscript><main><h1>${escHtml(SITE)}</h1><p>${escHtml(desc)}</p><p>Code: MIT · Dataset &amp; .ttf font: CC0 1.0 Public Domain · <a href="${escHtml(`${base}/llms.txt`)}">llms.txt</a> · <a href="${escHtml(`${base}/sitemap.xml`)}">sitemap.xml</a></p></main></noscript>`;
+    noscript = `<noscript><main><h1>${escHtml(SITE)}</h1><p>${escHtml(desc)}</p>${renderNoscriptNav(false)}${renderCharLinks(topChars, { limit: 80 })}<p>Code: MIT · Dataset &amp; .ttf font: CC0 1.0 Public Domain · <a href="${escHtml(`${base}/llms.txt`)}">llms.txt</a> · <a href="${escHtml(`${base}/sitemap.xml`)}">sitemap.xml</a></p></main></noscript>`;
   }
 
   const head = [

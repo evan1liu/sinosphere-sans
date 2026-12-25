@@ -1052,10 +1052,14 @@ test('Zero-PII arrival, referrer bucket, and new-vs-returning visitor tracking i
   assert.equal(classifyReferrerBucket('https://www.google.co.jp/search?q=sinosphere', 'sinosphere-sans.com'), 'search');
   assert.equal(classifyReferrerBucket('https://example.org/blog', 'sinosphere-sans.com'), 'other');
 
+  assert.equal(classifyArrivalKind({ pathname: '/char/%E6%84%9B', search: '', hash: '' }), 'arrival_char');
+  assert.equal(classifyArrivalKind({ pathname: '/char/U+611B', search: '?region=kr', hash: '' }), 'arrival_char');
   assert.equal(classifyArrivalKind({ pathname: '/', search: '?char=%E5%BF%85', hash: '' }), 'arrival_char');
   assert.equal(classifyArrivalKind({ pathname: '/', search: '?g=U%2B5FC5', hash: '' }), 'arrival_char');
   assert.equal(classifyArrivalKind({ pathname: '/', search: '', hash: '#replay=abc' }), 'arrival_replay');
+  assert.equal(classifyArrivalKind({ pathname: '/letter', search: '', hash: '' }), 'arrival_letter');
   assert.equal(classifyArrivalKind({ pathname: '/l/abc12345', search: '', hash: '' }), 'arrival_letter');
+  assert.equal(classifyArrivalKind({ pathname: '/contributors', search: '?contributor=anon_1', hash: '' }), 'arrival_contributor');
   assert.equal(classifyArrivalKind({ pathname: '/', search: '?contributor=anon_1', hash: '#contributors' }), 'arrival_contributor');
   assert.equal(classifyArrivalKind({ pathname: '/', search: '', hash: '' }), 'arrival_home');
 

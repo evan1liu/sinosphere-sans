@@ -1,4 +1,4 @@
-import { CATALOG_BY_ID, lookupGlyphByChar, lookupGlyphById } from '../shared/catalog.js';
+import { CATALOG_BY_ID } from '../shared/catalog.js';
 import { ALGO_VERSION, orderKeyFromArray, recomputeGlyphFromDrawings, validateStrokes } from '../shared/averaging.js';
 import { ARRIVAL_KIND_SET, REFERRER_BUCKETS, REFERRER_BUCKET_SET, classifyReferrerBucket } from '../shared/arrivalMetrics.js';
 import { computeRegionalShowdown } from '../shared/regionalShowdown.js';
@@ -9,7 +9,9 @@ import {
   buildLlmsTxt,
   buildRobotsTxt,
   buildSitemapIndexXml,
+  extractCharPathToken,
   injectDynamicHtmlMeta,
+  resolveCatalogToken,
 } from './seo.js';
 import {
   applyDrawingWithCas,
@@ -45,6 +47,8 @@ const isoCache = new Map();
 const inFlight = new Map();
 let liveStatsCache = null; // { stats, expiresAt }
 const LIVE_STATS_TTL_MS = 20000;
+let topCharsCache = null; // { chars, expiresAt }
+const TOP_CHARS_TTL_MS = 60000;
 
 const normRegionBucket = (r) => (r === 'tw_hk' ? 'tw' : ['cn', 'jp', 'kr', 'tw', 'hk', 'other'].includes(r) ? r : 'other');
 
@@ -225,9 +229,11 @@ async function routeApiRequest(request, env, ctx, url, pathname, method) {
       return jsonRes({ ok: true, service: 'sinosphere-sans', runtime: 'cloudflare-workers-d1' });
     }
     if (pathname === '/api/bootstrap' && method === 'GET') {
-      return await cachedJson('/api/bootstrap', { isoTtlMs: 30000, edgeTtlSec: 30, swrSec: 300 }, ctx, () =>
-        queryBootstrapPayload(env.DB)
-      );
+      return await cachedJson('/api/bootstrap', { isoTtlMs: 30000, edgeTtlSec: 30, swrSec: 300 }, ctx, async () => {
+        const data = await queryBootstrapPayload(env.DB);
+        seedTopCharsFromCounts(data?.counts);
+        return data;
+      });
     }
     if (pathname === '/api/atlas' && method === 'GET') {
       const raw = new URL(request.url).searchParams.get('ids') || '';
@@ -675,6 +681,36 @@ export function resetWorkerCachesForTest() {
   inFlight.clear();
   anonHitsByIp.clear();
   liveStatsCache = null;
+  topCharsCache = null;
+}
+
+function seedTopCharsFromCounts(counts) {
+  if (!counts || typeof counts !== 'object') return [];
+  const chars = Object.entries(counts)
+    .map(([id, n]) => ({ id, char: CATALOG_BY_ID[id]?.char || '', n: Number(n) || 0 }))
+    .filter((x) => x.n > 0 && x.char)
+    .sort((a, b) => (b.n - a.n) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .slice(0, 80)
+    .map((x) => x.char);
+  if (chars.length > 0) topCharsCache = { chars, expiresAt: Date.now() + TOP_CHARS_TTL_MS };
+  return chars;
+}
+
+async function getTopDrawnChars(db) {
+  if (topCharsCache && Date.now() < topCharsCache.expiresAt) return topCharsCache.chars;
+  const boot = isoCache.get('/api/bootstrap');
+  if (boot?.body) {
+    try { const c = seedTopCharsFromCounts(JSON.parse(boot.body)?.counts); if (c.length) return c; } catch {}
+  }
+  if (!db) return topCharsCache?.chars || [];
+  if (!inFlight.has('__top_chars__')) {
+    const p = db.prepare('SELECT char FROM glyphs WHERE drawing_count > 0 ORDER BY drawing_count DESC, glyph_id ASC LIMIT 80').all()
+      .then((r) => { const chars = (r?.results || []).map((x) => String(x?.char || '').trim()).filter(Boolean); topCharsCache = { chars, expiresAt: Date.now() + TOP_CHARS_TTL_MS }; return chars; })
+      .catch(() => topCharsCache?.chars || [])
+      .finally(() => inFlight.delete('__top_chars__'));
+    inFlight.set('__top_chars__', p);
+  }
+  return inFlight.get('__top_chars__');
 }
 
 async function getLiveStats(db) {
@@ -776,6 +812,19 @@ export default {
     const maybeHead = (res) =>
       request.method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;
 
+    if (isGetOrHead && url.pathname === '/' && (url.searchParams.has('char') || url.searchParams.has('g'))) {
+      const legacyMeta = resolveCatalogToken(url.searchParams.get('char') || url.searchParams.get('g') || '');
+      if (legacyMeta) {
+        const nextParams = new URLSearchParams(url.search);
+        nextParams.delete('char'); nextParams.delete('g');
+        const qs = nextParams.toString();
+        return new Response(null, {
+          status: 301,
+          headers: { Location: `${origin}/char/${encodeURIComponent(legacyMeta.char)}${qs ? `?${qs}` : ''}`, 'Cache-Control': 'public, max-age=3600' },
+        });
+      }
+    }
+
     if (isGetOrHead && url.pathname === '/robots.txt') {
       return maybeHead(
         new Response(buildRobotsTxt(origin), { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' } })
@@ -834,31 +883,35 @@ export default {
       );
     }
     if (!env.ASSETS) return new Response('Not found', { status: 404 });
-    const assetRes = await env.ASSETS.fetch(request);
+    let assetRes = await env.ASSETS.fetch(request);
+    const normPath = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '') || '/' : '/';
+    const isSpaPath = /^\/(?:letter|history|contributors|about|donations|char\/[^/]+|l\/[a-z0-9]{6,16})?$/i.test(normPath);
+    if (isGetOrHead && isSpaPath && !assetRes.ok) {
+      assetRes = await env.ASSETS.fetch(new Request(new URL('/', request.url), { method: request.method }));
+    }
     const ct = assetRes.headers.get('content-type') || '';
     if (request.method !== 'GET' || !assetRes.ok || !ct.includes('text/html') || url.pathname.startsWith('/assets/')) {
       return assetRes;
     }
     try {
-      let glyphState = null;
-      const rawChar = (url.searchParams.get('char') || url.searchParams.get('g') || '').trim();
-      if (rawChar && env?.DB) {
-        const meta = /^U\+[0-9A-Fa-f]{4,6}$/i.test(rawChar)
-          ? lookupGlyphById(rawChar.toUpperCase())
-          : lookupGlyphByChar(Array.from(rawChar)[0]);
-        if (meta) {
-          const row = await env.DB.prepare('SELECT * FROM glyphs WHERE glyph_id = ?').bind(meta.id).first();
-          glyphState = row ? toPublicGlyph(deserializeGlyphRow(row, meta)) : toPublicGlyph(emptyGlyphState(meta, null));
-        }
+      let glyphState = null, letter = null;
+      const rawChar = extractCharPathToken(url.pathname) || (url.searchParams.get('char') || url.searchParams.get('g') || '').trim();
+      const meta = rawChar ? resolveCatalogToken(rawChar) : null;
+      if (meta) {
+        const row = env?.DB ? await env.DB.prepare('SELECT * FROM glyphs WHERE glyph_id = ?').bind(meta.id).first() : null;
+        glyphState = row ? toPublicGlyph(deserializeGlyphRow(row, meta)) : toPublicGlyph(emptyGlyphState(meta, null));
       }
-      const isLetterPath = /^\/l\/[a-z0-9]{6,16}$/i.test(url.pathname);
-      const stats = !glyphState && !isLetterPath ? await getLiveStats(env?.DB) : liveStatsCache?.stats || null;
-      const html = injectDynamicHtmlMeta(await assetRes.text(), {
-        origin,
-        url: url.toString(),
-        glyphState,
-        stats,
-      });
+      const letterMatch = /^\/l\/([a-z0-9]{6,16})$/i.exec(normPath);
+      if (letterMatch && env?.DB) {
+        const lr = await env.DB.prepare('SELECT id, to_name, from_name, body FROM letters WHERE id = ?').bind(letterMatch[1].toLowerCase()).first().catch(() => null);
+        if (lr) letter = { id: lr.id, to: lr.to_name || '', from: lr.from_name || '', text: lr.body || '' };
+      }
+      const needsStats = !glyphState && !letterMatch && (normPath === '/' || normPath === '/history' || normPath === '/contributors' || normPath === '/donations');
+      const [stats, topChars] = await Promise.all([
+        needsStats ? getLiveStats(env?.DB) : Promise.resolve(liveStatsCache?.stats || null),
+        normPath === '/' || Boolean(glyphState) ? getTopDrawnChars(env?.DB) : Promise.resolve([]),
+      ]);
+      const html = injectDynamicHtmlMeta(await assetRes.text(), { origin, url: url.toString(), glyphState, stats, letter, topChars });
       const headers = new Headers(assetRes.headers);
       headers.delete('content-length');
       headers.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');

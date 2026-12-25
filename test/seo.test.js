@@ -78,13 +78,18 @@ test('buildLlmsTxt emits crisp llmstxt.org spec with live stats, licenses, and m
   assert.match(txt, /MIT License/);
   assert.match(txt, /CC0 1\.0 Public Domain/);
   assert.match(txt, /\.ttf/);
-  for (const ep of ['/api/bootstrap', '/api/glyphs/{glyphId}', '/api/font-pack', '/?char={char}']) {
+  for (const ep of ['/api/bootstrap', '/api/glyphs/{glyphId}', '/api/font-pack', '/char/{char}']) {
     assert.ok(txt.includes(`${ORIGIN}${ep}`), `missing endpoint ${ep}`);
   }
-  assert.ok(txt.includes(`${ORIGIN}/?char=${encodeURIComponent('月')}`));
+  assert.ok(txt.includes(`${ORIGIN}/char/${encodeURIComponent('月')}`));
+  for (const p of ['/letter', '/history', '/contributors', '/about', '/donations']) {
+    assert.ok(txt.includes(`${ORIGIN}${p}`), `missing view URL ${p}`);
+  }
+  assert.ok(!txt.includes('/#'), 'llms.txt must not use legacy #hash URLs');
+  assert.ok(!txt.includes('/?char='), 'llms.txt must not use legacy ?char= URLs');
 });
 
-test('buildSitemapXml emits valid XML, CJK/4-byte encoding, priority weighting, 1000-char cap, and XML escaping', () => {
+test('buildSitemapXml emits valid XML, /char/ encoding, priority weighting, 1000-char cap, and XML escaping', () => {
   const rows = [
     { char: '月', drawing_count: 135, updated_at: '2026-12-24T12:00:00Z' },
     { char: '보', drawing_count: 42, updated_at: '2026-12-23T08:00:00Z' },
@@ -92,12 +97,13 @@ test('buildSitemapXml emits valid XML, CJK/4-byte encoding, priority weighting, 
   ];
   const xml = buildSitemapXml(ORIGIN, rows);
   assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
-  for (const core of [`${ORIGIN}/`, `${ORIGIN}/#letter`, `${ORIGIN}/#history`, `${ORIGIN}/#contributors`, `${ORIGIN}/#about`]) {
+  for (const core of [`${ORIGIN}/`, `${ORIGIN}/letter`, `${ORIGIN}/history`, `${ORIGIN}/contributors`, `${ORIGIN}/about`, `${ORIGIN}/donations`]) {
     assert.ok(xml.includes(`<loc>${core}</loc>`), `missing core URL ${core}`);
   }
-  assert.ok(xml.includes(`<loc>${ORIGIN}/?char=${encodeURIComponent('月')}</loc>`));
-  assert.ok(xml.includes(`<loc>${ORIGIN}/?char=${encodeURIComponent('보')}</loc>`));
-  assert.ok(xml.includes(`<loc>${ORIGIN}/?char=${encodeURIComponent('𰻞')}</loc>`));
+  assert.ok(!xml.includes('#'), 'sitemap must contain zero # fragments');
+  assert.ok(xml.includes(`<loc>${ORIGIN}/char/${encodeURIComponent('月')}</loc>`));
+  assert.ok(xml.includes(`<loc>${ORIGIN}/char/${encodeURIComponent('보')}</loc>`));
+  assert.ok(xml.includes(`<loc>${ORIGIN}/char/${encodeURIComponent('𰻞')}</loc>`));
   assert.ok(xml.includes('<lastmod>2026-12-24</lastmod>'));
 
   const prioOf = (ch) => {
@@ -106,10 +112,10 @@ test('buildSitemapXml emits valid XML, CJK/4-byte encoding, priority weighting, 
   };
   assert.ok(prioOf('月') > prioOf('보') && prioOf('보') > prioOf('𰻞'), 'priority must scale with drawing count');
 
-  // Cap at 1,000 character entries (+ 5 core URLs = 1,005 total) and keep highest-drawn rows
+  // Cap at 1,000 character entries (+ 6 core URLs = 1,006 total) and keep highest-drawn rows
   const bulk = Array.from({ length: 1200 }, (_, i) => ({ char: String.fromCodePoint(0x4E00 + i), drawing_count: i + 1 }));
   const capped = buildSitemapXml(ORIGIN, bulk);
-  assert.equal((capped.match(/<url>/g) || []).length, 1005);
+  assert.equal((capped.match(/<url>/g) || []).length, 1006);
   assert.ok(capped.includes(encodeURIComponent(String.fromCodePoint(0x4E00 + 1199))));
   assert.ok(!capped.includes(encodeURIComponent(String.fromCodePoint(0x4E00))));
 
@@ -146,22 +152,23 @@ test('buildSitemapIndexXml generates core + chunked char sitemaps for 0, 10k, 36
   assert.doesNotMatch(escaped, /&(?!(amp|lt|gt|quot|apos);)/);
 });
 
-test('buildCoreSitemapXml emits core pages only with valid XML and escaping', () => {
+test('buildCoreSitemapXml emits real core paths with zero # fragments and valid XML escaping', () => {
   const xml = buildCoreSitemapXml(`${ORIGIN}/`);
   assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
   assert.ok(xml.includes('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'));
-  assert.equal((xml.match(/<url>/g) || []).length, 5);
-  for (const core of [`${ORIGIN}/`, `${ORIGIN}/#letter`, `${ORIGIN}/#history`, `${ORIGIN}/#contributors`, `${ORIGIN}/#about`]) {
+  assert.equal((xml.match(/<url>/g) || []).length, 6);
+  for (const core of [`${ORIGIN}/`, `${ORIGIN}/letter`, `${ORIGIN}/history`, `${ORIGIN}/contributors`, `${ORIGIN}/about`, `${ORIGIN}/donations`]) {
     assert.ok(xml.includes(`<loc>${core}</loc>`), `missing core URL ${core}`);
   }
-  assert.ok(!xml.includes('?char='));
+  assert.ok(!xml.includes('#'), 'sitemap-pages.xml must contain zero # fragments');
+  assert.ok(!xml.includes('/char/'));
 
   const escaped = buildCoreSitemapXml('https://example.com/p?a=1&b=2');
-  assert.ok(escaped.includes('&amp;b=2/#letter'));
+  assert.ok(escaped.includes('&amp;b=2/letter'));
   assert.doesNotMatch(escaped, /&(?!(amp|lt|gt|quot|apos);)/);
 });
 
-test('buildCharSitemapXml encodes CJK + 4-byte Ext G, excludes n=0 thin pages, weights priority, and escapes XML', () => {
+test('buildCharSitemapXml encodes /char/ CJK + 4-byte Ext G, excludes n=0 thin pages, weights priority, and escapes XML', () => {
   const rows = [
     { glyph_id: 'U+6708', char: '月', drawing_count: 135, updated_at: '2026-12-24T12:00:00Z' },
     { glyph_id: 'U+BCF4', char: '보', drawing_count: 42, updated_at: '2026-12-23T08:00:00Z' },
@@ -172,10 +179,10 @@ test('buildCharSitemapXml encodes CJK + 4-byte Ext G, excludes n=0 thin pages, w
   const xml = buildCharSitemapXml(ORIGIN, rows);
   assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
   assert.equal((xml.match(/<url>/g) || []).length, 3);
-  assert.ok(!xml.includes(`${ORIGIN}/#about`), 'char sitemap must not duplicate core pages');
-  assert.ok(xml.includes(`<loc>${ORIGIN}/?char=${encodeURIComponent('月')}</loc>`));
-  assert.ok(xml.includes(`<loc>${ORIGIN}/?char=${encodeURIComponent('보')}</loc>`));
-  assert.ok(xml.includes(`<loc>${ORIGIN}/?char=${encodeURIComponent('𰻞')}</loc>`));
+  assert.ok(!xml.includes(`${ORIGIN}/about`), 'char sitemap must not duplicate core pages');
+  assert.ok(xml.includes(`<loc>${ORIGIN}/char/${encodeURIComponent('月')}</loc>`));
+  assert.ok(xml.includes(`<loc>${ORIGIN}/char/${encodeURIComponent('보')}</loc>`));
+  assert.ok(xml.includes(`<loc>${ORIGIN}/char/${encodeURIComponent('𰻞')}</loc>`));
   assert.ok(!xml.includes(encodeURIComponent('一')), 'empty n=0 character must be excluded');
   assert.ok(xml.includes('<lastmod>2026-12-24</lastmod>'));
 
@@ -192,7 +199,7 @@ test('buildCharSitemapXml encodes CJK + 4-byte Ext G, excludes n=0 thin pages, w
 
   // XML escaping on '&', '<', '>' in origin
   const escaped = buildCharSitemapXml('https://example.com/a?x=1&y=<2>', [{ glyph_id: 'U+6708', char: '月', drawing_count: 5 }]);
-  assert.ok(escaped.includes('&amp;y=&lt;2&gt;/?char=%E6%9C%88'));
+  assert.ok(escaped.includes('&amp;y=&lt;2&gt;/char/%E6%9C%88'));
   assert.doesNotMatch(escaped, /&(?!(amp|lt|gt|quot|apos);)/);
 });
 
@@ -261,12 +268,55 @@ test('Worker SEO endpoints serve chunked sitemap index, live /llms.txt uniqueDra
   assert.ok(idxXml.includes(`<loc>${ORIGIN}/sitemap-chars-1.xml</loc>`));
   assert.ok(!idxXml.includes('sitemap-chars-2.xml'));
 
-  // 5. /sitemap-pages.xml returns core pages cached 1h
+  // 5. /sitemap-pages.xml returns real core pages cached 1h (zero #)
   const pagesRes = await workerDefault.fetch(new Request(`${ORIGIN}/sitemap-pages.xml`), env);
   assert.equal(pagesRes.status, 200);
   assert.match(pagesRes.headers.get('Cache-Control') || '', /max-age=3600/);
   const pagesXml = await pagesRes.text();
-  assert.ok(pagesXml.includes(`<loc>${ORIGIN}/#letter</loc>`));
+  assert.ok(pagesXml.includes(`<loc>${ORIGIN}/letter</loc>`));
+  assert.ok(pagesXml.includes(`<loc>${ORIGIN}/donations</loc>`));
+  assert.ok(!pagesXml.includes('#'));
+
+  // 5b. 301 Permanent Redirects from legacy /?char= and /?g= preserving extra query params
+  for (const method of ['GET', 'HEAD']) {
+    const redir1 = await workerDefault.fetch(new Request(`${ORIGIN}/?char=${encodeURIComponent('愛')}&region=kr&utm_source=x`, { method }), env);
+    assert.equal(redir1.status, 301);
+    assert.equal(redir1.headers.get('Location'), `${ORIGIN}/char/%E6%84%9B?region=kr&utm_source=x`);
+  }
+  const redirG = await workerDefault.fetch(new Request(`${ORIGIN}/?g=U%2B6708&tab=jp`), env);
+  assert.equal(redirG.status, 301);
+  assert.equal(redirG.headers.get('Location'), `${ORIGIN}/char/%E6%9C%88?tab=jp`);
+  const redirExt = await workerDefault.fetch(new Request(`${ORIGIN}/?char=${encodeURIComponent('𰻞')}`), env);
+  assert.equal(redirExt.status, 301);
+  assert.equal(redirExt.headers.get('Location'), `${ORIGIN}/char/${encodeURIComponent('𰻞')}`);
+  const noRedirBad = await workerDefault.fetch(new Request(`${ORIGIN}/?char=NOT_A_GLYPH`), env);
+  assert.equal(noRedirBad.status, 200);
+
+  // 5c. Worker serves /char/:token (char & U+XXXX) and core view routes with distinct canonicals & <noscript> crawl links
+  const charRes = await workerDefault.fetch(new Request(`${ORIGIN}/char/%E6%9C%88`), env);
+  assert.equal(charRes.status, 200);
+  const charHtml = await charRes.text();
+  assert.ok(charHtml.includes(`<link rel="canonical" href="${ORIGIN}/char/%E6%9C%88" />`));
+  assert.match(charHtml, /<title>月 \(U\+6708\) Stroke Order/);
+  assert.ok(charHtml.includes('120 drawings'));
+  assert.ok(charHtml.includes('<a href="/">'));
+  assert.ok(charHtml.includes('<a href="/letter">'));
+  assert.ok(charHtml.includes('<a href="/about">'));
+  assert.ok(charHtml.includes(`/char/${encodeURIComponent('𰻞')}`));
+
+  const charByCodeRes = await workerDefault.fetch(new Request(`${ORIGIN}/char/U+6708`), env);
+  assert.equal(charByCodeRes.status, 200);
+  assert.ok((await charByCodeRes.text()).includes(`<link rel="canonical" href="${ORIGIN}/char/%E6%9C%88" />`));
+
+  for (const [path, titleFrag] of [['/letter', 'Write a Letter'], ['/history', 'Recent Drawing History'], ['/contributors', 'Top Contributors'], ['/about', 'About &amp; Method'], ['/donations', 'Support &amp; Donations']]) {
+    const viewRes = await workerDefault.fetch(new Request(`${ORIGIN}${path}`), env);
+    assert.equal(viewRes.status, 200, `GET ${path}`);
+    const viewHtml = await viewRes.text();
+    assert.ok(viewHtml.includes(`<link rel="canonical" href="${ORIGIN}${path}" />`), `canonical for ${path}`);
+    assert.ok(viewHtml.includes(titleFrag), `title for ${path}`);
+  }
+  assert.ok(homeHtml.includes('<a href="/letter">'));
+  assert.ok(homeHtml.includes('<a href="/char/%E6%9C%88">'));
 
   // 6. /sitemap-chars-1.xml returns 3 drawn chars ordered by drawing_count DESC, glyph_id ASC, cached 15m
   const c1Res1 = await workerDefault.fetch(new Request(`${ORIGIN}/sitemap-chars-1.xml`), env);
@@ -339,17 +389,20 @@ test('injectDynamicHtmlMeta renders homepage WebApplication + Dataset JSON-LD, O
     assert.ok(ds.keywords.includes(kw), `missing multilingual keyword ${kw}`);
   }
   assert.match(out, /<noscript>[\s\S]*CC0 1\.0 Public Domain[\s\S]*<\/noscript>/);
+  assert.ok(out.includes('<a href="/letter">'));
+  assert.ok(out.includes('<a href="/donations">'));
+  assert.ok(out.includes('<a href="/char/%E6%84%9B">'));
 });
 
-test('injectDynamicHtmlMeta renders dynamic character metadata for 月, 보, 4-byte 𰻞, and /l/:id letters', () => {
+test('injectDynamicHtmlMeta renders dynamic character metadata for /char/月, /char/보, 4-byte /char/𰻞, /char/U+611B, core views, and /l/:id letters', () => {
   const moonHtml = injectDynamicHtmlMeta(INDEX_HTML, {
     origin: ORIGIN,
-    url: '/?char=%E6%9C%88',
+    url: '/char/%E6%9C%88',
     glyphState: { glyphId: 'U+6708', char: '月', drawingCount: 135, strokeCount: 4, consensusOrder: [0, 1, 2, 3], dominantShare: 100 },
     readings: { cn: 'yuè', jp: 'tsuki', kr: 'wol', tw: 'yuè', hk: 'jyut6' },
   });
   assert.match(moonHtml, /<title>月 \(U\+6708\) Stroke Order/);
-  assert.ok(moonHtml.includes(`<link rel="canonical" href="${ORIGIN}/?char=%E6%9C%88" />`));
+  assert.ok(moonHtml.includes(`<link rel="canonical" href="${ORIGIN}/char/%E6%9C%88" />`));
   assert.ok(moonHtml.includes('property="og:type" content="article"'));
   assert.ok(moonHtml.includes('1 → 2 → 3 → 4'));
   assert.ok(moonHtml.includes('100%'));
@@ -368,18 +421,35 @@ test('injectDynamicHtmlMeta renders dynamic character metadata for 月, 보, 4-b
   assert.equal(propMap['Community Drawings'], 135);
   assert.match(propMap['Active Regions'], /China.*Japan.*Korea.*Taiwan.*Hong Kong/);
   assert.match(moonHtml, /<noscript><main><h1>月 \(U\+6708\)[\s\S]*1 → 2 → 3 → 4[\s\S]*135 drawings[\s\S]*<\/noscript>/);
+  assert.ok(moonHtml.includes('<a href="/">'));
+  assert.ok(moonHtml.includes('<a href="/char/%E6%84%9B">'));
 
-  // Hangul syllable 보
-  const boHtml = injectDynamicHtmlMeta(INDEX_HTML, { origin: ORIGIN, url: '/?char=%EB%B3%B4', glyphState: { drawingCount: 12, strokeCount: 6, consensusOrder: [0, 1, 2, 3, 4, 5], dominantShare: 83 } });
+  // Hangul syllable 보 and U+611B codepoint URL canonicalizing to /char/%E6%84%9B
+  const boHtml = injectDynamicHtmlMeta(INDEX_HTML, { origin: ORIGIN, url: '/char/%EB%B3%B4', glyphState: { drawingCount: 12, strokeCount: 6, consensusOrder: [0, 1, 2, 3, 4, 5], dominantShare: 83 } });
   assert.match(boHtml, /<title>보 \(U\+BCF4\)/);
   assert.ok(boHtml.includes('Korea'));
 
+  const codepointHtml = injectDynamicHtmlMeta(INDEX_HTML, { origin: ORIGIN, url: '/char/U+611B' });
+  assert.match(codepointHtml, /<title>愛 \(U\+611B\)/);
+  assert.ok(codepointHtml.includes(`<link rel="canonical" href="${ORIGIN}/char/%E6%84%9B" />`));
+
   // 4-byte Unicode 16.0 Extension G character 𰻞 (U+30EDE)
-  const biangHtml = injectDynamicHtmlMeta(INDEX_HTML, { origin: ORIGIN, url: `/?char=${encodeURIComponent('𰻞')}`, glyphState: { drawingCount: 7, strokeCount: 58, dominantShare: 71 } });
+  const biangHtml = injectDynamicHtmlMeta(INDEX_HTML, { origin: ORIGIN, url: `/char/${encodeURIComponent('𰻞')}`, glyphState: { drawingCount: 7, strokeCount: 58, dominantShare: 71 } });
   assert.match(biangHtml, /<title>𰻞 \(U\+30EDE\)/);
-  assert.ok(biangHtml.includes(`href="${ORIGIN}/?char=${encodeURIComponent('𰻞')}"`));
+  assert.ok(biangHtml.includes(`href="${ORIGIN}/char/${encodeURIComponent('𰻞')}"`));
   const { data: biangLd } = extractJsonLd(biangHtml);
   assert.equal(biangLd['@graph'][0].termCode, 'U+30EDE');
+
+  // Legacy ?char= fallback still emits canonical /char/%E6%9C%88
+  const legacyHtml = injectDynamicHtmlMeta(INDEX_HTML, { origin: ORIGIN, url: '/?char=%E6%9C%88' });
+  assert.ok(legacyHtml.includes(`<link rel="canonical" href="${ORIGIN}/char/%E6%9C%88" />`));
+
+  // Core static pages emit distinct canonicals & titles
+  for (const [path, titlePart] of [['/letter', 'Write a Letter'], ['/history', 'Recent Drawing History'], ['/contributors', 'Top Contributors'], ['/about', 'About &amp; Method'], ['/donations', 'Support &amp; Donations']]) {
+    const html = injectDynamicHtmlMeta(INDEX_HTML, { origin: ORIGIN, url: path, stats: { totalDrawings: 500, totalContributors: 40, uniqueDrawn: 120 } });
+    assert.ok(html.includes(`<link rel="canonical" href="${ORIGIN}${path}" />`), path);
+    assert.ok(html.includes(titlePart), path);
+  }
 
   // Letter permalink /l/:id
   const letterHtml = injectDynamicHtmlMeta(INDEX_HTML, { origin: ORIGIN, url: '/l/abc12345', letter: { to: 'Mina', from: 'Ken', text: '月が綺麗ですね' } });

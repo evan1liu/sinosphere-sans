@@ -6,6 +6,7 @@ import GlyphSvg from './GlyphSvg.jsx';
 import QuickDrawGlyphModal from './QuickDrawGlyphModal.jsx';
 import { MAX_LETTER_LEN, buildLetterTimeline, buildLetterUrl, splitGraphemes } from '../utils/letterShare.js';
 import { getAnonIdSync } from '../utils/identity.js';
+import { charHref, isPlainLeftClick } from '../utils/urlState.js';
 import {
   LETTER_PAPERS, LETTER_INKS, LETTER_SEALS,
   getPaperTheme, getSealTheme, resolveInkStyle, formatLetterDate,
@@ -416,7 +417,7 @@ export default function LetterView({
                           );
                         }
                         return tok.meta && onOpenGlyph ? (
-                          <button key={tok.idx} type="button" className={`${cls} is-clickable`} title={`${tok.meta.char} ${tok.meta.flags}`} onClick={() => onOpenGlyph(tok.meta)}>{content}</button>
+                          <a key={tok.idx} href={charHref(tok.meta.char)} className={`${cls} is-clickable`} title={`${tok.meta.char} ${tok.meta.flags}`} onClick={(e) => { if (isPlainLeftClick(e)) { e.preventDefault(); onOpenGlyph(tok.meta); } }}>{content}</a>
                         ) : (
                           <span key={tok.idx} className={cls} style={cellStyle}>{content}</span>
                         );

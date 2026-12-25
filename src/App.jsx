@@ -14,7 +14,7 @@ import { detectInitialLanguage, t } from '../shared/i18n.js';
 import { ORIGIN_BY_ID, decodeReplayPayload } from './utils/shareSession.js';
 import { decodeLetterPayload } from './utils/letterShare.js';
 import { adoptAnonId, getAnonIdSync, hydrateAnonId, ownerIdFromAnon } from './utils/identity.js';
-import { parseUrlState, syncHistoryUrl } from './utils/urlState.js';
+import { VIEW_PATHS, charHref, extractCharTokenFromPath, isPlainLeftClick, parseUrlState, syncHistoryUrl } from './utils/urlState.js';
 import { getStripeDonationUrl } from '../shared/donations.js';
 import { classifyArrivalKind, classifyReferrerBucket } from '../shared/arrivalMetrics.js';
 import { initTelemetryListeners, trackEvent } from './utils/telemetry.js';
@@ -97,25 +97,9 @@ function loadStoredNickname() {
   }
 }
 
-function parseLetterIdFromPath(pathname) {
-  const m = String(pathname || '').match(/^\/l\/([a-z0-9]{6,16})\/?$/i);
-  return m ? m[1].toLowerCase() : null;
-}
-
-function parseViewFromHash(hash, pathname = '') {
-  if (parseLetterIdFromPath(pathname)) return 'letter';
-  const h = String(hash || '');
-  if (h === '#letter' || h.startsWith('#letter=')) return 'letter';
-  if (h === '#history') return 'history';
-  if (h === '#contributors') return 'contributors';
-  if (h === '#about') return 'notes';
-  if (h === '#donations') return 'donations';
-  return 'matrix';
-}
-
 export default function App() {
   const initialUrlState = useMemo(
-    () => (typeof window !== 'undefined' ? parseUrlState(window.location.search) : { glyph: null, region: null, tab: 'all', q: '', contributor: null }),
+    () => (typeof window !== 'undefined' ? parseUrlState(window.location) : { view: 'matrix', letterId: null, legacyHashView: null, glyph: null, region: null, tab: 'all', q: '', contributor: null }),
     []
   );
   const [sharedLetter, setSharedLetter] = useState(() => {
@@ -124,15 +108,9 @@ export default function App() {
       ? decodeLetterPayload(window.location.hash)
       : null;
   });
-  const [shortLetterId, setShortLetterId] = useState(() =>
-    typeof window !== 'undefined' ? parseLetterIdFromPath(window.location.pathname) : null
-  );
-  const [loadingLetter, setLoadingLetter] = useState(() =>
-    typeof window !== 'undefined' ? Boolean(parseLetterIdFromPath(window.location.pathname)) : false
-  );
-  const [view, setView] = useState(() =>
-    typeof window !== 'undefined' ? parseViewFromHash(window.location.hash, window.location.pathname) : 'matrix'
-  );
+  const [shortLetterId, setShortLetterId] = useState(() => initialUrlState.letterId);
+  const [loadingLetter, setLoadingLetter] = useState(() => Boolean(initialUrlState.letterId));
+  const [view, setView] = useState(() => initialUrlState.view);
   const navDepthRef = useRef(0);
   const modalPushedRef = useRef(false);
   const contributorPushedRef = useRef(false);
@@ -233,7 +211,17 @@ export default function App() {
     }
   }, []);
 
-  // Sync <html lang="..."> and <title> whenever language or open character changes
+  // Seamlessly upgrade legacy #view hashes (and client-only ?char=) to real paths on mount
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (initialUrlState.legacyHashView && !initialUrlState.glyph) {
+      syncHistoryUrl({ view: initialUrlState.legacyHashView }, { push: false, state: { view: initialUrlState.legacyHashView } });
+    } else if (initialUrlState.glyph && !extractCharTokenFromPath(window.location.pathname)) {
+      syncHistoryUrl({ glyph: initialUrlState.glyph, region: initialUrlState.region }, { push: false, state: { bgView: initialUrlState.view, glyphId: initialUrlState.glyph.id } });
+    }
+  }, [initialUrlState]);
+
+  // Sync <html lang="..."> and <title> whenever language, view, or open character changes
   useEffect(() => {
     if (typeof document !== 'undefined') {
       document.documentElement.lang = lang;
@@ -241,9 +229,10 @@ export default function App() {
         lang === 'en'
           ? `${t(lang, 'brand')} · ${t(lang, 'brandNative')}`
           : `${t(lang, 'brandNative')} · ${t(lang, 'brand')}`;
-      document.title = studioGlyph?.char ? `${studioGlyph.char} · ${base}` : base;
+      const viewKey = { letter: 'navLetter', history: 'navHistory', contributors: 'navContributors', notes: 'navNotes', donations: 'navDonations' }[view];
+      document.title = studioGlyph?.char ? `${studioGlyph.char} · ${base}` : viewKey ? `${t(lang, viewKey)} · ${base}` : base;
     }
-  }, [lang, studioGlyph]);
+  }, [lang, studioGlyph, view]);
 
   const handleChangeLang = useCallback((nextLang) => {
     setLang(nextLang);
@@ -280,7 +269,7 @@ export default function App() {
     if (typeof window === 'undefined') return undefined;
     const syncFromLocation = () => {
       const h = window.location.hash;
-      const u = parseUrlState(window.location.search);
+      const u = parseUrlState(window.location);
       setActiveGroup(u.tab);
       setSearchQuery(u.q);
       setStudioGlyph(u.glyph);
@@ -289,10 +278,14 @@ export default function App() {
       setSelectedContributorId(u.contributor);
       if (!u.contributor) contributorPushedRef.current = false;
       setSharedReplay(h.startsWith('#replay=') ? decodeReplayPayload(h) || null : null);
-      const pathLetterId = parseLetterIdFromPath(window.location.pathname);
-      if (pathLetterId) { setShortLetterId(pathLetterId); setView('letter'); }
+      if (u.letterId) { setShortLetterId(u.letterId); setView('letter'); }
       else if (h.startsWith('#letter=')) { setShortLetterId(null); setSharedLetter(decodeLetterPayload(h)); setView('letter'); }
-      else { setShortLetterId(null); setSharedLetter(null); setView(parseViewFromHash(h, window.location.pathname)); }
+      else {
+        setShortLetterId(null);
+        setSharedLetter(null);
+        const bgView = window.history.state?.bgView;
+        setView(u.glyph && bgView && Object.hasOwn(VIEW_PATHS, bgView) ? bgView : u.view);
+      }
     };
     window.addEventListener('popstate', syncFromLocation);
     window.addEventListener('hashchange', syncFromLocation);
@@ -657,10 +650,10 @@ export default function App() {
     trackEvent('modal_open', { dim: 'glyph_studio', lang });
     setStudioGlyph(meta);
     setStudioRegion(null);
-    if (syncHistoryUrl({ glyph: meta, region: null }, { push: true, state: { ...(window.history.state || {}), glyphId: meta.id } })) {
+    if (syncHistoryUrl({ glyph: meta, region: null }, { push: true, state: { ...(window.history.state || {}), bgView: view, glyphId: meta.id } })) {
       modalPushedRef.current = true;
     }
-  }, []);
+  }, [lang, view]);
 
   const handleSelectStudioRegion = useCallback((nextRegion) => {
     const clean = nextRegion && nextRegion !== 'all' ? nextRegion : null;
@@ -701,10 +694,10 @@ export default function App() {
     if (typeof window !== 'undefined' && modalPushedRef.current) {
       modalPushedRef.current = false;
       window.history.back();
-    } else {
-      syncHistoryUrl({ glyph: null, region: null });
+    } else if (syncHistoryUrl({ glyph: null, region: null }, { push: true, state: { view } })) {
+      navDepthRef.current += 1;
     }
-  }, []);
+  }, [view]);
 
   const handleSelectGroup = useCallback((nextGroup) => {
     setActiveGroup(nextGroup);
@@ -863,7 +856,7 @@ export default function App() {
             setSharedLetter(null);
             setShortLetterId(null);
             if (typeof window !== 'undefined' && (window.location.hash.startsWith('#letter=') || window.location.pathname.startsWith('/l/'))) {
-              window.history.replaceState({ view: 'letter' }, '', `/${window.location.search}#letter`);
+              window.history.replaceState({ view: 'letter' }, '', `/letter${window.location.search}`);
             }
           }}
         />
@@ -920,13 +913,18 @@ export default function App() {
                   <PenTool size={14} />
                   <span>{t(lang, 'startDrawing')}</span>
                 </button>
-                <button
-                  type="button"
+                <a
+                  href={charHref((CATALOG_BY_ID['U+611B'] || CATALOG[0]).char)}
                   className="btn-ghost"
-                  onClick={() => handleOpenGlyph(CATALOG_BY_ID['U+611B'] || CATALOG[0])}
+                  onClick={(e) => {
+                    if (isPlainLeftClick(e)) {
+                      e.preventDefault();
+                      handleOpenGlyph(CATALOG_BY_ID['U+611B'] || CATALOG[0]);
+                    }
+                  }}
                 >
                   <span>{t(lang, 'inspectAi')}</span>
-                </button>
+                </a>
                 <button
                   type="button"
                   id="about-download-font-btn"
@@ -938,15 +936,20 @@ export default function App() {
                   <span>{downloadingFont ? t(lang, 'buildingFont') : t(lang, 'downloadFont')}</span>
                 </button>
                 {Boolean(getStripeDonationUrl()) && (
-                  <button
-                    type="button"
+                  <a
+                    href="/donations"
                     id="about-donations-btn"
                     className="btn-ghost"
-                    onClick={() => navigateView('donations')}
+                    onClick={(e) => {
+                      if (isPlainLeftClick(e)) {
+                        e.preventDefault();
+                        navigateView('donations');
+                      }
+                    }}
                   >
                     <Coffee size={14} />
                     <span>{t(lang, 'navDonations')}</span>
-                  </button>
+                  </a>
                 )}
                 <a
                   className="btn-ghost"
@@ -973,10 +976,15 @@ export default function App() {
                       <span>{t(lang, 'liveSpecimen')}</span>
                       <span style={{ fontSize: '13px', color: 'var(--ink)', letterSpacing: 0 }}>愛 🇯🇵🇹🇼🇭🇰</span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenGlyph(CATALOG_BY_ID['U+611B'] || CATALOG[0])}
-                      style={{ display: 'block', width: '100%', aspectRatio: '1 / 1', background: '#fdfcf9', border: '1px solid var(--hairline)', borderRadius: '8px', padding: '12px', cursor: 'pointer' }}
+                    <a
+                      href={charHref((CATALOG_BY_ID['U+611B'] || CATALOG[0]).char)}
+                      onClick={(e) => {
+                        if (isPlainLeftClick(e)) {
+                          e.preventDefault();
+                          handleOpenGlyph(CATALOG_BY_ID['U+611B'] || CATALOG[0]);
+                        }
+                      }}
+                      style={{ display: 'block', width: '100%', aspectRatio: '1 / 1', background: '#fdfcf9', border: '1px solid var(--hairline)', borderRadius: '8px', padding: '12px', cursor: 'pointer', textDecoration: 'none', color: 'inherit' }}
                     >
                       {liveStrokes.length > 0 ? (
                         <GlyphSvg
@@ -992,7 +1000,7 @@ export default function App() {
                           愛
                         </div>
                       )}
-                    </button>
+                    </a>
                     <p style={{ fontSize: '12.5px', color: 'var(--ink-soft)', marginTop: '10px', lineHeight: 1.5 }}>
                       {liveCount > 0
                         ? t(lang, 'specimenLive', { n: liveCount.toLocaleString(), share: liveShare })

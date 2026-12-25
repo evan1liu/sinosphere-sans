@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { PenTool, Search, X, ChevronDown } from 'lucide-react';
 import { CATALOG_BY_ID, GROUPS, REGION_OPTIONS } from '../../shared/catalog.js';
 import { t } from '../../shared/i18n.js';
+import { charHref, isPlainLeftClick } from '../utils/urlState.js';
 
 const SHORT_TAB_EN = { cn: 'CN', jp: 'JP', kr: 'KR', tw: 'TW', hk: 'HK' };
 const REGION_FLAG_MAP = Object.fromEntries(REGION_OPTIONS.map((r) => [r.id, r.flags]));
@@ -50,15 +51,20 @@ export default function SpecimenHero({
                 <PenTool size={16} />
                 <span>{t(lang, 'startDrawing')}</span>
               </button>
-              <button
-                type="button"
+              <a
+                href="/letter"
                 className="ex-link-secondary p2-cta-letter"
                 id="hero-letter-cta"
-                onClick={onOpenLetter}
+                onClick={(e) => {
+                  if (isPlainLeftClick(e)) {
+                    e.preventDefault();
+                    onOpenLetter();
+                  }
+                }}
               >
                 <span>{t(lang, 'navLetter')}</span>
                 <span aria-hidden="true">→</span>
-              </button>
+              </a>
             </div>
 
             {recentFeed.length > 0 && (
@@ -71,15 +77,21 @@ export default function SpecimenHero({
                   {recentFeed.map((item, idx) => {
                     const meta = CATALOG_BY_ID[item.glyphId];
                     const flag = REGION_FLAG_MAP[item.region] || '🌐';
-                    return (
-                      <button
+                    const ch = item.char || meta?.char || '';
+                    return meta ? (
+                      <a
                         key={item.id || `${item.glyphId}-${idx}`}
-                        type="button"
+                        href={charHref(meta.char)}
                         className={`live-hand-pill ${idx === 0 ? 'is-fresh' : ''}`}
-                        onClick={() => meta && onOpenGlyph(meta)}
+                        onClick={(e) => { if (isPlainLeftClick(e)) { e.preventDefault(); onOpenGlyph(meta); } }}
                       >
                         <span>{flag}</span>
-                        <span>{t(lang, 'justDrew', { char: item.char || meta?.char || '' })}</span>
+                        <span>{t(lang, 'justDrew', { char: ch })}</span>
+                      </a>
+                    ) : (
+                      <button key={item.id || `${item.glyphId}-${idx}`} type="button" className={`live-hand-pill ${idx === 0 ? 'is-fresh' : ''}`}>
+                        <span>{flag}</span>
+                        <span>{t(lang, 'justDrew', { char: ch })}</span>
                       </button>
                     );
                   })}
@@ -125,16 +137,16 @@ export default function SpecimenHero({
                     const cnt = stats.regionContributors[rid] || 0;
                     if (cnt <= 0) return null;
                     return (
-                      <button
+                      <a
                         key={rid}
-                        type="button"
+                        href="/history"
                         className="region-legend-item"
-                        onClick={onOpenHistory}
+                        onClick={(e) => { if (isPlainLeftClick(e)) { e.preventDefault(); onOpenHistory(); } }}
                       >
                         <span>{REGION_FLAG_MAP[rid] || '🌐'}</span>
                         <span>{t(lang, `region_${rid}`)}</span>
                         <strong>{cnt.toLocaleString()}</strong>
-                      </button>
+                      </a>
                     );
                   })}
                 </div>

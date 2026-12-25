@@ -3,6 +3,7 @@ import { ArrowLeft, ChevronRight, Link2, Check, PenTool } from 'lucide-react';
 import { t } from '../../shared/i18n.js';
 import { ORIGIN_BY_ID } from '../utils/shareSession.js';
 import { buildSyncUrl } from '../utils/identity.js';
+import { isPlainLeftClick } from '../utils/urlState.js';
 import RunCard, { REGION_FLAG_MAP, formatRelativeTime } from './RunCard.jsx';
 import '../history.css';
 
@@ -457,11 +458,11 @@ export default function HistoryViews({
                 {contributorsFeed.items.map((c) => {
                   const isMe = Boolean(currentOwnerId && c.id === currentOwnerId);
                   return (
-                    <button
+                    <a
                       key={c.id}
-                      type="button"
+                      href={`/contributors?contributor=${encodeURIComponent(c.id)}`}
                       className={`contributor-rank-row ${isMe ? 'is-me' : ''}`}
-                      onClick={() => handleOpenContributor(c)}
+                      onClick={(e) => { if (isPlainLeftClick(e)) { e.preventDefault(); handleOpenContributor(c); } }}
                     >
                       <div className="contributor-rank-left">
                         <span className="contributor-rank-num">#{c.rank.toLocaleString()}</span>
@@ -480,7 +481,7 @@ export default function HistoryViews({
                         )}
                         <ChevronRight size={15} style={{ color: 'var(--ink-muted)', flexShrink: 0 }} />
                       </div>
-                    </button>
+                    </a>
                   );
                 })}
               </section>
