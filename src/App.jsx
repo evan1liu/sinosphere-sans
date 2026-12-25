@@ -1069,8 +1069,6 @@ export default function App() {
             setSharedReplay(null);
             navigateView('donations');
           }}
-          onDownloadFont={handleDownloadFont}
-          downloadingFont={downloadingFont}
           onClose={() => {
             setSessionOpen(false);
             if (sharedReplay) {

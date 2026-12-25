@@ -1,12 +1,12 @@
 import React, { useMemo } from 'react';
 import { ArrowLeft, ArrowUpRight, Coffee, Download, PenTool } from 'lucide-react';
 import { t } from '../../shared/i18n.js';
-import { MONTHLY_GOAL_USD, MONTHLY_RAISED_USD, getStripeDonationUrl } from '../../shared/donations.js';
-import { isInAppWebView, trackEvent } from '../utils/telemetry.js';
+import { MONTHLY_GOAL_USD, MONTHLY_RAISED_USD, getStripeDonationUrl, isInAppBrowser } from '../../shared/donations.js';
+import { trackEvent } from '../utils/telemetry.js';
 
 export default function DonationsView({ lang = 'en', stats = {}, onBack, onStartDrawing, onDownloadFont, downloadingFont = false }) {
   const stripeUrl = getStripeDonationUrl();
-  const inAppWebView = useMemo(() => isInAppWebView(), []);
+  const inAppWebView = useMemo(() => isInAppBrowser(), []);
   const facts = ['donationsFactInfra', 'donationsFactFree', 'donationsFactPay'];
   const totalDrawings = Number(stats.totalDrawings || 0);
   const totalContributors = Number(stats.totalContributors || 0);
@@ -41,31 +41,13 @@ export default function DonationsView({ lang = 'en', stats = {}, onBack, onStart
           <div className="donations-goal-card" id="donations-goal-card">
             <div className="donations-goal-top">
               <span className="donations-goal-title">{t(lang, 'donationsGoalTitle')}</span>
-              <span className="donations-goal-amount">
-                <strong>${MONTHLY_RAISED_USD}</strong> / ${MONTHLY_GOAL_USD}
-              </span>
+              <span className="donations-goal-amount"><strong>${MONTHLY_RAISED_USD}</strong> / ${MONTHLY_GOAL_USD} {t(lang, 'donationsGoalPeriod')}</span>
             </div>
-            <div
-              className="donations-goal-track"
-              role="progressbar"
-              aria-label={t(lang, 'donationsGoalTitle')}
-              aria-valuenow={MONTHLY_RAISED_USD}
-              aria-valuemin={0}
-              aria-valuemax={MONTHLY_GOAL_USD}
-            >
+            <div className="donations-goal-track" role="progressbar" aria-label={t(lang, 'donationsGoalTitle')} aria-valuenow={MONTHLY_RAISED_USD} aria-valuemin={0} aria-valuemax={MONTHLY_GOAL_USD}>
               <div className="donations-goal-fill" style={{ width: `${goalPct}%` }} />
             </div>
-            <div className="donations-goal-meta">
-              <span>{t(lang, 'donationsCreatorPrefix')}</span>{' '}
-              <a
-                href="https://github.com/evan1liu"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="donations-creator-link"
-              >
-                @evan1liu
-              </a>
-            </div>
+            <p className="donations-goal-note">{t(lang, 'donationsGoalNote')}</p>
+            <div className="donations-goal-meta">{t(lang, 'donationsCreatorPrefix')} <a href="https://github.com/evan1liu" target="_blank" rel="noopener noreferrer" className="donations-creator-link">@evan1liu</a></div>
           </div>
           <div className="donations-actions">
             {stripeUrl ? (
@@ -81,11 +63,7 @@ export default function DonationsView({ lang = 'en', stats = {}, onBack, onStart
               <span>{t(lang, 'viewOnGitHub')}</span><ArrowUpRight size={14} />
             </a>
           </div>
-          {stripeUrl && inAppWebView && (
-            <p className="webview-checkout-hint" id="donations-webview-hint">
-              {t(lang, 'webviewCheckoutHint')}
-            </p>
-          )}
+          {stripeUrl && inAppWebView && <p className="webview-checkout-hint" id="donations-webview-hint">{t(lang, 'webviewCheckoutHint')}</p>}
           {!stripeUrl && <p className="donations-pending-note">{t(lang, 'donationsPendingStripe')}</p>}
         </section>
         <div className="donations-actions">

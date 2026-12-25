@@ -64,18 +64,10 @@ export default function Header({
 
             {Boolean(getStripeDonationUrl()) && (
               <a
-                id="header-support-btn"
-                href={viewHref('donations')}
+                id="header-support-btn" href={viewHref('donations')}
                 className={`header-support-pill ${view === 'donations' ? 'active' : ''}`}
-                aria-label={t(lang, 'headerSupportLabel')}
-                title={t(lang, 'navDonations')}
-                onClick={(e) => {
-                  trackEvent('donate_click', { dim: 'header_coffee', lang });
-                  if (isPlainLeftClick(e)) {
-                    e.preventDefault();
-                    onNavigate('donations');
-                  }
-                }}
+                aria-label={t(lang, 'headerSupportLabel')} title={t(lang, 'navDonations')}
+                onClick={(e) => { trackEvent('donate_click', { dim: 'top_bar', lang }); if (isPlainLeftClick(e)) { e.preventDefault(); onNavigate('donations'); } }}
               >
                 <Coffee size={15} aria-hidden="true" />
                 <span className="header-support-label">{t(lang, 'headerSupportLabel')}</span>

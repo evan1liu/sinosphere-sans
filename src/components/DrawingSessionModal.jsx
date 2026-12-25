@@ -10,13 +10,12 @@ import {
   Trash2,
   Coffee,
   ArrowUpRight,
-  Download,
 } from 'lucide-react';
 import { fitBox } from '../../shared/averaging.js';
 import { STROKE_WIDTH } from '../../shared/strokePath.js';
 import { t } from '../../shared/i18n.js';
-import { getStripeDonationUrl } from '../../shared/donations.js';
-import { isInAppWebView, trackEvent } from '../utils/telemetry.js';
+import { getStripeDonationUrl, isInAppBrowser } from '../../shared/donations.js';
+import { trackEvent } from '../utils/telemetry.js';
 import {
   ORIGIN_CHOICES,
   ORIGIN_BY_ID,
@@ -37,8 +36,6 @@ export default function DrawingSessionModal({
   onSelectOrigin,
   onSubmitDrawing,
   onOpenDonations,
-  onDownloadFont,
-  downloadingFont = false,
   onClose,
 }) {
   const [phase, setPhase] = useState(initialReplay ? 'replay' : 'origin');
@@ -82,7 +79,7 @@ export default function DrawingSessionModal({
   const roundStartRef = useRef(0);
   const roundCompletedFiredRef = useRef(false);
   const abandonedFiredRef = useRef(false);
-  const inAppWebView = useMemo(() => isInAppWebView(), []);
+  const inAppWebView = useMemo(() => isInAppBrowser(), []);
 
   const currentOrigin = ORIGIN_BY_ID[originId] || ORIGIN_BY_ID.other;
   const currentOriginLabel = t(lang, `region_${currentOrigin.id}`);
@@ -690,19 +687,6 @@ export default function DrawingSessionModal({
                     </button>
                   </div>
 
-                  {onDownloadFont && (
-                    <button
-                      type="button"
-                      id="post-round-download-font-btn"
-                      className="post-round-font-link"
-                      disabled={downloadingFont}
-                      onClick={onDownloadFont}
-                    >
-                      <Download size={13} aria-hidden="true" />
-                      <span>{downloadingFont ? t(lang, 'buildingFont') : t(lang, 'downloadFont')}</span>
-                    </button>
-                  )}
-
                   {(() => {
                     const stripeUrl = getStripeDonationUrl();
                     if (!stripeUrl) return null;
@@ -710,22 +694,11 @@ export default function DrawingSessionModal({
                       <div className="post-round-donation" id="post-round-donation-bar">
                         <div className="post-round-donation-row">
                           <span className="post-round-donation-note">{t(lang, 'postRoundDonationNote')}</span>
-                          <a
-                            id="post-round-donation-btn"
-                            className="post-round-donation-btn"
-                            href={stripeUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={() => trackEvent('donate_click', { dim: 'post_round', lang })}
-                          >
+                          <a id="post-round-donation-btn" className="post-round-donation-btn" href={stripeUrl} target="_blank" rel="noopener noreferrer" onClick={() => trackEvent('donate_click', { dim: 'post_round', lang })}>
                             <Coffee size={15} /><span>{t(lang, 'postRoundDonationCta')}</span><ArrowUpRight size={14} />
                           </a>
                         </div>
-                        {inAppWebView && (
-                          <p className="webview-checkout-hint post-round-webview-hint" id="post-round-webview-hint">
-                            {t(lang, 'webviewCheckoutHint')}
-                          </p>
-                        )}
+                        {inAppWebView && <p className="webview-checkout-hint post-round-webview-hint" id="post-round-webview-hint">{t(lang, 'webviewCheckoutHint')}</p>}
                       </div>
                     );
                   })()}

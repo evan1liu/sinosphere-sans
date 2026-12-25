@@ -1,20 +1,4 @@
-import { MAX_TELEMETRY_BATCH, classifyClientContainer, sanitizeErrorCode, sanitizeTelemetryEvent } from '../../shared/telemetry.js';
-
-const IN_APP_CONTAINERS = new Set([
-  'x_ios', 'x_android', 'kakaotalk', 'line', 'threads', 'instagram',
-  'naver', 'wechat', 'facebook', 'ios_webview', 'android_webview',
-]);
-const IN_APP_UA_RE = /(?:twitter|kakaotalk|line\/|fban|fbav|instagram|threads|micromessenger|naver)/i;
-
-export function isInAppWebView(ua) {
-  const agent = ua !== undefined
-    ? String(ua || '')
-    : (typeof navigator !== 'undefined' && typeof navigator.userAgent === 'string' ? navigator.userAgent : '');
-  if (!agent) return false;
-  const container = classifyClientContainer(agent);
-  if (container === 'bot') return false;
-  return IN_APP_CONTAINERS.has(container) || IN_APP_UA_RE.test(agent);
-}
+import { MAX_TELEMETRY_BATCH, sanitizeErrorCode, sanitizeTelemetryEvent } from '../../shared/telemetry.js';
 
 const TELEMETRY_URL = '/api/telemetry';
 const FLUSH_DEBOUNCE_MS = 3000;

@@ -27,7 +27,7 @@ const ROUND_ABANDONED_DIMS = new Set(['1', '2', '3', '4', '5', '6', '7', '8', '9
 const ERROR_SOURCES = new Set(['window', 'promise', 'font', 'canvas', 'api', 'runtime']);
 
 const ENUM_DIMS = {
-  donate_click: [new Set(['post_round', 'font_toast', 'donations_page', 'about_page', 'header', 'header_coffee']), 'other'],
+  donate_click: [new Set(['post_round', 'top_bar', 'font_toast', 'donations_page', 'about_page', 'header', 'header_coffee']), 'other'],
   share_click: [new Set(['results_card', 'letter_link', 'replay']), 'other'],
   share_success: [new Set(['results_card', 'letter_link', 'replay']), 'other'],
   view_change: [new Set(['matrix', 'letter', 'history', 'contributors', 'notes', 'donations']), 'other'],
@@ -69,7 +69,7 @@ export function classifyClientContainer(userAgent) {
   }
   const isAndroid = /android/i.test(ua);
   if (/twitterandroid/i.test(ua) || (isAndroid && /\btwitter\b/i.test(ua))) return 'x_android';
-  if (/\btwitter\b/i.test(ua) || /\bx-ios\b/i.test(ua) || /\bxapp\/[\d.]+/i.test(ua)) {
+  if (/\btwitter\b/i.test(ua) || /\bx-ios\b/i.test(ua) || /\bxapp\/[\d.]+/i.test(ua) || /(?:^|[^A-Za-z0-9])X\//.test(ua)) {
     return isAndroid ? 'x_android' : 'x_ios';
   }
   if (/\b(?:firefox|fxios)\//i.test(ua)) return 'firefox';

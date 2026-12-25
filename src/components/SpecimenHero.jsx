@@ -43,40 +43,32 @@ export default function SpecimenHero({
       <section className="atelier-wrap" aria-label={t(lang, 'startDrawing')}>
         <div className="ex-container">
           <div className="studio-card">
-            <div className="studio-actions-bar">
-              <div className="studio-actions">
-                <button
-                  type="button"
-                  className="cta-pill p2-cta-draw"
-                  id="start-drawing-cta"
-                  onClick={onStartDrawing}
-                >
-                  <PenTool size={16} />
-                  <span>{t(lang, 'startDrawing')}</span>
-                </button>
-                <a
-                  href="/letter"
-                  className="ex-link-secondary p2-cta-letter"
-                  id="hero-letter-cta"
-                  onClick={(e) => {
-                    if (isPlainLeftClick(e)) {
-                      e.preventDefault();
-                      onOpenLetter();
-                    }
-                  }}
-                >
-                  <span>{t(lang, 'navLetter')}</span>
-                  <span aria-hidden="true">→</span>
-                </a>
-              </div>
+            <div className="studio-actions">
+              <button
+                type="button"
+                className="cta-pill p2-cta-draw"
+                id="start-drawing-cta"
+                onClick={onStartDrawing}
+              >
+                <PenTool size={16} />
+                <span>{t(lang, 'startDrawing')}</span>
+              </button>
+              <a
+                href="/letter"
+                className="ex-link-secondary p2-cta-letter"
+                id="hero-letter-cta"
+                onClick={(e) => {
+                  if (isPlainLeftClick(e)) {
+                    e.preventDefault();
+                    onOpenLetter();
+                  }
+                }}
+              >
+                <span>{t(lang, 'navLetter')}</span>
+                <span aria-hidden="true">→</span>
+              </a>
               {onDownloadFont && (
-                <button
-                  type="button"
-                  id="hero-download-font-btn"
-                  className="hero-font-btn"
-                  disabled={downloadingFont}
-                  onClick={onDownloadFont}
-                >
+                <button type="button" id="hero-download-font-btn" className="hero-font-btn" disabled={downloadingFont} onClick={onDownloadFont}>
                   <Download size={13} aria-hidden="true" />
                   <span>{downloadingFont ? t(lang, 'buildingFont') : t(lang, 'downloadFont')}</span>
                 </button>

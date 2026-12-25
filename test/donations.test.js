@@ -3,88 +3,80 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  MONTHLY_GOAL_USD,
-  MONTHLY_RAISED_USD,
-  getStripeDonationUrl,
-  isValidDonationUrl,
-} from '../shared/donations.js';
+import { MONTHLY_GOAL_USD, MONTHLY_RAISED_USD, getStripeDonationUrl, isInAppBrowser, isValidDonationUrl } from '../shared/donations.js';
 import { LANGUAGES, STRINGS, t } from '../shared/i18n.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-test('shared/donations exports truthful monthly goal constants and valid Stripe Payment Link', () => {
+test('shared/donations exports truthful monthly goal constants, valid Stripe URL, and isInAppBrowser detection', () => {
   assert.equal(MONTHLY_GOAL_USD, 50);
   assert.equal(MONTHLY_RAISED_USD, 0);
   assert.equal(getStripeDonationUrl(), 'https://buy.stripe.com/4gM00c5vf9q02TU7vugbm01');
   assert.equal(isValidDonationUrl('https://buy.stripe.com/test'), true);
   assert.equal(isValidDonationUrl('http://insecure.test'), false);
   assert.equal(isValidDonationUrl('not-a-url'), false);
-});
 
-test('all 5 languages ship localized $3 donation copy, header label, WebView hint, and goal bar strings', () => {
-  const expectedSupport = {
-    en: 'Support',
-    'zh-TW': '贊助',
-    'zh-CN': '支持',
-    ja: '応援',
-    ko: '후원',
-  };
-  assert.equal(LANGUAGES.length, 5);
+  const inAppUas = [
+    'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/21F79 Twitter for iPhone',
+    'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36 TwitterAndroid',
+    'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/22A3354 X/10.50',
+    'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 KAKAOTALK 10.6.1',
+    'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari Line/14.2.0',
+    'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/21F79 Instagram 330.0',
+    'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 [FBAN/FBIOS;FBAV/450.0]',
+    'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 [FBAV/460.0.0.34.89;]',
+    'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/21E219 Barcelona 324.0',
+    'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 MicroMessenger/8.0.48',
+    'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 NAVER(inapp; search; 12.6)',
+    'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 DaumApps/7.10.2',
+  ];
+  for (const ua of inAppUas) assert.equal(isInAppBrowser(ua), true, `Expected true for ${ua}`);
 
-  for (const { code } of LANGUAGES) {
-    assert.ok(STRINGS[code], `Missing STRINGS entry for ${code}`);
-    assert.equal(t(code, 'headerSupportLabel'), expectedSupport[code], `headerSupportLabel mismatch for ${code}`);
+  const normalUas = [
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Version/17.5 Mobile/15E148 Safari/604.1',
+    'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 CriOS/125.0 Mobile/15E148 Safari/604.1',
+    'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/125.0.0.0 Mobile Safari/537.36',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 Version/17.5 Safari/605.1.15',
+    'Mozilla/5.0 (X11; Linux x86_64; rv:126.0) Gecko/20100101 Firefox/126.0',
+    'Twitterbot/1.0', 'facebookexternalhit/1.1', 'kakaotalk-scrap/1.0',
+    'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', '',
+  ];
+  for (const ua of normalUas) assert.equal(isInAppBrowser(ua), false, `Expected false for ${ua}`);
 
-    const note = t(code, 'postRoundDonationNote');
-    assert.ok(note.includes('$3'), `postRoundDonationNote for ${code} must anchor truthfully to $3: ${note}`);
-    assert.ok(note.includes('☕'), `postRoundDonationNote for ${code} should include ☕: ${note}`);
-
-    const hint = t(code, 'webviewCheckoutHint');
-    assert.ok(hint.includes('Safari') && hint.includes('Chrome'), `webviewCheckoutHint for ${code} must mention Safari/Chrome: ${hint}`);
-
-    const goalTitle = t(code, 'donationsGoalTitle');
-    assert.ok(goalTitle.length > 4, `donationsGoalTitle missing for ${code}`);
-    assert.ok(t(code, 'donationsCreatorPrefix').length >= 2, `donationsCreatorPrefix missing for ${code}`);
+  const navDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  try {
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: undefined });
+    assert.equal(isInAppBrowser(), false);
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'Mozilla/5.0 DaumApps/7.10' } });
+    assert.equal(isInAppBrowser(), true);
+  } finally {
+    if (navDesc) Object.defineProperty(globalThis, 'navigator', navDesc);
+    else delete globalThis.navigator;
   }
 });
 
-test('UI components & CSS wire 5x2 mobile results, header support pill, surfaced .ttf download, goal bar, and funnel telemetry', () => {
-  const css = fs.readFileSync(path.join(ROOT, 'src/index.css'), 'utf8');
-  const mobileBlockStart = css.indexOf('@media (max-width: 820px)');
-  assert.ok(mobileBlockStart > 0, 'Missing @media (max-width: 820px) block in src/index.css');
-  const mobileBlock = css.slice(mobileBlockStart);
-  assert.ok(
-    mobileBlock.includes('grid-template-columns: repeat(5, minmax(0, 1fr))'),
-    'Mobile .results-ten-grid must use 5 columns (5x2 above-the-fold layout)'
-  );
-  assert.ok(
-    !mobileBlock.includes('grid-template-columns: repeat(2, minmax(0, 1fr))'),
-    'Old 2-column mobile .results-ten-grid must be replaced'
-  );
+test('all 5 languages ship localized $3 donation copy, header label, WebView hint, goal bar, and UI wiring', () => {
+  const expectedSupport = { en: 'Support', 'zh-TW': '贊助', 'zh-CN': '支持', ja: '応援', ko: '후원' };
+  assert.equal(LANGUAGES.length, 5);
+  for (const { code } of LANGUAGES) {
+    assert.ok(STRINGS[code], `Missing STRINGS entry for ${code}`);
+    assert.equal(t(code, 'headerSupportLabel'), expectedSupport[code]);
+    assert.ok(t(code, 'donationsLead').includes('$3'), `donationsLead missing $3 for ${code}`);
+    assert.ok(t(code, 'postRoundDonationNote').includes('$3') && t(code, 'postRoundDonationNote').includes('☕'));
+    assert.ok(t(code, 'webviewCheckoutHint').includes('X') && t(code, 'webviewCheckoutHint').includes('Safari') && t(code, 'webviewCheckoutHint').includes('Chrome'));
+    assert.ok(t(code, 'donationsGoalTitle').length > 4 && t(code, 'donationsGoalPeriod').includes('/') && t(code, 'donationsGoalNote').includes('Cloudflare'));
+  }
 
-  const headerSrc = fs.readFileSync(path.join(ROOT, 'src/components/Header.jsx'), 'utf8');
-  assert.ok(headerSrc.includes('id="header-support-btn"'));
-  assert.ok(headerSrc.includes("trackEvent('donate_click', { dim: 'header_coffee', lang })"));
-
-  const heroSrc = fs.readFileSync(path.join(ROOT, 'src/components/SpecimenHero.jsx'), 'utf8');
-  assert.ok(heroSrc.includes('id="hero-download-font-btn"'));
-
-  const modalSrc = fs.readFileSync(path.join(ROOT, 'src/components/DrawingSessionModal.jsx'), 'utf8');
-  assert.ok(modalSrc.includes('id="post-round-donation-btn"'));
-  assert.ok(modalSrc.includes("trackEvent('donate_click', { dim: 'post_round', lang })"));
-  assert.ok(modalSrc.includes("trackEvent('round_completed'"));
-  assert.ok(modalSrc.includes("trackEvent('round_abandoned'"));
-  assert.ok(modalSrc.includes('id="post-round-download-font-btn"'));
-  assert.ok(modalSrc.includes('isInAppWebView'));
-
-  const donationsSrc = fs.readFileSync(path.join(ROOT, 'src/components/DonationsView.jsx'), 'utf8');
-  assert.ok(donationsSrc.includes('id="donations-goal-card"'));
-  assert.ok(donationsSrc.includes('MONTHLY_GOAL_USD'));
-  assert.ok(donationsSrc.includes('https://github.com/evan1liu'));
-  assert.ok(donationsSrc.includes('@evan1liu'));
-  assert.ok(donationsSrc.includes('isInAppWebView'));
-
-  const appSrc = fs.readFileSync(path.join(ROOT, 'src/App.jsx'), 'utf8');
-  assert.ok(appSrc.includes("trackEvent('view_change'"));
+  const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+  const mobileBlock = read('src/index.css').slice(read('src/index.css').indexOf('@media (max-width: 820px)'));
+  assert.ok(mobileBlock.includes('grid-template-columns: repeat(5, minmax(0, 1fr))') && !mobileBlock.includes('grid-template-columns: repeat(2, minmax(0, 1fr))'));
+  assert.ok(read('src/components/Header.jsx').includes('id="header-support-btn"') && read('src/components/Header.jsx').includes("trackEvent('donate_click', { dim: 'top_bar', lang })"));
+  assert.ok(read('src/components/SpecimenHero.jsx').includes('id="hero-download-font-btn"'));
+  for (const tok of ['id="post-round-donation-btn"', 'id="post-round-webview-hint"', "trackEvent('donate_click', { dim: 'post_round', lang })", "trackEvent('round_completed'", "trackEvent('round_abandoned'", 'isInAppBrowser']) {
+    assert.ok(read('src/components/DrawingSessionModal.jsx').includes(tok), `DrawingSessionModal missing ${tok}`);
+  }
+  for (const tok of ['id="donations-goal-card"', 'id="donations-webview-hint"', 'MONTHLY_GOAL_USD', 'MONTHLY_RAISED_USD', 'donationsGoalPeriod', 'donationsGoalNote', 'https://github.com/evan1liu', 'isInAppBrowser']) {
+    assert.ok(read('src/components/DonationsView.jsx').includes(tok), `DonationsView missing ${tok}`);
+  }
+  assert.ok(read('src/App.jsx').includes("trackEvent('view_change'"));
 });
