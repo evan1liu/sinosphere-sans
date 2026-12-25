@@ -315,7 +315,7 @@ export async function handleApiRequest(request, env, ctx = null) {
         const refBucket = REFERRER_BUCKET_SET.has(body.referrer)
           ? body.referrer
           : classifyReferrerBucket(body.referrer, url.hostname);
-        const isReturning = Boolean(body.returning || parseCookieUid(request));
+        const isReturning = Boolean(body.returning);
         const visitorKey = isReturning ? 'visitor_returning' : 'visitor_new';
         const nowIso = new Date().toISOString();
         const sql = `INSERT INTO site_metrics (key, count, updated_at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET count = site_metrics.count + 1, updated_at = excluded.updated_at`;

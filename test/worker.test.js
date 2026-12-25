@@ -1073,7 +1073,7 @@ test('Zero-PII arrival, referrer bucket, and new-vs-returning visitor tracking i
     new Request('https://sinosphere-sans.com/api/metrics/event', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', cookie: 'ss_uid=user_ret_001', 'cf-connecting-ip': '203.0.113.2' },
-      body: JSON.stringify({ event: 'arrival', arrival: 'arrival_replay', referrer: 'https://zenn.dev/evan1liu/articles/0069b5f97099f3', returning: false }),
+      body: JSON.stringify({ event: 'arrival', arrival: 'arrival_replay', referrer: 'https://zenn.dev/evan1liu/articles/0069b5f97099f3', returning: true }),
     }),
     env
   );

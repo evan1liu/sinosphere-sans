@@ -185,7 +185,7 @@ export default function App() {
     }
   });
   const [priorVisit] = useState(() => {
-    try { return typeof window !== 'undefined' && Boolean(window.localStorage.getItem('sinosphere_visited') || window.localStorage.getItem('sinosphere_anon_id')); } catch { return false; }
+    try { return typeof window !== 'undefined' && Boolean(window.localStorage.getItem('sinosphere_visited') || window.localStorage.getItem('sinosphere_anon_id') || /(?:^|;\s*)ss_uid=/.test(document.cookie || '')); } catch { return false; }
   });
   const [anonId, setAnonId] = useState(() => getAnonIdSync());
   const currentOwnerId = useMemo(() => ownerIdFromAnon(anonId), [anonId]);
