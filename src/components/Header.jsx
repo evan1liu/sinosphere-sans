@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Download, Menu, X } from 'lucide-react';
+import { Coffee, Download, Menu, X } from 'lucide-react';
 import { LANGUAGES, t } from '../../shared/i18n.js';
 import { getStripeDonationUrl } from '../../shared/donations.js';
+import { trackEvent } from '../utils/telemetry.js';
 import { isPlainLeftClick, viewHref } from '../utils/urlState.js';
 import LiveLogoWordmark from './LiveLogoWordmark.jsx';
 
@@ -59,6 +60,26 @@ export default function Header({
                 <span className="counter-num">{(totalDrawings || 0).toLocaleString()}</span>{' '}
                 <span>{t(lang, 'drawings')}</span>
               </div>
+            )}
+
+            {Boolean(getStripeDonationUrl()) && (
+              <a
+                id="header-support-btn"
+                href={viewHref('donations')}
+                className={`header-support-pill ${view === 'donations' ? 'active' : ''}`}
+                aria-label={t(lang, 'headerSupportLabel')}
+                title={t(lang, 'navDonations')}
+                onClick={(e) => {
+                  trackEvent('donate_click', { dim: 'header_coffee', lang });
+                  if (isPlainLeftClick(e)) {
+                    e.preventDefault();
+                    onNavigate('donations');
+                  }
+                }}
+              >
+                <Coffee size={15} aria-hidden="true" />
+                <span className="header-support-label">{t(lang, 'headerSupportLabel')}</span>
+              </a>
             )}
 
             <button

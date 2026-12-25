@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { PenTool, Search, X, ChevronDown } from 'lucide-react';
+import { PenTool, Search, X, ChevronDown, Download } from 'lucide-react';
 import { CATALOG_BY_ID, GROUPS, REGION_OPTIONS } from '../../shared/catalog.js';
 import { t } from '../../shared/i18n.js';
 import { charHref, isPlainLeftClick } from '../utils/urlState.js';
@@ -19,6 +19,8 @@ export default function SpecimenHero({
   onOpenLetter,
   onOpenHistory,
   onOpenGlyph,
+  onDownloadFont,
+  downloadingFont = false,
 }) {
   const [regionsOpen, setRegionsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(Boolean(searchQuery));
@@ -41,30 +43,44 @@ export default function SpecimenHero({
       <section className="atelier-wrap" aria-label={t(lang, 'startDrawing')}>
         <div className="ex-container">
           <div className="studio-card">
-            <div className="studio-actions">
-              <button
-                type="button"
-                className="cta-pill p2-cta-draw"
-                id="start-drawing-cta"
-                onClick={onStartDrawing}
-              >
-                <PenTool size={16} />
-                <span>{t(lang, 'startDrawing')}</span>
-              </button>
-              <a
-                href="/letter"
-                className="ex-link-secondary p2-cta-letter"
-                id="hero-letter-cta"
-                onClick={(e) => {
-                  if (isPlainLeftClick(e)) {
-                    e.preventDefault();
-                    onOpenLetter();
-                  }
-                }}
-              >
-                <span>{t(lang, 'navLetter')}</span>
-                <span aria-hidden="true">→</span>
-              </a>
+            <div className="studio-actions-bar">
+              <div className="studio-actions">
+                <button
+                  type="button"
+                  className="cta-pill p2-cta-draw"
+                  id="start-drawing-cta"
+                  onClick={onStartDrawing}
+                >
+                  <PenTool size={16} />
+                  <span>{t(lang, 'startDrawing')}</span>
+                </button>
+                <a
+                  href="/letter"
+                  className="ex-link-secondary p2-cta-letter"
+                  id="hero-letter-cta"
+                  onClick={(e) => {
+                    if (isPlainLeftClick(e)) {
+                      e.preventDefault();
+                      onOpenLetter();
+                    }
+                  }}
+                >
+                  <span>{t(lang, 'navLetter')}</span>
+                  <span aria-hidden="true">→</span>
+                </a>
+              </div>
+              {onDownloadFont && (
+                <button
+                  type="button"
+                  id="hero-download-font-btn"
+                  className="hero-font-btn"
+                  disabled={downloadingFont}
+                  onClick={onDownloadFont}
+                >
+                  <Download size={13} aria-hidden="true" />
+                  <span>{downloadingFont ? t(lang, 'buildingFont') : t(lang, 'downloadFont')}</span>
+                </button>
+              )}
             </div>
 
             {recentFeed.length > 0 && (

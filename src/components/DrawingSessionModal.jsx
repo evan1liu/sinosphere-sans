@@ -10,11 +10,13 @@ import {
   Trash2,
   Coffee,
   ArrowUpRight,
+  Download,
 } from 'lucide-react';
 import { fitBox } from '../../shared/averaging.js';
 import { STROKE_WIDTH } from '../../shared/strokePath.js';
 import { t } from '../../shared/i18n.js';
 import { getStripeDonationUrl } from '../../shared/donations.js';
+import { isInAppWebView, trackEvent } from '../utils/telemetry.js';
 import {
   ORIGIN_CHOICES,
   ORIGIN_BY_ID,
@@ -35,6 +37,8 @@ export default function DrawingSessionModal({
   onSelectOrigin,
   onSubmitDrawing,
   onOpenDonations,
+  onDownloadFont,
+  downloadingFont = false,
   onClose,
 }) {
   const [phase, setPhase] = useState(initialReplay ? 'replay' : 'origin');
@@ -73,6 +77,12 @@ export default function DrawingSessionModal({
   originRef.current = originId;
   const nicknameRef = useRef(nickname);
   nicknameRef.current = nickname;
+  const langRef = useRef(lang);
+  langRef.current = lang;
+  const roundStartRef = useRef(0);
+  const roundCompletedFiredRef = useRef(false);
+  const abandonedFiredRef = useRef(false);
+  const inAppWebView = useMemo(() => isInAppWebView(), []);
 
   const currentOrigin = ORIGIN_BY_ID[originId] || ORIGIN_BY_ID.other;
   const currentOriginLabel = t(lang, `region_${currentOrigin.id}`);
@@ -144,22 +154,33 @@ export default function DrawingSessionModal({
     submitItemsWithRetry(ready, chosenOrigin.backendRegion);
   }, [submitItemsWithRetry]);
 
+  const trackAbandonIfMidRound = useCallback(() => {
+    if (abandonedFiredRef.current || phaseRef.current !== 'draw') return;
+    const doneCount = latestDraftsRef.current.filter((it) => it?.rawStrokes?.length > 0).length;
+    if (doneCount > 0 && doneCount < 10) {
+      abandonedFiredRef.current = true;
+      trackEvent('round_abandoned', { dim: String(doneCount), val: doneCount, lang: langRef.current });
+    }
+  }, []);
+
   useEffect(() => {
     const onPageHide = () => {
       if (phaseRef.current === 'draw') {
+        trackAbandonIfMidRound();
         flushDrafts(latestDraftsRef.current, 'beacon');
       }
     };
     window.addEventListener('pagehide', onPageHide);
     return () => window.removeEventListener('pagehide', onPageHide);
-  }, [flushDrafts]);
+  }, [flushDrafts, trackAbandonIfMidRound]);
 
   const handleCloseModal = useCallback(() => {
     if (phase === 'draw') {
+      trackAbandonIfMidRound();
       flushDrafts(latestDraftsRef.current, 'fetch');
     }
     onClose();
-  }, [phase, flushDrafts, onClose]);
+  }, [phase, flushDrafts, onClose, trackAbandonIfMidRound]);
 
   const startRoundWithOrigin = (chosenId) => {
     const chosen = ORIGIN_BY_ID[chosenId] || ORIGIN_BY_ID.other;
@@ -167,6 +188,9 @@ export default function DrawingSessionModal({
     if (onSelectOrigin) onSelectOrigin(chosen);
     sessionIdRef.current = `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
     flushedRef.current = false;
+    roundStartRef.current = Date.now();
+    roundCompletedFiredRef.current = false;
+    abandonedFiredRef.current = false;
     let seenIds = [];
     try {
       seenIds = JSON.parse(window.localStorage.getItem('sinosphere_seen_glyphs') || '[]');
@@ -280,6 +304,11 @@ export default function DrawingSessionModal({
       setReplaying(true);
       setReplayNonce((n) => n + 1);
       setPhase('results');
+      if (!roundCompletedFiredRef.current) {
+        roundCompletedFiredRef.current = true;
+        const elapsedSec = roundStartRef.current ? Math.round((Date.now() - roundStartRef.current) / 1000) : 0;
+        trackEvent('round_completed', { dim: originRef.current, val: elapsedSec, lang });
+      }
       flushDrafts(finalized, 'fetch');
     } else {
       const nextIdx = currentIdx + 1;
@@ -570,7 +599,7 @@ export default function DrawingSessionModal({
               </div>
             </div>
 
-            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div className="modal-body results-modal-body">
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
                 <span style={{ fontSize: '12.5px', color: 'var(--ink-soft)' }}>
                   {t(lang, 'replaySubtitle')}
@@ -661,15 +690,42 @@ export default function DrawingSessionModal({
                     </button>
                   </div>
 
+                  {onDownloadFont && (
+                    <button
+                      type="button"
+                      id="post-round-download-font-btn"
+                      className="post-round-font-link"
+                      disabled={downloadingFont}
+                      onClick={onDownloadFont}
+                    >
+                      <Download size={13} aria-hidden="true" />
+                      <span>{downloadingFont ? t(lang, 'buildingFont') : t(lang, 'downloadFont')}</span>
+                    </button>
+                  )}
+
                   {(() => {
                     const stripeUrl = getStripeDonationUrl();
                     if (!stripeUrl) return null;
                     return (
                       <div className="post-round-donation" id="post-round-donation-bar">
-                        <span className="post-round-donation-note">{t(lang, 'postRoundDonationNote')}</span>
-                        <a className="post-round-donation-btn" href={stripeUrl} target="_blank" rel="noopener noreferrer">
-                          <Coffee size={15} /><span>{t(lang, 'postRoundDonationCta')}</span><ArrowUpRight size={14} />
-                        </a>
+                        <div className="post-round-donation-row">
+                          <span className="post-round-donation-note">{t(lang, 'postRoundDonationNote')}</span>
+                          <a
+                            id="post-round-donation-btn"
+                            className="post-round-donation-btn"
+                            href={stripeUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => trackEvent('donate_click', { dim: 'post_round', lang })}
+                          >
+                            <Coffee size={15} /><span>{t(lang, 'postRoundDonationCta')}</span><ArrowUpRight size={14} />
+                          </a>
+                        </div>
+                        {inAppWebView && (
+                          <p className="webview-checkout-hint post-round-webview-hint" id="post-round-webview-hint">
+                            {t(lang, 'webviewCheckoutHint')}
+                          </p>
+                        )}
                       </div>
                     );
                   })()}

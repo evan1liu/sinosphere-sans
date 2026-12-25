@@ -23,10 +23,11 @@ export const VALID_CLIENT_EVENTS = Object.freeze(new Set([
 const POINTER_SET = new Set(['touch', 'pen', 'mouse']);
 const LANG_SET = new Set(['en', 'zh-TW', 'zh-CN', 'ja', 'ko']);
 const REGION_SET = new Set(['cn', 'jp', 'kr', 'tw', 'hk', 'other']);
+const ROUND_ABANDONED_DIMS = new Set(['1', '2', '3', '4', '5', '6', '7', '8', '9', ...REGION_SET]);
 const ERROR_SOURCES = new Set(['window', 'promise', 'font', 'canvas', 'api', 'runtime']);
 
 const ENUM_DIMS = {
-  donate_click: [new Set(['post_round', 'font_toast', 'donations_page', 'about_page', 'header']), 'other'],
+  donate_click: [new Set(['post_round', 'font_toast', 'donations_page', 'about_page', 'header', 'header_coffee']), 'other'],
   share_click: [new Set(['results_card', 'letter_link', 'replay']), 'other'],
   share_success: [new Set(['results_card', 'letter_link', 'replay']), 'other'],
   view_change: [new Set(['matrix', 'letter', 'history', 'contributors', 'notes', 'donations']), 'other'],
@@ -43,7 +44,7 @@ const ENUM_DIMS = {
   quick_draw_opened: [REGION_SET, ''],
   quick_draw_submitted: [REGION_SET, ''],
   char_submitted: [REGION_SET, ''],
-  round_abandoned: [REGION_SET, ''],
+  round_abandoned: [ROUND_ABANDONED_DIMS, ''],
   round_completed: [REGION_SET, ''],
 };
 
@@ -168,10 +169,12 @@ export function sanitizeTelemetryEvent(raw) {
 
 const DAILY_ROLLUP_FIXED = new Set(['start_drawing', 'round_completed', 'round_abandoned', 'font_download_done', 'client_error']);
 const DAILY_ROLLUP_DIM = new Set(['donate_click', 'share_click', 'share_success', 'drawing_input']);
+const DAILY_ROLLUP_VIEWS = new Set(['donations', 'letter', 'history', 'contributors', 'notes']);
 
 export function getDailyRollupForEvent(ev) {
   if (!ev?.name) return null;
   if (DAILY_ROLLUP_FIXED.has(ev.name)) return { metric: ev.name, dim: '' };
   if (DAILY_ROLLUP_DIM.has(ev.name)) return { metric: ev.name, dim: ev.dim || ev.ptr || 'other' };
+  if (ev.name === 'view_change' && DAILY_ROLLUP_VIEWS.has(ev.dim)) return { metric: 'view_change', dim: ev.dim };
   return null;
 }

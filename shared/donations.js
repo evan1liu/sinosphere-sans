@@ -1,5 +1,8 @@
 const DEFAULT_STRIPE_DONATION_URL = 'https://buy.stripe.com/4gM00c5vf9q02TU7vugbm01';
 
+export const MONTHLY_GOAL_USD = 50;
+export const MONTHLY_RAISED_USD = 0;
+
 export function isValidDonationUrl(url) {
   try { return new URL(String(url || '').trim()).protocol === 'https:'; } catch { return false; }
 }

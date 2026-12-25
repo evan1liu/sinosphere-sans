@@ -32,6 +32,7 @@ import DonationsView from './components/DonationsView.jsx';
 const BOOTSTRAP_CACHE_KEY = 'sinosphere_bootstrap_v1';
 const PINNED_SNAPSHOT_IDS = ['U+611B', 'U+6F22', 'U+5B57', 'U+5708', 'U+5171', 'U+66F8'];
 const BOOTSTRAP_RETRY_DELAYS_MS = [800, 2000, 4000];
+const TRACKED_VIEW_CHANGES = new Set(['donations', 'letter', 'history', 'contributors', 'notes']);
 
 function loadBootstrapSnapshot() {
   if (typeof window === 'undefined') return null;
@@ -111,10 +112,14 @@ export default function App() {
   const [shortLetterId, setShortLetterId] = useState(() => initialUrlState.letterId);
   const [loadingLetter, setLoadingLetter] = useState(() => Boolean(initialUrlState.letterId));
   const [view, setView] = useState(() => initialUrlState.view);
+  const viewRef = useRef(view);
+  viewRef.current = view;
   const navDepthRef = useRef(0);
   const modalPushedRef = useRef(false);
   const contributorPushedRef = useRef(false);
   const [lang, setLang] = useState(() => detectInitialLanguage());
+  const langRef = useRef(lang);
+  langRef.current = lang;
   const [activeGroup, setActiveGroup] = useState(() => initialUrlState.tab);
   const [searchQuery, setSearchQuery] = useState(() => initialUrlState.q);
 
@@ -244,6 +249,9 @@ export default function App() {
   }, []);
 
   const navigateView = useCallback((nextView) => {
+    if (TRACKED_VIEW_CHANGES.has(nextView)) {
+      trackEvent('view_change', { dim: nextView, lang: langRef.current });
+    }
     setView(nextView);
     setStudioGlyph(null);
     setStudioRegion(null);
@@ -715,6 +723,9 @@ export default function App() {
     const clean = nextId || null;
     setSelectedContributorId(clean);
     if (clean) {
+      if (viewRef.current !== 'contributors') {
+        trackEvent('view_change', { dim: 'contributors', lang: langRef.current });
+      }
       setView('contributors');
       if (syncHistoryUrl({ view: 'contributors', contributor: clean }, { push: true, state: { view: 'contributors', contributor: clean } })) {
         contributorPushedRef.current = true;
@@ -783,6 +794,8 @@ export default function App() {
             onOpenLetter={() => navigateView('letter')}
             onOpenHistory={() => navigateView('history')}
             onOpenGlyph={handleOpenGlyph}
+            onDownloadFont={handleDownloadFont}
+            downloadingFont={downloadingFont}
           />
 
           <MatrixGrid
@@ -1056,6 +1069,8 @@ export default function App() {
             setSharedReplay(null);
             navigateView('donations');
           }}
+          onDownloadFont={handleDownloadFont}
+          downloadingFont={downloadingFont}
           onClose={() => {
             setSessionOpen(false);
             if (sharedReplay) {

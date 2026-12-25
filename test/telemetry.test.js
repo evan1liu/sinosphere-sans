@@ -8,7 +8,7 @@ import {
 } from '../shared/telemetry.js';
 import { handleTelemetryBatch, recordApiTelemetry, writeAePoint } from '../worker/telemetry.js';
 import { handleApiRequest, resetWorkerCachesForTest } from '../worker/index.js';
-import { flushTelemetry, initTelemetryListeners, resetTelemetryForTest, trackEvent } from '../src/utils/telemetry.js';
+import { flushTelemetry, initTelemetryListeners, isInAppWebView, resetTelemetryForTest, trackEvent } from '../src/utils/telemetry.js';
 
 function createMockD1({ includeDailyMetrics = true } = {}) {
   const sqlite = new DatabaseSync(':memory:');
@@ -90,6 +90,12 @@ test('container classifier, route normalizer, error sanitizer, and event sanitiz
   assert.deepEqual(sanitizeTelemetryEvent({ name: 'api_retry', dim: '/api/contributors/anon_secret99/runs:503', val: 999999 }), { name: 'api_retry', dim: '/api/contributors/:id/runs:503', ptr: '', val: 60000, lang: '' });
   assert.equal(getDailyRollupForEvent(sanitizeTelemetryEvent({ name: 'char_submitted', dim: 'kr', val: 5 })), null);
   assert.deepEqual(getDailyRollupForEvent(sanitizeTelemetryEvent({ name: 'donate_click', dim: 'post_round' })), { metric: 'donate_click', dim: 'post_round' });
+  assert.deepEqual(getDailyRollupForEvent(sanitizeTelemetryEvent({ name: 'donate_click', dim: 'header_coffee', lang: 'ko' })), { metric: 'donate_click', dim: 'header_coffee' });
+  assert.deepEqual(sanitizeTelemetryEvent({ name: 'round_abandoned', dim: '4', val: 4, lang: 'ja' }), { name: 'round_abandoned', dim: '4', ptr: '', val: 4, lang: 'ja' });
+  assert.deepEqual(sanitizeTelemetryEvent({ name: 'round_abandoned', dim: '99', lang: 'en' }), { name: 'round_abandoned', dim: '', ptr: '', val: 0, lang: 'en' });
+  assert.deepEqual(getDailyRollupForEvent(sanitizeTelemetryEvent({ name: 'round_abandoned', dim: '4' })), { metric: 'round_abandoned', dim: '' });
+  assert.deepEqual(getDailyRollupForEvent(sanitizeTelemetryEvent({ name: 'view_change', dim: 'donations', lang: 'en' })), { metric: 'view_change', dim: 'donations' });
+  assert.equal(getDailyRollupForEvent(sanitizeTelemetryEvent({ name: 'view_change', dim: 'matrix', lang: 'en' })), null);
 });
 
 test('POST /api/telemetry writes raw events to AE with ZERO D1 load and batches only daily rollups', async () => {
@@ -121,7 +127,9 @@ test('POST /api/telemetry writes raw events to AE with ZERO D1 load and batches 
       events: [
         { name: 'start_drawing', dim: 'matrix', lang: 'ko' }, { name: 'start_drawing', dim: 'letter', lang: 'ko' },
         { name: 'drawing_input', ptr: 'touch' }, { name: 'drawing_input', ptr: 'touch' }, { name: 'drawing_input', ptr: 'pen' },
-        { name: 'donate_click', dim: 'post_round' }, { name: 'round_completed', dim: 'kr', val: 48 },
+        { name: 'donate_click', dim: 'post_round' }, { name: 'donate_click', dim: 'header_coffee', lang: 'ko' },
+        { name: 'round_completed', dim: 'kr', val: 48 }, { name: 'round_abandoned', dim: '3', val: 3, lang: 'ko' },
+        { name: 'view_change', dim: 'donations', lang: 'ko' },
         { name: 'client_error', dim: 'window:TypeError' }, { name: 'invalid_ev' },
       ],
     }),
@@ -129,20 +137,22 @@ test('POST /api/telemetry writes raw events to AE with ZERO D1 load and batches 
   Object.defineProperty(mixReq, 'cf', { value: { country: 'KR' } });
   const mixRes = await handleTelemetryBatch(mixReq, env, { waitUntil: (p) => rollupBg.push(p) });
   assert.equal(mixRes.status, 202);
-  assert.deepEqual(await mixRes.json(), { ok: true, accepted: 8, dropped: 1 });
+  assert.deepEqual(await mixRes.json(), { ok: true, accepted: 11, dropped: 1 });
   assert.equal(ae.points[2].blobs[3], 'kakaotalk');
   assert.equal(ae.points[2].blobs[4], 'KR');
   assert.equal(rollupBg.length, 1);
   await Promise.all(rollupBg);
   assert.equal(db.batchCalls, 1);
-  assert.equal(db.prepareCalls, 6, 'Duplicate (metric, dim) rollups must coalesce before D1');
+  assert.equal(db.prepareCalls, 9, 'Duplicate (metric, dim) rollups must coalesce before D1');
 
   const mBody = await (await handleApiRequest(new Request('https://sinosphere-sans.com/api/metrics'), env)).json();
   const today = new Date().toISOString().slice(0, 10);
   assert.equal(mBody.metrics.daily.days[today].start_drawing, 2);
   assert.equal(mBody.metrics.daily.days[today].round_completed, 1);
+  assert.equal(mBody.metrics.daily.days[today].round_abandoned, 1);
   assert.deepEqual(mBody.metrics.daily.days[today].drawing_input, { pen: 1, touch: 2 });
-  assert.deepEqual(mBody.metrics.daily.days[today].donate_click, { post_round: 1 });
+  assert.deepEqual(mBody.metrics.daily.days[today].donate_click, { header_coffee: 1, post_round: 1 });
+  assert.deepEqual(mBody.metrics.daily.days[today].view_change, { donations: 1 });
 
   const over = Array.from({ length: MAX_TELEMETRY_BATCH + 4 }, () => ({ name: 'view_change', dim: 'matrix' }));
   assert.deepEqual(await (await handleTelemetryBatch(new Request('https://sinosphere-sans.com/api/telemetry', { method: 'POST', body: JSON.stringify({ events: over }) }), env)).json(), { ok: true, accepted: MAX_TELEMETRY_BATCH, dropped: 4 });
@@ -252,6 +262,50 @@ test('Client telemetry queue batches, flushes via sendBeacon/fetch keepalive, an
     globalThis.window = prev.window;
     globalThis.document = prev.document;
     globalThis.fetch = prev.fetch;
+    if (navDesc) Object.defineProperty(globalThis, 'navigator', navDesc);
+    else delete globalThis.navigator;
+  }
+});
+
+test('isInAppWebView detects social/messaging WebViews and ignores normal browsers, bots, and SSR', () => {
+  const inAppUas = [
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/21F79 Twitter for iPhone',
+    'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0 Mobile Safari/537.36 TwitterAndroid',
+    'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 KAKAOTALK 10.6.1',
+    'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari Line/14.2.0',
+    'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 [FBAN/FBIOS;FBAV/450.0]',
+    'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/21F79 Instagram 330.0',
+    'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/21E219 Threads 324.0',
+    'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 MicroMessenger/8.0.48',
+    'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 NAVER(inapp; search; 12.6)',
+  ];
+  for (const ua of inAppUas) {
+    assert.equal(isInAppWebView(ua), true, `Expected true for in-app UA: ${ua}`);
+  }
+
+  const normalUas = [
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Version/17.5 Mobile/15E148 Safari/604.1',
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 CriOS/125.0 Mobile/15E148 Safari/604.1',
+    'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/125.0.0.0 Mobile Safari/537.36',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 Version/17.5 Safari/605.1.15',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/537.36 Chrome/125.0 Safari/537.36',
+    'Mozilla/5.0 (X11; Linux x86_64; rv:126.0) Gecko/20100101 Firefox/126.0',
+    'Twitterbot/1.0',
+    'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+    '',
+  ];
+  for (const ua of normalUas) {
+    assert.equal(isInAppWebView(ua), false, `Expected false for normal/bot UA: ${ua}`);
+  }
+
+  // Safe SSR / undefined navigator fallback
+  const navDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  try {
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: undefined });
+    assert.equal(isInAppWebView(), false);
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'KAKAOTALK 10.6.1' } });
+    assert.equal(isInAppWebView(), true);
+  } finally {
     if (navDesc) Object.defineProperty(globalThis, 'navigator', navDesc);
     else delete globalThis.navigator;
   }
