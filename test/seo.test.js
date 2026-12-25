@@ -415,3 +415,37 @@ test('injectDynamicHtmlMeta safely escapes HTML, attributes, JSON-LD </script> b
   assert.doesNotMatch(badLetter, /<img\s+src=x/i);
   assert.ok(extractJsonLd(badLetter).data.name.includes(xss));
 });
+
+test('injectDynamicHtmlMeta & worker handle /?daily=1 with dynamic OG tags and zero D1 queries', async () => {
+  const dailyHtml = injectDynamicHtmlMeta(INDEX_HTML, {
+    origin: ORIGIN,
+    url: '/?daily=1',
+    now: new Date('2026-12-25T12:00:00Z'),
+  });
+  assert.match(dailyHtml, /<title>Today&#39;s Character #1: 必 \(U\+5FC5\)/);
+  assert.ok(dailyHtml.includes(`<link rel="canonical" href="${ORIGIN}/?daily=1" />`));
+  assert.ok(dailyHtml.includes('property="og:title" content="Today&#39;s Character #1: 必 (U+5FC5)'));
+  assert.ok(dailyHtml.includes('name="twitter:description"'));
+  assert.doesNotMatch(dailyHtml, /1 → 2|0-1-2/, 'Daily OG metadata must stay spoiler-free');
+
+  resetWorkerCachesForTest();
+  let dbQueries = 0;
+  const strictDb = {
+    prepare() { dbQueries++; throw new Error('D1 must not be queried for /?daily=1'); },
+    batch() { dbQueries++; throw new Error('D1 must not be queried for /?daily=1'); },
+  };
+  const env = {
+    DB: strictDb,
+    CANONICAL_ORIGIN: ORIGIN,
+    ASSETS: {
+      async fetch() {
+        return new Response(INDEX_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      },
+    },
+  };
+  const res = await workerDefault.fetch(new Request(`${ORIGIN}/?daily=1`), env);
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.ok(html.includes(`<link rel="canonical" href="${ORIGIN}/?daily=1" />`));
+  assert.equal(dbQueries, 0, 'Serving /?daily=1 HTML must perform zero D1 queries');
+});

@@ -56,7 +56,7 @@ const LETTER_ID_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
 const VALID_PAPERS = new Set(['washi', 'lined', 'genko', 'sakura', 'night']);
 const VALID_INKS = new Set(['sumi', 'indigo', 'sepia', 'order']);
 const VALID_SEALS = new Set(['gong', 'ai', 'fu', 'hua']);
-const TRACKED_EVENTS = new Set(['replay_share']);
+const TRACKED_EVENTS = new Set(['replay_share', 'daily_share']);
 const makeShortId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => LETTER_ID_CHARS[b % LETTER_ID_CHARS.length]).join('');
 const bumpMetric = (db, key, nowIso = new Date().toISOString()) =>
   db.prepare(`INSERT INTO site_metrics (key, count, updated_at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET count = site_metrics.count + 1, updated_at = excluded.updated_at`).bind(key, nowIso).run();
@@ -288,11 +288,13 @@ export async function handleApiRequest(request, env, ctx = null) {
           letterViews: Number(lRow.views) || map.letter_views || 0,
           fontDownloads: map.font_downloads || 0,
           replayShares: map.replay_share || 0,
+          dailyShares: map.daily_share || 0,
         },
       }, 200, { 'Cache-Control': 'no-store' });
     }
-    if (pathname === '/api/metrics/event' && method === 'POST') {
-      const { event } = (await request.json().catch(() => null)) || {};
+    if ((pathname === '/api/metrics/event' || pathname === '/api/events') && method === 'POST') {
+      const body = (await request.json().catch(() => null)) || {};
+      const event = body.event || body.type;
       if (!TRACKED_EVENTS.has(event)) return jsonRes({ ok: false, error: 'Unknown event.' }, 400);
       await bumpMetric(env.DB, event);
       return jsonRes({ ok: true });
@@ -301,7 +303,7 @@ export async function handleApiRequest(request, env, ctx = null) {
       const glyphId = decodeURIComponent(pathname.slice('/api/glyphs/'.length));
       const meta = CATALOG_BY_ID[glyphId];
       if (!meta) return jsonRes({ ok: false, error: 'Unknown glyph.' }, 404);
-      return await cachedJson(`/api/glyphs/${encodeURIComponent(glyphId)}`, { isoTtlMs: 8000, edgeTtlSec: 10, swrSec: 30 }, ctx, async () => {
+      return await cachedJson(`/api/glyphs/${encodeURIComponent(glyphId)}`, { isoTtlMs: 15000, edgeTtlSec: 20, swrSec: 60 }, ctx, async () => {
         const [glyphRes, rawRes] = await env.DB.batch([
           env.DB.prepare('SELECT * FROM glyphs WHERE glyph_id = ?').bind(glyphId),
           env.DB.prepare(
@@ -484,9 +486,31 @@ export async function handleApiRequest(request, env, ctx = null) {
 
       const publicGlyph = toPublicGlyph(cas.nextState);
       const glyphPath = `/api/glyphs/${encodeURIComponent(meta.id)}`;
-      setIsoCacheEntry(glyphPath, JSON.stringify({ ok: true, glyph: publicGlyph }), 8000);
-      const edge = getEdgeCache();
-      if (edge && ctx?.waitUntil) ctx.waitUntil(edge.delete(edgeKey(glyphPath)));
+      const prevIso = isoCache.get(glyphPath);
+      let cachedShowdown = null;
+      if (prevIso?.body) {
+        try {
+          cachedShowdown = JSON.parse(prevIso.body)?.glyph?.regionalShowdown || null;
+        } catch {
+          cachedShowdown = null;
+        }
+      }
+      const isHotGlyph = (cas.nextState.drawingCount || 0) > 20;
+      if (cachedShowdown) {
+        publicGlyph.regionalShowdown = cachedShowdown;
+        const nowMs = Date.now();
+        const ttlMs =
+          prevIso && isHotGlyph && prevIso.expiresAt > nowMs
+            ? Math.max(1000, prevIso.expiresAt - nowMs)
+            : 15000;
+        setIsoCacheEntry(glyphPath, JSON.stringify({ ok: true, glyph: publicGlyph }), ttlMs);
+      } else {
+        isoCache.delete(glyphPath);
+      }
+      if (!isHotGlyph) {
+        const edge = getEdgeCache();
+        if (edge && ctx?.waitUntil) ctx.waitUntil(edge.delete(edgeKey(glyphPath)));
+      }
 
       return jsonRes(
         {
@@ -731,7 +755,9 @@ export default {
         }
       }
       const isLetterPath = /^\/l\/[a-z0-9]{6,16}$/i.test(url.pathname);
-      const stats = !glyphState && !isLetterPath ? await getLiveStats(env?.DB) : liveStatsCache?.stats || null;
+      const dailyRaw = (url.searchParams.get('daily') || '').trim().toLowerCase();
+      const isDailyQuery = !rawChar && !isLetterPath && (dailyRaw === '1' || dailyRaw === 'true');
+      const stats = !glyphState && !isLetterPath && !isDailyQuery ? await getLiveStats(env?.DB) : liveStatsCache?.stats || null;
       const html = injectDynamicHtmlMeta(await assetRes.text(), {
         origin,
         url: url.toString(),

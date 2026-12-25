@@ -15,12 +15,15 @@ import { ORIGIN_BY_ID, decodeReplayPayload } from './utils/shareSession.js';
 import { decodeLetterPayload } from './utils/letterShare.js';
 import { adoptAnonId, getAnonIdSync, hydrateAnonId, ownerIdFromAnon } from './utils/identity.js';
 import { parseUrlState, syncHistoryUrl } from './utils/urlState.js';
+import { getDailyChallenge, getUtcDateKey } from '../shared/dailyShowdown.js';
+import { loadDailyState } from './utils/dailyStreak.js';
 import { getStripeDonationUrl } from '../shared/donations.js';
 import Header from './components/Header.jsx';
 import GlyphSvg from './components/GlyphSvg.jsx';
 import SpecimenHero from './components/SpecimenHero.jsx';
 import DrawStudioModal from './components/DrawStudioModal.jsx';
 import DrawingSessionModal from './components/DrawingSessionModal.jsx';
+import DailyShowdownModal from './components/DailyShowdownModal.jsx';
 import HistoryViews from './components/HistoryViews.jsx';
 import LetterView from './components/LetterView.jsx';
 import DonationsView from './components/DonationsView.jsx';
@@ -111,7 +114,7 @@ function parseViewFromHash(hash, pathname = '') {
 
 export default function App() {
   const initialUrlState = useMemo(
-    () => (typeof window !== 'undefined' ? parseUrlState(window.location.search) : { glyph: null, region: null, tab: 'all', q: '', contributor: null }),
+    () => (typeof window !== 'undefined' ? parseUrlState(window.location.search) : { glyph: null, region: null, tab: 'all', q: '', contributor: null, daily: false }),
     []
   );
   const [sharedLetter, setSharedLetter] = useState(() => {
@@ -131,6 +134,7 @@ export default function App() {
   );
   const navDepthRef = useRef(0);
   const modalPushedRef = useRef(false);
+  const dailyPushedRef = useRef(false);
   const contributorPushedRef = useRef(false);
   const [lang, setLang] = useState(() => detectInitialLanguage());
   const [activeGroup, setActiveGroup] = useState(() => initialUrlState.tab);
@@ -159,6 +163,9 @@ export default function App() {
   const [studioGlyph, setStudioGlyph] = useState(() => initialUrlState.glyph);
   const [studioRegion, setStudioRegion] = useState(() => initialUrlState.region);
   const [selectedContributorId, setSelectedContributorId] = useState(() => initialUrlState.contributor);
+  const [dailyChallenge, setDailyChallenge] = useState(() => getDailyChallenge());
+  const [dailyState, setDailyState] = useState(() => loadDailyState());
+  const [dailyOpen, setDailyOpen] = useState(() => Boolean(initialUrlState.daily));
 
   const [sessionOpen, setSessionOpen] = useState(false);
   const [selectedOrigin, setSelectedOrigin] = useState(null);
@@ -212,9 +219,13 @@ export default function App() {
         lang === 'en'
           ? `${t(lang, 'brand')} · ${t(lang, 'brandNative')}`
           : `${t(lang, 'brandNative')} · ${t(lang, 'brand')}`;
-      document.title = studioGlyph?.char ? `${studioGlyph.char} · ${base}` : base;
+      document.title = studioGlyph?.char
+        ? `${studioGlyph.char} · ${base}`
+        : dailyOpen
+        ? `#${dailyChallenge.dayNumber} · ${dailyChallenge.char} · ${base}`
+        : base;
     }
-  }, [lang, studioGlyph]);
+  }, [lang, studioGlyph, dailyOpen, dailyChallenge]);
 
   const handleChangeLang = useCallback((nextLang) => {
     setLang(nextLang);
@@ -230,10 +241,12 @@ export default function App() {
     setStudioGlyph(null);
     setStudioRegion(null);
     modalPushedRef.current = false;
+    setDailyOpen(false);
+    dailyPushedRef.current = false;
     setSelectedContributorId(null);
     contributorPushedRef.current = false;
     if (nextView !== 'letter') { setSharedLetter(null); setShortLetterId(null); }
-    const patch = { view: nextView, glyph: null, region: null, contributor: null };
+    const patch = { view: nextView, glyph: null, region: null, contributor: null, daily: false };
     if (syncHistoryUrl(patch, { push: true, state: { view: nextView } })) navDepthRef.current += 1;
     if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'instant' });
   }, []);
@@ -257,6 +270,8 @@ export default function App() {
       setStudioGlyph(u.glyph);
       setStudioRegion(u.region);
       if (!u.glyph) modalPushedRef.current = false;
+      setDailyOpen(Boolean(u.daily));
+      if (!u.daily) dailyPushedRef.current = false;
       setSelectedContributorId(u.contributor);
       if (!u.contributor) contributorPushedRef.current = false;
       setSharedReplay(h.startsWith('#replay=') ? decodeReplayPayload(h) || null : null);
@@ -302,7 +317,7 @@ export default function App() {
   }, []);
 
   const showDesktopQr = Boolean(
-    qrUrl && !qrDismissed && view === 'matrix' && !studioGlyph && !sessionOpen && !sharedReplay
+    qrUrl && !qrDismissed && view === 'matrix' && !studioGlyph && !sessionOpen && !sharedReplay && !dailyOpen
   );
 
   useEffect(() => {
@@ -387,7 +402,11 @@ export default function App() {
       if (document.visibilityState === 'visible') refreshBootstrap();
     }, 15000);
     const onVisible = () => {
-      if (document.visibilityState === 'visible') refreshBootstrap();
+      if (document.visibilityState === 'visible') {
+        refreshBootstrap();
+        setDailyChallenge((prev) => (prev.dateKey === getUtcDateKey() ? prev : getDailyChallenge()));
+        setDailyState(loadDailyState());
+      }
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
@@ -634,8 +653,39 @@ export default function App() {
     setSessionOpen(true);
   }, []);
 
+  const handleOpenDaily = useCallback(() => {
+    setStudioGlyph(null);
+    setStudioRegion(null);
+    modalPushedRef.current = false;
+    setDailyOpen(true);
+    if (syncHistoryUrl({ daily: true, glyph: null, region: null }, { push: true, state: { ...(window.history.state || {}), daily: true } })) {
+      dailyPushedRef.current = true;
+    }
+  }, []);
+
+  const handleCloseDaily = useCallback(() => {
+    setDailyOpen(false);
+    if (typeof window !== 'undefined' && dailyPushedRef.current) {
+      dailyPushedRef.current = false;
+      window.history.back();
+    } else {
+      syncHistoryUrl({ daily: false });
+    }
+  }, []);
+
+  const handleDailyStartTenMore = useCallback((regionId) => {
+    setDailyOpen(false);
+    dailyPushedRef.current = false;
+    syncHistoryUrl({ daily: false });
+    if (regionId && ORIGIN_BY_ID[regionId]) setSelectedOrigin(ORIGIN_BY_ID[regionId]);
+    setSharedReplay(null);
+    setSessionOpen(true);
+  }, []);
+
   const handleOpenGlyph = useCallback((meta) => {
     if (!meta) return;
+    setDailyOpen(false);
+    dailyPushedRef.current = false;
     setStudioGlyph(meta);
     setStudioRegion(null);
     if (syncHistoryUrl({ glyph: meta, region: null }, { push: true, state: { ...(window.history.state || {}), glyphId: meta.id } })) {
@@ -792,6 +842,9 @@ export default function App() {
             onOpenLetter={() => navigateView('letter')}
             onOpenHistory={() => navigateView('history')}
             onOpenGlyph={handleOpenGlyph}
+            dailyChallenge={dailyChallenge}
+            dailyState={dailyState}
+            onOpenDaily={handleOpenDaily}
           />
 
           {renderGlyphGrid(visibleCatalog, atlas, true)}
@@ -1019,6 +1072,21 @@ export default function App() {
           onStartDrawing={handleStartDrawing}
           onDownloadFont={handleDownloadFont}
           downloadingFont={downloadingFont}
+        />
+      )}
+
+      {dailyOpen && (
+        <DailyShowdownModal
+          lang={lang}
+          challenge={dailyChallenge}
+          dailyState={dailyState}
+          atlasEntry={atlas[dailyChallenge.glyphId]}
+          initialRegion={selectedOrigin?.id || null}
+          onSelectRegion={(id) => ORIGIN_BY_ID[id] && setSelectedOrigin(ORIGIN_BY_ID[id])}
+          onSubmitDrawing={handleSubmitDrawing}
+          onCompleted={setDailyState}
+          onStartTenMore={handleDailyStartTenMore}
+          onClose={handleCloseDaily}
         />
       )}
 

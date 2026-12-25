@@ -95,4 +95,21 @@ test('buildUrlWithState updates char/region/tab/q/contributor cleanly while pres
     { view: 'donations', glyph: null, region: null }
   );
   assert.equal(toDonations, '/?tab=tw#donations');
+
+  // Daily showdown ?daily=1 parses and round-trips cleanly without colliding with char/region
+  assert.equal(parseUrlState('?daily=1').daily, true);
+  assert.equal(parseUrlState('?daily=true').daily, true);
+  assert.equal(parseUrlState('').daily, false);
+  assert.equal(
+    buildUrlWithState({ pathname: '/', search: '?tab=jp&char=%E6%9C%88&region=jp', hash: '' }, { daily: true }),
+    '/?tab=jp&daily=1'
+  );
+  assert.equal(
+    buildUrlWithState({ pathname: '/', search: '?tab=jp&daily=1', hash: '' }, { daily: false }),
+    '/?tab=jp'
+  );
+  assert.equal(
+    buildUrlWithState({ pathname: '/', search: '?daily=1', hash: '' }, { glyph: resolveGlyphToken('月') }),
+    '/?char=%E6%9C%88'
+  );
 });
