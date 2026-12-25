@@ -1075,7 +1075,10 @@ a {
 .donations-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .donations-primary-btn { padding: 10px 18px; font-size: 14px; font-weight: 600; border-radius: 999px; text-decoration: none; cursor: pointer; }
 .donations-pending-note { margin: 0; font-size: 12px; color: var(--ink-muted); }
-.post-round-donation { margin-top: 6px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--paper); border: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.post-round-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.post-round-action-btn { width: 100%; min-width: 0; min-height: 42px; padding: 10px 12px; font-size: 13.5px; white-space: nowrap; }
+.btn-primary.post-round-action-btn { font-weight: 600; }
+.post-round-donation { margin-top: 4px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--paper); border: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .post-round-donation-note { font-size: 13px; color: var(--ink-soft); text-wrap: balance; flex: 1 1 200px; }
 .post-round-donation-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 42px; padding: 10px 18px; border-radius: var(--radius-sm); border: 1px solid var(--seal); background: var(--seal); color: #fff; font-size: 13.5px; font-weight: 600; text-decoration: none; cursor: pointer; box-shadow: 0 2px 8px rgba(184, 55, 44, 0.18); transition: filter 0.14s ease, transform 0.12s ease; white-space: nowrap; }
 .post-round-donation-btn:hover { filter: brightness(0.93); }
@@ -1086,6 +1089,7 @@ a {
 .font-donation-toast-cta { display: inline-flex; align-items: center; gap: 5px; padding: 6px 12px; border-radius: 999px; background: var(--ink); color: #fff; border: 1px solid var(--ink); font-size: 12.5px; font-weight: 500; text-decoration: none; cursor: pointer; white-space: nowrap; }
 .font-donation-toast-cta:hover { background: #2b2a26; }
 @media (max-width: 560px) {
+  .post-round-action-btn { padding: 10px 8px; font-size: 12.5px; gap: 5px; }
   .post-round-donation { flex-direction: column; align-items: stretch; gap: 10px; }
   .post-round-donation-note { flex: none; }
   .post-round-donation-btn { width: 100%; }

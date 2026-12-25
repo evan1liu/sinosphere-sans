@@ -25,6 +25,65 @@ import HistoryViews from './components/HistoryViews.jsx';
 import LetterView from './components/LetterView.jsx';
 import DonationsView from './components/DonationsView.jsx';
 
+const BOOTSTRAP_CACHE_KEY = 'sinosphere_bootstrap_v1';
+const PINNED_SNAPSHOT_IDS = ['U+611B', 'U+6F22', 'U+5B57', 'U+5708', 'U+5171', 'U+66F8'];
+const BOOTSTRAP_RETRY_DELAYS_MS = [800, 2000, 4000];
+
+function loadBootstrapSnapshot() {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(BOOTSTRAP_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !parsed.stats || typeof parsed.stats !== 'object') return null;
+    return {
+      stats: parsed.stats,
+      recentFeed: Array.isArray(parsed.recentFeed) ? parsed.recentFeed : [],
+      atlas: parsed.atlas && typeof parsed.atlas === 'object' ? parsed.atlas : {},
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveBootstrapSnapshot(data) {
+  if (typeof window === 'undefined' || !data?.stats) return;
+  try {
+    const srcAtlas = data.atlas && typeof data.atlas === 'object' ? data.atlas : {};
+    const pinnedSet = new Set(PINNED_SNAPSHOT_IDS);
+    const ranked = Object.entries(srcAtlas)
+      .filter(([id, entry]) => !pinnedSet.has(id) && entry && Array.isArray(entry.s) && entry.s.length > 0)
+      .sort((a, b) => (b[1].n || 0) - (a[1].n || 0));
+    const buildPayload = (limit) => {
+      const compactAtlas = {};
+      let count = 0;
+      for (const id of PINNED_SNAPSHOT_IDS) {
+        const entry = srcAtlas[id];
+        if (entry && Array.isArray(entry.s) && entry.s.length > 0) {
+          compactAtlas[id] = entry;
+          count++;
+        }
+      }
+      for (const [id, entry] of ranked) {
+        if (count >= limit) break;
+        compactAtlas[id] = entry;
+        count++;
+      }
+      return JSON.stringify({
+        stats: data.stats,
+        recentFeed: Array.isArray(data.recentFeed) ? data.recentFeed.slice(0, 12) : [],
+        atlas: compactAtlas,
+      });
+    };
+    let payload = buildPayload(60);
+    if (payload.length > 48000) payload = buildPayload(36);
+    if (payload.length > 48000) payload = buildPayload(20);
+    window.localStorage.setItem(BOOTSTRAP_CACHE_KEY, payload);
+  } catch {
+    // ignore storage quota or private-mode restrictions
+  }
+}
+
 function loadStoredNickname() {
   if (typeof window === 'undefined') return '';
   try {
@@ -79,14 +138,21 @@ export default function App() {
   const [visibleLimit, setVisibleLimit] = useState(180);
   const loadMoreRef = useRef(null);
 
-  const [atlas, setAtlas] = useState({});
-  const [recentFeed, setRecentFeed] = useState([]);
+  const [initialSnapshot] = useState(() => loadBootstrapSnapshot());
+  const [atlas, setAtlas] = useState(() => initialSnapshot?.atlas || {});
+  const [recentFeed, setRecentFeed] = useState(() => initialSnapshot?.recentFeed || []);
   const [liveUpdateNonce, setLiveUpdateNonce] = useState({});
-  const [stats, setStats] = useState({ totalDrawings: 0, totalContributors: 0 });
+  const [stats, setStats] = useState(() => initialSnapshot?.stats || { totalDrawings: 0, totalContributors: 0 });
+  const [bootstrapReady, setBootstrapReady] = useState(() => Boolean(initialSnapshot));
+  const [bootstrapLoading, setBootstrapLoading] = useState(() => !initialSnapshot);
   const [downloadingFont, setDownloadingFont] = useState(false);
   const [fontDownloadToast, setFontDownloadToast] = useState(false);
   const fetchingAtlasRef = useRef(new Set());
   const prevCountsRef = useRef(null);
+  const bootstrapSucceededRef = useRef(false);
+  const bootstrapRetryAttemptRef = useRef(0);
+  const bootstrapRetryTimerRef = useRef(null);
+  const mountedRef = useRef(true);
 
   const [contributorName, setContributorName] = useState(() => loadStoredNickname());
   const [studioGlyph, setStudioGlyph] = useState(() => initialUrlState.glyph);
@@ -247,10 +313,23 @@ export default function App() {
   }, [showDesktopQr, handleDismissQr]);
 
   const refreshBootstrap = useCallback(() => {
+    if (bootstrapRetryTimerRef.current) {
+      clearTimeout(bootstrapRetryTimerRef.current);
+      bootstrapRetryTimerRef.current = null;
+    }
     fetch('/api/bootstrap')
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
       .then((data) => {
-        if (!data.ok) return;
+        if (!data?.ok) throw new Error(data?.error || 'Bootstrap response not ok');
+        if (!mountedRef.current) return;
+        bootstrapSucceededRef.current = true;
+        bootstrapRetryAttemptRef.current = 0;
+        setBootstrapReady(true);
+        setBootstrapLoading(false);
+
         const bumped = [];
         if (prevCountsRef.current && data.counts) {
           for (const [id, n] of Object.entries(data.counts)) {
@@ -282,11 +361,25 @@ export default function App() {
         }
         if (Array.isArray(data.recentFeed)) setRecentFeed(data.recentFeed);
         if (data.stats) setStats(data.stats);
+        saveBootstrapSnapshot(data);
       })
-      .catch((err) => console.error('Bootstrap fetch error:', err));
+      .catch((err) => {
+        console.error('Bootstrap fetch error:', err);
+        if (!mountedRef.current || bootstrapSucceededRef.current) return;
+        if (bootstrapRetryAttemptRef.current < BOOTSTRAP_RETRY_DELAYS_MS.length) {
+          const delay = BOOTSTRAP_RETRY_DELAYS_MS[bootstrapRetryAttemptRef.current++];
+          bootstrapRetryTimerRef.current = setTimeout(() => {
+            bootstrapRetryTimerRef.current = null;
+            if (mountedRef.current && !bootstrapSucceededRef.current) refreshBootstrap();
+          }, delay);
+        } else {
+          setBootstrapLoading(false);
+        }
+      });
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     refreshBootstrap();
     const poll = setInterval(() => {
       if (document.visibilityState === 'visible') refreshBootstrap();
@@ -296,7 +389,12 @@ export default function App() {
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
+      mountedRef.current = false;
       clearInterval(poll);
+      if (bootstrapRetryTimerRef.current) {
+        clearTimeout(bootstrapRetryTimerRef.current);
+        bootstrapRetryTimerRef.current = null;
+      }
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [refreshBootstrap]);
@@ -638,7 +736,9 @@ export default function App() {
                     waveOffsetSec={liveTick > 0 ? 0 : (idx % 12) * 0.12}
                   />
                 ) : (
-                  <span className="cell-ghost-char">{g.char}</span>
+                  <span className="cell-ghost-char" style={!bootstrapReady && bootstrapLoading ? { opacity: 0 } : undefined}>
+                    {g.char}
+                  </span>
                 )}
               </div>
 
@@ -652,6 +752,12 @@ export default function App() {
     </div>
   );
 
+  const hideZeroCounts = !bootstrapReady && stats.totalDrawings === 0;
+  const heroStats = useMemo(
+    () => (hideZeroCounts ? { ...stats, totalDrawings: '—', totalContributors: '—' } : stats),
+    [hideZeroCounts, stats]
+  );
+
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
       <Header
@@ -660,8 +766,8 @@ export default function App() {
         lang={lang}
         onChangeLang={handleChangeLang}
         atlas={atlas}
-        totalDrawings={stats.totalDrawings}
-        uniqueDrawn={stats.uniqueDrawn || Object.keys(atlas).length}
+        totalDrawings={hideZeroCounts ? '—' : stats.totalDrawings}
+        uniqueDrawn={hideZeroCounts ? '—' : stats.uniqueDrawn || Object.keys(atlas).length}
         totalCatalog={TOTAL_CATALOG_COUNT}
         onDownloadFont={handleDownloadFont}
         downloadingFont={downloadingFont}
@@ -672,7 +778,7 @@ export default function App() {
         <main style={{ flex: 1 }}>
           <SpecimenHero
             lang={lang}
-            stats={stats}
+            stats={heroStats}
             recentFeed={recentFeed}
             activeGroup={activeGroup}
             onSelectGroup={handleSelectGroup}
@@ -829,15 +935,17 @@ export default function App() {
                   <Download size={14} />
                   <span>{downloadingFont ? t(lang, 'buildingFont') : t(lang, 'downloadFont')}</span>
                 </button>
-                <button
-                  type="button"
-                  id="about-donations-btn"
-                  className="btn-ghost"
-                  onClick={() => navigateView('donations')}
-                >
-                  <Coffee size={14} />
-                  <span>{t(lang, 'navDonations')}</span>
-                </button>
+                {Boolean(getStripeDonationUrl()) && (
+                  <button
+                    type="button"
+                    id="about-donations-btn"
+                    className="btn-ghost"
+                    onClick={() => navigateView('donations')}
+                  >
+                    <Coffee size={14} />
+                    <span>{t(lang, 'navDonations')}</span>
+                  </button>
+                )}
                 <a
                   className="btn-ghost"
                   href="https://github.com/evan1liu/sinosphere-sans"
@@ -946,19 +1054,13 @@ export default function App() {
           }}
         />
       )}
-      {fontDownloadToast && (
+      {fontDownloadToast && Boolean(getStripeDonationUrl()) && (
         <aside className="font-donation-toast" id="font-donation-toast" role="status" aria-live="polite">
           <span className="font-donation-toast-copy">{t(lang, 'fontDownloadedTitle')}</span>
           <div className="font-donation-toast-actions">
-            {getStripeDonationUrl() ? (
-              <a className="font-donation-toast-cta" href={getStripeDonationUrl()} target="_blank" rel="noopener noreferrer" onClick={() => setFontDownloadToast(false)}>
-                <Coffee size={13} /><span>{t(lang, 'navDonations')}</span>
-              </a>
-            ) : (
-              <button type="button" className="font-donation-toast-cta" onClick={() => { setFontDownloadToast(false); navigateView('donations'); }}>
-                <Coffee size={13} /><span>{t(lang, 'navDonations')}</span>
-              </button>
-            )}
+            <a className="font-donation-toast-cta" href={getStripeDonationUrl()} target="_blank" rel="noopener noreferrer" onClick={() => setFontDownloadToast(false)}>
+              <Coffee size={13} /><span>{t(lang, 'navDonations')}</span>
+            </a>
             <button type="button" className="icon-btn" aria-label={t(lang, 'close')} onClick={() => setFontDownloadToast(false)}>
               <X size={15} />
             </button>

@@ -1,6 +1,7 @@
-import { CATALOG_BY_ID } from '../shared/catalog.js';
+import { CATALOG_BY_ID, lookupGlyphByChar, lookupGlyphById } from '../shared/catalog.js';
 import { validateStrokes } from '../shared/averaging.js';
 import { computeRegionalShowdown } from '../shared/regionalShowdown.js';
+import { buildLlmsTxt, buildRobotsTxt, buildSitemapXml, injectDynamicHtmlMeta } from './seo.js';
 import {
   applyDrawingWithCas,
   deserializeGlyphRow,
@@ -20,6 +21,7 @@ import {
 import { runAdminImport } from './import.js';
 
 const CACHE_ORIGIN = 'https://cache.sinosphere.internal/v3';
+const ISO_STALE_MS = 10 * 60 * 1000;
 const ANON_RATE_WINDOW_MS = 10 * 60 * 1000;
 const ANON_RATE_MAX = 150;
 
@@ -113,30 +115,30 @@ function checkAnonRateLimit(request) {
   return true;
 }
 
-async function cachedJson(path, { isoTtlMs, edgeTtlSec, swrSec }, ctx, computeFn) {
+function setIsoCacheEntry(path, body, isoTtlMs, staleMs = ISO_STALE_MS) {
+  const ts = Date.now();
+  if (isoCache.size >= 400 && !isoCache.has(path)) {
+    isoCache.delete(isoCache.keys().next().value);
+  }
+  isoCache.delete(path);
+  isoCache.set(path, { body, expiresAt: ts + isoTtlMs, staleUntil: ts + staleMs });
+}
+
+async function cachedJson(path, { isoTtlMs, edgeTtlSec, swrSec, staleMs = ISO_STALE_MS }, ctx, computeFn) {
   const cc = `public, max-age=${edgeTtlSec}, stale-while-revalidate=${swrSec}`;
+  const now = Date.now();
   const isoHit = isoCache.get(path);
-  if (isoHit && Date.now() < isoHit.expiresAt) {
+  if (isoHit && now < isoHit.expiresAt) {
     return rawJson(isoHit.body, 200, { 'Cache-Control': cc, 'X-Cache': 'ISO-HIT' });
   }
   const edge = getEdgeCache();
   const key = edgeKey(path);
-  if (edge) {
-    const hit = await edge.match(key);
-    if (hit) {
-      const body = await hit.text();
-      isoCache.set(path, { body, expiresAt: Date.now() + isoTtlMs });
-      return rawJson(body, 200, { 'Cache-Control': cc, 'X-Cache': 'EDGE-HIT' });
-    }
-  }
-  if (!inFlight.has(path)) {
-    inFlight.set(
-      path,
-      (async () => {
+  const startRefresh = () => {
+    if (!inFlight.has(path)) {
+      const pending = (async () => {
         try {
           const body = JSON.stringify(await computeFn());
-          if (isoCache.size > 400) isoCache.clear();
-          isoCache.set(path, { body, expiresAt: Date.now() + isoTtlMs });
+          setIsoCacheEntry(path, body, isoTtlMs, staleMs);
           if (edge && ctx?.waitUntil) {
             ctx.waitUntil(edge.put(key, rawJson(body, 200, { 'Cache-Control': `public, max-age=${edgeTtlSec}` })));
           }
@@ -144,10 +146,37 @@ async function cachedJson(path, { isoTtlMs, edgeTtlSec, swrSec }, ctx, computeFn
         } finally {
           inFlight.delete(path);
         }
-      })()
-    );
+      })();
+      inFlight.set(path, pending);
+    }
+    return inFlight.get(path);
+  };
+  if (isoHit && now < isoHit.staleUntil) {
+    if (!inFlight.has(path)) {
+      const bg = startRefresh().catch((err) => {
+        console.error(`Background cache refresh failed for ${path}:`, err?.message || err);
+      });
+      if (ctx?.waitUntil) ctx.waitUntil(bg);
+    }
+    return rawJson(isoHit.body, 200, { 'Cache-Control': cc, 'X-Cache': 'ISO-STALE' });
   }
-  return rawJson(await inFlight.get(path), 200, { 'Cache-Control': cc, 'X-Cache': 'MISS' });
+  if (edge && !inFlight.has(path)) {
+    const hit = await edge.match(key);
+    if (hit) {
+      const body = await hit.text();
+      setIsoCacheEntry(path, body, isoTtlMs, staleMs);
+      return rawJson(body, 200, { 'Cache-Control': cc, 'X-Cache': 'EDGE-HIT' });
+    }
+  }
+  try {
+    return rawJson(await startRefresh(), 200, { 'Cache-Control': cc, 'X-Cache': 'MISS' });
+  } catch (err) {
+    if (isoHit?.body) {
+      console.error(`Cache refresh failed for ${path}, serving stale fallback:`, err?.message || err);
+      return rawJson(isoHit.body, 200, { 'Cache-Control': cc, 'X-Cache': 'ISO-STALE-FALLBACK' });
+    }
+    throw err;
+  }
 }
 
 export async function handleApiRequest(request, env, ctx = null) {
@@ -163,7 +192,7 @@ export async function handleApiRequest(request, env, ctx = null) {
       return jsonRes({ ok: true, service: 'sinosphere-sans', runtime: 'cloudflare-workers-d1' });
     }
     if (pathname === '/api/bootstrap' && method === 'GET') {
-      return await cachedJson('/api/bootstrap', { isoTtlMs: 20000, edgeTtlSec: 30, swrSec: 120 }, ctx, () =>
+      return await cachedJson('/api/bootstrap', { isoTtlMs: 30000, edgeTtlSec: 30, swrSec: 300 }, ctx, () =>
         queryBootstrapPayload(env.DB)
       );
     }
@@ -406,7 +435,7 @@ export async function handleApiRequest(request, env, ctx = null) {
 
       const publicGlyph = toPublicGlyph(cas.nextState);
       const glyphPath = `/api/glyphs/${encodeURIComponent(meta.id)}`;
-      isoCache.set(glyphPath, { body: JSON.stringify({ ok: true, glyph: publicGlyph }), expiresAt: Date.now() + 8000 });
+      setIsoCacheEntry(glyphPath, JSON.stringify({ ok: true, glyph: publicGlyph }), 8000);
       const edge = getEdgeCache();
       if (edge && ctx?.waitUntil) ctx.waitUntil(edge.delete(edgeKey(glyphPath)));
 
@@ -442,7 +471,8 @@ export async function handleApiRequest(request, env, ctx = null) {
         ).bind(anonKey, cleanedName, nowIso),
         env.DB.prepare('UPDATE drawings SET contributor_name = ? WHERE owner_id = ?').bind(cleanedName, anonKey),
       ]);
-      isoCache.delete('/api/bootstrap');
+      isoCache.delete('/api/contributors');
+      isoCache.delete('/api/history');
       return jsonRes({ ok: true, displayName: cleanedName, anonId: cleanedAnon }, 200, uidCookie(cleanedAnon, request));
     }
     if (pathname === '/api/admin/import' && method === 'POST') {
@@ -477,6 +507,22 @@ export function resetWorkerCachesForTest() {
   liveStatsCache = null;
 }
 
+async function cachedText(cacheKey, contentType, ttlSec, computeFn) {
+  const now = Date.now();
+  const hit = isoCache.get(cacheKey);
+  if (hit && now < hit.expiresAt) {
+    return new Response(hit.body, { headers: { 'Content-Type': contentType, 'Cache-Control': `public, max-age=${ttlSec}, stale-while-revalidate=${ttlSec * 5}` } });
+  }
+  try {
+    const body = await computeFn();
+    setIsoCacheEntry(cacheKey, body, ttlSec * 1000);
+    return new Response(body, { headers: { 'Content-Type': contentType, 'Cache-Control': `public, max-age=${ttlSec}, stale-while-revalidate=${ttlSec * 5}` } });
+  } catch (err) {
+    if (hit?.body) return new Response(hit.body, { headers: { 'Content-Type': contentType, 'Cache-Control': `public, max-age=60` } });
+    throw err;
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -485,6 +531,54 @@ export default {
     if (canonical && url.origin !== canonical && !url.pathname.startsWith('/assets/')) {
       return Response.redirect(`${canonical}${url.pathname}${url.search}`, 302);
     }
-    return env.ASSETS ? env.ASSETS.fetch(request) : new Response('Not found', { status: 404 });
+    const origin = canonical || url.origin;
+    if (request.method === 'GET' && url.pathname === '/robots.txt') {
+      return new Response(buildRobotsTxt(origin), { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' } });
+    }
+    if (request.method === 'GET' && url.pathname === '/llms.txt') {
+      return cachedText('/seo/llms.txt', 'text/plain; charset=utf-8', 600, async () => {
+        const stats = liveStatsCache?.stats || (env?.DB ? await queryStatsSummary(env.DB).catch(() => null) : null);
+        return buildLlmsTxt(origin, stats);
+      });
+    }
+    if (request.method === 'GET' && url.pathname === '/sitemap.xml') {
+      return cachedText('/seo/sitemap.xml', 'application/xml; charset=utf-8', 600, async () => {
+        const res = env?.DB
+          ? await env.DB.prepare('SELECT glyph_id, char, drawing_count, updated_at FROM glyphs WHERE drawing_count > 0 ORDER BY drawing_count DESC LIMIT 1000').all().catch(() => ({ results: [] }))
+          : { results: [] };
+        return buildSitemapXml(origin, res.results || []);
+      });
+    }
+    if (!env.ASSETS) return new Response('Not found', { status: 404 });
+    const assetRes = await env.ASSETS.fetch(request);
+    const ct = assetRes.headers.get('content-type') || '';
+    if (request.method !== 'GET' || !assetRes.ok || !ct.includes('text/html') || url.pathname.startsWith('/assets/')) {
+      return assetRes;
+    }
+    try {
+      let glyphState = null;
+      const rawChar = (url.searchParams.get('char') || url.searchParams.get('g') || '').trim();
+      if (rawChar && env?.DB) {
+        const meta = /^U\+[0-9A-Fa-f]{4,6}$/i.test(rawChar)
+          ? lookupGlyphById(rawChar.toUpperCase())
+          : lookupGlyphByChar(Array.from(rawChar)[0]);
+        if (meta) {
+          const row = await env.DB.prepare('SELECT * FROM glyphs WHERE glyph_id = ?').bind(meta.id).first();
+          glyphState = row ? toPublicGlyph(deserializeGlyphRow(row, meta)) : toPublicGlyph(emptyGlyphState(meta, null));
+        }
+      }
+      const html = injectDynamicHtmlMeta(await assetRes.text(), {
+        origin,
+        url: url.toString(),
+        glyphState,
+        stats: liveStatsCache?.stats || null,
+      });
+      const headers = new Headers(assetRes.headers);
+      headers.delete('content-length');
+      headers.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+      return new Response(html, { status: assetRes.status, headers });
+    } catch {
+      return assetRes;
+    }
   },
 };

@@ -137,7 +137,7 @@ test('Cloudflare Worker full API lifecycle with real SQLite D1 schema', async ()
   assert.equal(d2.stats.totalContributors, 2);
   assert.equal(d2.summary.matchedOrder, '1-0-2');
 
-  // 4. Nickname update reflects in bootstrap & history
+  // 4. Nickname update reflects in history & contributors
   const nickRes = await handleApiRequest(
     new Request('https://test.local/api/contributor-name', {
       method: 'POST',
@@ -154,7 +154,7 @@ test('Cloudflare Worker full API lifecycle with real SQLite D1 schema', async ()
   assert.equal(b1.stats.regionContributors.tw, 1);
   assert.equal(b1.stats.regionContributors.cn, 1);
   assert.ok(b1.atlas['U+5C71']);
-  assert.ok(b1.wallCredits.some((c) => c.displayName === 'Yuki'));
+  assert.deepEqual(b1.wallCredits, []);
 
   const hist = await (await handleApiRequest(new Request('https://test.local/api/history'), env)).json();
   assert.equal(hist.ok, true);
@@ -627,4 +627,97 @@ test('POST /api/drawings milestone self-heal (n=4) consolidates drifted early ou
   const s1 = lastData.glyph.meanStrokes[1];
   const s1SpanX = Math.abs(s1[s1.length - 1][0] - s1[0][0]);
   assert.ok(s1SpanX >= 280, `Expected clean crossbar span >= 280, got ${s1SpanX}`);
+});
+
+test('/api/bootstrap coalesces concurrent misses via single-flight and serves stale 200 OK when D1 throws', async () => {
+  resetWorkerCachesForTest();
+  const baseDb = createMockD1();
+  const baseEnv = { DB: baseDb };
+
+  // Seed one drawing so bootstrap payload has real state
+  const seedRes = await handleApiRequest(
+    new Request('https://test.local/api/drawings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ glyphId: 'U+5C71', strokes: SAMPLE_SHAN, region: 'tw', anonId: 'sf_user_1' }),
+    }),
+    baseEnv
+  );
+  assert.equal(seedRes.status, 201);
+  resetWorkerCachesForTest();
+
+  let batchCalls = 0;
+  let lastBatchLen = 0;
+  let shouldFail = false;
+  const wrappedDb = {
+    prepare: (sql) => baseDb.prepare(sql),
+    async batch(stmts) {
+      batchCalls += 1;
+      lastBatchLen = stmts.length;
+      await new Promise((r) => setTimeout(r, 15));
+      if (shouldFail) throw new Error('Simulated D1 transient overload');
+      return baseDb.batch(stmts);
+    },
+  };
+  const env = { DB: wrappedDb };
+
+  const realNow = Date.now;
+  let fakeNow = realNow();
+  Date.now = () => fakeNow;
+
+  try {
+    // 1. Cold concurrent burst: 8 simultaneous requests coalesce into exactly 1 leaner (6-query) D1 batch
+    const coldResponses = await Promise.all(
+      Array.from({ length: 8 }, () => handleApiRequest(new Request('https://test.local/api/bootstrap'), env))
+    );
+    assert.equal(batchCalls, 1, 'Concurrent cold /api/bootstrap calls must execute only 1 DB batch');
+    assert.equal(lastBatchLen, 6, 'Lean /api/bootstrap batch must omit unused wall_credits top-40 query');
+    for (const res of coldResponses) {
+      assert.equal(res.status, 200);
+      assert.equal((await res.json()).stats.totalDrawings, 1);
+    }
+
+    // 2. Fresh hit within 30s isoTtlMs: 0 additional DB batches
+    fakeNow += 15_000;
+    const freshRes = await handleApiRequest(new Request('https://test.local/api/bootstrap'), env);
+    assert.equal(freshRes.status, 200);
+    assert.equal(freshRes.headers.get('X-Cache'), 'ISO-HIT');
+    assert.equal(batchCalls, 1);
+
+    // 3. Stale hit (past 30s TTL, within 10m staleUntil) while D1 throws:
+    //    Concurrent visitors all receive immediate 200 OK stale payload + only 1 background refresh runs
+    fakeNow += 20_000;
+    shouldFail = true;
+    const bgTasks = [];
+    const ctx = { waitUntil: (p) => bgTasks.push(p) };
+    const staleResponses = await Promise.all(
+      Array.from({ length: 5 }, () => handleApiRequest(new Request('https://test.local/api/bootstrap'), env, ctx))
+    );
+    for (const res of staleResponses) {
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('X-Cache'), 'ISO-STALE');
+      assert.equal((await res.json()).stats.totalDrawings, 1);
+    }
+    assert.equal(bgTasks.length, 1, 'Stale burst must spawn only 1 background refresh');
+    await Promise.all(bgTasks);
+    assert.equal(batchCalls, 2);
+
+    // 4. Expired beyond 10m staleUntil while D1 still throws: gracefully serves last-known-good 200 OK instead of 500
+    fakeNow += 11 * 60 * 1000;
+    const fallbackRes = await handleApiRequest(new Request('https://test.local/api/bootstrap'), env);
+    assert.equal(fallbackRes.status, 200);
+    assert.equal(fallbackRes.headers.get('X-Cache'), 'ISO-STALE-FALLBACK');
+    assert.equal((await fallbackRes.json()).stats.totalDrawings, 1);
+    assert.equal(batchCalls, 3);
+
+    // 5. Once D1 recovers, next refresh succeeds and updates cache cleanly
+    shouldFail = false;
+    const recoveredRes = await handleApiRequest(new Request('https://test.local/api/bootstrap'), env);
+    assert.equal(recoveredRes.status, 200);
+    assert.equal(recoveredRes.headers.get('X-Cache'), 'MISS');
+    assert.equal((await recoveredRes.json()).stats.totalDrawings, 1);
+    assert.equal(batchCalls, 4);
+  } finally {
+    Date.now = realNow;
+  }
 });

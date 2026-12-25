@@ -47,11 +47,27 @@ const SCRIBBLE_COMBO_DEG = 1150;
 const SCRIBBLE_COMBO_SHARP = 3;
 const SCRIBBLE_MAX_DEG = 1450;
 const SCRIBBLE_TIE_GAP = 40;
+const MEDOID_FULL_MAX = 25;
+const MEDOID_CAND_CAP = 6;
+const MEDOID_PEER_CAP = 10;
+const MEDOID_SIM_PEER_CAP = 25;
+const MEDOID_SCRIBBLE_WEIGHT = 0.05;
+const TIGHT_DIST_TIE_GAP = 6;
+
+const densityScale = (strokeCount) => Math.max(0.62, 1 / (1 + 0.045 * Math.max(0, strokeCount - 6)));
+const farDistFor = (k) => FAR_DIST * densityScale(k);
+const maxStrokeFarFor = (k) => MAX_STROKE_FAR * densityScale(k);
+const mergeDistFor = (k) => MERGE_DIST * densityScale(k);
+const mergeMaxStrokeFor = (k) => MERGE_MAX_STROKE * densityScale(k);
+const batchMaxStrokeFor = (k) => BATCH_OUTLIER_MAX_STROKE * densityScale(k);
+const batchDistFloorFor = (k) => BATCH_OUTLIER_DIST_FLOOR * densityScale(k);
 
 export function strokeLength(line) {
   let d = 0;
   for (let i = 1; i < line.length; i++) {
-    d += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+    const dx = line[i][0] - line[i - 1][0];
+    const dy = line[i][1] - line[i - 1][1];
+    d += Math.sqrt(dx * dx + dy * dy);
   }
   return d;
 }
@@ -124,10 +140,7 @@ export function analyzeStrokeGeometry(strokes) {
   return { maxLen, maxDeg, maxSharp, avgDeg, scribbleScore };
 }
 
-/**
- * Validate raw strokes from client input (reject empty, huge, out-of-bounds, or scribbles).
- */
-export function validateStrokes(strokes) {
+function validateAndNormalizeStrokes(strokes) {
   if (!Array.isArray(strokes) || strokes.length < 1 || strokes.length > 32) {
     return { ok: false, reason: 'Draw between 1 and 32 strokes.' };
   }
@@ -163,8 +176,9 @@ export function validateStrokes(strokes) {
   if (totalInk > 16000) {
     return { ok: false, reason: 'Too much ink — please draw just the requested character.' };
   }
-  const { perStroke } = analyzeNormalizedGeometry(fitBox(strokes));
-  for (const { turnDeg, sharpTurns } of perStroke) {
+  const normalized = fitBox(strokes);
+  const geom = analyzeNormalizedGeometry(normalized);
+  for (const { turnDeg, sharpTurns } of geom.perStroke) {
     if (
       sharpTurns >= SCRIBBLE_MAX_SHARP ||
       (turnDeg > SCRIBBLE_COMBO_DEG && sharpTurns >= SCRIBBLE_COMBO_SHARP) ||
@@ -176,7 +190,15 @@ export function validateStrokes(strokes) {
       };
     }
   }
-  return { ok: true };
+  return { ok: true, normalized, geom };
+}
+
+/**
+ * Validate raw strokes from client input (reject empty, huge, out-of-bounds, or scribbles).
+ */
+export function validateStrokes(strokes) {
+  const res = validateAndNormalizeStrokes(strokes);
+  return res.ok ? { ok: true } : { ok: false, reason: res.reason };
 }
 
 /**
@@ -218,21 +240,25 @@ export function resample(line, count = POINTS) {
   if (line.length < 2 || total < 1) {
     return Array.from({ length: count }, () => [line[0][0], line[0][1]]);
   }
-  const out = [];
+  const out = new Array(count);
   let i = 1;
   let walked = 0;
+  let dx = line[1][0] - line[0][0];
+  let dy = line[1][1] - line[0][1];
+  let seg = Math.sqrt(dx * dx + dy * dy);
+  const invDenom = total / (count - 1);
   for (let k = 0; k < count; k++) {
-    const want = (total * k) / (count - 1);
-    let seg = Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+    const want = invDenom * k;
     while (i < line.length - 1 && walked + seg < want) {
       walked += seg;
       i++;
-      seg = Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+      dx = line[i][0] - line[i - 1][0];
+      dy = line[i][1] - line[i - 1][1];
+      seg = Math.sqrt(dx * dx + dy * dy);
     }
     const t = seg > 0 ? Math.min(1, Math.max(0, (want - walked) / seg)) : 0;
     const a = line[i - 1];
-    const b = line[i];
-    out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+    out[k] = [a[0] + dx * t, a[1] + dy * t];
   }
   return out;
 }
@@ -240,7 +266,20 @@ export function resample(line, count = POINTS) {
 function pointGap(a, b) {
   let s = 0;
   for (let i = 0; i < a.length; i++) {
-    s += Math.hypot(a[i][0] - b[i][0], a[i][1] - b[i][1]);
+    const dx = a[i][0] - b[i][0];
+    const dy = a[i][1] - b[i][1];
+    s += Math.sqrt(dx * dx + dy * dy);
+  }
+  return s;
+}
+
+function pointGapReversed(a, b) {
+  let s = 0;
+  const last = a.length - 1;
+  for (let i = 0; i < a.length; i++) {
+    const dx = a[last - i][0] - b[i][0];
+    const dy = a[last - i][1] - b[i][1];
+    s += Math.sqrt(dx * dx + dy * dy);
   }
   return s;
 }
@@ -336,26 +375,39 @@ export function hungarianMatch(costMatrix) {
   return assign;
 }
 
+const WARP_COST_BUF = new Float64Array(POINTS * POINTS);
+const WARP_FROM_BUF = new Int8Array(POINTS * POINTS);
+const WARP_SX_BUF = new Float64Array(POINTS);
+const WARP_SY_BUF = new Float64Array(POINTS);
+const WARP_SC_BUF = new Uint16Array(POINTS);
+
 /**
  * Dynamic time warping within `BAND` so corresponding sub-segments align cleanly.
  */
 export function warp(line, to) {
   const n = to.length;
-  const cost = new Float64Array(n * n).fill(Infinity);
-  const from = new Int8Array(n * n);
+  const reuse = n <= POINTS;
+  const cost = reuse ? WARP_COST_BUF : new Float64Array(n * n);
+  const from = reuse ? WARP_FROM_BUF : new Int8Array(n * n);
 
   for (let i = 0; i < n; i++) {
+    const row = i * n;
+    const prevRow = row - n;
     const jStart = Math.max(0, i - BAND);
     const jEnd = Math.min(n - 1, i + BAND);
+    const lx = line[i][0];
+    const ly = line[i][1];
     for (let j = jStart; j <= jEnd; j++) {
-      const dist = Math.hypot(line[i][0] - to[j][0], line[i][1] - to[j][1]);
+      const dx = lx - to[j][0];
+      const dy = ly - to[j][1];
+      const dist = Math.sqrt(dx * dx + dy * dy);
       if (i === 0 && j === 0) {
         cost[0] = dist;
         continue;
       }
-      const diag = i && j ? cost[(i - 1) * n + j - 1] : Infinity;
-      const up = i ? cost[(i - 1) * n + j] : Infinity;
-      const left = j ? cost[i * n + j - 1] : Infinity;
+      const diag = i && j ? cost[prevRow + j - 1] : Infinity;
+      const up = i && j <= i - 1 + BAND ? cost[prevRow + j] : Infinity;
+      const left = j && j - 1 >= i - BAND ? cost[row + j - 1] : Infinity;
       let k = 0;
       let best = diag;
       if (up < best) {
@@ -366,18 +418,25 @@ export function warp(line, to) {
         best = left;
         k = 2;
       }
-      cost[i * n + j] = best + dist;
-      from[i * n + j] = k;
+      cost[row + j] = best + dist;
+      from[row + j] = k;
     }
   }
 
-  const sum = Array.from({ length: n }, () => [0, 0, 0]);
+  const sx = reuse ? WARP_SX_BUF : new Float64Array(n);
+  const sy = reuse ? WARP_SY_BUF : new Float64Array(n);
+  const sc = reuse ? WARP_SC_BUF : new Uint16Array(n);
+  if (reuse) {
+    sx.fill(0, 0, n);
+    sy.fill(0, 0, n);
+    sc.fill(0, 0, n);
+  }
   let i = n - 1;
   let j = n - 1;
   while (true) {
-    sum[j][0] += line[i][0];
-    sum[j][1] += line[i][1];
-    sum[j][2] += 1;
+    sx[j] += line[i][0];
+    sy[j] += line[i][1];
+    sc[j] += 1;
     if (i === 0 && j === 0) break;
     const k = from[i * n + j];
     if (k === 0) {
@@ -389,7 +448,9 @@ export function warp(line, to) {
       j--;
     }
   }
-  return sum.map(([x, y, c]) => [x / c, y / c]);
+  const out = new Array(n);
+  for (let p = 0; p < n; p++) out[p] = [sx[p] / sc[p], sy[p] / sc[p]];
+  return out;
 }
 
 /**
@@ -400,15 +461,22 @@ export function warp(line, to) {
  *   - canonicalToDrawn: array where index `c` = chronological step at which canonical stroke `c` was drawn
  *   - reversedFlags: boolean[] per canonical stroke
  */
-export function lineUpWithOrder(lines, to, asDrawn = false) {
+export function lineUpWithOrder(lines, to, asDrawn = false, skipWarp = false) {
   const k = lines.length;
+  const closedLines = !asDrawn ? lines.map((l) => isClosed(l)) : null;
   const best = to.map((target) => {
-    const closed = isClosed(target);
-    return lines.map((line) => {
+    const closedT = !asDrawn && isClosed(target);
+    return lines.map((line, li) => {
+      if (!(closedT && closedLines[li])) {
+        const fwd = pointGap(line, target);
+        const rev = pointGapReversed(line, target);
+        if (rev < fwd) return { line: null, cost: rev, reversed: true };
+        return { line, cost: fwd, reversed: false };
+      }
       let pick = line;
       let least = Infinity;
       let reversed = false;
-      const cand = readings(line, !asDrawn && closed && isClosed(line));
+      const cand = readings(line, true);
       for (const r of cand) {
         const g = pointGap(r.line, target);
         if (g < least) {
@@ -429,10 +497,11 @@ export function lineUpWithOrder(lines, to, asDrawn = false) {
   const unwarped = new Array(k);
   const aligned = canonicalToDrawn.map((drawnIdx, canonicalIdx) => {
     drawnOrderOfCanonical[drawnIdx] = canonicalIdx;
-    reversedFlags[canonicalIdx] = best[canonicalIdx][drawnIdx].reversed;
-    const matchedLine = best[canonicalIdx][drawnIdx].line;
+    const cell = best[canonicalIdx][drawnIdx];
+    reversedFlags[canonicalIdx] = cell.reversed;
+    const matchedLine = cell.line || [...lines[drawnIdx]].reverse();
     unwarped[canonicalIdx] = matchedLine;
-    return asDrawn ? matchedLine : warp(matchedLine, to[canonicalIdx]);
+    return asDrawn || skipWarp ? matchedLine : warp(matchedLine, to[canonicalIdx]);
   });
 
   return { aligned, unwarped, drawnOrderOfCanonical, canonicalToDrawn, reversedFlags };
@@ -473,14 +542,14 @@ function median(values) {
 }
 
 /** Rasterize `fitBox`-normalized strokes into a unit 16×16 blurred ink grid ([1,2,1] radius-1 kernel). */
-function buildInkGridUnit(normalizedStrokes) {
+function buildInkGridUnit(normalizedStrokes, alreadyResampled = false) {
   if (!Array.isArray(normalizedStrokes) || normalizedStrokes.length === 0) return null;
   const N = GRID_SIZE;
   const raw = new Float32Array(N * N);
   for (const s of normalizedStrokes) {
     if (!Array.isArray(s) || s.length === 0) continue;
     const len = strokeLength(s);
-    const pts = resample(s, Math.max(8, Math.min(64, Math.ceil(len / 20))));
+    const pts = alreadyResampled ? s : resample(s, Math.max(8, Math.min(64, Math.ceil(len / 20))));
     const w = Math.max(DOT_LEN, len) / pts.length;
     for (let i = 0; i < pts.length; i++) {
       const gx = Math.max(0, Math.min(N - 1, Math.floor(((pts[i][0] - GRID_MIN) / GRID_SPAN) * N)));
@@ -524,14 +593,20 @@ export function shapeSimilarity(strokesA, strokesB) {
   return gridDot(buildInkGridUnit(fitBox(strokesA)), buildInkGridUnit(fitBox(strokesB)));
 }
 
-function alignedPairDistance(linesA, linesB) {
+function alignedPairMetrics(linesA, linesB) {
   const k = linesA.length;
-  if (k === 0) return 0;
+  if (k === 0) return { dist: 0, maxStrokeDist: 0 };
+  const closedA = linesA.map((l) => isClosed(l));
   const costMatrix = linesB.map((target) => {
     const closedT = isClosed(target);
-    return linesA.map((line) => {
+    return linesA.map((line, li) => {
+      if (!(closedT && closedA[li])) {
+        const fwd = pointGap(line, target);
+        const rev = pointGapReversed(line, target);
+        return fwd <= rev ? fwd : rev;
+      }
       let least = Infinity;
-      for (const r of readings(line, closedT && isClosed(line))) {
+      for (const r of readings(line, true)) {
         const g = pointGap(r.line, target);
         if (g < least) least = g;
       }
@@ -540,8 +615,13 @@ function alignedPairDistance(linesA, linesB) {
   });
   const assign = hungarianMatch(costMatrix);
   let total = 0;
-  for (let r = 0; r < k; r++) total += costMatrix[r][assign[r]];
-  return total / (k * POINTS);
+  let worst = 0;
+  for (let r = 0; r < k; r++) {
+    const strokeCost = costMatrix[r][assign[r]];
+    total += strokeCost;
+    if (strokeCost > worst) worst = strokeCost;
+  }
+  return { dist: total / (k * POINTS), maxStrokeDist: worst / POINTS };
 }
 
 function inkShareDiff(a, b) {
@@ -593,16 +673,19 @@ export function fadeGroups(groups, pull = PULL) {
 
 function mergeNearGroups(groups, key) {
   if (!groups[key]) return key;
+  const strokeCount = linesOf(key);
+  const mergeDist = mergeDistFor(strokeCount);
+  const mergeMaxStroke = mergeMaxStrokeFor(strokeCount);
   for (const other of Object.keys(groups)) {
-    if (other === key || linesOf(other) !== linesOf(key)) continue;
+    if (other === key || linesOf(other) !== strokeCount) continue;
     const sk = groupSupport(groups[key]);
     const so = groupSupport(groups[other]);
     const [big, small] = sk > so || (sk === so && groups[key].n >= groups[other].n) ? [key, other] : [other, key];
     const to = meanOfGroup(groups[big]);
     const { aligned, unwarped } = lineUpWithOrder(meanOfGroup(groups[small]), to);
     if (
-      meanApart(unwarped, to) > MERGE_DIST ||
-      maxStrokeApart(unwarped, to) > MERGE_MAX_STROKE ||
+      meanApart(unwarped, to) > mergeDist ||
+      maxStrokeApart(unwarped, to) > mergeMaxStroke ||
       inkShareDiff(unwarped, to) > SPLIT_SHARE / 2
     ) continue;
     addToGroup(groups[big], aligned, groups[small].n, groupSupport(groups[small]));
@@ -755,7 +838,8 @@ function advanceOrderState(orderVariants, orderTimeline, { domStrokeCount, recor
     String(lastSnap.at || '').slice(0, 10) !== nowIso.slice(0, 10);
 
   if (shouldSnap) {
-    orderTimeline.push({ at: nowIso, drawingCount, dominantOrder: dominantKey, dominantShare, topOrders, strokes });
+    const snapStrokes = typeof strokes === 'function' ? strokes() : strokes;
+    orderTimeline.push({ at: nowIso, drawingCount, dominantOrder: dominantKey, dominantShare, topOrders, strokes: snapStrokes });
     if (orderTimeline.length > MAX_TIMELINE_POINTS) {
       const head = orderTimeline[0];
       const tail = orderTimeline.slice(-(MAX_TIMELINE_POINTS - 1));
@@ -771,10 +855,10 @@ function advanceOrderState(orderVariants, orderTimeline, { domStrokeCount, recor
  * when a new contributor drawing arrives!
  */
 export function applyDrawingToGlyph(state, rawStrokes, { region = 'other', nowIso = new Date().toISOString(), pull = PULL } = {}) {
-  const check = validateStrokes(rawStrokes);
+  const check = validateAndNormalizeStrokes(rawStrokes);
   if (!check.ok) return { accepted: false, reason: check.reason, state };
 
-  const normalized = fitBox(rawStrokes);
+  const normalized = check.normalized;
   const resampled = normalized.map((s) => resample(s, POINTS));
   const groups = structuredClone(state.groups || {});
   const orderVariants = structuredClone(state.orderVariants || {});
@@ -794,7 +878,10 @@ export function applyDrawingToGlyph(state, rawStrokes, { region = 'other', nowIs
     };
   }
 
-  const sameCountKeys = Object.keys(groups).filter((k) => linesOf(k) === resampled.length);
+  const strokeCount = resampled.length;
+  const farGate = farDistFor(strokeCount);
+  const maxStrokeGate = maxStrokeFarFor(strokeCount);
+  const sameCountKeys = Object.keys(groups).filter((k) => linesOf(k) === strokeCount);
   let best = null;
   let maxSameCountSupport = 0;
   for (const key of sameCountKeys) {
@@ -804,7 +891,7 @@ export function applyDrawingToGlyph(state, rawStrokes, { region = 'other', nowIs
     const match = lineUpWithOrder(resampled, mean, false);
     const far = meanApart(match.unwarped, mean);
     const maxStrokeFar = maxStrokeApart(match.unwarped, mean);
-    const alike = inkShareDiff(match.unwarped, mean) <= SPLIT_SHARE && far <= FAR_DIST && maxStrokeFar <= MAX_STROKE_FAR;
+    const alike = inkShareDiff(match.unwarped, mean) <= SPLIT_SHARE && far <= farGate && maxStrokeFar <= maxStrokeGate;
     if (!best || (alike && !best.alike) || (alike === best.alike && far < best.far)) {
       best = { key, group, match, far, maxStrokeFar, alike };
     }
@@ -892,48 +979,152 @@ export function applyDrawingToGlyph(state, rawStrokes, { region = 'other', nowIs
   };
 }
 
-function bucketMedianPairwiseSim(items) {
-  const m = items.length;
-  if (m < 2) return 0;
-  const sample = m <= 40 ? items : Array.from({ length: 40 }, (_, i) => items[Math.floor((i * (m - 1)) / 39)]);
-  const sims = [];
-  for (let i = 0; i < sample.length; i++) {
-    for (let j = i + 1; j < sample.length; j++) sims.push(gridDot(sample[i].grid, sample[j].grid));
-  }
-  return median(sims);
+function strideIndices(total, limit) {
+  if (total <= limit) return Array.from({ length: total }, (_, i) => i);
+  return Array.from({ length: limit }, (_, k) => Math.floor((k * (total - 1)) / (limit - 1)));
 }
 
 function findBucketMedoid(bucket) {
   const m = bucket.length;
   if (m < 2) return 0;
+  const strokeCount = bucket[0].strokeCount;
+  const farGate = farDistFor(strokeCount);
+  const maxStrokeGate = maxStrokeFarFor(strokeCount);
+
+  const simPeers = strideIndices(m, MEDOID_SIM_PEER_CAP);
   const medSims = new Float64Array(m);
   for (let i = 0; i < m; i++) {
     const sims = [];
-    for (let j = 0; j < m; j++) if (i !== j) sims.push(gridDot(bucket[i].grid, bucket[j].grid));
+    for (const j of simPeers) if (i !== j) sims.push(gridDot(bucket[i].grid, bucket[j].grid));
     medSims[i] = median(sims);
   }
-  const peers = m <= 60 ? Array.from({ length: m }, (_, i) => i) : Array.from({ length: 40 }, (_, k) => Math.floor((k * (m - 1)) / 39));
-  const cands = m <= 60 ? peers : Array.from({ length: m }, (_, i) => i).sort((a, b) => medSims[b] - medSims[a]).slice(0, 40);
+
+  const allFull = m <= MEDOID_FULL_MAX;
+  const peers = allFull ? Array.from({ length: m }, (_, i) => i) : strideIndices(m, MEDOID_PEER_CAP);
+  const cands = allFull
+    ? peers
+    : Array.from({ length: m }, (_, i) => i)
+        .sort((a, b) => (medSims[b] - 0.00015 * bucket[b].scribbleScore) - (medSims[a] - 0.00015 * bucket[a].scribbleScore))
+        .slice(0, MEDOID_CAND_CAP);
+
   const cache = new Map();
-  const pairDist = (a, b) => {
+  const pairMetrics = (a, b) => {
     const key = a < b ? a * m + b : b * m + a;
-    if (!cache.has(key)) cache.set(key, alignedPairDistance(bucket[a].resampled, bucket[b].resampled));
+    if (!cache.has(key)) {
+      const { dist, maxStrokeDist } = alignedPairMetrics(bucket[a].resampled, bucket[b].resampled);
+      cache.set(key, { dist, maxStrokeDist, sim: gridDot(bucket[a].grid, bucket[b].grid) });
+    }
     return cache.get(key);
   };
-  let medoidIdx = 0;
-  let bestDist = Infinity;
+
+  let medoidIdx = cands[0];
+  let bestScore = Infinity;
   let bestSim = -1;
+  let bestScribble = Infinity;
   for (const i of cands) {
-    const peerDists = [];
-    for (const j of peers) if (i !== j) peerDists.push(pairDist(i, j));
-    const md = median(peerDists);
-    if (md < bestDist - 1e-6 || (Math.abs(md - bestDist) <= 1e-6 && medSims[i] > bestSim)) {
-      bestDist = md;
+    let costSum = 0;
+    let peerCount = 0;
+    for (const j of peers) {
+      if (i === j) continue;
+      const { dist, maxStrokeDist, sim } = pairMetrics(i, j);
+      const isTight = dist <= farGate && maxStrokeDist <= maxStrokeGate && sim >= MIN_SHAPE_SIM_BATCH;
+      const pairCost = isTight
+        ? dist
+        : farGate * 1.35 + Math.min(farGate, Math.max(0, dist - farGate) * 0.25 + Math.max(0, maxStrokeDist - maxStrokeGate) * 0.15);
+      costSum += pairCost;
+      peerCount++;
+    }
+    const meanCost = peerCount > 0 ? costSum / peerCount : 0;
+    const score = meanCost + MEDOID_SCRIBBLE_WEIGHT * bucket[i].scribbleScore;
+    if (
+      score < bestScore - 1e-6 ||
+      (Math.abs(score - bestScore) <= 1e-6 && (medSims[i] > bestSim + 1e-6 || (Math.abs(medSims[i] - bestSim) <= 1e-6 && bucket[i].scribbleScore < bestScribble)))
+    ) {
+      bestScore = score;
       bestSim = medSims[i];
+      bestScribble = bucket[i].scribbleScore;
       medoidIdx = i;
     }
   }
   return medoidIdx;
+}
+
+function evaluateCandidateBucket(strokeCount, items) {
+  const m = items.length;
+  const medoidIdx = findBucketMedoid(items);
+  const medoid = items[medoidIdx];
+  const alignedEntries = items.map((item, i) => {
+    if (i === medoidIdx) {
+      return {
+        item,
+        unwarped: medoid.resampled,
+        drawnOrderOfCanonical: medoid.resampled.map((_, k) => k),
+        dist: 0,
+        maxStrokeDist: 0,
+        sim: 1,
+      };
+    }
+    const match = lineUpWithOrder(item.resampled, medoid.resampled, false, true);
+    return {
+      item,
+      unwarped: match.unwarped,
+      drawnOrderOfCanonical: match.drawnOrderOfCanonical,
+      dist: meanApart(match.unwarped, medoid.resampled),
+      maxStrokeDist: maxStrokeApart(match.unwarped, medoid.resampled),
+      sim: gridDot(item.grid, medoid.grid),
+    };
+  });
+
+  const allDists = alignedEntries.map((e) => e.dist);
+  const medianDist = median(allDists);
+  const mad = median(allDists.map((d) => Math.abs(d - medianDist)));
+  const farGate = farDistFor(strokeCount);
+  const maxStrokeGate = maxStrokeFarFor(strokeCount);
+  const batchMaxStroke = batchMaxStrokeFor(strokeCount);
+  const distCutoff = m >= 4 ? Math.max(batchDistFloorFor(strokeCount), medianDist + 2.0 * Math.max(12, mad)) : Infinity;
+
+  const tightInliers = alignedEntries.filter(
+    (e) =>
+      e.sim >= MIN_SHAPE_SIM_BATCH &&
+      e.dist <= farGate &&
+      e.dist <= distCutoff &&
+      e.maxStrokeDist <= maxStrokeGate
+  );
+  const peerDists = [];
+  for (const e of tightInliers) if (e.item !== medoid) peerDists.push(e.dist);
+
+  return {
+    strokeCount,
+    items,
+    m,
+    medoidIdx,
+    medoid,
+    alignedEntries,
+    medianDist,
+    mad,
+    distCutoff,
+    batchMaxStroke,
+    tightInliers,
+    tightSize: tightInliers.length,
+    tightMedianDist: peerDists.length > 0 ? median(peerDists) : Infinity,
+    tightScribble: median(tightInliers.map((e) => e.item.scribbleScore)),
+  };
+}
+
+function pickBestBucketFromPool(pool) {
+  const minScribble = Math.min(...pool.map((b) => b.tightScribble));
+  const cleanPool = pool.filter((b) => b.tightScribble <= minScribble + SCRIBBLE_TIE_GAP);
+  const minDist = Math.min(...cleanPool.map((b) => b.tightMedianDist));
+  const tightPool = Number.isFinite(minDist)
+    ? cleanPool.filter((b) => b.tightMedianDist <= minDist + TIGHT_DIST_TIE_GAP)
+    : cleanPool;
+  return tightPool.sort(
+    (a, b) =>
+      b.strokeCount - a.strokeCount ||
+      a.tightMedianDist - b.tightMedianDist ||
+      a.tightScribble - b.tightScribble ||
+      b.m - a.m
+  )[0];
 }
 
 /**
@@ -959,14 +1150,14 @@ export function recomputeGlyphFromDrawings(meta, rawDrawings, opts = {}) {
     }
     const createdAt = rec.createdAt || rec.created_at || null;
     if (createdAt && (!latestIso || String(createdAt) > String(latestIso))) latestIso = String(createdAt);
-    if (!validateStrokes(strokes).ok) continue;
-    const normalized = fitBox(strokes);
+    const checked = validateAndNormalizeStrokes(strokes);
+    if (!checked.ok) continue;
+    const { normalized, geom } = checked;
     const resampled = normalized.map((s) => resample(s, POINTS));
-    const { scribbleScore } = analyzeNormalizedGeometry(normalized);
     valid.push({
-      idx, normalized, resampled, grid: buildInkGridUnit(normalized),
+      idx, normalized, resampled, grid: buildInkGridUnit(resampled, true),
       strokeCount: resampled.length,
-      scribbleScore,
+      scribbleScore: geom.scribbleScore,
       region: VALID_ORDER_REGIONS.has(rec.region) ? rec.region : 'other',
       createdAt: createdAt ? String(createdAt) : null,
     });
@@ -993,59 +1184,60 @@ export function recomputeGlyphFromDrawings(meta, rawDrawings, opts = {}) {
     if (!buckets.has(item.strokeCount)) buckets.set(item.strokeCount, []);
     buckets.get(item.strokeCount).push(item);
   }
-  const maxSize = Math.max(...Array.from(buckets.values(), (b) => b.length));
-  const topBuckets = Array.from(buckets.entries())
-    .filter(([, items]) => items.length >= maxSize - 1)
-    .map(([strokeCount, items]) => ({
-      strokeCount,
-      items,
-      size: items.length,
-      coherence: bucketMedianPairwiseSim(items),
-      scribbleScore: median(items.map((it) => it.scribbleScore)),
-    }));
-  const bestCoherence = Math.max(...topBuckets.map((b) => b.coherence));
-  const cohTied = topBuckets.filter((b) => Math.abs(b.coherence - bestCoherence) <= 1e-6);
-  const minScribble = Math.min(...cohTied.map((b) => b.scribbleScore));
-  const winner = cohTied
-    .filter((b) => b.scribbleScore <= minScribble + SCRIBBLE_TIE_GAP)
-    .sort((a, b) => b.size - a.size || b.strokeCount - a.strokeCount)[0];
+  const sortedBuckets = Array.from(buckets.entries()).sort((a, b) => b[1].length - a[1].length || b[0] - a[0]);
+  const evaluated = [];
+  let maxTightSize = 0;
+  for (const [strokeCount, items] of sortedBuckets) {
+    const minNeeded = maxTightSize === 3 ? 2 : maxTightSize;
+    if (maxTightSize > 1 && items.length < minNeeded) continue;
+    const cand = evaluateCandidateBucket(strokeCount, items);
+    evaluated.push(cand);
+    if (cand.tightSize > maxTightSize) maxTightSize = cand.tightSize;
+  }
 
-  const bucket = winner.items;
-  const m = bucket.length;
-  const winningStrokeCount = winner.strokeCount;
-  const medoidIdx = findBucketMedoid(bucket);
-  const medoid = bucket[medoidIdx];
-
-  const alignedEntries = bucket.map((item, i) => {
-    if (i === medoidIdx) {
-      return { item, aligned: medoid.resampled, drawnOrderOfCanonical: medoid.resampled.map((_, k) => k), dist: 0, maxStrokeDist: 0, sim: 1 };
-    }
-    const match = lineUpWithOrder(item.resampled, medoid.resampled, false);
-    return {
-      item, aligned: match.aligned, drawnOrderOfCanonical: match.drawnOrderOfCanonical,
-      dist: meanApart(match.unwarped, medoid.resampled),
-      maxStrokeDist: maxStrokeApart(match.unwarped, medoid.resampled),
-      sim: gridDot(item.grid, medoid.grid),
-    };
-  });
-
-  const allDists = alignedEntries.map((e) => e.dist);
-  const medianDist = median(allDists);
-  const mad = median(allDists.map((d) => Math.abs(d - medianDist)));
-  let inliers = alignedEntries;
-  if (m >= 4) {
-    const distCutoff = Math.max(BATCH_OUTLIER_DIST_FLOOR, medianDist + 2.0 * Math.max(12, mad));
-    const kept = alignedEntries.filter(
-      (e) => e.sim >= MIN_SHAPE_SIM_BATCH && e.dist <= distCutoff && e.maxStrokeDist <= BATCH_OUTLIER_MAX_STROKE
+  const leaders = evaluated.filter((b) => b.tightSize === maxTightSize);
+  let winner = pickBestBucketFromPool(leaders);
+  if (maxTightSize === 3) {
+    const runners = evaluated.filter(
+      (b) =>
+        b.tightSize === maxTightSize - 1 &&
+        (
+          (b.tightScribble + SCRIBBLE_TIE_GAP * 2 <= winner.tightScribble && b.tightMedianDist <= winner.tightMedianDist) ||
+          (b.tightMedianDist <= winner.tightMedianDist * 0.72 && b.tightScribble <= winner.tightScribble + SCRIBBLE_TIE_GAP)
+        )
     );
-    const minKeep = Math.ceil(m / 2);
-    if (kept.length >= minKeep) {
-      inliers = kept;
-    } else {
-      const keepSet = new Set([...alignedEntries].sort((a, b) => a.dist - b.dist || b.sim - a.sim).slice(0, minKeep));
-      inliers = alignedEntries.filter((e) => keepSet.has(e));
+    if (runners.length > 0) {
+      winner = pickBestBucketFromPool(runners);
     }
   }
+
+  const {
+    m,
+    strokeCount: winningStrokeCount,
+    medoidIdx,
+    medoid,
+    alignedEntries,
+    medianDist,
+    mad,
+    distCutoff,
+    batchMaxStroke,
+    tightInliers,
+  } = winner;
+
+  let selectedInliers = tightInliers;
+  if (selectedInliers.length === 1 && m >= 4) {
+    const batchKept = alignedEntries.filter(
+      (e) => e.sim >= MIN_SHAPE_SIM_BATCH && e.dist <= distCutoff && e.maxStrokeDist <= batchMaxStroke
+    );
+    if (batchKept.length >= 2) selectedInliers = batchKept;
+  }
+  const inliers = selectedInliers.map((e) => ({
+    ...e,
+    aligned:
+      e.item === medoid
+        ? medoid.resampled
+        : e.unwarped.map((line, s) => warp(line, medoid.resampled[s])),
+  }));
 
   // Canonicalize stroke indices to the clean inliers' majority stroke order
   const orderTallies = new Map();
@@ -1091,7 +1283,7 @@ export function recomputeGlyphFromDrawings(meta, rawDrawings, opts = {}) {
       nowIso: entry.item.createdAt || fallbackNow,
       pull,
       drawingCount: stepCount,
-      strokes: simplifySumToStrokes(runningSum, runningN),
+      strokes: () => simplifySumToStrokes(runningSum, runningN),
       forceSnapshot: isLast,
     });
     orderVariants = lastOrderSummary.prunedVariants;

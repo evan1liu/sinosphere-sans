@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Download, Menu, X } from 'lucide-react';
 import { LANGUAGES, t } from '../../shared/i18n.js';
+import { getStripeDonationUrl } from '../../shared/donations.js';
 import LiveLogoWordmark from './LiveLogoWordmark.jsx';
 
 const NAV_ITEMS = [
@@ -96,7 +97,7 @@ export default function Header({
               </div>
 
               <nav className="drawer-nav">
-                {NAV_ITEMS.map((item) => (
+                {NAV_ITEMS.filter((item) => item.id !== 'donations' || Boolean(getStripeDonationUrl())).map((item) => (
                   <button
                     key={item.id}
                     type="button"

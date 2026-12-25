@@ -170,7 +170,7 @@ export async function queryStatsSummary(db) {
 
 export async function queryBootstrapPayload(db) {
   const activeSinceIso = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-  const [countsRes, pinnedAtlasRes, topAtlasRes, creditsRes, regionRes, onlineRes, recentFeedRes] = await db.batch([
+  const [countsRes, pinnedAtlasRes, topAtlasRes, regionRes, onlineRes, recentFeedRes] = await db.batch([
     db.prepare('SELECT glyph_id, drawing_count FROM glyphs WHERE drawing_count > 0'),
     db.prepare(
       `SELECT glyph_id, atlas_json FROM glyphs
@@ -179,10 +179,7 @@ export async function queryBootstrapPayload(db) {
     db.prepare(
       `SELECT glyph_id, atlas_json FROM glyphs WHERE drawing_count > 0
        ORDER BY drawing_count DESC
-       LIMIT 240`
-    ),
-    db.prepare(
-      'SELECT id, display_name, is_anonymous, region, drawing_count, updated_at FROM wall_credits WHERE drawing_count > 0 ORDER BY drawing_count DESC, updated_at DESC LIMIT 40'
+       LIMIT 72`
     ),
     db.prepare(
       'SELECT region, COUNT(*) AS people, COALESCE(SUM(drawing_count), 0) AS drawings FROM wall_credits WHERE drawing_count > 0 GROUP BY region'
@@ -206,7 +203,7 @@ export async function queryBootstrapPayload(db) {
       uniqueDrawn++;
     }
   }
-  const latestUpdated = recentFeedRes?.results?.[0]?.created_at || creditsRes?.results?.[0]?.updated_at || null;
+  const latestUpdated = recentFeedRes?.results?.[0]?.created_at || null;
 
   const atlas = {};
   for (const row of [...(pinnedAtlasRes.results || []), ...(topAtlasRes.results || [])]) {
@@ -248,14 +245,7 @@ export async function queryBootstrapPayload(db) {
       region: r.region === 'tw_hk' ? 'tw' : r.region || 'other',
       createdAt: r.created_at || null,
     })),
-    wallCredits: (creditsRes.results || []).map((r) => ({
-      id: r.id,
-      displayName: r.display_name,
-      isAnonymous: Boolean(r.is_anonymous),
-      region: r.region || 'other',
-      drawingCount: Number(r.drawing_count) || 0,
-      updatedAt: r.updated_at,
-    })),
+    wallCredits: [],
   };
 }
 

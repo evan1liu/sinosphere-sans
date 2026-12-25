@@ -452,3 +452,127 @@ test('보 regression: bimodal same-stroke-count allographs split cleanly instead
   assert.ok(spanX > 300, `Expected full-width crossbar, got spanX=${Math.round(spanX)}`);
   assert.ok(spanY < 60, `Expected clean horizontal crossbar, got spanY=${Math.round(spanY)}`);
 });
+
+test('腎 regression: incompatible high-stroke shortcuts split instead of mashing and clean tighter canonical cluster wins', () => {
+  // Canonical 13-stroke 腎: 臣 (7) + 又 (2) + 月 (4)
+  const shen13 = [
+    [[180, 140], [180, 460]],
+    [[180, 145], [460, 145]],
+    [[320, 145], [320, 245]],
+    [[180, 245], [440, 245], [440, 345]],
+    [[180, 345], [440, 345]],
+    [[320, 345], [320, 455]],
+    [[180, 455], [465, 455]],
+    [[555, 175], [810, 175], [690, 330], [545, 445]],
+    [[585, 225], [700, 345], [835, 450]],
+    [[315, 550], [315, 730], [285, 860]],
+    [[315, 550], [690, 550], [690, 860], [635, 835]],
+    [[320, 650], [680, 650]],
+    [[320, 745], [680, 745]],
+  ];
+  const perturb = (strokes, amp, phase = 0) =>
+    strokes.map((s, si) =>
+      s.map(([x, y], pi) => [
+        x + Math.sin(si * 2.1 + pi * 0.6 + phase) * amp,
+        y + Math.cos(si * 1.7 + pi * 0.5 + phase) * amp,
+      ])
+    );
+
+  // 2 clean agreeing 13-stroke canonical drawings
+  const canon13A = perturb(shen13, 12, 0.2);
+  const canon13B = perturb(shen13, 14, 2.4);
+
+  // 5 incompatible 11-stroke shortcuts (dropping 2 different strokes / merging radicals differently)
+  const shortcut11A = [
+    [[180, 140], [180, 455], [465, 455]], // merges left+bottom of 臣
+    [[180, 145], [460, 145], [460, 245]], // merges top+upper-right
+    [[180, 245], [440, 245], [440, 345], [180, 345]], // closed middle box
+    [[320, 145], [320, 455]], // single center spine
+    ...shen13.slice(7), // 又 (2) + 月 (4) -> 4 + 6 = 10, add middle tick -> 11
+    [[250, 295], [390, 295]],
+  ];
+  const shortcut11B = [
+    [[180, 145], [460, 145], [180, 245], [440, 245], [440, 345]], // zig-zag top half of 臣
+    [[180, 140], [180, 460]],
+    [[180, 345], [440, 345]],
+    [[320, 345], [320, 455]],
+    [[180, 455], [465, 455]],
+    ...shen13.slice(7),
+  ];
+  const shortcut11C = [
+    ...shen13.slice(0, 7),
+    [[555, 175], [810, 175], [545, 445], [835, 450]], // merges 又 into 1 stroke
+    [[315, 550], [690, 550], [690, 860], [315, 860], [315, 550]], // merges 月 frame into 1 box
+    [[320, 650], [680, 650]],
+    [[320, 745], [680, 745]],
+  ];
+  const shortcut11D = [
+    [[180, 145], [460, 145]],
+    [[180, 140], [180, 460]],
+    [[240, 245], [440, 245], [440, 455], [180, 455]], // right-bottom L of 臣
+    [[310, 145], [310, 345]],
+    [[180, 345], [440, 345]],
+    [[555, 175], [810, 175], [670, 340], [545, 445]],
+    [[585, 225], [835, 450]],
+    [[315, 550], [315, 860]],
+    [[315, 550], [690, 550], [690, 860]],
+    [[320, 650], [680, 650], [320, 745]], // merges 月 inner bars into Z
+    [[320, 745], [680, 745]],
+  ];
+  // 5th 11-stroke drawing: sloppy high-scribble variant near shortcut11B
+  const shortcut11E = [
+    [[180, 145], [460, 145], [190, 240], [450, 245], [220, 345], [445, 350]],
+    [[185, 140], [180, 460]],
+    [[180, 350], [440, 345]],
+    [[325, 345], [320, 455]],
+    [[180, 455], [465, 455]],
+    ...perturb(shen13.slice(7), 20, 1.3),
+  ];
+
+  // 1. Online replay: incompatible 11-stroke shortcuts split into distinct sub-groups and 13-stroke stays dominant
+  const onlineSeq = [
+    shortcut11A,
+    canon13A,
+    canon13B,
+    shortcut11B,
+    shortcut11C,
+    shortcut11D,
+    shortcut11E,
+  ];
+  let state = { glyphId: 'U+814E', char: '腎', drawingCount: 0, strokeCount: 0, groups: {}, meanStrokes: [], consensusOrder: [], dominantShare: 100, orderVariants: {}, orderTimeline: [] };
+  for (let i = 0; i < onlineSeq.length; i++) {
+    const res = applyDrawingToGlyph(state, onlineSeq[i], { region: 'jp', nowIso: `2026-12-24T0${i}:00:00Z` });
+    assert.equal(res.accepted, true);
+    state = res.state;
+  }
+  const elevenGroups = Object.keys(state.groups).filter((k) => parseInt(k, 10) === 11);
+  assert.ok(elevenGroups.length >= 3, `Expected incompatible 11-stroke shortcuts to split into >=3 sub-groups, got ${elevenGroups.join(', ')}`);
+  assert.equal(state.strokeCount, 13, 'Clean 2-hand 13-stroke canonical cluster must stay dominant');
+  assert.equal(state.dominantGroupKey, '13');
+
+  // 2. Batch recomputeGlyphFromDrawings: tight clean 13-stroke cluster beats 5 unrelated 11-stroke shortcuts
+  const rawDrawings = onlineSeq.map((strokes, i) => ({
+    strokes,
+    region: i % 2 ? 'jp' : 'other',
+    createdAt: `2026-12-24T0${i}:00:00Z`,
+  }));
+  const recomputed = recomputeGlyphFromDrawings({ id: 'U+814E', char: '腎' }, rawDrawings);
+  assert.equal(recomputed.strokeCount, 13, 'Recompute must pick tight clean 13-stroke cluster over 5 incompatible 11-stroke shortcuts');
+  assert.equal(recomputed.dominantGroupKey, '13');
+  assert.equal(recomputed.recomputeStats.inlierCount, 2);
+  assert.ok(shapeSimilarity(recomputed.meanStrokes, shen13) > 0.9, 'Recomputed 腎 mean must stay crisp and textbook');
+
+  // 3. Real majority tight consensus (10 agreeing 11-stroke hands) still beats 2-hand 13-stroke cluster
+  const tenTight11 = Array.from({ length: 10 }, (_, i) => ({
+    strokes: perturb(shortcut11A, 10, i * 0.7),
+    region: 'jp',
+    createdAt: `2026-12-25T0${i}:00:00Z`,
+  }));
+  const majority11 = recomputeGlyphFromDrawings({ id: 'U+814E', char: '腎' }, [
+    { strokes: canon13A, region: 'jp', createdAt: '2026-12-24T00:00:00Z' },
+    { strokes: canon13B, region: 'jp', createdAt: '2026-12-24T01:00:00Z' },
+    ...tenTight11,
+  ]);
+  assert.equal(majority11.strokeCount, 11, 'A real 10-hand tight 11-stroke consensus must beat a 2-hand 13-stroke cluster');
+  assert.equal(majority11.recomputeStats.inlierCount, 10);
+});

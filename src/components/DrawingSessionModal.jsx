@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Share2,
-  Link2,
   Play,
   RotateCcw,
   Undo2,
@@ -62,7 +61,6 @@ export default function DrawingSessionModal({
   const [replayNonce, setReplayNonce] = useState(0);
 
   const [sharingImage, setSharingImage] = useState(false);
-  const [copyFeedback, setCopyFeedback] = useState('');
   const [savedCount, setSavedCount] = useState(0);
   const [saveState, setSaveState] = useState('idle');
   const [failedItems, setFailedItems] = useState([]);
@@ -192,7 +190,6 @@ export default function DrawingSessionModal({
     setSavedCount(0);
     setSaveState('idle');
     setFailedItems([]);
-    setCopyFeedback('');
     setPhase('draw');
   };
 
@@ -340,20 +337,6 @@ export default function DrawingSessionModal({
       // User dismissed native share sheet
     } finally {
       setSharingImage(false);
-    }
-  };
-
-  const handleCopyReplayLink = async () => {
-    if (displayItems.length === 0) return;
-    const validName = syncOptionalNickname();
-    const url = buildReplayUrl({ originId, nickname: validName, items: displayItems });
-    fetch('/api/metrics/event', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"event":"replay_share"}' }).catch(() => {});
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopyFeedback(t(lang, 'linkCopied'));
-      setTimeout(() => setCopyFeedback(''), 2800);
-    } catch {
-      window.prompt(t(lang, 'copyShareLink'), url);
     }
   };
 
@@ -665,23 +648,11 @@ export default function DrawingSessionModal({
                     />
                   </div>
 
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <div className="post-round-actions">
                     <button
                       type="button"
-                      className="btn-primary"
-                      id="copy-replay-link-btn"
-                      style={{ flex: '1 1 160px', padding: '11px 16px' }}
-                      onClick={handleCopyReplayLink}
-                    >
-                      <Link2 size={15} />
-                      <span>{copyFeedback || t(lang, 'copyShareLink')}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      className="btn-ghost"
+                      className="btn-primary post-round-action-btn"
                       id="share-image-card-btn"
-                      style={{ flex: '1 1 160px', padding: '11px 16px' }}
                       disabled={sharingImage}
                       onClick={handleShareImage}
                     >
@@ -691,8 +662,8 @@ export default function DrawingSessionModal({
 
                     <button
                       type="button"
-                      className="btn-ghost"
-                      style={{ flex: '1 1 140px', padding: '11px 16px' }}
+                      className="btn-ghost post-round-action-btn"
+                      id="start-another-ten-btn"
                       onClick={() => startRoundWithOrigin(originId)}
                     >
                       <RotateCcw size={15} />
@@ -702,18 +673,13 @@ export default function DrawingSessionModal({
 
                   {(() => {
                     const stripeUrl = getStripeDonationUrl();
+                    if (!stripeUrl) return null;
                     return (
                       <div className="post-round-donation" id="post-round-donation-bar">
                         <span className="post-round-donation-note">{t(lang, 'postRoundDonationNote')}</span>
-                        {stripeUrl ? (
-                          <a className="post-round-donation-btn" href={stripeUrl} target="_blank" rel="noopener noreferrer">
-                            <Coffee size={15} /><span>{t(lang, 'postRoundDonationCta')}</span><ArrowUpRight size={14} />
-                          </a>
-                        ) : (
-                          <button type="button" className="post-round-donation-btn" onClick={onOpenDonations}>
-                            <Coffee size={15} /><span>{t(lang, 'postRoundDonationCta')}</span><ArrowUpRight size={14} />
-                          </button>
-                        )}
+                        <a className="post-round-donation-btn" href={stripeUrl} target="_blank" rel="noopener noreferrer">
+                          <Coffee size={15} /><span>{t(lang, 'postRoundDonationCta')}</span><ArrowUpRight size={14} />
+                        </a>
                       </div>
                     );
                   })()}
