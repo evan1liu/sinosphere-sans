@@ -66,7 +66,7 @@ function paintPad(canvas, cssSize, ghostChar, committed, live) {
   ctx.restore();
 }
 
-export default function QuickDrawGlyphModal({ lang = 'en', glyphMeta, initialRegion, onSelectRegion, onSubmitDrawing, onClose }) {
+export default function QuickDrawGlyphModal({ lang = 'en', glyphMeta, initialRegion, onSelectRegion, onSubmitDrawing, onClose, submitLabel }) {
   const [region, setRegion] = useState(() => resolveRegion(initialRegion, lang));
   const [strokes, setStrokes] = useState([]);
   const [error, setError] = useState('');
@@ -219,7 +219,7 @@ export default function QuickDrawGlyphModal({ lang = 'en', glyphMeta, initialReg
           </div>
           <button type="button" className="cta-pill quick-draw-submit" disabled={strokes.length === 0 || submitting} onClick={handleSubmit}>
             {submitting ? <Loader2 size={15} className="quick-draw-spin" /> : <Check size={16} />}
-            <span>{submitting ? t(lang, 'saving') : (CTA_LABEL[lang] || CTA_LABEL.en)}</span>
+            <span>{submitting ? t(lang, 'saving') : (submitLabel || CTA_LABEL[lang] || CTA_LABEL.en)}</span>
           </button>
         </div>
       </div>

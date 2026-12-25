@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { X, Play, Pause, RotateCcw } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { X, Play, Pause, PenTool } from 'lucide-react';
 import { REGION_OPTIONS } from '../../shared/catalog.js';
 import { parseOrderKey } from '../../shared/averaging.js';
 import { getRegionalEntry } from '../../shared/regionalShowdown.js';
@@ -7,20 +7,50 @@ import { t } from '../../shared/i18n.js';
 import { STROKE_WIDTH } from '../../shared/strokePath.js';
 import GlyphSvg from './GlyphSvg.jsx';
 import RegionalShowdownBar from './RegionalShowdownBar.jsx';
+import QuickDrawGlyphModal from './QuickDrawGlyphModal.jsx';
 
 const ORDER_PALETTE = ['#b8372c', '#1f5a7a', '#3b6e4c', '#8c5a2b', '#6d4c7d'];
 const REGION_FLAGS = {
   ...Object.fromEntries(REGION_OPTIONS.map((r) => [r.id, r.flags])),
   tw_hk: '🇹🇼🇭🇰',
 };
+const DRAW_LABEL = {
+  en: 'Draw',
+  'zh-TW': '書寫',
+  'zh-CN': '书写',
+  ja: '書く',
+  ko: '쓰기',
+};
+const OTHER_ORDERS_LABEL = {
+  en: 'Other orders',
+  'zh-TW': '其他筆順',
+  'zh-CN': '其他笔顺',
+  ja: 'その他の書き順',
+  ko: '기타 획순',
+};
+
+function formatVariantScope(lang, variantTotal, totalDrawings, strokeCount) {
+  switch (lang) {
+    case 'zh-TW':
+      return `${variantTotal} / ${totalDrawings} 筆 · ${strokeCount} 畫`;
+    case 'zh-CN':
+      return `${variantTotal} / ${totalDrawings} 笔 · ${strokeCount} 画`;
+    case 'ja':
+      return `${variantTotal} / ${totalDrawings} 件 · ${strokeCount} 画`;
+    case 'ko':
+      return `${variantTotal} / ${totalDrawings}건 · ${strokeCount}획`;
+    default:
+      return `${variantTotal} of ${totalDrawings} drawings · ${strokeCount} ${strokeCount === 1 ? 'stroke' : 'strokes'}`;
+  }
+}
+
+function sameGlyphId(a, b) {
+  const idA = a?.glyphId || a?.id;
+  const idB = b?.glyphId || b?.id;
+  return Boolean(idA && idA === idB);
+}
 
 let cachedReadingsMod = null;
-
-function formatOrderReadable(orderKey) {
-  return parseOrderKey(orderKey)
-    .map((n) => n + 1)
-    .join(' → ');
-}
 
 export default function DrawStudioModal({
   lang = 'en',
@@ -28,6 +58,10 @@ export default function DrawStudioModal({
   atlasEntry,
   selectedRegion: controlledRegion,
   onSelectRegion,
+  selectedOriginId = null,
+  onSelectOrigin,
+  onSubmitDrawing,
+  onGlyphLoaded,
   onClose,
 }) {
   const [fullGlyph, setFullGlyph] = useState(null);
@@ -45,6 +79,10 @@ export default function DrawStudioModal({
   const [selectedOrderKey, setSelectedOrderKey] = useState(null);
   const [playing, setPlaying] = useState(true);
   const [playStep, setPlayStep] = useState(1);
+  const [quickDrawOpen, setQuickDrawOpen] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const onGlyphLoadedRef = useRef(onGlyphLoaded);
+  onGlyphLoadedRef.current = onGlyphLoaded;
   const [regionalReadings, setRegionalReadings] = useState(() =>
     cachedReadingsMod ? cachedReadingsMod.getRegionalReadings(glyphMeta) : []
   );
@@ -68,29 +106,44 @@ export default function DrawStudioModal({
     return () => { cancelled = true; };
   }, [glyphMeta]);
 
-  const fetchFullGlyph = useCallback(async (id) => {
-    setLoadingFull(true);
-    try {
-      const res = await fetch(`/api/glyphs/${encodeURIComponent(id)}`);
-      const data = await res.json();
-      if (data.ok) setFullGlyph(data.glyph);
-    } catch (err) {
-      console.error('Failed to fetch glyph detail:', err);
-    } finally {
-      setLoadingFull(false);
-    }
-  }, []);
-
   useEffect(() => {
     setFullGlyph(null);
     if (!onSelectRegion) setInternalRegion(null);
     setSelectedOrderKey(null);
+    setQuickDrawOpen(false);
     setPlayStep(1);
     setPlaying(true);
-    if (glyphMeta?.id) {
-      fetchFullGlyph(glyphMeta.id);
-    }
-  }, [glyphMeta?.id, fetchFullGlyph, onSelectRegion]);
+  }, [glyphMeta?.id, onSelectRegion]);
+
+  useEffect(() => {
+    if (!glyphMeta?.id) return undefined;
+    let cancelled = false;
+    setLoadingFull(true);
+    fetch(
+      `/api/glyphs/${encodeURIComponent(glyphMeta.id)}`,
+      reloadNonce > 0 ? { cache: 'no-store' } : undefined
+    )
+      .then((res) => res.json())
+      .then((data) => {
+        if (!cancelled && data?.ok && data.glyph) {
+          setFullGlyph((prev) =>
+            sameGlyphId(prev, data.glyph) && prev.regionalShowdown && !data.glyph.regionalShowdown
+              ? { ...data.glyph, regionalShowdown: prev.regionalShowdown }
+              : data.glyph
+          );
+          if (Array.isArray(data.glyph.meanStrokes) && data.glyph.meanStrokes.length > 0) {
+            onGlyphLoadedRef.current?.(data.glyph);
+          }
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to fetch glyph detail:', err);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingFull(false);
+      });
+    return () => { cancelled = true; };
+  }, [glyphMeta?.id, reloadNonce]);
 
   useEffect(() => {
     setSelectedOrderKey(null);
@@ -99,12 +152,13 @@ export default function DrawStudioModal({
   }, [selectedRegion]);
 
   useEffect(() => {
+    if (quickDrawOpen) return undefined;
     const onKeyDown = (e) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  }, [onClose, quickDrawOpen]);
 
   const activeRegionEntry = useMemo(
     () => getRegionalEntry(fullGlyph?.regionalShowdown, selectedRegion),
@@ -169,16 +223,30 @@ export default function DrawStudioModal({
   }, [sortedVariants]);
 
   useEffect(() => {
-    if (!playing || strokeCount === 0) return undefined;
+    if (!playing || strokeCount === 0 || quickDrawOpen) return undefined;
     const timer = setInterval(() => {
       setPlayStep((prev) => (prev >= strokeCount ? 1 : prev + 1));
     }, 620);
     return () => clearInterval(timer);
-  }, [playing, strokeCount]);
+  }, [playing, strokeCount, quickDrawOpen]);
 
   if (!glyphMeta) return null;
 
   const totalDrawings = activeRegionEntry?.drawingCount || fullGlyph?.drawingCount || atlasEntry?.n || 0;
+  const clampedStep = strokeCount > 0 ? Math.min(Math.max(playStep, 1), strokeCount) : 0;
+  const rawVariantSum = sortedVariants.reduce((s, v) => s + (v.count || 0), 0);
+  const variantTotal =
+    activeRegionEntry && typeof activeRegionEntry.inlierCount === 'number' && activeRegionEntry.inlierCount >= rawVariantSum
+      ? activeRegionEntry.inlierCount
+      : rawVariantSum;
+  const visibleVariants = sortedVariants.slice(0, 5);
+  const visibleVariantSum = visibleVariants.reduce((s, v) => s + (v.count || 0), 0);
+  const otherCount = Math.max(0, variantTotal - visibleVariantSum);
+  const otherShare = otherCount > 0 && variantTotal > 0 ? Math.max(1, Math.round((otherCount / variantTotal) * 100)) : 0;
+  const variantSubtitle =
+    variantTotal > 0 && variantTotal < totalDrawings && strokeCount > 0
+      ? formatVariantScope(lang, variantTotal, totalDrawings, strokeCount)
+      : `${totalDrawings} ${totalDrawings === 1 ? t(lang, 'drawingSingular') : t(lang, 'drawings')}`;
 
   const handleBackdropClick = (e) => {
     e.preventDefault();
@@ -187,280 +255,370 @@ export default function DrawStudioModal({
   };
 
   return (
-    <div
-      className="modal-backdrop"
-      onClick={handleBackdropClick}
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Character ${glyphMeta.char}`}
-    >
-      <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
-            <span
-              style={{
-                fontFamily: 'var(--font-cjk)',
-                fontSize: '30px',
-                fontWeight: 600,
-                lineHeight: 1,
-              }}
-            >
-              {glyphMeta.char}
-            </span>
-            <span style={{ fontSize: '15px', letterSpacing: '1px' }}>{glyphMeta.flags}</span>
+    <>
+      <div
+        className="modal-backdrop"
+        onClick={handleBackdropClick}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Character ${glyphMeta.char}`}
+      >
+        <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-header">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
+              <span
+                style={{
+                  fontFamily: 'var(--font-cjk)',
+                  fontSize: '30px',
+                  fontWeight: 600,
+                  lineHeight: 1,
+                }}
+              >
+                {glyphMeta.char}
+              </span>
+              <span style={{ fontSize: '15px', letterSpacing: '1px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {glyphMeta.flags}
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+              {onSubmitDrawing && (
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  id="modal-draw-glyph-btn"
+                  style={{ padding: '6px 12px', fontSize: '13px', borderRadius: '999px', whiteSpace: 'nowrap' }}
+                  onClick={() => setQuickDrawOpen(true)}
+                >
+                  <PenTool size={14} />
+                  <span>{DRAW_LABEL[lang] || DRAW_LABEL.en}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="menu-trigger"
+                style={{ flexShrink: 0 }}
+                onClick={onClose}
+                aria-label={t(lang, 'close')}
+              >
+                <X size={20} />
+              </button>
+            </div>
           </div>
 
-          <button
-            type="button"
-            className="menu-trigger"
-            style={{ flexShrink: 0 }}
-            onClick={onClose}
-            aria-label={t(lang, 'close')}
-          >
-            <X size={20} />
-          </button>
-        </div>
-
-        <div className="modal-body">
-          {regionalReadings.length > 0 && (
-            <div className="regional-readings-bar" id="modal-regional-readings" aria-label="Pronunciation by region">
-              {regionalReadings.map((item, idx) => (
-                <span key={`${item.flags}-${idx}`} className="regional-reading-chip">
-                  <span className="regional-reading-flags">{item.flags}</span>
-                  <span className="regional-reading-text">{item.reading}</span>
-                </span>
-              ))}
-            </div>
-          )}
-
-          <div className="studio-grid">
-            {/* LEFT / TOP HERO: Pure Stroke Order Over Time animation */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <RegionalShowdownBar
-                lang={lang}
-                regionalShowdown={fullGlyph?.regionalShowdown}
-                selectedRegion={selectedRegion}
-                onSelectRegion={(r) => {
-                  setSelectedRegion(r);
-                  setSelectedOrderKey(null);
-                  setPlayStep(1);
-                  setPlaying(true);
-                }}
-              />
-              <div className="inspect-hero-frame" id="stroke-order-hero">
-                {loadingFull && strokeCount === 0 ? (
-                  <div className="inspect-hero-empty">{t(lang, 'loading')}</div>
-                ) : strokeCount > 0 ? (
-                  <GlyphSvg
-                    strokes={crowdStrokes}
-                    order={activeOrderArray}
-                    strokeWidth={STROKE_WIDTH.STANDARD}
-                    colorByOrder
-                    showNumbers
-                    showGrid="tian"
-                    visibleCount={playStep}
-                    activeStep={playStep > 0 ? playStep - 1 : -1}
-                    className="canvas-ink-svg"
-                  />
-                ) : (
-                  <GlyphSvg
-                    strokes={[]}
-                    showGrid="tian"
-                    ghostChar={glyphMeta.char}
-                    className="canvas-ink-svg"
-                  />
-                )}
+          <div className="modal-body">
+            {regionalReadings.length > 0 && (
+              <div className="regional-readings-bar" id="modal-regional-readings" aria-label="Pronunciation by region">
+                {regionalReadings.map((item, idx) => (
+                  <span key={`${item.flags}-${idx}`} className="regional-reading-chip">
+                    <span className="regional-reading-flags">{item.flags}</span>
+                    <span className="regional-reading-text">{item.reading}</span>
+                  </span>
+                ))}
               </div>
+            )}
 
-              {strokeCount > 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '8px',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <div className="studio-grid">
+              {/* LEFT / TOP HERO: Pure Stroke Order Over Time animation */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <RegionalShowdownBar
+                  lang={lang}
+                  regionalShowdown={fullGlyph?.regionalShowdown}
+                  selectedRegion={selectedRegion}
+                  onSelectRegion={(r) => {
+                    setSelectedRegion(r);
+                    setSelectedOrderKey(null);
+                    setPlayStep(1);
+                    setPlaying(true);
+                  }}
+                />
+                <div className="inspect-hero-frame" id="stroke-order-hero">
+                  {loadingFull && strokeCount === 0 ? (
+                    <div className="inspect-hero-empty">{t(lang, 'loading')}</div>
+                  ) : strokeCount > 0 ? (
+                    <GlyphSvg
+                      strokes={crowdStrokes}
+                      order={activeOrderArray}
+                      strokeWidth={STROKE_WIDTH.STANDARD}
+                      colorByOrder
+                      showNumbers
+                      showGrid="tian"
+                      visibleCount={clampedStep}
+                      activeStep={clampedStep > 0 ? clampedStep - 1 : -1}
+                      className="canvas-ink-svg"
+                    />
+                  ) : (
+                    <GlyphSvg
+                      strokes={[]}
+                      showGrid="tian"
+                      ghostChar={glyphMeta.char}
+                      className="canvas-ink-svg"
+                    />
+                  )}
+                </div>
+
+                {strokeCount > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                      }}
+                    >
                       <button
                         type="button"
                         className="btn-ghost"
                         id="hero-play-toggle"
                         style={{ padding: '6px 11px', fontSize: '12.5px' }}
-                        onClick={() => setPlaying((p) => !p)}
+                        onClick={() => {
+                          if (playing) {
+                            setPlaying(false);
+                          } else {
+                            if (playStep >= strokeCount) setPlayStep(1);
+                            setPlaying(true);
+                          }
+                        }}
                       >
                         {playing ? <Pause size={13} /> : <Play size={13} />}
                         <span>{playing ? t(lang, 'pause') : t(lang, 'play')}</span>
                       </button>
-                      <button
-                        type="button"
-                        className="btn-ghost"
-                        id="hero-restart-btn"
-                        style={{ padding: '6px 9px' }}
-                        aria-label={t(lang, 'play')}
-                        onClick={() => {
-                          setPlayStep(1);
-                          setPlaying(true);
-                        }}
-                      >
-                        <RotateCcw size={13} />
-                      </button>
+
+                      <div style={{ fontSize: '12px', fontFamily: 'var(--font-mono)', color: 'var(--ink-muted)' }}>
+                        {t(lang, 'strokeProgress', { cur: clampedStep, total: strokeCount })} ·{' '}
+                        {totalDrawings} {totalDrawings === 1 ? t(lang, 'drawingSingular') : t(lang, 'drawings')}
+                      </div>
                     </div>
 
-                    <div style={{ fontSize: '12px', fontFamily: 'var(--font-mono)', color: 'var(--ink-muted)' }}>
-                      {t(lang, 'strokeProgress', { cur: Math.min(playStep, strokeCount), total: strokeCount })} ·{' '}
-                      {totalDrawings} {totalDrawings === 1 ? t(lang, 'drawingSingular') : t(lang, 'drawings')}
+                    <input
+                      type="range"
+                      min={1}
+                      max={strokeCount}
+                      value={clampedStep}
+                      aria-label={t(lang, 'strokeOrderTitle')}
+                      onChange={(e) => {
+                        setPlaying(false);
+                        setPlayStep(Number(e.target.value));
+                      }}
+                      style={{ width: '100%', accentColor: 'var(--seal)' }}
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* RIGHT / BOTTOM: Stroke Order Over Time breakdown & consensus timeline */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                <div className="lab-panel" style={{ padding: '16px' }}>
+                  <div style={{ marginBottom: '12px' }}>
+                    <div style={{ fontSize: '14px', fontWeight: 600 }}>{t(lang, 'strokeOrderTitle')}</div>
+                    <div style={{ fontSize: '12px', color: 'var(--ink-muted)', fontFamily: 'var(--font-mono)' }}>
+                      {variantSubtitle}
                     </div>
                   </div>
 
-                  <input
-                    type="range"
-                    min={1}
-                    max={strokeCount}
-                    value={Math.min(playStep || 1, strokeCount)}
-                    aria-label={t(lang, 'strokeOrderTitle')}
-                    onChange={(e) => {
-                      setPlaying(false);
-                      setPlayStep(Number(e.target.value));
-                    }}
-                    style={{ width: '100%', accentColor: 'var(--seal)' }}
-                  />
-                </div>
-              )}
-            </div>
-
-            {/* RIGHT / BOTTOM: Stroke Order Over Time breakdown & consensus timeline */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div className="lab-panel" style={{ padding: '16px' }}>
-                <div style={{ marginBottom: '12px' }}>
-                  <div style={{ fontSize: '14px', fontWeight: 600 }}>{t(lang, 'strokeOrderTitle')}</div>
-                  <div style={{ fontSize: '12px', color: 'var(--ink-muted)', fontFamily: 'var(--font-mono)' }}>
-                    {totalDrawings} {totalDrawings === 1 ? t(lang, 'drawingSingular') : t(lang, 'drawings')}
-                  </div>
-                </div>
-
-                {loadingFull && strokeCount === 0 ? (
-                  <div style={{ padding: '20px 12px', textAlign: 'center', color: 'var(--ink-muted)', fontSize: '13px' }}>
-                    {t(lang, 'loading')}
-                  </div>
-                ) : strokeCount === 0 ? (
-                  <div
-                    style={{
-                      padding: '20px 14px',
-                      textAlign: 'center',
-                      background: 'var(--paper)',
-                      borderRadius: 'var(--radius-sm)',
-                      border: '1px solid var(--hairline)',
-                      color: 'var(--ink-muted)',
-                      fontSize: '13px',
-                    }}
-                  >
-                    {t(lang, 'noCrowdStrokesYet', { char: glyphMeta.char })}
-                  </div>
-                ) : (
-                  <>
+                  {loadingFull && strokeCount === 0 ? (
+                    <div style={{ padding: '20px 12px', textAlign: 'center', color: 'var(--ink-muted)', fontSize: '13px' }}>
+                      {t(lang, 'loading')}
+                    </div>
+                  ) : strokeCount === 0 ? (
                     <div
                       style={{
-                        fontFamily: 'var(--font-mono)',
-                        fontSize: '12px',
-                        color: 'var(--ink)',
+                        padding: '20px 14px',
+                        textAlign: 'center',
                         background: 'var(--paper)',
-                        border: '1px solid var(--hairline)',
                         borderRadius: 'var(--radius-sm)',
-                        padding: '8px 10px',
-                        marginBottom: '12px',
+                        border: '1px solid var(--hairline)',
+                        color: 'var(--ink-muted)',
+                        fontSize: '13px',
                       }}
                     >
-                      {activeOrderArray.map((n) => n + 1).join(' → ')}
+                      {t(lang, 'noCrowdStrokesYet', { char: glyphMeta.char })}
                     </div>
+                  ) : (
+                    <>
+                      {loadingFull && sortedVariants.length === 0 && (
+                        <div style={{ padding: '14px 8px', textAlign: 'center', color: 'var(--ink-muted)', fontSize: '12.5px' }}>
+                          {t(lang, 'loading')}
+                        </div>
+                      )}
 
-                    {sortedVariants.length > 0 && (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: timeline.length >= 2 ? '14px' : 0 }}>
-                        {sortedVariants.slice(0, 5).map((v) => {
-                          const isSelected = selectedOrderKey === v.key || (!selectedOrderKey && v === sortedVariants[0]);
-                          const regEntries = Object.entries(v.regions || {}).filter(([, c]) => c > 0);
-                          return (
-                            <button
-                              key={v.key}
-                              type="button"
-                              className={`variant-row ${isSelected ? 'active' : ''}`}
-                              onClick={() => {
-                                setSelectedOrderKey(v.key);
-                                setPlayStep(1);
-                                setPlaying(true);
+                      {visibleVariants.length > 0 && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: timeline.length >= 2 ? '14px' : 0 }}>
+                          {visibleVariants.map((v, idx) => {
+                            const isSelected = selectedOrderKey === v.key || (!selectedOrderKey && idx === 0);
+                            const regEntries = Object.entries(v.regions || {})
+                              .filter(([, c]) => c > 0)
+                              .sort((a, b) => b[1] - a[1]);
+                            return (
+                              <button
+                                key={v.key}
+                                type="button"
+                                className={`variant-row ${isSelected ? 'active' : ''}`}
+                                aria-pressed={isSelected}
+                                onClick={() => {
+                                  setSelectedOrderKey(v.key);
+                                  setPlayStep(1);
+                                  setPlaying(true);
+                                }}
+                              >
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', gap: '8px' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', minWidth: 0, flex: 1 }}>
+                                    <span
+                                      aria-hidden="true"
+                                      style={{
+                                        width: '8px',
+                                        height: '8px',
+                                        borderRadius: '999px',
+                                        background: v.color,
+                                        flexShrink: 0,
+                                      }}
+                                    />
+                                    {regEntries.length > 0 ? (
+                                      regEntries.map(([rKey, cnt]) => (
+                                        <span
+                                          key={rKey}
+                                          style={{
+                                            fontSize: '11.5px',
+                                            fontFamily: 'var(--font-mono)',
+                                            color: 'var(--ink-soft)',
+                                            background: isSelected ? 'var(--paper)' : 'var(--surface)',
+                                            border: '1px solid var(--hairline)',
+                                            borderRadius: '4px',
+                                            padding: '1px 6px',
+                                            lineHeight: 1.35,
+                                            whiteSpace: 'nowrap',
+                                          }}
+                                        >
+                                          {REGION_FLAGS[rKey] || '🌐'} {cnt}
+                                        </span>
+                                      ))
+                                    ) : (
+                                      <span style={{ fontSize: '12px', fontFamily: 'var(--font-mono)', color: 'var(--ink-muted)' }}>
+                                        #{idx + 1}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <span
+                                    style={{
+                                      fontFamily: 'var(--font-mono)',
+                                      fontSize: '12px',
+                                      fontWeight: 600,
+                                      color: v.color,
+                                      flexShrink: 0,
+                                      fontVariantNumeric: 'tabular-nums',
+                                    }}
+                                  >
+                                    {v.share}% ({v.count})
+                                  </span>
+                                </div>
+                                <div className="progress-track">
+                                  <div className="progress-fill" style={{ width: `${Math.max(4, v.share)}%`, background: v.color }} />
+                                </div>
+                              </button>
+                            );
+                          })}
+                          {otherCount > 0 && (
+                            <div
+                              style={{
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '6px',
+                                padding: '8px 12px',
+                                borderRadius: 'var(--radius-sm)',
+                                border: '1px dashed var(--hairline)',
+                                color: 'var(--ink-muted)',
                               }}
                             >
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', fontSize: '12px', gap: '8px' }}>
-                                <span style={{ fontFamily: 'var(--font-mono)' }}>{formatOrderReadable(v.key)}</span>
-                                <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, color: v.color, flexShrink: 0 }}>
-                                  {v.share}% ({v.count})
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', gap: '8px' }}>
+                                <span style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>
+                                  {OTHER_ORDERS_LABEL[lang] || OTHER_ORDERS_LABEL.en}
+                                </span>
+                                <span
+                                  style={{
+                                    fontFamily: 'var(--font-mono)',
+                                    fontSize: '12px',
+                                    fontWeight: 500,
+                                    color: 'var(--ink-muted)',
+                                    flexShrink: 0,
+                                    fontVariantNumeric: 'tabular-nums',
+                                  }}
+                                >
+                                  {otherShare}% ({otherCount})
                                 </span>
                               </div>
                               <div className="progress-track">
-                                <div className="progress-fill" style={{ width: `${Math.max(4, v.share)}%`, background: v.color }} />
+                                <div className="progress-fill" style={{ width: `${Math.max(4, otherShare)}%`, background: 'var(--ink-ghost)' }} />
                               </div>
-                              {regEntries.length > 0 && (
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                                  {regEntries.map(([rKey, cnt]) => (
-                                    <span
-                                      key={rKey}
-                                      style={{
-                                        fontSize: '11px',
-                                        fontFamily: 'var(--font-mono)',
-                                        background: 'var(--surface)',
-                                        border: '1px solid var(--hairline)',
-                                        borderRadius: '4px',
-                                        padding: '1px 5px',
-                                      }}
-                                    >
-                                      {REGION_FLAGS[rKey] || '🌐'} {cnt}
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {timeline.length >= 2 && (
-                      <div style={{ borderTop: '1px solid var(--hairline)', paddingTop: '12px' }}>
-                        <div style={{ fontSize: '11.5px', color: 'var(--ink-muted)', marginBottom: '6px' }}>
-                          {t(lang, 'consensusOverTime', { n: timeline[timeline.length - 1].drawingCount })}
+                            </div>
+                          )}
                         </div>
-                        <svg viewBox="0 0 320 76" style={{ width: '100%', height: '76px', display: 'block' }} aria-label={t(lang, 'strokeOrderTitle')}>
-                          <line x1="8" y1="68" x2="312" y2="68" stroke="#e4dfd4" strokeWidth="1" />
-                          <line x1="8" y1="38" x2="312" y2="38" stroke="#efece4" strokeDasharray="3 3" strokeWidth="1" />
-                          {timeline.map((pt, idx) => {
-                            if (idx === 0) return null;
-                            const prev = timeline[idx - 1];
-                            const x1 = 8 + ((idx - 1) / (timeline.length - 1)) * 304;
-                            const y1 = 68 - ((prev.dominantShare || 0) / 100) * 58;
-                            const x2 = 8 + (idx / (timeline.length - 1)) * 304;
-                            const y2 = 68 - ((pt.dominantShare || 0) / 100) * 58;
-                            const col = orderColorMap[pt.dominantOrder] || '#b8372c';
-                            return (
-                              <line key={idx} x1={x1} y1={y1} x2={x2} y2={y2} stroke={col} strokeWidth="2.5" strokeLinecap="round" />
-                            );
-                          })}
-                          {timeline.map((pt, idx) => {
-                            const x = 8 + (idx / (timeline.length - 1)) * 304;
-                            const y = 68 - ((pt.dominantShare || 0) / 100) * 58;
-                            const col = orderColorMap[pt.dominantOrder] || '#b8372c';
-                            return <circle key={idx} cx={x} cy={y} r="3.2" fill={col} />;
-                          })}
-                        </svg>
-                      </div>
-                    )}
-                  </>
-                )}
+                      )}
+
+                      {timeline.length >= 2 && (
+                        <div style={{ borderTop: '1px solid var(--hairline)', paddingTop: '12px' }}>
+                          <div style={{ fontSize: '11.5px', color: 'var(--ink-muted)', marginBottom: '6px' }}>
+                            {t(lang, 'consensusOverTime', { n: timeline[timeline.length - 1].drawingCount })}
+                          </div>
+                          <svg viewBox="0 0 320 76" style={{ width: '100%', height: '76px', display: 'block' }} aria-label={t(lang, 'strokeOrderTitle')}>
+                            <line x1="8" y1="68" x2="312" y2="68" stroke="#e4dfd4" strokeWidth="1" />
+                            <line x1="8" y1="38" x2="312" y2="38" stroke="#efece4" strokeDasharray="3 3" strokeWidth="1" />
+                            {timeline.map((pt, idx) => {
+                              if (idx === 0) return null;
+                              const prev = timeline[idx - 1];
+                              const x1 = 8 + ((idx - 1) / (timeline.length - 1)) * 304;
+                              const y1 = 68 - ((prev.dominantShare || 0) / 100) * 58;
+                              const x2 = 8 + (idx / (timeline.length - 1)) * 304;
+                              const y2 = 68 - ((pt.dominantShare || 0) / 100) * 58;
+                              const col = orderColorMap[pt.dominantOrder] || '#b8372c';
+                              return (
+                                <line key={idx} x1={x1} y1={y1} x2={x2} y2={y2} stroke={col} strokeWidth="2.5" strokeLinecap="round" />
+                              );
+                            })}
+                            {timeline.map((pt, idx) => {
+                              const x = 8 + (idx / (timeline.length - 1)) * 304;
+                              const y = 68 - ((pt.dominantShare || 0) / 100) * 58;
+                              const col = orderColorMap[pt.dominantOrder] || '#b8372c';
+                              return <circle key={idx} cx={x} cy={y} r="3.2" fill={col} />;
+                            })}
+                          </svg>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
               </div>
             </div>
           </div>
         </div>
       </div>
-    </div>
+
+      {quickDrawOpen && onSubmitDrawing && (
+        <QuickDrawGlyphModal
+          lang={lang}
+          glyphMeta={glyphMeta}
+          initialRegion={selectedOriginId}
+          onSelectRegion={(rid) => onSelectOrigin?.({ id: rid, backendRegion: rid })}
+          onSubmitDrawing={onSubmitDrawing}
+          submitLabel={t(lang, 'addToTypeface')}
+          onClose={(result) => {
+            setQuickDrawOpen(false);
+            if (result?.ok) {
+              if (result.glyph) {
+                setFullGlyph((prev) =>
+                  sameGlyphId(prev, result.glyph) && prev.regionalShowdown && !result.glyph.regionalShowdown
+                    ? { ...result.glyph, regionalShowdown: prev.regionalShowdown }
+                    : result.glyph
+                );
+              }
+              setSelectedOrderKey(null);
+              setPlayStep(1);
+              setPlaying(true);
+              setReloadNonce((n) => n + 1);
+            }
+          }}
+        />
+      )}
+    </>
   );
 }

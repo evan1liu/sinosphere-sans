@@ -721,7 +721,7 @@ export async function applyDrawingWithCas(db, meta, strokes, { region, nowIso, o
         .prepare(
           `SELECT owner_id, session_id, region, strokes_json, created_at FROM drawings
            WHERE glyph_id = ? AND owner_id != 'migrated'
-           ORDER BY created_at DESC LIMIT 80`
+           ORDER BY created_at DESC LIMIT 200`
         )
         .bind(meta.id)
         .all();
