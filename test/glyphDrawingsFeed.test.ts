@@ -7,8 +7,9 @@ import { handleApiRequest, resetWorkerCachesForTest } from '$lib/server/api/rout
 import { parseDrawingsCursor, queryGlyphDrawings } from '$lib/server/api/storeFeeds';
 import type { D1Database, D1PreparedStatement, WorkerEnv } from '$lib/server/api/d1Types';
 import { STRINGS } from '$lib/server/i18n';
+import { computeWritingWaveDelaySec, prependUniqueDrawings } from '$lib/utils/feedHelpers';
 import { formatCompactTimeAgo } from '$lib/utils/timeAgo';
-import type { GlyphDrawingsResponse, Stroke } from '$lib/types';
+import type { GlyphDrawingItem, GlyphDrawingsResponse, Stroke } from '$lib/types';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -225,19 +226,107 @@ describe('Per-character Writings gallery API, i18n, and Svelte compilation (#279
     expect(formatCompactTimeAgo('2026-12-22T12:00:00Z', now)).toBe('3d');
   });
 
-  it('compiles CharDetailPanel, StrokeOrderVariants, and GlyphWritingsGallery for SSR and client with 0 warnings and clean invariants', () => {
+  it('computes smooth Writings tile wave stagger and deduplicates newest-first live prepends (#2816)', () => {
+    expect(computeWritingWaveDelaySec(0, 0)).toBe(0);
+    expect(computeWritingWaveDelaySec(1, 0)).toBeCloseTo(0.065, 3);
+    expect(computeWritingWaveDelaySec(3, 0)).toBeCloseTo(0.195, 3);
+    expect(computeWritingWaveDelaySec(0, 2)).toBeCloseTo(0.1, 3);
+    expect(computeWritingWaveDelaySec(3, 2)).toBeCloseTo(0.295, 3);
+    expect(computeWritingWaveDelaySec(3, 8)).toBeCloseTo(0.395, 3);
+    expect(computeWritingWaveDelaySec(10, 10)).toBeCloseTo(0.42, 3);
+    expect(computeWritingWaveDelaySec(-2, Number.NaN)).toBe(0);
+
+    const makeItem = (id: string, createdAt: string): GlyphDrawingItem => ({
+      id,
+      region: 'jp',
+      strokes: makeStrokes(3),
+      strokeCount: 3,
+      matchedOrder: '0-1-2',
+      createdAt,
+    });
+    const d1 = makeItem('d1', '2026-12-25T12:00:00Z');
+    const d2 = makeItem('d2', '2026-12-25T12:01:00Z');
+    const d3 = makeItem('d3', '2026-12-25T12:02:00Z');
+    const d4 = makeItem('d4', '2026-12-25T12:03:00Z');
+
+    // No new items -> preserves exact reference and order
+    const existing = [d2, d1];
+    const unchanged = prependUniqueDrawings(existing, [d2, d1]);
+    expect(unchanged.added).toEqual([]);
+    expect(unchanged.items).toBe(existing);
+
+    // Prepends unseen items newest-first while deduplicating incoming duplicates & existing IDs
+    const merged = prependUniqueDrawings(existing, [d4, d3, d4, d2, d1]);
+    expect(merged.added.map((x) => x.id)).toEqual(['d4', 'd3']);
+    expect(merged.items.map((x) => x.id)).toEqual(['d4', 'd3', 'd2', 'd1']);
+
+    // Empty gallery receives its very first live drawing cleanly
+    const fromEmpty = prependUniqueDrawings([], [d4]);
+    expect(fromEmpty.added.map((x) => x.id)).toEqual(['d4']);
+    expect(fromEmpty.items.map((x) => x.id)).toEqual(['d4']);
+  });
+
+  it('compiles CharDetailPanel, StrokeOrderVariants, and GlyphWritingsGallery for SSR and client with 0 warnings, realtime wave + live polling, and monotonic badge updates (#2816)', () => {
+    const indexCss = fs.readFileSync(path.join(ROOT, 'src/lib/styles/index.css'), 'utf8');
     for (const file of ['CharDetailPanel.svelte', 'StrokeOrderVariants.svelte', 'GlyphWritingsGallery.svelte']) {
       const src = fs.readFileSync(path.join(ROOT, 'src/lib/components', file), 'utf8');
       expect(src, `${file} must not contain middle dot`).not.toContain('·');
       for (const target of ['server', 'client'] as const) {
         const out = compile(src, { filename: file, generate: target });
         expect(out.warnings, `${file} (${target}) warnings`).toEqual([]);
+        if (target === 'client' && out.css?.code) {
+          for (const [, token] of out.css.code.matchAll(/var\((--[\w-]+)\)/g)) {
+            expect(indexCss, `${file} CSS token ${token}`).toContain(`${token}:`);
+          }
+        }
       }
     }
+
+    // index.css: drawStrokeWave animates stroke-dashoffset + opacity cleanly (light/dark safe) & respects prefers-reduced-motion
+    expect(indexCss).toMatch(/@keyframes drawStrokeWave[\s\S]*?stroke-dashoffset:\s*var\(--dash-len,\s*1200\);[\s\S]*?opacity:\s*0;/);
+    expect(indexCss).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.animated-stroke-path[\s\S]*?animation:\s*none;/);
+
+    // GlyphWritingsGallery: O(1) SvelteMap + shared IntersectionObserver rooted in scrollEl + realtime wave + 8s live polling + 10s timestamp tick
     const gallerySrc = fs.readFileSync(path.join(ROOT, 'src/lib/components/GlyphWritingsGallery.svelte'), 'utf8');
+    expect(gallerySrc).toContain("import { SvelteMap, SvelteSet } from 'svelte/reactivity'");
+    expect(gallerySrc).toContain('new SvelteMap<string, number>()');
     expect(gallerySrc).toContain('IntersectionObserver');
+    expect(gallerySrc).toContain('{ root, threshold: 0.05 }');
+    expect(gallerySrc).toContain('animateWave={waveDelay !== undefined}');
+    expect(gallerySrc).toContain('waveOffsetSec={waveDelay ?? 0}');
     expect(gallerySrc).toContain('STROKE_WIDTH.STANDARD');
+    expect(gallerySrc).toContain('color="#161614"');
     expect(gallerySrc).toContain('autoFit');
+    expect(gallerySrc).not.toMatch(/<GlyphSvg[^>]*\border=/);
     expect(gallerySrc).not.toMatch(/<button[^>]*class="writing-tile"[\s\S]*?<button/);
+
+    // Live polling invariants: 8_000ms interval, limit=8, visibilityState + visibilitychange, dedicated pollController AbortController, requestSeq guard, newest-first prepend, 10_000ms relative time
+    expect(gallerySrc).toContain('POLL_LIMIT = 8');
+    expect(gallerySrc).toContain('?limit=${POLL_LIMIT}');
+    expect(gallerySrc).toContain('POLL_INTERVAL_MS = 8_000');
+    expect(gallerySrc).toContain('TIME_REFRESH_MS = 10_000');
+    expect(gallerySrc).not.toContain('60000');
+    expect(gallerySrc).toContain("document.visibilityState === 'visible'");
+    expect(gallerySrc).toContain("document.visibilityState !== 'visible'");
+    expect(gallerySrc).toContain("document.addEventListener('visibilitychange'");
+    expect(gallerySrc).toContain('pollController');
+    expect(gallerySrc).toContain('new AbortController()');
+    expect(gallerySrc).toContain('seq !== requestSeq');
+    expect(gallerySrc).toContain('prependUniqueDrawings');
+    expect(gallerySrc).toContain('revealedMap.set(item.id, 0)');
+    expect(gallerySrc).toContain('is-live-new');
+    expect(gallerySrc).toContain('prefers-reduced-motion: reduce');
+    expect(gallerySrc).toContain('onNewDrawings?.(merged.added.length)');
+
+    // CharDetailPanel: monotonic Writings tab badge bump via onNewDrawings without breaking tab or StrokeOrderVariants invariants
+    const detailSrc = fs.readFileSync(path.join(ROOT, 'src/lib/components/CharDetailPanel.svelte'), 'utf8');
+    expect(detailSrc).toContain('liveWritingsFloor');
+    expect(detailSrc).toContain('Math.max(totalDrawings, liveWritingsFloor)');
+    expect(detailSrc).toContain('Math.max(liveWritingsFloor, totalDrawings)');
+    expect(detailSrc).toContain('onNewDrawings={handleNewDrawings}');
+    expect(detailSrc).toContain('{writingsBadgeCount.toLocaleString()}');
+    expect(detailSrc).toContain('char-tab-order');
+    expect(detailSrc).toContain('char-tab-writings');
+    expect(detailSrc).toMatch(/<StrokeOrderVariants[\s\S]*?\{totalDrawings\}/);
   });
 });

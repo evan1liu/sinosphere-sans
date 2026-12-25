@@ -909,9 +909,14 @@ a {
 @keyframes drawStrokeWave {
   0% {
     stroke-dashoffset: var(--dash-len, 1200);
+    opacity: 0;
+  }
+  2% {
+    opacity: 1;
   }
   100% {
     stroke-dashoffset: 0;
+    opacity: 1;
   }
 }
 
@@ -919,6 +924,18 @@ a {
   stroke-dasharray: var(--dash-len, 1200);
   stroke-dashoffset: 0;
   animation: drawStrokeWave var(--dash-dur, 0.7s) ease-out var(--dash-delay, 0s) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animated-stroke-path {
+    animation: none;
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  .m-card.is-live-updated {
+    animation: none;
+  }
 }
 
 .btn-start-drawing {

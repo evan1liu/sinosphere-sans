@@ -85,6 +85,7 @@
   let activeRightTab = $state<'order' | 'writings'>('order');
   let selectedDrawing = $state<GlyphDrawingItem | null>(null);
   let writingsReloadNonce = $state(0);
+  let liveWritingsFloor = $state(0);
   let heroFrameEl = $state<HTMLDivElement | null>(null);
   let mounted = $state(false);
   let playing = $state(true);
@@ -203,6 +204,7 @@
         : glyphDetail?.orderTimeline || []
   );
   const totalDrawings = $derived(activeRegionEntry?.drawingCount || glyphDetail?.drawingCount || atlasEntry?.n || 0);
+  const writingsBadgeCount = $derived(Math.max(totalDrawings, liveWritingsFloor));
   const activeStrokeCountTotal = $derived(
     isViewingAltStyle ? (activeStyleDetail?.totalDrawings || activeStyleEntry?.count || 0) : 0
   );
@@ -319,6 +321,7 @@
     selectedOrderKey = null;
     selectedDrawing = null;
     selectedStrokeCount = null;
+    liveWritingsFloor = 0;
     if (mounted) { playStep = 1; playing = true; }
   });
 
@@ -415,6 +418,11 @@
         heroFrameEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }
     }
+  }
+
+  function handleNewDrawings(addedCount: number): void {
+    if (!Number.isFinite(addedCount) || addedCount <= 0) return;
+    liveWritingsFloor = Math.max(liveWritingsFloor, totalDrawings) + Math.floor(addedCount);
   }
 
   function handleSelectStrokeCount(nextStrokeCount: number | null): void {
@@ -632,7 +640,7 @@
           onclick={() => (activeRightTab = 'writings')}
         >
           <span>{t(dict, 'tabWritings')}</span>
-          <span class="char-panel-tab-count">{totalDrawings.toLocaleString()}</span>
+          <span class="char-panel-tab-count">{writingsBadgeCount.toLocaleString()}</span>
         </button>
       </div>
 
@@ -670,6 +678,7 @@
             reloadNonce={writingsReloadNonce}
             selectedDrawingId={selectedDrawing?.id ?? null}
             onSelectDrawing={handleSelectDrawing}
+            onNewDrawings={handleNewDrawings}
           />
         </div>
       {/if}
