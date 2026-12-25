@@ -721,3 +721,224 @@ test('/api/bootstrap coalesces concurrent misses via single-flight and serves st
     Date.now = realNow;
   }
 });
+
+test('Keyset pagination traverses /api/history across pages with zero duplicate or dropped runs', async () => {
+  resetWorkerCachesForTest();
+  const db = createMockD1();
+  const env = { DB: db };
+  const strokesJson = JSON.stringify(SAMPLE_SHAN);
+  const ins = db.sqlite.prepare(
+    `INSERT INTO drawings (id, owner_id, session_id, contributor_name, glyph_id, char, region, strokes_json, matched_order, created_at)
+     VALUES (?, ?, ?, ?, 'U+5C71', '山', 'tw', ?, '0-1-2', ?)`
+  );
+
+  // Insert 36 sessions (312 drawings total, including same-millisecond ties and interleaved sessions)
+  let seq = 0;
+  for (let s = 1; s <= 36; s++) {
+    const count = s % 3 === 0 ? 10 : s % 3 === 1 ? 8 : 6;
+    const baseMs = Date.UTC(2026, 11, 20, 0, 0, 0) + s * 60_000;
+    for (let k = 0; k < count; k++) {
+      seq++;
+      // Introduce deliberate timestamp tie inside every 5th session
+      const ts = new Date(baseMs + (s % 5 === 0 && k < 2 ? 0 : k * 1000)).toISOString();
+      ins.run(`hist_d_${seq}`, `anon_u_${(s % 7) + 1}`, `hist_sess_${String(s).padStart(2, '0')}`, `User${s}`, strokesJson, ts);
+    }
+  }
+  // Add a migrated drawing that must be ignored
+  ins.run('migrated_1', 'migrated', null, 'Migrated', strokesJson, '2026-12-25T00:00:00.000Z');
+
+  // Invalid cursor rejected with 400
+  const bad = await handleApiRequest(new Request('https://test.local/api/history?cursor=not-a-valid-cursor'), env);
+  assert.equal(bad.status, 400);
+
+  // Page 1 default (no cursor) uses isolate cache & includes recentActivity
+  const p1Res = await handleApiRequest(new Request('https://test.local/api/history'), env);
+  assert.equal(p1Res.status, 200);
+  assert.equal(p1Res.headers.get('X-Cache'), 'MISS');
+  const p1Cached = await handleApiRequest(new Request('https://test.local/api/history'), env);
+  assert.equal(p1Cached.headers.get('X-Cache'), 'ISO-HIT');
+
+  // Walk full history with limit=10 across multiple pages
+  const seenRunIds = new Set();
+  const seenDrawingIds = new Set();
+  let cursor = null;
+  let pages = 0;
+  let prevEndedAt = null;
+  while (pages < 20) {
+    pages++;
+    const url = cursor
+      ? `https://test.local/api/history?limit=10&cursor=${encodeURIComponent(cursor)}`
+      : 'https://test.local/api/history?limit=10';
+    const res = await handleApiRequest(new Request(url), env);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.ok, true);
+    if (cursor) assert.equal(body.recentActivity, undefined, 'Cursor pages omit redundant recentActivity');
+    for (const run of body.runs) {
+      assert.ok(!seenRunIds.has(run.id), `Duplicate run across history pages: ${run.id}`);
+      seenRunIds.add(run.id);
+      if (prevEndedAt !== null) {
+        assert.ok(run.endedAt <= prevEndedAt, `Runs must stay newest-first (${run.endedAt} <= ${prevEndedAt})`);
+      }
+      prevEndedAt = run.endedAt;
+      const expectedItems = Number(run.id.slice(-2)) % 3 === 0 ? 10 : Number(run.id.slice(-2)) % 3 === 1 ? 8 : 6;
+      assert.equal(run.items.length, expectedItems, `Run ${run.id} must not be split across page boundary`);
+      for (const it of run.items) {
+        assert.ok(!seenDrawingIds.has(it.id), `Duplicate drawing ${it.id}`);
+        seenDrawingIds.add(it.id);
+      }
+    }
+    if (!body.hasMore) {
+      assert.equal(body.nextCursor, null);
+      break;
+    }
+    assert.ok(body.nextCursor, 'hasMore=true must include nextCursor');
+    cursor = body.nextCursor;
+  }
+
+  assert.ok(pages >= 4, `Expected multi-page traversal, got ${pages} pages`);
+  assert.equal(seenRunIds.size, 36, 'Every history run must be visited exactly once');
+  assert.equal(seenDrawingIds.size, seq, 'Every history drawing must be visited exactly once');
+});
+
+test('Keyset pagination traverses /api/contributors past 100 with continuous ranks, tie-breaking, and totalContributors', async () => {
+  resetWorkerCachesForTest();
+  const db = createMockD1();
+  const env = { DB: db };
+  const ins = db.sqlite.prepare(
+    'INSERT INTO wall_credits (id, display_name, is_anonymous, region, drawing_count, updated_at) VALUES (?, ?, 0, ?, ?, ?)'
+  );
+
+  // Seed 125 active contributors (including heavy count + timestamp ties) + 2 zero-count rows
+  for (let i = 1; i <= 125; i++) {
+    const count = i <= 30 ? 500 - i : i <= 95 ? 10 : 1;
+    const ts =
+      i >= 40 && i <= 65
+        ? '2026-12-24T12:00:00.000Z' // 26-way tie on (drawing_count=10, updated_at) broken strictly by id ASC
+        : new Date(Date.UTC(2026, 11, 24, 12, 0, 0) - i * 1000).toISOString();
+    ins.run(`anon_c_${String(i).padStart(3, '0')}`, `Hand${i}`, 'jp', count, ts);
+  }
+  ins.run('anon_zero_1', 'Zero1', 'cn', 0, '2026-12-24T12:00:00.000Z');
+  ins.run('anon_zero_2', 'Zero2', 'cn', 0, '2026-12-24T12:00:00.000Z');
+
+  // Invalid cursor -> 400
+  const bad = await handleApiRequest(new Request('https://test.local/api/contributors?cursor=bad!'), env);
+  assert.equal(bad.status, 400);
+
+  // Default page 1 returns 50 contributors (ranks 1..50), totalContributors=125, hasMore=true
+  const p1 = await (await handleApiRequest(new Request('https://test.local/api/contributors'), env)).json();
+  assert.equal(p1.ok, true);
+  assert.equal(p1.contributors.length, 50);
+  assert.equal(p1.totalContributors, 125);
+  assert.equal(p1.hasMore, true);
+  assert.ok(p1.nextCursor);
+  assert.equal(p1.contributors[0].rank, 1);
+  assert.equal(p1.contributors[49].rank, 50);
+
+  // Page 2 -> ranks 51..100
+  const p2 = await (
+    await handleApiRequest(new Request(`https://test.local/api/contributors?cursor=${encodeURIComponent(p1.nextCursor)}`), env)
+  ).json();
+  assert.equal(p2.contributors.length, 50);
+  assert.equal(p2.totalContributors, 125);
+  assert.equal(p2.hasMore, true);
+  assert.equal(p2.contributors[0].rank, 51);
+  assert.equal(p2.contributors[49].rank, 100);
+
+  // Page 3 -> ranks 101..125, hasMore=false
+  const p3 = await (
+    await handleApiRequest(new Request(`https://test.local/api/contributors?cursor=${encodeURIComponent(p2.nextCursor)}`), env)
+  ).json();
+  assert.equal(p3.contributors.length, 25);
+  assert.equal(p3.totalContributors, 125);
+  assert.equal(p3.hasMore, false);
+  assert.equal(p3.nextCursor, null);
+  assert.equal(p3.contributors[0].rank, 101);
+  assert.equal(p3.contributors[24].rank, 125);
+
+  const all = [...p1.contributors, ...p2.contributors, ...p3.contributors];
+  assert.equal(new Set(all.map((c) => c.id)).size, 125, 'All 125 active contributors must appear exactly once');
+  for (let i = 1; i < all.length; i++) {
+    const prev = all[i - 1];
+    const cur = all[i];
+    assert.equal(cur.rank, i + 1);
+    assert.ok(
+      prev.drawingCount > cur.drawingCount ||
+        (prev.drawingCount === cur.drawingCount && prev.updatedAt > cur.updatedAt) ||
+        (prev.drawingCount === cur.drawingCount && prev.updatedAt === cur.updatedAt && prev.id < cur.id),
+      `Strict rank ordering violated at index ${i}`
+    );
+  }
+});
+
+test('Keyset pagination traverses all runs of a heavy contributor via /api/contributors/:id/runs beyond 180 drawings', async () => {
+  resetWorkerCachesForTest();
+  const db = createMockD1();
+  const env = { DB: db };
+  const ownerId = 'anon_heavy_writer';
+  const strokesJson = JSON.stringify(SAMPLE_SHAN);
+
+  db.sqlite
+    .prepare('INSERT INTO wall_credits (id, display_name, is_anonymous, region, drawing_count, updated_at) VALUES (?, ?, 0, ?, ?, ?)')
+    .run(ownerId, 'MasterCalligrapher', 'tw', 300, '2026-12-24T20:00:00.000Z');
+
+  // Seed 30 sessions x 10 drawings = 300 drawings (well above previous 180-drawing / 25-run cap)
+  const ins = db.sqlite.prepare(
+    `INSERT INTO drawings (id, owner_id, session_id, contributor_name, glyph_id, char, region, strokes_json, matched_order, created_at)
+     VALUES (?, ?, ?, 'MasterCalligrapher', 'U+5C71', '山', 'tw', ?, '0-1-2', ?)`
+  );
+  let seq = 0;
+  for (let s = 1; s <= 30; s++) {
+    const baseMs = Date.UTC(2026, 11, 20, 0, 0, 0) + s * 600_000;
+    for (let k = 0; k < 10; k++) {
+      seq++;
+      ins.run(`heavy_${seq}`, ownerId, `heavy_sess_${String(s).padStart(2, '0')}`, strokesJson, new Date(baseMs + k * 1000).toISOString());
+    }
+  }
+  // Noise from another contributor must never leak in
+  ins.run('other_1', 'anon_someone_else', 'other_sess', strokesJson, '2026-12-24T23:00:00.000Z');
+
+  const badCursor = await handleApiRequest(new Request(`https://test.local/api/contributors/${ownerId}/runs?cursor=invalid`), env);
+  assert.equal(badCursor.status, 400);
+
+  const seenRuns = new Set();
+  const seenDrawings = new Set();
+  let cursor = null;
+  let pageNum = 0;
+  while (pageNum < 10) {
+    pageNum++;
+    const base = pageNum === 1 ? `/api/contributors/${ownerId}/runs` : `/api/contributors/${ownerId}/runs?cursor=${encodeURIComponent(cursor)}`;
+    const res = await handleApiRequest(new Request(`https://test.local${base}`), env);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.ok, true);
+    if (pageNum === 1) {
+      assert.equal(body.contributor.displayName, 'MasterCalligrapher');
+      assert.equal(body.contributor.drawingCount, 300);
+      assert.equal(body.contributor.rank, 1);
+      assert.equal(body.runs.length, 20, 'Default contributor runs page size should be 20');
+    }
+    for (const run of body.runs) {
+      assert.equal(run.ownerId, ownerId);
+      assert.ok(!seenRuns.has(run.id), `Duplicate contributor run: ${run.id}`);
+      seenRuns.add(run.id);
+      assert.equal(run.items.length, 10, `Contributor run ${run.id} must stay complete (10 items)`);
+      for (const it of run.items) seenDrawings.add(it.id);
+    }
+    if (!body.hasMore) {
+      assert.equal(body.nextCursor, null);
+      break;
+    }
+    assert.ok(body.nextCursor);
+    cursor = body.nextCursor;
+  }
+
+  assert.equal(pageNum, 2, '30 runs at default page size 20 should take exactly 2 pages');
+  assert.equal(seenRuns.size, 30, 'All 30 sessions must be returned');
+  assert.equal(seenDrawings.size, 300, 'All 300 drawings must be returned');
+
+  // Legacy /api/contributors/:id route remains 100% compatible with cursor pagination
+  const legacyPage1 = await (await handleApiRequest(new Request(`https://test.local/api/contributors/${ownerId}`), env)).json();
+  assert.equal(legacyPage1.runs.length, 20);
+  assert.equal(legacyPage1.hasMore, true);
+});

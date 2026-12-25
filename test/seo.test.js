@@ -296,6 +296,22 @@ test('Worker SEO endpoints serve chunked sitemap index, live /llms.txt uniqueDra
     const res = await workerDefault.fetch(new Request(`${ORIGIN}${badPath}`), env);
     assert.equal(res.status, 404, `expected 404 for ${badPath}, got ${res.status}`);
   }
+
+  // 8. HEAD requests on all SEO endpoints return matching status & Content-Type with empty body (no SPA HTML fallback)
+  const headChecks = [
+    ['/robots.txt', 200, /text\/plain/],
+    ['/llms.txt', 200, /text\/plain/],
+    ['/sitemap.xml', 200, /application\/xml/],
+    ['/sitemap-pages.xml', 200, /application\/xml/],
+    ['/sitemap-chars-1.xml', 200, /application\/xml/],
+    ['/sitemap-chars-99.xml', 404, /text\/plain/],
+  ];
+  for (const [path, expectedStatus, expectedCt] of headChecks) {
+    const res = await workerDefault.fetch(new Request(`${ORIGIN}${path}`, { method: 'HEAD' }), env);
+    assert.equal(res.status, expectedStatus, `HEAD ${path} status`);
+    assert.match(res.headers.get('Content-Type') || '', expectedCt, `HEAD ${path} content-type`);
+    assert.equal(await res.text(), '', `HEAD ${path} body must be empty`);
+  }
 });
 
 test('injectDynamicHtmlMeta renders homepage WebApplication + Dataset JSON-LD, OG/Twitter tags, and noscript', () => {

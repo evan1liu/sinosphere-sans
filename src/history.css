@@ -257,3 +257,17 @@
   background: #22a04f;
   flex-shrink: 0;
 }
+
+.feed-load-more {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 20px 16px 8px;
+}
+
+.feed-load-more-status {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-muted);
+  padding: 8px 14px;
+}

@@ -14,6 +14,8 @@ import {
   applyDrawingWithCas,
   deserializeGlyphRow,
   emptyGlyphState,
+  parseContributorsCursor,
+  parseDrawingsCursor,
   queryAtlasBatch,
   queryBootstrapPayload,
   queryContributorRank,
@@ -319,14 +321,34 @@ export async function handleApiRequest(request, env, ctx = null) {
       });
     }
     if (pathname === '/api/history' && method === 'GET') {
-      return await cachedJson('/api/history', { isoTtlMs: 15000, edgeTtlSec: 20, swrSec: 60 }, ctx, () =>
-        queryHistoryPayload(env.DB)
-      );
+      const rawCursor = url.searchParams.get('cursor');
+      const rawLimit = url.searchParams.get('limit');
+      if (!rawCursor && !rawLimit) {
+        return await cachedJson('/api/history', { isoTtlMs: 15000, edgeTtlSec: 20, swrSec: 60 }, ctx, () =>
+          queryHistoryPayload(env.DB)
+        );
+      }
+      const cursor = rawCursor ? parseDrawingsCursor(rawCursor) : null;
+      if (rawCursor && !cursor) return jsonRes({ ok: false, error: 'Invalid cursor.' }, 400);
+      const parsedLimit = rawLimit ? Number.parseInt(rawLimit, 10) : 25;
+      const limit = Number.isFinite(parsedLimit) ? Math.max(1, Math.min(40, parsedLimit)) : 25;
+      const data = await queryHistoryPayload(env.DB, { cursor, limit });
+      return jsonRes(data, 200, { 'Cache-Control': 'public, max-age=30, stale-while-revalidate=120' });
     }
     if (pathname === '/api/contributors' && method === 'GET') {
-      return await cachedJson('/api/contributors', { isoTtlMs: 20000, edgeTtlSec: 30, swrSec: 60 }, ctx, () =>
-        queryTopContributors(env.DB, 100)
-      );
+      const rawCursor = url.searchParams.get('cursor');
+      const rawLimit = url.searchParams.get('limit');
+      if (!rawCursor && !rawLimit) {
+        return await cachedJson('/api/contributors', { isoTtlMs: 20000, edgeTtlSec: 30, swrSec: 60 }, ctx, () =>
+          queryTopContributors(env.DB, { limit: 50 })
+        );
+      }
+      const cursor = rawCursor ? parseContributorsCursor(rawCursor) : null;
+      if (rawCursor && !cursor) return jsonRes({ ok: false, error: 'Invalid cursor.' }, 400);
+      const parsedLimit = rawLimit ? Number.parseInt(rawLimit, 10) : 50;
+      const limit = Number.isFinite(parsedLimit) ? Math.max(1, Math.min(100, parsedLimit)) : 50;
+      const data = await queryTopContributors(env.DB, { cursor, limit });
+      return jsonRes(data, 200, { 'Cache-Control': 'public, max-age=20, stale-while-revalidate=60' });
     }
     if (pathname === '/api/identity' && method === 'GET') {
       const resolved = await resolveAnonId(env.DB, request, url.searchParams.get('anonId') || '', url.searchParams.get('force') === '1');
@@ -353,11 +375,24 @@ export async function handleApiRequest(request, env, ctx = null) {
       );
     }
     if (pathname.startsWith('/api/contributors/') && method === 'GET') {
-      const ownerId = decodeURIComponent(pathname.slice('/api/contributors/'.length));
-      if (!ownerId || ownerId.length > 64) return jsonRes({ ok: false, error: 'Invalid contributor.' }, 400);
-      const data = await queryContributorRuns(env.DB, ownerId);
+      const rawTail = pathname.slice('/api/contributors/'.length);
+      const trimmedTail = rawTail.endsWith('/runs') ? rawTail.slice(0, -5) : rawTail;
+      const ownerId = decodeURIComponent(trimmedTail);
+      if (!ownerId || ownerId.length > 64 || ownerId.includes('/')) {
+        return jsonRes({ ok: false, error: 'Invalid contributor.' }, 400);
+      }
+      const rawCursor = url.searchParams.get('cursor');
+      const cursor = rawCursor ? parseDrawingsCursor(rawCursor) : null;
+      if (rawCursor && !cursor) return jsonRes({ ok: false, error: 'Invalid cursor.' }, 400);
+      const rawLimit = url.searchParams.get('limit');
+      const parsedLimit = rawLimit ? Number.parseInt(rawLimit, 10) : 20;
+      const limit = Number.isFinite(parsedLimit) ? Math.max(1, Math.min(40, parsedLimit)) : 20;
+      const data = await queryContributorRuns(env.DB, ownerId, { cursor, limit });
       if (!data) return jsonRes({ ok: false, error: 'Contributor not found.' }, 404);
-      return jsonRes(data, 200, { 'Cache-Control': 'public, max-age=10, stale-while-revalidate=30' });
+      const cc = cursor
+        ? 'public, max-age=30, stale-while-revalidate=120'
+        : 'public, max-age=10, stale-while-revalidate=30';
+      return jsonRes(data, 200, { 'Cache-Control': cc });
     }
     if (pathname === '/api/drawings' && method === 'POST') {
       if (!checkAnonRateLimit(request)) {
@@ -616,50 +651,66 @@ export default {
       return Response.redirect(`${canonical}${url.pathname}${url.search}`, 302);
     }
     const origin = canonical || url.origin;
-    if (request.method === 'GET' && url.pathname === '/robots.txt') {
-      return new Response(buildRobotsTxt(origin), { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' } });
+    const isGetOrHead = request.method === 'GET' || request.method === 'HEAD';
+    const maybeHead = (res) =>
+      request.method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;
+
+    if (isGetOrHead && url.pathname === '/robots.txt') {
+      return maybeHead(
+        new Response(buildRobotsTxt(origin), { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' } })
+      );
     }
-    if (request.method === 'GET' && url.pathname === '/llms.txt') {
-      return cachedText(`/seo/llms.txt?o=${encodeURIComponent(origin)}`, 'text/plain; charset=utf-8', 600, async () => {
-        const stats = await getLiveStats(env?.DB);
-        return buildLlmsTxt(origin, stats);
-      }, ctx);
+    if (isGetOrHead && url.pathname === '/llms.txt') {
+      return maybeHead(
+        await cachedText(`/seo/llms.txt?o=${encodeURIComponent(origin)}`, 'text/plain; charset=utf-8', 600, async () => {
+          const stats = await getLiveStats(env?.DB);
+          return buildLlmsTxt(origin, stats);
+        }, ctx)
+      );
     }
-    if (request.method === 'GET' && url.pathname === '/sitemap.xml') {
-      return cachedText(`/seo/sitemap.xml?o=${encodeURIComponent(origin)}`, 'application/xml; charset=utf-8', 600, async () => {
-        const row = env?.DB
-          ? await env.DB.prepare('SELECT COUNT(*) AS n FROM glyphs WHERE drawing_count > 0').first()
-          : null;
-        return buildSitemapIndexXml(origin, Number(row?.n) || 0);
-      }, ctx);
+    if (isGetOrHead && url.pathname === '/sitemap.xml') {
+      return maybeHead(
+        await cachedText(`/seo/sitemap.xml?o=${encodeURIComponent(origin)}`, 'application/xml; charset=utf-8', 600, async () => {
+          const row = env?.DB
+            ? await env.DB.prepare('SELECT COUNT(*) AS n FROM glyphs WHERE drawing_count > 0').first()
+            : null;
+          return buildSitemapIndexXml(origin, Number(row?.n) || 0);
+        }, ctx)
+      );
     }
-    if (request.method === 'GET' && url.pathname === '/sitemap-pages.xml') {
-      return cachedText(`/seo/sitemap-pages.xml?o=${encodeURIComponent(origin)}`, 'application/xml; charset=utf-8', 3600, () =>
-        buildCoreSitemapXml(origin), ctx);
+    if (isGetOrHead && url.pathname === '/sitemap-pages.xml') {
+      return maybeHead(
+        await cachedText(`/seo/sitemap-pages.xml?o=${encodeURIComponent(origin)}`, 'application/xml; charset=utf-8', 3600, () =>
+          buildCoreSitemapXml(origin), ctx)
+      );
     }
-    if (request.method === 'GET' && url.pathname.startsWith('/sitemap-chars-') && url.pathname.endsWith('.xml')) {
+    if (isGetOrHead && url.pathname.startsWith('/sitemap-chars-') && url.pathname.endsWith('.xml')) {
       const match = /^\/sitemap-chars-([1-9]\d*)\.xml$/.exec(url.pathname);
       const page = match ? Number(match[1]) : 0;
       if (!Number.isInteger(page) || page < 1 || page > MAX_SITEMAP_CHAR_PAGES) {
-        return new Response('Not found', {
-          status: 404,
-          headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
-        });
+        return maybeHead(
+          new Response('Not found', {
+            status: 404,
+            headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
+          })
+        );
       }
       const offset = (page - 1) * SITEMAP_PAGE_SIZE;
-      return cachedText(`/seo/sitemap-chars-${page}.xml?o=${encodeURIComponent(origin)}`, 'application/xml; charset=utf-8', 900, async () => {
-        const res = env?.DB
-          ? await env.DB
-              .prepare(
-                'SELECT glyph_id, char, drawing_count, updated_at FROM glyphs WHERE drawing_count > 0 ORDER BY drawing_count DESC, glyph_id ASC LIMIT ? OFFSET ?'
-              )
-              .bind(SITEMAP_PAGE_SIZE, offset)
-              .all()
-          : { results: [] };
-        const rows = res.results || [];
-        if (rows.length === 0) return null;
-        return buildCharSitemapXml(origin, rows);
-      }, ctx);
+      return maybeHead(
+        await cachedText(`/seo/sitemap-chars-${page}.xml?o=${encodeURIComponent(origin)}`, 'application/xml; charset=utf-8', 900, async () => {
+          const res = env?.DB
+            ? await env.DB
+                .prepare(
+                  'SELECT glyph_id, char, drawing_count, updated_at FROM glyphs WHERE drawing_count > 0 ORDER BY drawing_count DESC, glyph_id ASC LIMIT ? OFFSET ?'
+                )
+                .bind(SITEMAP_PAGE_SIZE, offset)
+                .all()
+            : { results: [] };
+          const rows = res.results || [];
+          if (rows.length === 0) return null;
+          return buildCharSitemapXml(origin, rows);
+        }, ctx)
+      );
     }
     if (!env.ASSETS) return new Response('Not found', { status: 404 });
     const assetRes = await env.ASSETS.fetch(request);

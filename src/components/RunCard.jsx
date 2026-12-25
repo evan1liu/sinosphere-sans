@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo } from 'react';
 import { Play } from 'lucide-react';
 import { CATALOG_BY_ID, REGION_OPTIONS } from '../../shared/catalog.js';
 import { t } from '../../shared/i18n.js';
@@ -27,7 +27,38 @@ export function formatRelativeTime(iso, lang, nowMs) {
   return t(lang, 'daysAgo', { n: Math.floor(diffHr / 24) });
 }
 
-export default function RunCard({ run, lang, nowMs, onOpenGlyph, onReplayRun, onOpenOwner }) {
+const RunGlyphStrip = memo(function RunGlyphStrip({ runId, items, onOpenGlyph }) {
+  return (
+    <div className="run-glyphs-strip">
+      {items.map((item, idx) => {
+        const meta = CATALOG_BY_ID[item.glyphId];
+        const hasStrokes = Array.isArray(item.strokes) && item.strokes.length > 0;
+        return (
+          <button
+            key={`${runId}-${item.id || idx}`}
+            type="button"
+            className="run-glyph-tile"
+            title={`${item.char}${meta?.reading ? ` (${shortRomanization(meta.reading)})` : ''}`}
+            onClick={() => meta && onOpenGlyph(meta)}
+          >
+            <div className="run-glyph-box">
+              {hasStrokes ? (
+                <GlyphSvg strokes={item.strokes} strokeWidth={44} colorByOrder />
+              ) : (
+                <span style={{ fontFamily: 'var(--font-cjk)', fontSize: '26px', color: 'var(--ink)' }}>
+                  {item.char}
+                </span>
+              )}
+            </div>
+            <span className="run-glyph-char">{item.char}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+});
+
+const RunCard = memo(function RunCard({ run, lang, nowMs, onOpenGlyph, onReplayRun, onOpenOwner }) {
   const regionKey = ORIGIN_BY_ID[run.region] ? run.region : 'other';
   const hasReplayable = run.items.some((it) => it.strokes && it.strokes.length > 0);
   const charLabel =
@@ -85,32 +116,9 @@ export default function RunCard({ run, lang, nowMs, onOpenGlyph, onReplayRun, on
         </div>
       </div>
 
-      <div className="run-glyphs-strip">
-        {run.items.map((item, idx) => {
-          const meta = CATALOG_BY_ID[item.glyphId];
-          const hasStrokes = Array.isArray(item.strokes) && item.strokes.length > 0;
-          return (
-            <button
-              key={`${run.id}-${item.id || idx}`}
-              type="button"
-              className="run-glyph-tile"
-              title={`${item.char}${meta?.reading ? ` (${shortRomanization(meta.reading)})` : ''}`}
-              onClick={() => meta && onOpenGlyph(meta)}
-            >
-              <div className="run-glyph-box">
-                {hasStrokes ? (
-                  <GlyphSvg strokes={item.strokes} strokeWidth={44} colorByOrder />
-                ) : (
-                  <span style={{ fontFamily: 'var(--font-cjk)', fontSize: '26px', color: 'var(--ink)' }}>
-                    {item.char}
-                  </span>
-                )}
-              </div>
-              <span className="run-glyph-char">{item.char}</span>
-            </button>
-          );
-        })}
-      </div>
+      <RunGlyphStrip runId={run.id} items={run.items} onOpenGlyph={onOpenGlyph} />
     </article>
   );
-}
+});
+
+export default RunCard;

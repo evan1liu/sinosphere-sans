@@ -155,6 +155,7 @@ export default function App() {
   const mountedRef = useRef(true);
 
   const [contributorName, setContributorName] = useState(() => loadStoredNickname());
+  const [myDrawingNonce, setMyDrawingNonce] = useState(0);
   const [studioGlyph, setStudioGlyph] = useState(() => initialUrlState.glyph);
   const [studioRegion, setStudioRegion] = useState(() => initialUrlState.region);
   const [selectedContributorId, setSelectedContributorId] = useState(() => initialUrlState.contributor);
@@ -229,9 +230,10 @@ export default function App() {
     setStudioGlyph(null);
     setStudioRegion(null);
     modalPushedRef.current = false;
-    if (nextView !== 'contributors') { setSelectedContributorId(null); contributorPushedRef.current = false; }
+    setSelectedContributorId(null);
+    contributorPushedRef.current = false;
     if (nextView !== 'letter') { setSharedLetter(null); setShortLetterId(null); }
-    const patch = { view: nextView, glyph: null, region: null, ...(nextView !== 'contributors' ? { contributor: null } : {}) };
+    const patch = { view: nextView, glyph: null, region: null, contributor: null };
     if (syncHistoryUrl(patch, { push: true, state: { view: nextView } })) navDepthRef.current += 1;
     if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'instant' });
   }, []);
@@ -470,6 +472,7 @@ export default function App() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ anonId: getAnonIdSync(), displayName: clean }),
         });
+        setMyDrawingNonce((n) => n + 1);
         refreshBootstrap();
       } catch {
         // non-blocking
@@ -510,6 +513,7 @@ export default function App() {
         if (data.stats) {
           setStats((prev) => ({ ...prev, ...data.stats }));
         }
+        setMyDrawingNonce((n) => n + 1);
         return data;
       } catch {
         return { ok: false, status: 0, retryable: true, error: 'Network error.' };
@@ -877,6 +881,7 @@ export default function App() {
           lang={lang}
           stats={stats}
           currentOwnerId={currentOwnerId}
+          myDrawingNonce={myDrawingNonce}
           selectedContributorId={selectedContributorId}
           onSelectContributorId={handleSelectContributorId}
           onAdoptAnonId={handleAdoptAnonId}

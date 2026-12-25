@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChevronRight, Link2, Check, PenTool } from 'lucide-react';
 import { t } from '../../shared/i18n.js';
 import { ORIGIN_BY_ID } from '../utils/shareSession.js';
@@ -6,102 +6,274 @@ import { buildSyncUrl } from '../utils/identity.js';
 import RunCard, { REGION_FLAG_MAP, formatRelativeTime } from './RunCard.jsx';
 import '../history.css';
 
+function mergeRuns(prev, incoming) {
+  if (!Array.isArray(incoming) || incoming.length === 0) return prev;
+  const next = [...prev];
+  const indexById = new Map(next.map((r, i) => [r.id, i]));
+  for (const run of incoming) {
+    if (!run?.id) continue;
+    const idx = indexById.get(run.id);
+    if (idx === undefined) {
+      indexById.set(run.id, next.length);
+      next.push(run);
+    } else {
+      const existing = next[idx];
+      const seenItems = new Set((existing.items || []).map((it) => it.id));
+      const extra = (run.items || []).filter((it) => it?.id && !seenItems.has(it.id));
+      if (extra.length > 0 && (existing.items?.length || 0) < 10) {
+        const merged = [...extra, ...(existing.items || [])].slice(0, 10);
+        next[idx] = { ...existing, items: merged, charCount: merged.length };
+      }
+    }
+  }
+  return next;
+}
+
+function mergeContributors(prev, incoming) {
+  if (!Array.isArray(incoming) || incoming.length === 0) return prev;
+  const seen = new Set(prev.map((c) => c.id));
+  const added = incoming.filter((c) => c?.id && !seen.has(c.id));
+  return added.length > 0 ? [...prev, ...added] : prev;
+}
+
+function useCursorFeed({ enabled, feedKey, resetOnDisable = false, scrollOnReset = false, buildUrl, extractItems, mergeItems, onPage }) {
+  const [items, setItems] = useState([]);
+  const [cursor, setCursor] = useState(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState(false);
+
+  const cbRef = useRef({ buildUrl, extractItems, mergeItems, onPage });
+  cbRef.current = { buildUrl, extractItems, mergeItems, onPage };
+  const loadedKeyRef = useRef(null);
+  const genRef = useRef(0);
+  const inFlightRef = useRef(false);
+  const abortRef = useRef(null);
+  const cursorRef = useRef(null);
+  cursorRef.current = cursor;
+
+  const runFetch = useCallback((nextCursor, targetKey) => {
+    const isInitial = !nextCursor;
+    if (!isInitial && inFlightRef.current) return;
+    if (isInitial) {
+      abortRef.current?.abort();
+      genRef.current += 1;
+      loadedKeyRef.current = targetKey;
+      setItems([]);
+      setCursor(null);
+      setHasMore(false);
+      setError(false);
+      setLoadMoreError(false);
+      setLoadingMore(false);
+      setLoading(true);
+    } else {
+      setLoadMoreError(false);
+      setLoadingMore(true);
+    }
+
+    const reqGen = genRef.current;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    abortRef.current = controller;
+    inFlightRef.current = true;
+
+    fetch(cbRef.current.buildUrl(nextCursor, targetKey), controller ? { signal: controller.signal } : undefined)
+      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+      .then((data) => {
+        if (reqGen !== genRef.current) return;
+        const incoming = cbRef.current.extractItems(data);
+        if (!data?.ok || !Array.isArray(incoming)) throw new Error('Invalid feed payload');
+        setItems((prev) => (isInitial ? incoming : cbRef.current.mergeItems(prev, incoming)));
+        setCursor(data.nextCursor || null);
+        setHasMore(Boolean(data.hasMore && data.nextCursor));
+        cbRef.current.onPage?.(data);
+      })
+      .catch((err) => {
+        if (err?.name === 'AbortError' || reqGen !== genRef.current) return;
+        if (isInitial) setError(true);
+        else setLoadMoreError(true);
+      })
+      .finally(() => {
+        if (reqGen === genRef.current) {
+          inFlightRef.current = false;
+          setLoading(false);
+          setLoadingMore(false);
+        }
+      });
+  }, []);
+
+  useEffect(() => {
+    if (!enabled || !feedKey) {
+      if (resetOnDisable && loadedKeyRef.current !== null) {
+        abortRef.current?.abort();
+        genRef.current += 1;
+        loadedKeyRef.current = null;
+        inFlightRef.current = false;
+        setItems([]);
+        setCursor(null);
+        setHasMore(false);
+        setLoading(false);
+        setLoadingMore(false);
+        setError(false);
+        setLoadMoreError(false);
+      }
+      return;
+    }
+    if (loadedKeyRef.current === feedKey) return;
+    if (scrollOnReset && typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'instant' });
+    runFetch(null, feedKey);
+  }, [enabled, feedKey, resetOnDisable, scrollOnReset, runFetch]);
+
+  useEffect(() => () => {
+    abortRef.current?.abort();
+    if (inFlightRef.current) {
+      loadedKeyRef.current = null;
+      inFlightRef.current = false;
+    }
+  }, []);
+
+  const loadMore = useCallback(() => {
+    const key = loadedKeyRef.current;
+    if (!key || !cursorRef.current || inFlightRef.current) return;
+    runFetch(cursorRef.current, key);
+  }, [runFetch]);
+
+  const retryInitial = useCallback(() => {
+    if (!feedKey) return;
+    loadedKeyRef.current = null;
+    runFetch(null, feedKey);
+  }, [feedKey, runFetch]);
+
+  return { items, cursor, hasMore, loading, loadingMore, error, loadMoreError, loadMore, retryInitial };
+}
+
+function InfiniteSentinel({ hasMore, loading, error, onLoadMore, label, loadingLabel, retryLabel, depsKey }) {
+  const sentinelRef = useRef(null);
+  useEffect(() => {
+    if (!hasMore || loading || error) return undefined;
+    const node = sentinelRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return undefined;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) onLoadMore();
+      },
+      { rootMargin: '600px' }
+    );
+    obs.observe(node);
+    return () => obs.disconnect();
+  }, [hasMore, loading, error, depsKey, onLoadMore]);
+
+  if (!hasMore && !loading && !error) return null;
+  return (
+    <div ref={sentinelRef} className="feed-load-more">
+      {loading ? (
+        <span className="feed-load-more-status" role="status" aria-live="polite">{loadingLabel}</span>
+      ) : error ? (
+        <button type="button" className="btn-ghost" onClick={onLoadMore}>{retryLabel}</button>
+      ) : (
+        <button type="button" className="btn-ghost" onClick={onLoadMore}>{label}</button>
+      )}
+    </div>
+  );
+}
+
 export default function HistoryViews({
-  view, onNavigate, onBack, lang, stats, currentOwnerId,
+  view, onNavigate, onBack, lang, stats, currentOwnerId, myDrawingNonce = 0,
   selectedContributorId = null, onSelectContributorId,
   onAdoptAnonId, onStartDrawing, onOpenGlyph, onReplayRun,
 }) {
-  const [recentRuns, setRecentRuns] = useState([]);
-  const [topContributors, setTopContributors] = useState([]);
+  const [contributorsTotal, setContributorsTotal] = useState(0);
   const [myRank, setMyRank] = useState(null);
   const [syncCopied, setSyncCopied] = useState(false);
   const [selectedContributor, setSelectedContributor] = useState(null);
-  const [contributorRuns, setContributorRuns] = useState([]);
-  const [loadingRuns, setLoadingRuns] = useState(false);
-  const [runsFailed, setRunsFailed] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
-    const tick = setInterval(() => setNowMs(Date.now()), 15000);
+    const tick = setInterval(() => setNowMs(Date.now()), 60000);
     return () => clearInterval(tick);
   }, []);
 
-  const loadContributorRuns = useCallback((ownerId, initialMeta = null) => {
-    if (!ownerId) return;
-    setSelectedContributor((prev) => initialMeta ? { ...initialMeta } : prev?.id === ownerId ? prev : { id: ownerId, region: 'other', drawingCount: 0 });
-    setContributorRuns([]);
-    setRunsFailed(false);
-    setLoadingRuns(true);
-    fetch(`/api/contributors/${encodeURIComponent(ownerId)}`)
-      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-      .then((data) => {
-        if (data.ok) {
-          if (data.contributor) setSelectedContributor((prev) => ({ ...prev, ...data.contributor }));
-          setContributorRuns(Array.isArray(data.runs) ? data.runs : []);
-          setNowMs(Date.now());
-        } else setRunsFailed(true);
-      })
-      .catch(() => setRunsFailed(true))
-      .finally(() => setLoadingRuns(false));
-  }, []);
+  const historyFeed = useCursorFeed({
+    enabled: view === 'history',
+    feedKey: 'history',
+    buildUrl: (c) => (c ? `/api/history?cursor=${encodeURIComponent(c)}` : '/api/history'),
+    extractItems: (d) => d?.runs,
+    mergeItems: mergeRuns,
+    onPage: () => setNowMs(Date.now()),
+  });
+
+  const activeContributorId = view === 'contributors' ? selectedContributorId || selectedContributor?.id || null : null;
+
+  const contributorsFeed = useCursorFeed({
+    enabled: view === 'contributors' && !activeContributorId,
+    feedKey: 'contributors',
+    buildUrl: (c) => (c ? `/api/contributors?cursor=${encodeURIComponent(c)}` : '/api/contributors'),
+    extractItems: (d) => d?.contributors,
+    mergeItems: mergeContributors,
+    onPage: (d) => {
+      if (typeof d.totalContributors === 'number') setContributorsTotal(d.totalContributors);
+      setNowMs(Date.now());
+    },
+  });
 
   useEffect(() => {
-    if (view !== 'contributors' || !selectedContributorId) { setSelectedContributor(null); return; }
-    loadContributorRuns(selectedContributorId);
-  }, [view, selectedContributorId, loadContributorRuns]);
-
-  useEffect(() => {
-    if (view !== 'history') return undefined;
-    let cancelled = false;
-    fetch('/api/history')
-      .then((r) => r.json())
-      .then((data) => {
-        if (!cancelled && data.ok && Array.isArray(data.runs)) {
-          setRecentRuns(data.runs);
-          setNowMs(Date.now());
-        }
-      })
-      .catch((err) => console.error(err));
-    return () => { cancelled = true; };
-  }, [view]);
-
-  useEffect(() => {
-    if (view !== 'contributors') return undefined;
-    let cancelled = false;
-    fetch('/api/contributors')
-      .then((r) => r.json())
-      .then((data) => {
-        if (!cancelled && data.ok && Array.isArray(data.contributors)) {
-          setTopContributors(data.contributors);
-          setNowMs(Date.now());
-        }
-      })
-      .catch((err) => console.error(err));
-    if (currentOwnerId) {
-      fetch(`/api/rank?ownerId=${encodeURIComponent(currentOwnerId)}`, { credentials: 'same-origin' })
-        .then((r) => r.json())
-        .then((data) => {
-          if (!cancelled && data.ok) {
-            setMyRank(data);
-            if (data.resolvedAnonId && onAdoptAnonId) onAdoptAnonId(data.resolvedAnonId);
-          }
-        })
-        .catch(() => {});
+    if (view !== 'contributors') {
+      setSelectedContributor(null);
+      return;
     }
+    if (!onSelectContributorId) return;
+    if (!selectedContributorId) {
+      setSelectedContributor(null);
+      return;
+    }
+    setSelectedContributor((prev) =>
+      prev?.id === selectedContributorId ? prev : { id: selectedContributorId, region: 'other', drawingCount: 0 }
+    );
+  }, [view, selectedContributorId, onSelectContributorId]);
+
+  const contributorRunsFeed = useCursorFeed({
+    enabled: view === 'contributors' && Boolean(activeContributorId),
+    feedKey: activeContributorId,
+    resetOnDisable: true,
+    scrollOnReset: true,
+    buildUrl: (c, id) => `/api/contributors/${encodeURIComponent(id)}/runs${c ? `?cursor=${encodeURIComponent(c)}` : ''}`,
+    extractItems: (d) => d?.runs,
+    mergeItems: mergeRuns,
+    onPage: (d) => {
+      if (d.contributor) setSelectedContributor((prev) => ({ ...prev, ...d.contributor }));
+      setNowMs(Date.now());
+    },
+  });
+
+  useEffect(() => {
+    if (view !== 'contributors' || !currentOwnerId) return undefined;
+    let cancelled = false;
+    fetch(`/api/rank?ownerId=${encodeURIComponent(currentOwnerId)}`, { credentials: 'same-origin' })
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled && data?.ok) {
+          setMyRank(data);
+          if (data.resolvedAnonId && onAdoptAnonId) onAdoptAnonId(data.resolvedAnonId);
+        }
+      })
+      .catch(() => {});
     return () => { cancelled = true; };
-  }, [view, currentOwnerId, stats.totalDrawings, onAdoptAnonId]);
+  }, [view, currentOwnerId, myDrawingNonce, onAdoptAnonId]);
 
   const handleOpenContributor = useCallback((c) => {
     if (!c?.id) return;
-    if (onSelectContributorId) { setSelectedContributor(c); onSelectContributorId(c.id); return; }
+    setSelectedContributor(c);
+    if (onSelectContributorId) { onSelectContributorId(c.id); return; }
     if (view !== 'contributors') onNavigate('contributors');
-    loadContributorRuns(c.id, c);
-  }, [view, onNavigate, onSelectContributorId, loadContributorRuns]);
+  }, [view, onNavigate, onSelectContributorId]);
 
   const contributorLabel = (c) => {
     const rKey = ORIGIN_BY_ID[c.region] ? c.region : 'other';
     return c.displayName || t(lang, `region_${rKey}`);
   };
+
+  const totalRankedDisplay = contributorsTotal || stats.totalContributors || 0;
 
   return (
     <main className="page-container" style={{ paddingBottom: '64px' }}>
@@ -143,20 +315,42 @@ export default function HistoryViews({
               })}
             </section>
           )}
-          {recentRuns.length > 0 ? (
-            <section className="runs-feed" aria-label={t(lang, 'recentDrawings')}>
-              {recentRuns.map((run) => (
-                <RunCard
-                  key={run.id}
-                  run={run}
-                  lang={lang}
-                  nowMs={nowMs}
-                  onOpenGlyph={onOpenGlyph}
-                  onReplayRun={onReplayRun}
-                  onOpenOwner={handleOpenContributor}
-                />
-              ))}
-            </section>
+          {historyFeed.loading && historyFeed.items.length === 0 ? (
+            <div className="lab-panel" style={{ padding: '28px', textAlign: 'center', color: 'var(--ink-muted)' }}>
+              {t(lang, 'loading')}
+            </div>
+          ) : historyFeed.items.length > 0 ? (
+            <>
+              <section className="runs-feed" aria-label={t(lang, 'recentDrawings')}>
+                {historyFeed.items.map((run) => (
+                  <RunCard
+                    key={run.id}
+                    run={run}
+                    lang={lang}
+                    nowMs={nowMs}
+                    onOpenGlyph={onOpenGlyph}
+                    onReplayRun={onReplayRun}
+                    onOpenOwner={handleOpenContributor}
+                  />
+                ))}
+              </section>
+              <InfiniteSentinel
+                hasMore={historyFeed.hasMore}
+                loading={historyFeed.loadingMore}
+                error={historyFeed.loadMoreError}
+                onLoadMore={historyFeed.loadMore}
+                label={t(lang, 'loadMore')}
+                loadingLabel={t(lang, 'loading')}
+                retryLabel={t(lang, 'retry')}
+                depsKey={historyFeed.cursor || historyFeed.items.length}
+              />
+            </>
+          ) : historyFeed.error ? (
+            <div className="lab-panel" style={{ padding: '28px 20px', textAlign: 'center' }}>
+              <button type="button" className="btn-ghost" onClick={historyFeed.retryInitial}>
+                {t(lang, 'retry')}
+              </button>
+            </div>
           ) : (
             <div className="lab-panel" style={{ padding: '32px 20px', textAlign: 'center', color: 'var(--ink-muted)' }}>
               {t(lang, 'noDrawingsHistory')}
@@ -182,7 +376,7 @@ export default function HistoryViews({
                       <span className="my-rank-pos">
                         {t(lang, 'rankOf', {
                           rank: myRank.rank.toLocaleString(),
-                          total: (myRank.totalRanked || stats.totalContributors || myRank.rank).toLocaleString(),
+                          total: (myRank.totalRanked || totalRankedDisplay || myRank.rank).toLocaleString(),
                         })}
                       </span>
                       <span className="you-badge">{t(lang, 'youBadge')}</span>
@@ -228,7 +422,7 @@ export default function HistoryViews({
                   <span className="my-rank-eyebrow">{t(lang, 'yourRanking')}</span>
                   <div className="my-rank-unranked">
                     {t(lang, 'unrankedPrompt', {
-                      total: (myRank.totalRanked || stats.totalContributors || 0).toLocaleString(),
+                      total: (myRank.totalRanked || totalRankedDisplay).toLocaleString(),
                     })}
                   </div>
                 </div>
@@ -247,39 +441,67 @@ export default function HistoryViews({
             )
           )}
 
-          <section className="contributor-rank-list" aria-label={t(lang, 'navContributors')}>
-            {topContributors.map((c) => {
-              const isMe = Boolean(currentOwnerId && c.id === currentOwnerId);
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  className={`contributor-rank-row ${isMe ? 'is-me' : ''}`}
-                  onClick={() => handleOpenContributor(c)}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                    <span className="contributor-rank-num">#{c.rank}</span>
-                    <span style={{ fontSize: '18px', lineHeight: 1 }}>{REGION_FLAG_MAP[c.region] || '🌐'}</span>
-                    <span style={{ fontWeight: 600, fontSize: '14px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {contributorLabel(c)}
-                    </span>
-                    {isMe && <span className="you-badge">{t(lang, 'youBadge')}</span>}
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
-                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12.5px', color: 'var(--ink)' }}>
-                      <strong>{c.drawingCount.toLocaleString()}</strong> {t(lang, 'drawings')}
-                    </span>
-                    {c.updatedAt && (
-                      <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11.5px', color: 'var(--ink-muted)' }}>
-                        {formatRelativeTime(c.updatedAt, lang, nowMs)}
-                      </span>
-                    )}
-                    <ChevronRight size={15} style={{ color: 'var(--ink-muted)' }} />
-                  </div>
-                </button>
-              );
-            })}
-          </section>
+          {contributorsFeed.loading && contributorsFeed.items.length === 0 ? (
+            <div className="lab-panel" style={{ padding: '28px', textAlign: 'center', color: 'var(--ink-muted)' }}>
+              {t(lang, 'loading')}
+            </div>
+          ) : contributorsFeed.error && contributorsFeed.items.length === 0 ? (
+            <div className="lab-panel" style={{ padding: '28px 20px', textAlign: 'center' }}>
+              <button type="button" className="btn-ghost" onClick={contributorsFeed.retryInitial}>
+                {t(lang, 'retry')}
+              </button>
+            </div>
+          ) : (
+            <>
+              <section className="contributor-rank-list" aria-label={t(lang, 'navContributors')}>
+                {contributorsFeed.items.map((c) => {
+                  const isMe = Boolean(currentOwnerId && c.id === currentOwnerId);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className={`contributor-rank-row ${isMe ? 'is-me' : ''}`}
+                      onClick={() => handleOpenContributor(c)}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                        <span className="contributor-rank-num">#{c.rank.toLocaleString()}</span>
+                        <span style={{ fontSize: '18px', lineHeight: 1 }}>{REGION_FLAG_MAP[c.region] || '🌐'}</span>
+                        <span style={{ fontWeight: 600, fontSize: '14px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {contributorLabel(c)}
+                        </span>
+                        {isMe && <span className="you-badge">{t(lang, 'youBadge')}</span>}
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
+                        <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12.5px', color: 'var(--ink)' }}>
+                          <strong>{c.drawingCount.toLocaleString()}</strong> {t(lang, 'drawings')}
+                        </span>
+                        {c.updatedAt && (
+                          <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11.5px', color: 'var(--ink-muted)' }}>
+                            {formatRelativeTime(c.updatedAt, lang, nowMs)}
+                          </span>
+                        )}
+                        <ChevronRight size={15} style={{ color: 'var(--ink-muted)' }} />
+                      </div>
+                    </button>
+                  );
+                })}
+              </section>
+              <InfiniteSentinel
+                hasMore={contributorsFeed.hasMore}
+                loading={contributorsFeed.loadingMore}
+                error={contributorsFeed.loadMoreError}
+                onLoadMore={contributorsFeed.loadMore}
+                label={
+                  totalRankedDisplay > contributorsFeed.items.length
+                    ? `${t(lang, 'loadMore')} (${contributorsFeed.items.length.toLocaleString()} / ${totalRankedDisplay.toLocaleString()})`
+                    : t(lang, 'loadMore')
+                }
+                loadingLabel={t(lang, 'loading')}
+                retryLabel={t(lang, 'retry')}
+                depsKey={contributorsFeed.cursor || contributorsFeed.items.length}
+              />
+            </>
+          )}
         </>
       )}
 
@@ -292,7 +514,7 @@ export default function HistoryViews({
             </button>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               {selectedContributor.rank && (
-                <span className="contributor-rank-num" style={{ minWidth: 'auto' }}>#{selectedContributor.rank}</span>
+                <span className="contributor-rank-num" style={{ minWidth: 'auto' }}>#{selectedContributor.rank.toLocaleString()}</span>
               )}
               <span style={{ fontSize: '18px', lineHeight: 1 }}>{REGION_FLAG_MAP[selectedContributor.region] || '🌐'}</span>
               <strong style={{ fontSize: '15px' }}>{contributorLabel(selectedContributor)}</strong>
@@ -301,22 +523,34 @@ export default function HistoryViews({
               </span>
             </div>
           </div>
-          {loadingRuns ? (
+          {contributorRunsFeed.loading ? (
             <div className="lab-panel" style={{ padding: '28px', textAlign: 'center', color: 'var(--ink-muted)' }}>
               {t(lang, 'loading')}
             </div>
-          ) : runsFailed ? (
+          ) : contributorRunsFeed.error ? (
             <div className="lab-panel" style={{ padding: '28px 20px', textAlign: 'center', color: 'var(--ink-muted)', fontSize: '13px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
-              <button type="button" className="btn-ghost" onClick={() => loadContributorRuns(selectedContributor.id, selectedContributor)}>
+              <button type="button" className="btn-ghost" onClick={contributorRunsFeed.retryInitial}>
                 {t(lang, 'retry')}
               </button>
             </div>
-          ) : contributorRuns.length > 0 ? (
-            <section className="runs-feed">
-              {contributorRuns.map((run) => (
-                <RunCard key={run.id} run={run} lang={lang} nowMs={nowMs} onOpenGlyph={onOpenGlyph} onReplayRun={onReplayRun} />
-              ))}
-            </section>
+          ) : contributorRunsFeed.items.length > 0 ? (
+            <>
+              <section className="runs-feed">
+                {contributorRunsFeed.items.map((run) => (
+                  <RunCard key={run.id} run={run} lang={lang} nowMs={nowMs} onOpenGlyph={onOpenGlyph} onReplayRun={onReplayRun} />
+                ))}
+              </section>
+              <InfiniteSentinel
+                hasMore={contributorRunsFeed.hasMore}
+                loading={contributorRunsFeed.loadingMore}
+                error={contributorRunsFeed.loadMoreError}
+                onLoadMore={contributorRunsFeed.loadMore}
+                label={t(lang, 'loadMore')}
+                loadingLabel={t(lang, 'loading')}
+                retryLabel={t(lang, 'retry')}
+                depsKey={contributorRunsFeed.cursor || contributorRunsFeed.items.length}
+              />
+            </>
           ) : (
             <div className="lab-panel" style={{ padding: '28px 20px', textAlign: 'center', color: 'var(--ink-muted)', fontSize: '13px' }}>
               {t(lang, 'noSavedRunsForHand')}

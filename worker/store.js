@@ -251,6 +251,91 @@ export async function queryBootstrapPayload(db) {
 }
 
 const SESSION_GAP_MS = 15 * 60 * 1000;
+const DEFAULT_HISTORY_LIMIT = 25;
+const DEFAULT_CONTRIBUTORS_LIMIT = 50;
+const DEFAULT_CONTRIBUTOR_RUNS_LIMIT = 20;
+const DRAWING_COLS = 'rowid, id, owner_id, session_id, contributor_name, glyph_id, char, region, strokes_json, matched_order, created_at';
+const CREDIT_COLS = 'id, display_name, is_anonymous, region, drawing_count, updated_at';
+const RANK_ORDER = 'ORDER BY drawing_count DESC, updated_at DESC, id ASC';
+
+export function encodeCursor(payload) {
+  const bytes = new TextEncoder().encode(JSON.stringify(payload));
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export function decodeCursor(raw) {
+  if (!raw || typeof raw !== 'string' || raw.length > 512) return null;
+  try {
+    const b64 = raw.replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4 ? '='.repeat(4 - (b64.length % 4)) : '';
+    const bin = atob(b64 + pad);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const parsed = JSON.parse(new TextDecoder().decode(bytes));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function parseDrawingsCursor(raw) {
+  const obj = decodeCursor(raw);
+  if (!obj) return null;
+  const t = typeof obj.t === 'string' ? obj.t.trim() : '';
+  const r = Number(obj.r);
+  if (!t || t.length > 48 || !Number.isSafeInteger(r) || r <= 0) return null;
+  return { t, r };
+}
+
+export function parseContributorsCursor(raw) {
+  const obj = decodeCursor(raw);
+  if (!obj) return null;
+  const c = Number(obj.c);
+  const u = typeof obj.u === 'string' ? obj.u : '';
+  const i = typeof obj.i === 'string' ? obj.i.trim() : '';
+  const r = Number(obj.r);
+  if (!Number.isSafeInteger(c) || c <= 0 || u.length > 48 || !i || i.length > 64 || !Number.isSafeInteger(r) || r <= 0) {
+    return null;
+  }
+  return { c, u, i, r };
+}
+
+const makeDrawingCursor = (row) =>
+  row && row.created_at && Number.isSafeInteger(Number(row.rowid)) && Number(row.rowid) > 0
+    ? encodeCursor({ t: row.created_at, r: Number(row.rowid) })
+    : null;
+
+function buildDrawingsKeysetStmt(db, { ownerId = null, cursor = null, queryLimit }) {
+  const ord = 'ORDER BY created_at DESC, rowid ASC';
+  if (ownerId) {
+    if (!cursor) {
+      return db.prepare(`SELECT ${DRAWING_COLS} FROM drawings WHERE owner_id = ?1 ${ord} LIMIT ?2`).bind(ownerId, queryLimit);
+    }
+    return db
+      .prepare(
+        `SELECT * FROM (
+           SELECT * FROM (SELECT ${DRAWING_COLS} FROM drawings WHERE owner_id = ?1 AND created_at = ?2 AND rowid > ?3 ${ord} LIMIT ?4)
+           UNION ALL
+           SELECT * FROM (SELECT ${DRAWING_COLS} FROM drawings WHERE owner_id = ?1 AND created_at < ?2 ${ord} LIMIT ?4)
+         ) ${ord} LIMIT ?4`
+      )
+      .bind(ownerId, cursor.t, cursor.r, queryLimit);
+  }
+  if (!cursor) {
+    return db.prepare(`SELECT ${DRAWING_COLS} FROM drawings WHERE owner_id != 'migrated' ${ord} LIMIT ?1`).bind(queryLimit);
+  }
+  return db
+    .prepare(
+      `SELECT * FROM (
+         SELECT * FROM (SELECT ${DRAWING_COLS} FROM drawings WHERE created_at = ?1 AND rowid > ?2 AND owner_id != 'migrated' ${ord} LIMIT ?3)
+         UNION ALL
+         SELECT * FROM (SELECT ${DRAWING_COLS} FROM drawings WHERE created_at < ?1 AND owner_id != 'migrated' ${ord} LIMIT ?3)
+       ) ${ord} LIMIT ?3`
+    )
+    .bind(cursor.t, cursor.r, queryLimit);
+}
 
 function compactStrokesForFeed(strokes) {
   if (!Array.isArray(strokes) || strokes.length === 0) return [];
@@ -260,9 +345,9 @@ function compactStrokesForFeed(strokes) {
   });
 }
 
-export function groupDrawingsIntoRuns(rows, maxRuns = 30) {
-  // Rows arrive newest-first; walk chronologically to cluster sessions cleanly.
-  const chrono = [...rows].reverse();
+function buildRunsWithBounds(rows) {
+  // Rows arrive newest-first (0 = newest, rows.length - 1 = oldest); walk oldest -> newest
+  // to cluster sessions while recording each run's [minIdx, maxIdx] span in `rows`.
   const bySession = new Map();
   const anonOpenByOwner = new Map();
   const allRuns = [];
@@ -276,7 +361,8 @@ export function groupDrawingsIntoRuns(rows, maxRuns = 30) {
     createdAt: d.created_at || null,
   });
 
-  for (const d of chrono) {
+  for (let idx = rows.length - 1; idx >= 0; idx--) {
+    const d = rows[idx];
     if (d.owner_id === 'migrated') continue;
     const ts = Date.parse(d.created_at || '') || 0;
     const name = d.contributor_name && d.contributor_name !== 'Anonymous' ? d.contributor_name : '';
@@ -286,16 +372,7 @@ export function groupDrawingsIntoRuns(rows, maxRuns = 30) {
     if (sid) {
       run = bySession.get(sid);
       if (!run) {
-        run = {
-          id: sid,
-          ownerId: d.owner_id,
-          region: d.region || 'other',
-          contributorName: name,
-          startedAt: d.created_at,
-          endedAt: d.created_at,
-          lastTs: ts,
-          items: [],
-        };
+        run = { id: sid, ownerId: d.owner_id, region: d.region || 'other', contributorName: name, startedAt: d.created_at, endedAt: d.created_at, lastTs: ts, minIdx: idx, maxIdx: idx, items: [] };
         bySession.set(sid, run);
         allRuns.push(run);
       }
@@ -304,21 +381,14 @@ export function groupDrawingsIntoRuns(rows, maxRuns = 30) {
       if (open && open.items.length < 10 && Math.abs(ts - open.lastTs) <= SESSION_GAP_MS) {
         run = open;
       } else {
-        run = {
-          id: `run_${d.id}`,
-          ownerId: d.owner_id,
-          region: d.region || 'other',
-          contributorName: name,
-          startedAt: d.created_at,
-          endedAt: d.created_at,
-          lastTs: ts,
-          items: [],
-        };
+        run = { id: `run_${d.id}`, ownerId: d.owner_id, region: d.region || 'other', contributorName: name, startedAt: d.created_at, endedAt: d.created_at, lastTs: ts, minIdx: idx, maxIdx: idx, items: [] };
         anonOpenByOwner.set(d.owner_id, run);
         allRuns.push(run);
       }
     }
 
+    if (idx < run.minIdx) run.minIdx = idx;
+    if (idx > run.maxIdx) run.maxIdx = idx;
     if (name && !run.contributorName) run.contributorName = name;
     if (d.region && d.region !== 'other') run.region = d.region;
     if (d.created_at && (!run.endedAt || d.created_at > run.endedAt)) run.endedAt = d.created_at;
@@ -326,43 +396,116 @@ export function groupDrawingsIntoRuns(rows, maxRuns = 30) {
     if (run.items.length < 10) run.items.push(toItem(d));
   }
 
-  return allRuns
-    .sort((a, b) => String(b.endedAt || '').localeCompare(String(a.endedAt || '')))
-    .slice(0, maxRuns)
-    .map(({ lastTs: _drop, ...r }) => ({
-      ...r,
-      charCount: r.items.length,
-    }));
+  allRuns.sort((a, b) => {
+    const ae = String(a.endedAt || '');
+    const be = String(b.endedAt || '');
+    return be > ae ? 1 : be < ae ? -1 : a.minIdx - b.minIdx;
+  });
+  return allRuns;
+}
+
+const finalizeRun = ({ lastTs: _ts, minIdx: _min, maxIdx: _max, ...r }) => ({ ...r, charCount: r.items.length });
+
+export function groupDrawingsIntoRuns(rows, maxRuns = 30) {
+  return buildRunsWithBounds(rows).slice(0, maxRuns).map(finalizeRun);
+}
+
+/** Partition a newest-first drawing window into complete runs at a clean row boundary. */
+export function paginateDrawingsIntoRuns(rows, { pageSize = DEFAULT_HISTORY_LIMIT, hasMoreRows = false } = {}) {
+  const M = rows.length;
+  if (M === 0) return { runs: [], hasMore: false, nextCursor: null };
+  const allRuns = buildRunsWithBounds(rows);
+  if (allRuns.length === 0) {
+    return { runs: [], hasMore: Boolean(hasMoreRows), nextCursor: hasMoreRows ? makeDrawingCursor(rows[M - 1]) : null };
+  }
+  if (!hasMoreRows && allRuns.length <= pageSize) {
+    return { runs: allRuns.map(finalizeRun), hasMore: false, nextCursor: null };
+  }
+
+  const n = allRuns.length;
+  const prefixMax = new Array(n + 1).fill(-1);
+  for (let i = 0; i < n; i++) prefixMax[i + 1] = Math.max(prefixMax[i], allRuns[i].maxIdx);
+  const suffixMin = new Array(n + 1).fill(M);
+  for (let i = n - 1; i >= 0; i--) suffixMin[i] = Math.min(suffixMin[i + 1], allRuns[i].minIdx);
+
+  let bestBelow = 0;
+  let bestAbove = 0;
+  const maxCleanAbove = Math.min(n - 1, pageSize + 8);
+  for (let p = 1; p < n; p++) {
+    if (prefixMax[p] < suffixMin[p]) {
+      if (p <= pageSize) bestBelow = p;
+      else if (!bestAbove && p <= maxCleanAbove) bestAbove = p;
+    }
+  }
+  const chosenP =
+    bestBelow >= Math.max(1, Math.floor(pageSize * 0.6)) ? bestBelow : bestAbove || bestBelow;
+
+  if (chosenP > 0) {
+    const cutRows = prefixMax[chosenP] + 1;
+    return { runs: allRuns.slice(0, chosenP).map(finalizeRun), hasMore: true, nextCursor: makeDrawingCursor(rows[cutRows - 1]) };
+  }
+  if (n > 1) {
+    let cutRows = allRuns[Math.min(pageSize, n - 1)].minIdx;
+    if (cutRows < 1 || cutRows >= M) cutRows = Math.min(M - 1, Math.max(1, Math.floor(M * 0.75)));
+    return {
+      runs: buildRunsWithBounds(rows.slice(0, cutRows)).map(finalizeRun),
+      hasMore: true,
+      nextCursor: makeDrawingCursor(rows[cutRows - 1]),
+    };
+  }
+  return { runs: allRuns.map(finalizeRun), hasMore: Boolean(hasMoreRows), nextCursor: hasMoreRows ? makeDrawingCursor(rows[M - 1]) : null };
 }
 
 const AHEAD_WHERE_SQL = `WHERE drawing_count > ?1
    OR (drawing_count = ?1 AND updated_at > ?2)
    OR (drawing_count = ?1 AND updated_at = ?2 AND id < ?3)`;
 
-export async function queryTopContributors(db, limit = 100) {
-  const creditsRes = await db
-    .prepare(
-      `SELECT id, display_name, is_anonymous, region, drawing_count, updated_at
-       FROM wall_credits
-       WHERE drawing_count > 0
-       ORDER BY drawing_count DESC, updated_at DESC, id ASC
-       LIMIT ?`
-    )
-    .bind(limit)
-    .all();
+export async function queryTopContributors(db, optsOrLimit = {}) {
+  const opts = typeof optsOrLimit === 'number' ? { limit: optsOrLimit } : optsOrLimit || {};
+  const limit = Math.max(1, Math.min(100, Number(opts.limit) || DEFAULT_CONTRIBUTORS_LIMIT));
+  const cursor = opts.cursor || null;
+  const fetchCount = limit + 1;
 
+  const listStmt = cursor
+    ? db
+        .prepare(
+          `SELECT * FROM (
+             SELECT * FROM (SELECT ${CREDIT_COLS} FROM wall_credits WHERE drawing_count = ?1 AND updated_at = ?2 AND id > ?3 ${RANK_ORDER} LIMIT ?4)
+             UNION ALL
+             SELECT * FROM (SELECT ${CREDIT_COLS} FROM wall_credits WHERE drawing_count = ?1 AND updated_at < ?2 ${RANK_ORDER} LIMIT ?4)
+             UNION ALL
+             SELECT * FROM (SELECT ${CREDIT_COLS} FROM wall_credits WHERE drawing_count > 0 AND drawing_count < ?1 ${RANK_ORDER} LIMIT ?4)
+           ) ${RANK_ORDER} LIMIT ?4`
+        )
+        .bind(cursor.c, cursor.u, cursor.i, fetchCount)
+    : db.prepare(`SELECT ${CREDIT_COLS} FROM wall_credits WHERE drawing_count > 0 ${RANK_ORDER} LIMIT ?1`).bind(fetchCount);
+
+  const [creditsRes, totalRes] = await db.batch([
+    listStmt,
+    db.prepare('SELECT COUNT(*) AS total FROM wall_credits WHERE drawing_count > 0'),
+  ]);
+
+  const rawRows = creditsRes.results || [];
+  const hasMore = rawRows.length > limit;
+  const pageRows = hasMore ? rawRows.slice(0, limit) : rawRows;
+  const startRank = cursor ? cursor.r + 1 : 1;
+  const contributors = pageRows.map((r, idx) => ({
+    rank: startRank + idx,
+    id: r.id,
+    displayName: r.is_anonymous ? '' : r.display_name || '',
+    isAnonymous: Boolean(r.is_anonymous),
+    region: r.region === 'tw_hk' ? 'tw' : r.region || 'other',
+    drawingCount: Number(r.drawing_count) || 0,
+    recordedCount: Number(r.drawing_count) || 0,
+    updatedAt: r.updated_at || null,
+  }));
+  const last = contributors[contributors.length - 1];
   return {
     ok: true,
-    contributors: (creditsRes.results || []).map((r, idx) => ({
-      rank: idx + 1,
-      id: r.id,
-      displayName: r.is_anonymous ? '' : r.display_name || '',
-      isAnonymous: Boolean(r.is_anonymous),
-      region: r.region === 'tw_hk' ? 'tw' : r.region || 'other',
-      drawingCount: Number(r.drawing_count) || 0,
-      recordedCount: Number(r.drawing_count) || 0,
-      updatedAt: r.updated_at || null,
-    })),
+    contributors,
+    totalContributors: Number(totalRes.results?.[0]?.total) || contributors.length,
+    nextCursor: hasMore && last ? encodeCursor({ c: last.drawingCount, u: last.updatedAt || '', i: last.id, r: last.rank }) : null,
+    hasMore,
   };
 }
 
@@ -433,42 +576,40 @@ export async function queryContributorRank(db, ownerId) {
   };
 }
 
-export async function queryContributorRuns(db, ownerId) {
+export async function queryContributorRuns(db, ownerId, { cursor = null, limit = DEFAULT_CONTRIBUTOR_RUNS_LIMIT } = {}) {
+  const pageSize = Math.max(1, Math.min(40, Number(limit) || DEFAULT_CONTRIBUTOR_RUNS_LIMIT));
+  const fetchLimit = Math.min(260, Math.max(pageSize * 10 + 30, 60));
+  const drawingsStmt = buildDrawingsKeysetStmt(db, { ownerId, cursor, queryLimit: fetchLimit + 1 });
+
+  if (cursor) {
+    const rawRows = (await drawingsStmt.all()).results || [];
+    const hasMoreRows = rawRows.length > fetchLimit;
+    const page = paginateDrawingsIntoRuns(hasMoreRows ? rawRows.slice(0, fetchLimit) : rawRows, { pageSize, hasMoreRows });
+    return { ok: true, runs: page.runs, nextCursor: page.nextCursor, hasMore: page.hasMore };
+  }
+
   const [creditRow, drawingsRes, totalRes] = await db.batch([
-    db
-      .prepare(
-        'SELECT id, display_name, is_anonymous, region, drawing_count, updated_at FROM wall_credits WHERE id = ?'
-      )
-      .bind(ownerId),
-    db
-      .prepare(
-        `SELECT id, owner_id, session_id, contributor_name, glyph_id, char, region, strokes_json, matched_order, created_at
-         FROM drawings
-         WHERE owner_id = ?
-         ORDER BY created_at DESC
-         LIMIT 180`
-      )
-      .bind(ownerId),
+    db.prepare(`SELECT ${CREDIT_COLS} FROM wall_credits WHERE id = ?`).bind(ownerId),
+    drawingsStmt,
     db.prepare('SELECT COUNT(*) AS total FROM wall_credits WHERE drawing_count > 0'),
   ]);
 
   const c = creditRow.results?.[0];
-  const rows = drawingsRes.results || [];
-  if (!c && rows.length === 0) return null;
+  const rawRows = drawingsRes.results || [];
+  if (!c && rawRows.length === 0) return null;
 
   const totalRanked = Number(totalRes.results?.[0]?.total) || 0;
   const creditCount = Number(c?.drawing_count) || 0;
   let rank = null;
   if (c && creditCount > 0) {
-    const aheadRow = await db
-      .prepare(`SELECT COUNT(*) AS ahead FROM wall_credits ${AHEAD_WHERE_SQL}`)
-      .bind(creditCount, c.updated_at || '', c.id)
-      .first();
+    const aheadRow = await db.prepare(`SELECT COUNT(*) AS ahead FROM wall_credits ${AHEAD_WHERE_SQL}`).bind(creditCount, c.updated_at || '', c.id).first();
     rank = (Number(aheadRow?.ahead) || 0) + 1;
   }
 
-  const runs = groupDrawingsIntoRuns(rows, 25);
-  const first = rows[0];
+  const hasMoreRows = rawRows.length > fetchLimit;
+  const windowRows = hasMoreRows ? rawRows.slice(0, fetchLimit) : rawRows;
+  const page = paginateDrawingsIntoRuns(windowRows, { pageSize, hasMoreRows });
+  const first = windowRows[0];
   return {
     ok: true,
     contributor: {
@@ -478,11 +619,13 @@ export async function queryContributorRuns(db, ownerId) {
       displayName: c ? (c.is_anonymous ? '' : c.display_name || '') : '',
       isAnonymous: c ? Boolean(c.is_anonymous) : true,
       region: (c?.region === 'tw_hk' ? 'tw' : c?.region) || first?.region || 'other',
-      drawingCount: creditCount || rows.length,
-      recordedCount: rows.length,
+      drawingCount: creditCount || windowRows.length,
+      recordedCount: windowRows.length,
       updatedAt: c?.updated_at || first?.created_at || null,
     },
-    runs,
+    runs: page.runs,
+    nextCursor: page.nextCursor,
+    hasMore: page.hasMore,
   };
 }
 
@@ -500,24 +643,17 @@ export async function queryFontPack(db) {
   return { ok: true, count: glyphs.length, glyphs };
 }
 
-export async function queryHistoryPayload(db) {
-  const recentRes = await db
-    .prepare(
-      `SELECT id, owner_id, session_id, contributor_name, glyph_id, char, region, strokes_json, matched_order, created_at
-       FROM drawings
-       WHERE owner_id != 'migrated'
-       ORDER BY created_at DESC
-       LIMIT 240`
-    )
-    .all();
+export async function queryHistoryPayload(db, { cursor = null, limit = DEFAULT_HISTORY_LIMIT } = {}) {
+  const pageSize = Math.max(1, Math.min(40, Number(limit) || DEFAULT_HISTORY_LIMIT));
+  const fetchLimit = Math.min(300, Math.max(pageSize * 10 + 40, 80));
+  const rawRows = (await buildDrawingsKeysetStmt(db, { cursor, queryLimit: fetchLimit + 1 }).all()).results || [];
+  const hasMoreRows = rawRows.length > fetchLimit;
+  const windowRows = hasMoreRows ? rawRows.slice(0, fetchLimit) : rawRows;
+  const page = paginateDrawingsIntoRuns(windowRows, { pageSize, hasMoreRows });
 
-  const rows = recentRes.results || [];
-  const runs = groupDrawingsIntoRuns(rows, 30);
-
-  return {
-    ok: true,
-    runs,
-    recentActivity: rows.slice(0, 30).map((d) => ({
+  const payload = { ok: true, runs: page.runs, nextCursor: page.nextCursor, hasMore: page.hasMore };
+  if (!cursor) {
+    payload.recentActivity = windowRows.slice(0, 30).map((d) => ({
       id: d.id,
       glyphId: d.glyph_id,
       char: d.char,
@@ -525,8 +661,9 @@ export async function queryHistoryPayload(db) {
       contributorName: d.contributor_name || 'Anonymous',
       matchedOrder: d.matched_order || '',
       createdAt: d.created_at || null,
-    })),
-  };
+    }));
+  }
+  return payload;
 }
 
 export async function applyDrawingWithCas(db, meta, strokes, { region, nowIso }) {
