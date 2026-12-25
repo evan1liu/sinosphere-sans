@@ -17,6 +17,7 @@ import { adoptAnonId, getAnonIdSync, hydrateAnonId, ownerIdFromAnon } from './ut
 import { parseUrlState, syncHistoryUrl } from './utils/urlState.js';
 import { getStripeDonationUrl } from '../shared/donations.js';
 import { classifyArrivalKind, classifyReferrerBucket } from '../shared/arrivalMetrics.js';
+import { initTelemetryListeners, trackEvent } from './utils/telemetry.js';
 import Header from './components/Header.jsx';
 import MatrixGrid from './components/MatrixGrid.jsx';
 import GlyphSvg from './components/GlyphSvg.jsx';
@@ -422,6 +423,7 @@ export default function App() {
 
   useEffect(() => {
     mountedRef.current = true;
+    const stopTel = initTelemetryListeners();
     refreshBootstrap();
     const poll = setInterval(() => {
       if (document.visibilityState === 'visible') refreshBootstrap();
@@ -432,6 +434,7 @@ export default function App() {
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       mountedRef.current = false;
+      stopTel?.();
       clearInterval(poll);
       if (bootstrapRetryTimerRef.current) {
         clearTimeout(bootstrapRetryTimerRef.current);
@@ -444,6 +447,8 @@ export default function App() {
   const handleDownloadFont = useCallback(async () => {
     if (downloadingFont) return;
     setDownloadingFont(true);
+    const t0 = Date.now();
+    trackEvent('font_download_start', { lang });
     try {
       const [res, { buildFontBundle }] = await Promise.all([
         fetch('/api/font-pack?download=1').then((r) => r.json()),
@@ -475,12 +480,13 @@ export default function App() {
         }
       }
       setFontDownloadToast(true);
+      trackEvent('font_download_done', { val: Date.now() - t0, lang });
     } catch (err) {
       console.error('Font export error:', err);
     } finally {
       setDownloadingFont(false);
     }
-  }, [downloadingFont]);
+  }, [downloadingFont, lang]);
 
   useEffect(() => {
     if (view !== 'notes') return;
@@ -641,12 +647,14 @@ export default function App() {
   }, []);
 
   const handleStartDrawing = useCallback(() => {
+    trackEvent('start_drawing', { dim: view, lang });
     setSharedReplay(null);
     setSessionOpen(true);
-  }, []);
+  }, [view, lang]);
 
   const handleOpenGlyph = useCallback((meta) => {
     if (!meta) return;
+    trackEvent('modal_open', { dim: 'glyph_studio', lang });
     setStudioGlyph(meta);
     setStudioRegion(null);
     if (syncHistoryUrl({ glyph: meta, region: null }, { push: true, state: { ...(window.history.state || {}), glyphId: meta.id } })) {
@@ -658,6 +666,33 @@ export default function App() {
     const clean = nextRegion && nextRegion !== 'all' ? nextRegion : null;
     setStudioRegion(clean);
     syncHistoryUrl({ region: clean });
+  }, []);
+
+  const handleGlyphLoaded = useCallback((glyph) => {
+    const id = glyph?.glyphId || glyph?.id;
+    if (!id || !Array.isArray(glyph.meanStrokes) || glyph.meanStrokes.length === 0) return;
+    const compactStrokes = glyph.meanStrokes.map((st) =>
+      st.map(([x, y]) => [Math.round(x), Math.round(y)])
+    );
+    const nextN = Number(glyph.drawingCount) || 0;
+    const nextOrder =
+      Array.isArray(glyph.consensusOrder) && glyph.consensusOrder.length === compactStrokes.length
+        ? glyph.consensusOrder
+        : compactStrokes.map((_, i) => i);
+    const prevN = atlasRef.current[id]?.n || 0;
+    atlasNoStrokesRef.current.delete(id);
+    setAtlas((prev) => ({
+      ...prev,
+      [id]: {
+        ...(prev[id] || {}),
+        n: Math.max(nextN, prev[id]?.n || 0),
+        s: compactStrokes,
+        o: nextOrder,
+        sh: typeof glyph.dominantShare === 'number' ? glyph.dominantShare : prev[id]?.sh,
+        u: glyph.updatedAt || prev[id]?.u,
+      },
+    }));
+    if (nextN > prevN) setRankEpoch((v) => v + 1);
   }, []);
 
   const handleCloseGlyph = useCallback(() => {
@@ -990,6 +1025,10 @@ export default function App() {
           atlasEntry={atlas[studioGlyph.id]}
           selectedRegion={studioRegion}
           onSelectRegion={handleSelectStudioRegion}
+          selectedOriginId={selectedOrigin?.id || null}
+          onSelectOrigin={(choice) => setSelectedOrigin(choice)}
+          onSubmitDrawing={handleSubmitDrawing}
+          onGlyphLoaded={handleGlyphLoaded}
           onClose={handleCloseGlyph}
         />
       )}
@@ -1024,7 +1063,7 @@ export default function App() {
         <aside className="font-donation-toast" id="font-donation-toast" role="status" aria-live="polite">
           <span className="font-donation-toast-copy">{t(lang, 'fontDownloadedTitle')}</span>
           <div className="font-donation-toast-actions">
-            <a className="font-donation-toast-cta" href={getStripeDonationUrl()} target="_blank" rel="noopener noreferrer" onClick={() => setFontDownloadToast(false)}>
+            <a className="font-donation-toast-cta" href={getStripeDonationUrl()} target="_blank" rel="noopener noreferrer" onClick={() => { trackEvent('donate_click', { dim: 'font_toast', lang }); setFontDownloadToast(false); }}>
               <Coffee size={13} /><span>{t(lang, 'navDonations')}</span>
             </a>
             <button type="button" className="icon-btn" aria-label={t(lang, 'close')} onClick={() => setFontDownloadToast(false)}>

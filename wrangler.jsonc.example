@@ -20,5 +20,11 @@
       "database_id": "<YOUR_D1_DATABASE_ID>",
       "migrations_dir": "migrations"
     }
+  ],
+  "analytics_engine_datasets": [
+    {
+      "binding": "AE",
+      "dataset": "sinosphere_telemetry"
+    }
   ]
 }

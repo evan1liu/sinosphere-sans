@@ -32,6 +32,7 @@ import {
   toPublicGlyph,
 } from './store.js';
 import { runAdminImport } from './import.js';
+import { handleTelemetryBatch, queryDailyMetrics, recordApiTelemetry } from './telemetry.js';
 
 const CACHE_ORIGIN = 'https://cache.sinosphere.internal/v3';
 const ISO_STALE_MS = 10 * 60 * 1000;
@@ -193,12 +194,30 @@ async function cachedJson(path, { isoTtlMs, edgeTtlSec, swrSec, staleMs = ISO_ST
   }
 }
 
+const nowMs = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now());
+
 export async function handleApiRequest(request, env, ctx = null) {
   const url = new URL(request.url);
   const { pathname } = url;
   const method = request.method.toUpperCase();
-
+  const startedAt = nowMs();
+  let response;
   try {
+    response = await routeApiRequest(request, env, ctx, url, pathname, method);
+  } catch (err) {
+    console.error(`Worker error on ${method} ${pathname}:`, err?.message || err);
+    response = jsonRes({ ok: false, error: 'Internal server error.' }, 500);
+  }
+  recordApiTelemetry(request, env, ctx, {
+    route: pathname,
+    status: response.status,
+    durationMs: Math.max(0, nowMs() - startedAt),
+    cache: response.headers.get('X-Cache') || '',
+  });
+  return response;
+}
+
+async function routeApiRequest(request, env, ctx, url, pathname, method) {
     if (method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: { ...CORS_HEADERS, 'Access-Control-Max-Age': '86400' } });
     }
@@ -278,9 +297,14 @@ export async function handleApiRequest(request, env, ctx = null) {
       }, 200, { 'Cache-Control': 'no-store' });
     }
     if (pathname === '/api/metrics' && method === 'GET') {
-      const [mRes, lRes] = await env.DB.batch([
-        env.DB.prepare('SELECT key, count FROM site_metrics'),
-        env.DB.prepare('SELECT COUNT(*) AS total, COALESCE(SUM(views), 0) AS views FROM letters'),
+      const rawDays = url.searchParams.get('days');
+      const days = rawDays ? Number.parseInt(rawDays, 10) : 14;
+      const [[mRes, lRes], daily] = await Promise.all([
+        env.DB.batch([
+          env.DB.prepare('SELECT key, count FROM site_metrics'),
+          env.DB.prepare('SELECT COUNT(*) AS total, COALESCE(SUM(views), 0) AS views FROM letters'),
+        ]),
+        queryDailyMetrics(env.DB, days),
       ]);
       const map = Object.fromEntries((mRes.results || []).map((r) => [r.key, Number(r.count) || 0]));
       const lRow = lRes.results?.[0] || {};
@@ -304,8 +328,12 @@ export async function handleApiRequest(request, env, ctx = null) {
             new: map.visitor_new || 0,
             returning: map.visitor_returning || 0,
           },
+          daily,
         },
       }, 200, { 'Cache-Control': 'no-store' });
+    }
+    if (pathname === '/api/telemetry' && method === 'POST') {
+      return await handleTelemetryBatch(request, env, ctx);
     }
     if (pathname === '/api/metrics/event' && method === 'POST') {
       if (!checkAnonRateLimit(request)) return jsonRes({ ok: false, error: 'Too many requests.' }, 429);
@@ -640,10 +668,6 @@ export async function handleApiRequest(request, env, ctx = null) {
       return jsonRes(result);
     }
     return jsonRes({ ok: false, error: 'Not found.' }, 404);
-  } catch (err) {
-    console.error(`Worker error on ${method} ${pathname}:`, err?.message || err);
-    return jsonRes({ ok: false, error: 'Internal server error.' }, 500);
-  }
 }
 
 export function resetWorkerCachesForTest() {

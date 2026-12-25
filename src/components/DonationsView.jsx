@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowLeft, ArrowUpRight, Coffee, Download, PenTool } from 'lucide-react';
 import { t } from '../../shared/i18n.js';
 import { getStripeDonationUrl } from '../../shared/donations.js';
+import { trackEvent } from '../utils/telemetry.js';
 
 export default function DonationsView({ lang = 'en', stats = {}, onBack, onStartDrawing, onDownloadFont, downloadingFont = false }) {
   const stripeUrl = getStripeDonationUrl();
@@ -37,7 +38,7 @@ export default function DonationsView({ lang = 'en', stats = {}, onBack, onStart
           </ul>
           <div className="donations-actions">
             {stripeUrl ? (
-              <a id="donations-stripe-cta" className="btn-primary donations-primary-btn" href={stripeUrl} target="_blank" rel="noopener noreferrer">
+              <a id="donations-stripe-cta" className="btn-primary donations-primary-btn" href={stripeUrl} target="_blank" rel="noopener noreferrer" onClick={() => trackEvent('donate_click', { dim: 'donations_page', lang })}>
                 <Coffee size={15} /><span>{t(lang, 'donateViaStripe')}</span><ArrowUpRight size={15} />
               </a>
             ) : (
