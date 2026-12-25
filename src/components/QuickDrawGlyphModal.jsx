@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { X, Undo2, Trash2, Check, Loader2 } from 'lucide-react';
 import { BOX_SIZE, validateStrokes } from '../../shared/averaging.js';
-import { traceSmoothStroke } from '../../shared/strokePath.js';
+import { traceSmoothStroke, STROKE_WIDTH } from '../../shared/strokePath.js';
 import { t } from '../../shared/i18n.js';
 import { ORIGIN_CHOICES, ORIGIN_BY_ID } from '../utils/shareSession.js';
 import { orderStepColor } from './GlyphSvg.jsx';
@@ -53,7 +53,7 @@ function paintPad(canvas, cssSize, ghostChar, committed, live) {
   }
 
   const all = live ? [...committed, live] : committed;
-  const lw = Math.max(5, map(36));
+  const lw = Math.max(5, map(STROKE_WIDTH.STANDARD));
   ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = lw;
   for (let i = 0; i < all.length; i++) {
     const pts = all[i];

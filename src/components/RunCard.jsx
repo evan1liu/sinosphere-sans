@@ -2,6 +2,7 @@ import React, { memo } from 'react';
 import { Play } from 'lucide-react';
 import { CATALOG_BY_ID, REGION_OPTIONS } from '../../shared/catalog.js';
 import { t } from '../../shared/i18n.js';
+import { STROKE_WIDTH } from '../../shared/strokePath.js';
 import { ORIGIN_BY_ID } from '../utils/shareSession.js';
 import GlyphSvg from './GlyphSvg.jsx';
 
@@ -43,7 +44,7 @@ const RunGlyphStrip = memo(function RunGlyphStrip({ runId, items, onOpenGlyph })
           >
             <div className="run-glyph-box">
               {hasStrokes ? (
-                <GlyphSvg strokes={item.strokes} strokeWidth={44} colorByOrder />
+                <GlyphSvg strokes={item.strokes} strokeWidth={STROKE_WIDTH.SMALL} colorByOrder />
               ) : (
                 <span style={{ fontFamily: 'var(--font-cjk)', fontSize: '26px', color: 'var(--ink)' }}>
                   {item.char}

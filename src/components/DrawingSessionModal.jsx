@@ -12,6 +12,7 @@ import {
   ArrowUpRight,
 } from 'lucide-react';
 import { fitBox } from '../../shared/averaging.js';
+import { STROKE_WIDTH } from '../../shared/strokePath.js';
 import { t } from '../../shared/i18n.js';
 import { getStripeDonationUrl } from '../../shared/donations.js';
 import {
@@ -459,7 +460,7 @@ export default function DrawingSessionModal({
               >
                 <GlyphSvg
                   strokes={allPreviewStrokes}
-                  strokeWidth={36}
+                  strokeWidth={STROKE_WIDTH.STANDARD}
                   colorByOrder
                   showNumbers
                   showGrid="tian"
@@ -618,7 +619,7 @@ export default function DrawingSessionModal({
                     <div key={`${item.glyphId}-${idx}-${replayNonce}`} className={`results-card-cell ${item.isCrossRegion ? 'is-cross' : ''}`}>
                       <div className="cell-flags-top"><span className="cell-flags">{meta?.flags || ''}</span></div>
                       <div className="results-glyph-box">
-                        <GlyphSvg strokes={item.strokes} strokeWidth={42} colorByOrder showNumbers visibleCount={visibleCount} activeStep={activeStep} />
+                        <GlyphSvg strokes={item.strokes} strokeWidth={STROKE_WIDTH.COMPACT} colorByOrder showNumbers visibleCount={visibleCount} activeStep={activeStep} />
                       </div>
                       <div className="results-card-footer">
                         <span className="results-ref-char">{meta?.char || ''}</span>

@@ -11,7 +11,7 @@ import { isSmoothTurn } from './strokePath.js';
 export const FONT_UNITS_PER_EM = 1000;
 export const FONT_ASCENDER = 880;
 export const FONT_DESCENDER = -120;
-export const DEFAULT_HALF_WIDTH = 22;
+export const DEFAULT_HALF_WIDTH = 25;
 
 const S = Math.SQRT1_2;
 const COORD_LIM = 10000; // Ensures int16 delta coordinates never overflow
@@ -116,7 +116,7 @@ function pushSemicircle(arr, cx, cy, nx, ny, dx, dy, r) {
  * polygon contours with rounded start/end caps and bevel/round joins.
  *
  * @param {Array<Array<[number, number]>>} strokes
- * @param {number} [halfWidth=22]
+ * @param {number} [halfWidth=25]
  * @param {{ ascender?: number }} [opts]
  * @returns {Array<Array<[number, number]>>}
  */

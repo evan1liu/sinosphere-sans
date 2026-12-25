@@ -4,6 +4,7 @@ import { REGION_OPTIONS } from '../../shared/catalog.js';
 import { parseOrderKey } from '../../shared/averaging.js';
 import { getRegionalEntry } from '../../shared/regionalShowdown.js';
 import { t } from '../../shared/i18n.js';
+import { STROKE_WIDTH } from '../../shared/strokePath.js';
 import GlyphSvg from './GlyphSvg.jsx';
 import RegionalShowdownBar from './RegionalShowdownBar.jsx';
 
@@ -251,7 +252,7 @@ export default function DrawStudioModal({
                   <GlyphSvg
                     strokes={crowdStrokes}
                     order={activeOrderArray}
-                    strokeWidth={36}
+                    strokeWidth={STROKE_WIDTH.STANDARD}
                     colorByOrder
                     showNumbers
                     showGrid="tian"

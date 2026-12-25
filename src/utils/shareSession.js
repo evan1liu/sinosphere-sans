@@ -930,14 +930,14 @@ export async function renderSessionCardBlob({
         const col = strokeColor(sIdx, strokes.length);
         ctx.strokeStyle = col;
         ctx.fillStyle = col;
-        ctx.lineWidth = 8.5;
+        ctx.lineWidth = 9.8;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         if (pts.length === 1) {
           const sx = gx + (pts[0][0] / 1000) * gSize;
           const sy = gy + (pts[0][1] / 1000) * gSize;
           ctx.beginPath();
-          ctx.arc(sx, sy, 4.2, 0, Math.PI * 2);
+          ctx.arc(sx, sy, 4.9, 0, Math.PI * 2);
           ctx.fill();
         } else {
           traceSmoothStroke(ctx, pts, (px) => gx + (px / 1000) * gSize, (py) => gy + (py / 1000) * gSize);

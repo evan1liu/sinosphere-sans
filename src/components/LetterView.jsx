@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Mail, PenTool, Play, Share2, AlignLeft, AlignVerticalJustifyStart } from 'lucide-react';
 import { t } from '../../shared/i18n.js';
+import { STROKE_WIDTH } from '../../shared/strokePath.js';
 import GlyphSvg from './GlyphSvg.jsx';
 import QuickDrawGlyphModal from './QuickDrawGlyphModal.jsx';
 import { MAX_LETTER_LEN, buildLetterTimeline, buildLetterUrl, splitGraphemes } from '../utils/letterShare.js';
@@ -366,7 +367,7 @@ export default function LetterView({
                             strokes={tok.entry.s}
                             order={tok.entry.o}
                             viewBox="85 85 830 830"
-                            strokeWidth={42}
+                            strokeWidth={STROKE_WIDTH.COMPACT}
                             color={inkStyle.strokeColor}
                             activeColor={inkStyle.activeColor}
                             colorByOrder={inkStyle.colorByOrder}
@@ -382,7 +383,7 @@ export default function LetterView({
                             strokes={tok.latin.strokes}
                             order={tok.latin.order}
                             viewBox={paper === 'genko' || dir === 'v' ? tok.latin.genkoViewBox : tok.latin.viewBox}
-                            strokeWidth={44}
+                            strokeWidth={STROKE_WIDTH.SMALL}
                             color={inkStyle.strokeColor}
                             activeColor={inkStyle.activeColor}
                             colorByOrder={inkStyle.colorByOrder}

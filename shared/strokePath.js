@@ -5,6 +5,13 @@
  * - Deliberate sharp turns (like top-right corners of 日, 口, 国, ㄱ) preserve crisp corners.
  */
 
+/** Canonical stroke weights on the 1000×1000 em-box (Option A: +15% thicker ink). */
+export const STROKE_WIDTH = Object.freeze({
+  STANDARD: 41, // Home grid, character modal hero, drawing pads, About specimen
+  COMPACT: 48,  // Write a Letter CJK glyphs & 10-hands results/replay grid
+  SMALL: 51,    // Write a Letter Latin glyphs & RunCard history thumbnails
+});
+
 export function isSmoothTurn(prev, cur, next) {
   const ax = cur[0] - prev[0];
   const ay = cur[1] - prev[1];

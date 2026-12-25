@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   expandStrokesToContours, buildTrueTypeFont, buildFontBundle,
-  FONT_UNITS_PER_EM, FONT_ASCENDER, FONT_DESCENDER,
+  FONT_UNITS_PER_EM, FONT_ASCENDER, FONT_DESCENDER, DEFAULT_HALF_WIDTH,
 } from '../shared/fontBuilder.js';
+import { STROKE_WIDTH } from '../shared/strokePath.js';
 import { buildStarterSeedStates } from '../shared/starterSeeds.js';
 
 function readChecksum(bytes) {
@@ -105,11 +106,13 @@ function decodeGlyph(glyfData, start, end) {
 const signedArea2 = (pts) => pts.reduce((a, p, i) => { const q = pts[(i + 1) % pts.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0);
 
 test('expandStrokesToContours produces CW Y-flipped contours, smooth arcs, rounded dots, and survives edge cases', () => {
+  assert.equal(DEFAULT_HALF_WIDTH, 25, 'Option A (+15%) default TTF contour radius is 25u (50u diameter)');
+  assert.deepEqual(STROKE_WIDTH, { STANDARD: 41, COMPACT: 48, SMALL: 51 });
   const { states } = buildStarterSeedStates(new Date('2026-01-01T00:00:00Z'));
   const all = Object.values(states);
   assert.ok(all.length >= 20);
   for (const st of all) {
-    const contours = expandStrokesToContours(st.meanStrokes, 22);
+    const contours = expandStrokesToContours(st.meanStrokes);
     assert.equal(contours.length, st.meanStrokes.length, `contour count for ${st.char}`);
     for (const c of contours) {
       assert.ok(c.length >= 6 && signedArea2(c) < 0, `expected CW contour for ${st.char}`);
@@ -117,18 +120,24 @@ test('expandStrokesToContours produces CW Y-flipped contours, smooth arcs, round
     }
   }
   const noSt = all.find((s) => s.char === 'の');
-  assert.ok(expandStrokesToContours(noSt.meanStrokes, 22)[0].length > noSt.meanStrokes[0].length * 3);
+  assert.ok(expandStrokesToContours(noSt.meanStrokes)[0].length > noSt.meanStrokes[0].length * 3);
 
-  const vertYs = expandStrokesToContours([[[500, 100], [500, 950]]], 22)[0].map((p) => p[1]);
-  assert.deepEqual([Math.max(...vertYs), Math.min(...vertYs)], [FONT_ASCENDER - 100 + 22, FONT_ASCENDER - 950 - 22]);
+  const vertContour = expandStrokesToContours([[[500, 100], [500, 950]]])[0];
+  const vertXs = vertContour.map((p) => p[0]);
+  const vertYs = vertContour.map((p) => p[1]);
+  assert.deepEqual([Math.min(...vertXs), Math.max(...vertXs)], [500 - DEFAULT_HALF_WIDTH, 500 + DEFAULT_HALF_WIDTH]);
+  assert.deepEqual([Math.max(...vertYs), Math.min(...vertYs)], [FONT_ASCENDER - 100 + DEFAULT_HALF_WIDTH, FONT_ASCENDER - 950 - DEFAULT_HALF_WIDTH]);
 
-  const dot = expandStrokesToContours([[[500, 500]]], 22);
+  const dot = expandStrokesToContours([[[500, 500]]]);
   assert.ok(dot.length === 1 && dot[0].length === 8 && signedArea2(dot[0]) < 0);
-  assert.deepEqual([Math.max(...dot[0].map((p) => p[0])), Math.min(...dot[0].map((p) => p[1]))], [522, 358]);
+  assert.deepEqual(
+    [Math.max(...dot[0].map((p) => p[0])), Math.min(...dot[0].map((p) => p[1]))],
+    [500 + DEFAULT_HALF_WIDTH, FONT_ASCENDER - 500 - DEFAULT_HALF_WIDTH]
+  );
 
   assert.deepEqual(expandStrokesToContours([]), []);
   assert.deepEqual(expandStrokesToContours([[], [[NaN, 10]]]), []);
-  const hairpin = expandStrokesToContours([[[100, 500], [600, 500], [100, 500]]], 22);
+  const hairpin = expandStrokesToContours([[[100, 500], [600, 500], [100, 500]]]);
   assert.ok(hairpin.length === 1 && signedArea2(hairpin[0]) < 0);
 });
 

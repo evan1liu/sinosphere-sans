@@ -20,6 +20,7 @@ import { classifyArrivalKind, classifyReferrerBucket } from '../shared/arrivalMe
 import Header from './components/Header.jsx';
 import MatrixGrid from './components/MatrixGrid.jsx';
 import GlyphSvg from './components/GlyphSvg.jsx';
+import { STROKE_WIDTH } from '../shared/strokePath.js';
 import SpecimenHero from './components/SpecimenHero.jsx';
 import DrawStudioModal from './components/DrawStudioModal.jsx';
 import DrawingSessionModal from './components/DrawingSessionModal.jsx';
@@ -946,7 +947,7 @@ export default function App() {
                         <GlyphSvg
                           strokes={liveStrokes}
                           order={liveOrder}
-                          strokeWidth={34}
+                          strokeWidth={STROKE_WIDTH.STANDARD}
                           showGrid="tian"
                           colorByOrder
                           showNumbers

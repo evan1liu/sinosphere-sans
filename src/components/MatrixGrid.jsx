@@ -1,5 +1,6 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../../shared/i18n.js';
+import { STROKE_WIDTH } from '../../shared/strokePath.js';
 import GlyphSvg from './GlyphSvg.jsx';
 
 const PAGE_SIZE = 180;
@@ -39,7 +40,7 @@ const MatrixGlyphCard = memo(function MatrixGlyphCard({
       <div className="cell-flags-top"><span className="cell-flags">{glyph.flags}</span></div>
       <div className="cell-glyph-wrap" style={hasStrokesOf(entry) && waveDelay === undefined && liveTick === 0 ? { opacity: 0 } : undefined}>
         {hasStrokesOf(entry) ? (
-          <GlyphSvg key={`${glyph.id}-${liveTick}`} strokes={entry.s} order={entry.o} strokeWidth={36} animateWave={waveDelay !== undefined} waveOffsetSec={liveTick > 0 ? 0 : waveDelay || 0} />
+          <GlyphSvg key={`${glyph.id}-${liveTick}`} strokes={entry.s} order={entry.o} strokeWidth={STROKE_WIDTH.STANDARD} animateWave={waveDelay !== undefined} waveOffsetSec={liveTick > 0 ? 0 : waveDelay || 0} />
         ) : (
           <span className="cell-ghost-char" style={hideGhost ? { opacity: 0 } : undefined}>{glyph.char}</span>
         )}
