@@ -43,6 +43,8 @@ html,
 body {
   margin: 0;
   padding: 0;
+  max-width: 100%;
+  overflow-x: clip;
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font-ui);
@@ -98,6 +100,8 @@ a {
   position: sticky;
   top: 0;
   z-index: 45;
+  width: 100%;
+  max-width: 100%;
   height: var(--header-h);
   background: rgba(247, 245, 240, 0.94);
   backdrop-filter: blur(14px);
@@ -700,7 +704,9 @@ a {
    Stroke Order Over Time Lab & Charts
    ========================================================================= */
 .page-container {
+  width: 100%;
   max-width: 1180px;
+  min-width: 0;
   margin: 0 auto;
   padding: 28px 20px 80px;
 }
@@ -977,12 +983,19 @@ a {
 .results-ref-strokes { font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); flex-shrink: 0; }
 
 .runs-feed {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
 
 .run-card {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-md);
@@ -1110,6 +1123,9 @@ a {
 }
 
 @media (max-width: 560px) {
+  .page-container {
+    padding: 20px 14px 72px;
+  }
   .counter-pill {
     font-size: 12px;
   }

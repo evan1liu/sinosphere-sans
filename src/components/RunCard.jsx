@@ -70,7 +70,7 @@ const RunCard = memo(function RunCard({ run, lang, nowMs, onOpenGlyph, onReplayR
   return (
     <article className="run-card">
       <div className="run-card-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: '1 1 auto', minWidth: 0, maxWidth: '100%', flexWrap: 'wrap' }}>
           {onOpenOwner && run.ownerId ? (
             <button
               type="button"
@@ -83,13 +83,13 @@ const RunCard = memo(function RunCard({ run, lang, nowMs, onOpenGlyph, onReplayR
                 })
               }
             >
-              <span style={{ fontSize: '16px', lineHeight: 1 }}>{REGION_FLAG_MAP[run.region] || '🌐'}</span>
-              <span style={{ fontWeight: 600, fontSize: '13.5px' }}>{label}</span>
+              <span style={{ fontSize: '16px', lineHeight: 1, flexShrink: 0 }}>{REGION_FLAG_MAP[run.region] || '🌐'}</span>
+              <span style={{ fontWeight: 600, fontSize: '13.5px', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
             </button>
           ) : (
             <>
-              <span style={{ fontSize: '16px', lineHeight: 1 }}>{REGION_FLAG_MAP[run.region] || '🌐'}</span>
-              <span style={{ fontWeight: 600, fontSize: '13.5px' }}>{label}</span>
+              <span style={{ fontSize: '16px', lineHeight: 1, flexShrink: 0 }}>{REGION_FLAG_MAP[run.region] || '🌐'}</span>
+              <span style={{ fontWeight: 600, fontSize: '13.5px', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
             </>
           )}
           <span className="run-meta-dot">·</span>

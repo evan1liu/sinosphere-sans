@@ -463,15 +463,13 @@ export default function HistoryViews({
                       className={`contributor-rank-row ${isMe ? 'is-me' : ''}`}
                       onClick={() => handleOpenContributor(c)}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                      <div className="contributor-rank-left">
                         <span className="contributor-rank-num">#{c.rank.toLocaleString()}</span>
-                        <span style={{ fontSize: '18px', lineHeight: 1 }}>{REGION_FLAG_MAP[c.region] || '🌐'}</span>
-                        <span style={{ fontWeight: 600, fontSize: '14px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {contributorLabel(c)}
-                        </span>
+                        <span className="contributor-rank-flag">{REGION_FLAG_MAP[c.region] || '🌐'}</span>
+                        <span className="contributor-rank-name">{contributorLabel(c)}</span>
                         {isMe && <span className="you-badge">{t(lang, 'youBadge')}</span>}
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
+                      <div className="contributor-rank-right">
                         <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12.5px', color: 'var(--ink)' }}>
                           <strong>{c.drawingCount.toLocaleString()}</strong> {t(lang, 'drawings')}
                         </span>
@@ -480,7 +478,7 @@ export default function HistoryViews({
                             {formatRelativeTime(c.updatedAt, lang, nowMs)}
                           </span>
                         )}
-                        <ChevronRight size={15} style={{ color: 'var(--ink-muted)' }} />
+                        <ChevronRight size={15} style={{ color: 'var(--ink-muted)', flexShrink: 0 }} />
                       </div>
                     </button>
                   );
@@ -512,13 +510,13 @@ export default function HistoryViews({
               <ArrowLeft size={14} />
               <span>{t(lang, 'backToContributors')}</span>
             </button>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, maxWidth: '100%' }}>
               {selectedContributor.rank && (
                 <span className="contributor-rank-num" style={{ minWidth: 'auto' }}>#{selectedContributor.rank.toLocaleString()}</span>
               )}
-              <span style={{ fontSize: '18px', lineHeight: 1 }}>{REGION_FLAG_MAP[selectedContributor.region] || '🌐'}</span>
-              <strong style={{ fontSize: '15px' }}>{contributorLabel(selectedContributor)}</strong>
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12.5px', color: 'var(--ink-soft)' }}>
+              <span className="contributor-rank-flag">{REGION_FLAG_MAP[selectedContributor.region] || '🌐'}</span>
+              <strong style={{ fontSize: '15px', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{contributorLabel(selectedContributor)}</strong>
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12.5px', color: 'var(--ink-soft)', flexShrink: 0 }}>
                 {(selectedContributor.drawingCount || 0).toLocaleString()} {t(lang, 'drawings')}
               </span>
             </div>
