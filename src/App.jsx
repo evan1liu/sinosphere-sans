@@ -184,6 +184,9 @@ export default function App() {
       return false;
     }
   });
+  const [priorVisit] = useState(() => {
+    try { return typeof window !== 'undefined' && Boolean(window.localStorage.getItem('sinosphere_visited') || window.localStorage.getItem('sinosphere_anon_id')); } catch { return false; }
+  });
   const [anonId, setAnonId] = useState(() => getAnonIdSync());
   const currentOwnerId = useMemo(() => ownerIdFromAnon(anonId), [anonId]);
   const handleAdoptAnonId = useCallback((nextId) => {
@@ -196,10 +199,6 @@ export default function App() {
     try {
       if (window.sessionStorage.getItem('sinosphere_arrival_logged') === '1') return;
       window.sessionStorage.setItem('sinosphere_arrival_logged', '1');
-      const returning = Boolean(
-        window.localStorage.getItem('sinosphere_visited') ||
-        window.localStorage.getItem('sinosphere_anon_id')
-      );
       window.localStorage.setItem('sinosphere_visited', '1');
       const arrival = classifyArrivalKind(window.location);
       const referrer = classifyReferrerBucket(document.referrer, window.location.hostname, window.location.search);
@@ -208,12 +207,12 @@ export default function App() {
         credentials: 'same-origin',
         keepalive: true,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ event: 'arrival', arrival, referrer, returning }),
+        body: JSON.stringify({ event: 'arrival', arrival, referrer, returning: priorVisit }),
       }).catch(() => {});
     } catch {
       // ignore storage/network restrictions
     }
-  }, []);
+  }, [priorVisit]);
 
   useEffect(() => {
     let cancelled = false;
