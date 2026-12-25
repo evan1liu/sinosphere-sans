@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import workerDefault, { handleApiRequest, resetWorkerCachesForTest } from '../worker/index.js';
-import { reconstructGroupsFromPublicGlyph } from '../worker/store.js';
+import { ALGO_VERSION } from '../shared/averaging.js';
+import { classifyArrivalKind, classifyReferrerBucket } from '../shared/arrivalMetrics.js';
+import { persistHealedGlyph, reconstructGroupsFromPublicGlyph } from '../worker/store.js';
 
 /** Minimal Cloudflare D1 adapter backed by Node's built-in SQLite for real SQL integration tests. */
 function createMockD1() {
@@ -941,4 +943,167 @@ test('Keyset pagination traverses all runs of a heavy contributor via /api/contr
   const legacyPage1 = await (await handleApiRequest(new Request(`https://test.local/api/contributors/${ownerId}`), env)).json();
   assert.equal(legacyPage1.runs.length, 20);
   assert.equal(legacyPage1.hasMore, true);
+});
+
+test('GET /api/glyphs/:id lazily self-heals pre-v4 glyphs via CAS and POST /api/drawings upgrades at n>=3', async () => {
+  resetWorkerCachesForTest();
+  const db = createMockD1();
+  const env = { DB: db };
+
+  // Seed legacy pre-v4 glyph (no atlas.v) with a backwards stroke-0 mean, while 3 of 4 raw drawings are forward
+  const forwardShan = SAMPLE_SHAN;
+  const backwardsShan = [[...SAMPLE_SHAN[0]].reverse(), [...SAMPLE_SHAN[1]].reverse(), [...SAMPLE_SHAN[2]].reverse()];
+  const staleAtlas = { n: 4, s: backwardsShan, o: [0, 1, 2], sh: 100, vc: 1, u: '2026-12-20T00:00:00.000Z' };
+  db.sqlite
+    .prepare(
+      `INSERT INTO glyphs (glyph_id, char, drawing_count, stroke_count, dominant_group_key,
+        mean_strokes_json, groups_json, consensus_order_json, dominant_share,
+        order_variants_json, order_timeline_json, atlas_json, version, updated_at)
+       VALUES ('U+5C71', '山', 4, 3, '3', ?, '{}', '[0,1,2]', 100, '{}', '[]', ?, 5, '2026-12-20T00:00:00.000Z')`
+    )
+    .run(JSON.stringify(backwardsShan), JSON.stringify(staleAtlas));
+
+  const insDraw = db.sqlite.prepare(
+    `INSERT INTO drawings (id, owner_id, session_id, contributor_name, glyph_id, char, region, strokes_json, matched_order, created_at)
+     VALUES (?, ?, null, 'Anonymous', 'U+5C71', '山', ?, ?, '0-1-2', ?)`
+  );
+  insDraw.run('leg_0', 'anon_u0', 'tw', JSON.stringify(backwardsShan), '2026-12-20T00:00:00.000Z');
+  insDraw.run('leg_1', 'anon_u1', 'tw', JSON.stringify(forwardShan), '2026-12-20T01:00:00.000Z');
+  insDraw.run('leg_2', 'anon_u2', 'cn', JSON.stringify(forwardShan), '2026-12-20T02:00:00.000Z');
+  insDraw.run('leg_3', 'anon_u3', 'jp', JSON.stringify(forwardShan), '2026-12-20T03:00:00.000Z');
+
+  // 1. GET /api/glyphs/U+5C71 heals immediately in response & persists asynchronously via ctx.waitUntil CAS
+  const bg = [];
+  const ctx = { waitUntil: (p) => bg.push(p) };
+  const res = await handleApiRequest(new Request('https://test.local/api/glyphs/U%2B5C71'), env, ctx);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.glyph.strokeCount, 3);
+  assert.ok(body.glyph.meanStrokes[0][0][1] < 300, 'Response must immediately serve healed top->bottom stroke 0');
+  assert.ok(body.glyph.regionalShowdown?.regions?.length === 3, 'Regional showdown must still be included');
+  assert.equal(bg.length, 1, 'Healed glyph persistence must be scheduled on ctx.waitUntil');
+  await Promise.all(bg);
+
+  const afterRow = db.sqlite.prepare('SELECT version, mean_strokes_json, atlas_json FROM glyphs WHERE glyph_id = ?').get('U+5C71');
+  assert.equal(afterRow.version, 6, 'CAS persist must bump version from 5 to 6');
+  assert.equal(JSON.parse(afterRow.atlas_json).v, ALGO_VERSION, 'Persisted atlas_json must stamp ALGO_VERSION');
+  assert.ok(JSON.parse(afterRow.mean_strokes_json)[0][0][1] < 300, 'Persisted D1 row must have healed stroke direction');
+
+  // 2. Subsequent GET does NOT re-heal or bump version again
+  resetWorkerCachesForTest();
+  const bg2 = [];
+  const res2 = await handleApiRequest(new Request('https://test.local/api/glyphs/U%2B5C71'), env, { waitUntil: (p) => bg2.push(p) });
+  assert.equal(res2.status, 200);
+  assert.equal(bg2.length, 0, 'Already-v4 glyph must not schedule redundant writes');
+  assert.equal(db.sqlite.prepare('SELECT version FROM glyphs WHERE glyph_id = ?').get('U+5C71').version, 6);
+
+  // 3. Stale CAS expectedVersion must harmlessly no-op without overwriting newer version
+  const staleOk = await persistHealedGlyph(db, { ...body.glyph, groups: {}, algoVersion: ALGO_VERSION }, 5);
+  assert.equal(staleOk, false, 'CAS with stale version=5 must not overwrite version=6');
+
+  // 4. POST /api/drawings upgrades a legacy pre-v4 glyph at n=3 (non-milestone)
+  const staleAtlas2 = { n: 2, s: backwardsShan, o: [0, 1, 2], sh: 100, vc: 1, u: '2026-12-20T00:00:00.000Z' };
+  db.sqlite
+    .prepare(
+      `INSERT INTO glyphs (glyph_id, char, drawing_count, stroke_count, dominant_group_key,
+        mean_strokes_json, groups_json, consensus_order_json, dominant_share,
+        order_variants_json, order_timeline_json, atlas_json, version, updated_at)
+       VALUES ('U+6C34', '水', 2, 3, '3', ?, '{}', '[0,1,2]', 100, '{}', '[]', ?, 2, '2026-12-20T00:00:00.000Z')`
+    )
+    .run(JSON.stringify(backwardsShan), JSON.stringify(staleAtlas2));
+  db.sqlite
+    .prepare(
+      `INSERT INTO drawings (id, owner_id, session_id, contributor_name, glyph_id, char, region, strokes_json, matched_order, created_at)
+       VALUES ('shui_1', 'anon_s1', null, 'Anonymous', 'U+6C34', '水', 'tw', ?, '0-1-2', '2026-12-20T00:00:00.000Z'),
+              ('shui_2', 'anon_s2', null, 'Anonymous', 'U+6C34', '水', 'tw', ?, '0-1-2', '2026-12-20T01:00:00.000Z')`
+    )
+    .run(JSON.stringify(backwardsShan), JSON.stringify(forwardShan));
+
+  const post3 = await handleApiRequest(
+    new Request('https://test.local/api/drawings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '9.9.9.9' },
+      body: JSON.stringify({ glyphId: 'U+6C34', strokes: forwardShan, region: 'tw', anonId: 'shui_u3' }),
+    }),
+    env
+  );
+  assert.equal(post3.status, 201);
+  const post3Body = await post3.json();
+  assert.equal(post3Body.glyph.drawingCount, 3);
+  assert.ok(post3Body.glyph.meanStrokes[0][0][1] < 300, 'n=3 submit on pre-v4 glyph must self-heal stroke direction');
+  const shuiRow = db.sqlite.prepare('SELECT atlas_json FROM glyphs WHERE glyph_id = ?').get('U+6C34');
+  assert.equal(JSON.parse(shuiRow.atlas_json).v, ALGO_VERSION);
+});
+
+test('Zero-PII arrival, referrer bucket, and new-vs-returning visitor tracking in site_metrics', async () => {
+  resetWorkerCachesForTest();
+  const db = createMockD1();
+  const env = { DB: db };
+
+  assert.equal(classifyReferrerBucket('', 'sinosphere-sans.com'), 'direct');
+  assert.equal(classifyReferrerBucket('https://sinosphere-sans.com/?char=%E6%84%9B', 'sinosphere-sans.com'), 'direct');
+  assert.equal(classifyReferrerBucket('https://t.co/xyz123', 'sinosphere-sans.com'), 'x');
+  assert.equal(classifyReferrerBucket('https://www.threads.com/@user/post/1', 'sinosphere-sans.com'), 'threads');
+  assert.equal(classifyReferrerBucket('https://zenn.dev/evan1liu/articles/abc', 'sinosphere-sans.com'), 'zenn');
+  assert.equal(classifyReferrerBucket('https://news.hada.io/topic?id=1', 'sinosphere-sans.com'), 'geeknews');
+  assert.equal(classifyReferrerBucket('https://news.ycombinator.com/item?id=1', 'sinosphere-sans.com'), 'hn');
+  assert.equal(classifyReferrerBucket('https://www.dcard.tw/f/trending/p/1', 'sinosphere-sans.com'), 'forums_ea');
+  assert.equal(classifyReferrerBucket('https://www.google.co.jp/search?q=sinosphere', 'sinosphere-sans.com'), 'search');
+  assert.equal(classifyReferrerBucket('https://example.org/blog', 'sinosphere-sans.com'), 'other');
+
+  assert.equal(classifyArrivalKind({ pathname: '/', search: '?char=%E5%BF%85', hash: '' }), 'arrival_char');
+  assert.equal(classifyArrivalKind({ pathname: '/', search: '?g=U%2B5FC5', hash: '' }), 'arrival_char');
+  assert.equal(classifyArrivalKind({ pathname: '/', search: '', hash: '#replay=abc' }), 'arrival_replay');
+  assert.equal(classifyArrivalKind({ pathname: '/l/abc12345', search: '', hash: '' }), 'arrival_letter');
+  assert.equal(classifyArrivalKind({ pathname: '/', search: '?contributor=anon_1', hash: '#contributors' }), 'arrival_contributor');
+  assert.equal(classifyArrivalKind({ pathname: '/', search: '', hash: '' }), 'arrival_home');
+
+  const r1 = await handleApiRequest(
+    new Request('https://sinosphere-sans.com/api/metrics/event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '203.0.113.1' },
+      body: JSON.stringify({ event: 'arrival', arrival: 'arrival_char', referrer: 'threads', returning: false }),
+    }),
+    env
+  );
+  assert.equal(r1.status, 200);
+
+  const r2 = await handleApiRequest(
+    new Request('https://sinosphere-sans.com/api/metrics/event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie: 'ss_uid=user_ret_001', 'cf-connecting-ip': '203.0.113.2' },
+      body: JSON.stringify({ event: 'arrival', arrival: 'arrival_replay', referrer: 'https://zenn.dev/evan1liu/articles/0069b5f97099f3', returning: false }),
+    }),
+    env
+  );
+  assert.equal(r2.status, 200);
+
+  const r3 = await handleApiRequest(
+    new Request('https://sinosphere-sans.com/api/metrics/event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '203.0.113.3' },
+      body: JSON.stringify({ event: 'arrival', arrival: 'evil_key', referrer: 'not-a-url', returning: true }),
+    }),
+    env
+  );
+  assert.equal(r3.status, 200);
+
+  const bad = await handleApiRequest(
+    new Request('https://sinosphere-sans.com/api/metrics/event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '203.0.113.4' },
+      body: JSON.stringify({ event: 'arbitrary_key' }),
+    }),
+    env
+  );
+  assert.equal(bad.status, 400);
+
+  const metricsRes = await (await handleApiRequest(new Request('https://sinosphere-sans.com/api/metrics'), env)).json();
+  assert.equal(metricsRes.ok, true);
+  assert.deepEqual(metricsRes.metrics.arrivals, { home: 1, char: 1, replay: 1, letter: 0, contributor: 0 });
+  assert.equal(metricsRes.metrics.referrers.threads, 1);
+  assert.equal(metricsRes.metrics.referrers.zenn, 1);
+  assert.equal(metricsRes.metrics.referrers.direct, 1);
+  assert.deepEqual(metricsRes.metrics.visitors, { new: 1, returning: 2 });
 });

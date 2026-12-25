@@ -16,7 +16,9 @@ import { decodeLetterPayload } from './utils/letterShare.js';
 import { adoptAnonId, getAnonIdSync, hydrateAnonId, ownerIdFromAnon } from './utils/identity.js';
 import { parseUrlState, syncHistoryUrl } from './utils/urlState.js';
 import { getStripeDonationUrl } from '../shared/donations.js';
+import { classifyArrivalKind, classifyReferrerBucket } from '../shared/arrivalMetrics.js';
 import Header from './components/Header.jsx';
+import MatrixGrid from './components/MatrixGrid.jsx';
 import GlyphSvg from './components/GlyphSvg.jsx';
 import SpecimenHero from './components/SpecimenHero.jsx';
 import DrawStudioModal from './components/DrawStudioModal.jsx';
@@ -135,11 +137,12 @@ export default function App() {
   const [lang, setLang] = useState(() => detectInitialLanguage());
   const [activeGroup, setActiveGroup] = useState(() => initialUrlState.tab);
   const [searchQuery, setSearchQuery] = useState(() => initialUrlState.q);
-  const [visibleLimit, setVisibleLimit] = useState(180);
-  const loadMoreRef = useRef(null);
 
   const [initialSnapshot] = useState(() => loadBootstrapSnapshot());
   const [atlas, setAtlas] = useState(() => initialSnapshot?.atlas || {});
+  const atlasRef = useRef(atlas);
+  atlasRef.current = atlas;
+  const [rankEpoch, setRankEpoch] = useState(0);
   const [recentFeed, setRecentFeed] = useState(() => initialSnapshot?.recentFeed || []);
   const [liveUpdateNonce, setLiveUpdateNonce] = useState({});
   const [stats, setStats] = useState(() => initialSnapshot?.stats || { totalDrawings: 0, totalContributors: 0 });
@@ -148,6 +151,7 @@ export default function App() {
   const [downloadingFont, setDownloadingFont] = useState(false);
   const [fontDownloadToast, setFontDownloadToast] = useState(false);
   const fetchingAtlasRef = useRef(new Set());
+  const atlasNoStrokesRef = useRef(new Map());
   const prevCountsRef = useRef(null);
   const bootstrapSucceededRef = useRef(false);
   const bootstrapRetryAttemptRef = useRef(0);
@@ -185,6 +189,30 @@ export default function App() {
   const handleAdoptAnonId = useCallback((nextId) => {
     const clean = adoptAnonId(nextId);
     setAnonId((prev) => (prev === clean ? prev : clean));
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      if (window.sessionStorage.getItem('sinosphere_arrival_logged') === '1') return;
+      window.sessionStorage.setItem('sinosphere_arrival_logged', '1');
+      const returning = Boolean(
+        window.localStorage.getItem('sinosphere_visited') ||
+        window.localStorage.getItem('sinosphere_anon_id')
+      );
+      window.localStorage.setItem('sinosphere_visited', '1');
+      const arrival = classifyArrivalKind(window.location);
+      const referrer = classifyReferrerBucket(document.referrer, window.location.hostname, window.location.search);
+      fetch('/api/metrics/event', {
+        method: 'POST',
+        credentials: 'same-origin',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ event: 'arrival', arrival, referrer, returning }),
+      }).catch(() => {});
+    } catch {
+      // ignore storage/network restrictions
+    }
   }, []);
 
   useEffect(() => {
@@ -332,13 +360,24 @@ export default function App() {
         setBootstrapReady(true);
         setBootstrapLoading(false);
 
+        const prevCounts = prevCountsRef.current;
+        let countsChanged = !prevCounts;
         const bumped = [];
-        if (prevCountsRef.current && data.counts) {
-          for (const [id, n] of Object.entries(data.counts)) {
-            if (n > (prevCountsRef.current[id] || 0)) bumped.push(id);
+        if (data.counts) {
+          if (prevCounts) {
+            if (Object.keys(data.counts).length !== Object.keys(prevCounts).length) {
+              countsChanged = true;
+            }
+            for (const [id, n] of Object.entries(data.counts)) {
+              const oldN = prevCounts[id] || 0;
+              if (n !== oldN) {
+                countsChanged = true;
+                if (n > oldN) bumped.push(id);
+              }
+            }
           }
+          prevCountsRef.current = { ...data.counts };
         }
-        if (data.counts) prevCountsRef.current = { ...data.counts };
 
         setAtlas((prev) => {
           const next = { ...prev };
@@ -354,6 +393,7 @@ export default function App() {
           }
           return next;
         });
+        if (countsChanged) setRankEpoch((v) => v + 1);
         if (bumped.length > 0) {
           setLiveUpdateNonce((prev) => {
             const next = { ...prev };
@@ -509,6 +549,7 @@ export default function App() {
 
         if (data.atlasEntry) {
           setAtlas((prev) => ({ ...prev, [glyphId]: data.atlasEntry }));
+          setRankEpoch((v) => v + 1);
         }
         if (data.stats) {
           setStats((prev) => ({ ...prev, ...data.stats }));
@@ -523,13 +564,14 @@ export default function App() {
   );
 
   const filteredCatalog = useMemo(() => {
+    const rankAtlas = atlasRef.current;
     const base = getCatalogByGroup(activeGroup);
     const rawQ = searchQuery.trim();
     if (!rawQ) {
       let list = base;
-      if (activeGroup === 'all' && atlas && typeof atlas === 'object') {
+      if (activeGroup === 'all' && rankAtlas && typeof rankAtlas === 'object') {
         const drawnExt = [];
-        for (const [id, entry] of Object.entries(atlas)) {
+        for (const [id, entry] of Object.entries(rankAtlas)) {
           const n = typeof entry === 'number' ? entry : entry?.n || 0;
           if (n <= 0) continue;
           const meta = lookupGlyphById(id);
@@ -537,7 +579,7 @@ export default function App() {
         }
         if (drawnExt.length > 0) list = [...base, ...drawnExt];
       }
-      return rankCatalogForView(list, activeGroup, atlas);
+      return rankCatalogForView(list, activeGroup, rankAtlas);
     }
     const q = rawQ.toLowerCase();
     const matched = base.filter(
@@ -561,73 +603,42 @@ export default function App() {
       }
     }
     const combined = extras.length > 0 ? [...extras, ...matched] : matched;
-    return rankCatalogForView(combined, activeGroup, atlas);
-  }, [activeGroup, searchQuery, atlas]);
+    return rankCatalogForView(combined, activeGroup, rankAtlas);
+  }, [activeGroup, searchQuery, rankEpoch]);
 
-  useEffect(() => {
-    setVisibleLimit(180);
-  }, [activeGroup, searchQuery]);
-
-  useEffect(() => {
-    if (view !== 'matrix') return undefined;
-    const node = loadMoreRef.current;
-    if (!node || typeof IntersectionObserver === 'undefined') return undefined;
-    const obs = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setVisibleLimit((prev) => Math.min(filteredCatalog.length, prev + 180));
-        }
-      },
-      { rootMargin: '600px' }
-    );
-    obs.observe(node);
-    return () => obs.disconnect();
-  }, [view, filteredCatalog.length]);
-
-  const visibleCatalog = useMemo(
-    () => filteredCatalog.slice(0, visibleLimit),
-    [filteredCatalog, visibleLimit]
-  );
-
-  const ensureGlyphsLoaded = useCallback(
-    (glyphIds) => {
-      const missing = [];
-      for (const id of glyphIds || []) {
-        const entry = atlas[id];
-        if ((!entry || !entry.s) && !fetchingAtlasRef.current.has(id)) {
-          missing.push(id);
-          if (missing.length >= 180) break;
-        }
-      }
-      if (missing.length === 0) return;
-      for (const id of missing) fetchingAtlasRef.current.add(id);
-      fetch(`/api/atlas?ids=${encodeURIComponent(missing.join(','))}`)
-        .then((r) => r.json())
-        .then((data) => {
-          if (!data.ok || !data.atlas) return;
-          setAtlas((prev) => ({ ...prev, ...data.atlas }));
-        })
-        .catch(() => {})
-        .finally(() => {
-          for (const id of missing) fetchingAtlasRef.current.delete(id);
-        });
-    },
-    [atlas]
-  );
-
-  useEffect(() => {
-    if (view !== 'matrix') return undefined;
+  const ensureGlyphsLoaded = useCallback((glyphIds) => {
+    const currentAtlas = atlasRef.current;
     const missing = [];
-    for (const g of visibleCatalog) {
-      const entry = atlas[g.id];
-      if (entry && entry.n > 0 && !entry.s && !fetchingAtlasRef.current.has(g.id)) {
-        missing.push(g.id);
-        if (missing.length >= 180) break;
-      }
+    for (const id of glyphIds || []) {
+      const entry = currentAtlas[id];
+      const count = entry?.n || 0;
+      if (entry?.s?.length > 0 || fetchingAtlasRef.current.has(id)) continue;
+      if (atlasNoStrokesRef.current.has(id) && atlasNoStrokesRef.current.get(id) === count) continue;
+      missing.push(id);
+      if (missing.length >= 180) break;
     }
-    if (missing.length > 0) ensureGlyphsLoaded(missing);
-    return undefined;
-  }, [view, visibleCatalog, atlas, ensureGlyphsLoaded]);
+    if (missing.length === 0) return;
+    for (const id of missing) fetchingAtlasRef.current.add(id);
+    fetch(`/api/atlas?ids=${encodeURIComponent(missing.join(','))}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (!data?.ok || !data.atlas) return;
+        for (const id of missing) {
+          if (data.atlas[id]?.s?.length > 0) {
+            atlasNoStrokesRef.current.delete(id);
+          } else {
+            atlasNoStrokesRef.current.set(id, atlasRef.current[id]?.n || 0);
+          }
+        }
+        if (Object.keys(data.atlas).length > 0) {
+          setAtlas((prev) => ({ ...prev, ...data.atlas }));
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        for (const id of missing) fetchingAtlasRef.current.delete(id);
+      });
+  }, []);
 
   const handleStartDrawing = useCallback(() => {
     setSharedReplay(null);
@@ -708,54 +719,6 @@ export default function App() {
     });
   }, []);
 
-  const renderGlyphGrid = (list, atlasMap, isAnimatedWave = false) => (
-    <div className="ex-container">
-      <div className="museum-grid" aria-label="Sinosphere character matrix">
-        {list.map((g, idx) => {
-          const entry = atlasMap[g.id];
-          const count = entry?.n || 0;
-          const hasStrokes = Boolean(entry && entry.s && entry.s.length > 0);
-          const isLove = g.id === 'U+611B';
-          const liveTick = liveUpdateNonce[g.id] || 0;
-          return (
-            <button
-              key={g.id}
-              type="button"
-              className={`m-card ${count > 0 ? 'is-drawn' : ''} ${isLove ? 'pinned-love' : ''} ${liveTick > 0 ? 'is-live-updated' : ''}`}
-              title={`${g.char} ${g.flags}`}
-              onClick={() => handleOpenGlyph(g)}
-            >
-              <div className="cell-flags-top">
-                <span className="cell-flags">{g.flags}</span>
-              </div>
-
-              <div className="cell-glyph-wrap">
-                {hasStrokes ? (
-                  <GlyphSvg
-                    key={`${g.id}-${liveTick}`}
-                    strokes={entry.s}
-                    order={entry.o}
-                    strokeWidth={36}
-                    animateWave={isAnimatedWave && (idx < 48 || liveTick > 0)}
-                    waveOffsetSec={liveTick > 0 ? 0 : (idx % 12) * 0.12}
-                  />
-                ) : (
-                  <span className="cell-ghost-char" style={!bootstrapReady && bootstrapLoading ? { opacity: 0 } : undefined}>
-                    {g.char}
-                  </span>
-                )}
-              </div>
-
-              <div className="cell-count-bottom" title={count > 0 ? `${count} ${t(lang, 'drawings')}` : undefined}>
-                {count > 0 ? count.toLocaleString() : '\u00a0'}
-              </div>
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-
   const hideZeroCounts = !bootstrapReady && stats.totalDrawings === 0;
   const heroStats = useMemo(
     () => (hideZeroCounts ? { ...stats, totalDrawings: '—', totalContributors: '—' } : stats),
@@ -794,19 +757,18 @@ export default function App() {
             onOpenGlyph={handleOpenGlyph}
           />
 
-          {renderGlyphGrid(visibleCatalog, atlas, true)}
-
-          {visibleLimit < filteredCatalog.length && (
-            <div ref={loadMoreRef} className="matrix-load-more">
-              <button
-                type="button"
-                className="btn-ghost"
-                onClick={() => setVisibleLimit((prev) => Math.min(filteredCatalog.length, prev + 240))}
-              >
-                + {Math.min(240, filteredCatalog.length - visibleLimit).toLocaleString()} / {filteredCatalog.length.toLocaleString()}
-              </button>
-            </div>
-          )}
+          <MatrixGrid
+            catalog={filteredCatalog}
+            activeGroup={activeGroup}
+            resetKey={`${activeGroup}\0${searchQuery}`}
+            atlas={atlas}
+            liveUpdateNonce={liveUpdateNonce}
+            bootstrapReady={bootstrapReady}
+            bootstrapLoading={bootstrapLoading}
+            lang={lang}
+            onOpenGlyph={handleOpenGlyph}
+            onEnsureGlyphs={ensureGlyphsLoaded}
+          />
 
           {showDesktopQr && (
             <div

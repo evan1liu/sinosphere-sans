@@ -1,5 +1,6 @@
 import { CATALOG_BY_ID, lookupGlyphByChar, lookupGlyphById } from '../shared/catalog.js';
-import { validateStrokes } from '../shared/averaging.js';
+import { ALGO_VERSION, recomputeGlyphFromDrawings, validateStrokes } from '../shared/averaging.js';
+import { ARRIVAL_KIND_SET, REFERRER_BUCKETS, REFERRER_BUCKET_SET, classifyReferrerBucket } from '../shared/arrivalMetrics.js';
 import { computeRegionalShowdown } from '../shared/regionalShowdown.js';
 import {
   SITEMAP_PAGE_SIZE,
@@ -16,6 +17,7 @@ import {
   emptyGlyphState,
   parseContributorsCursor,
   parseDrawingsCursor,
+  persistHealedGlyph,
   queryAtlasBatch,
   queryBootstrapPayload,
   queryContributorRank,
@@ -281,6 +283,7 @@ export async function handleApiRequest(request, env, ctx = null) {
       ]);
       const map = Object.fromEntries((mRes.results || []).map((r) => [r.key, Number(r.count) || 0]));
       const lRow = lRes.results?.[0] || {};
+      const referrers = Object.fromEntries(REFERRER_BUCKETS.map((b) => [b, map[`ref_${b}`] || 0]));
       return jsonRes({
         ok: true,
         metrics: {
@@ -288,11 +291,41 @@ export async function handleApiRequest(request, env, ctx = null) {
           letterViews: Number(lRow.views) || map.letter_views || 0,
           fontDownloads: map.font_downloads || 0,
           replayShares: map.replay_share || 0,
+          arrivals: {
+            home: map.arrival_home || 0,
+            char: map.arrival_char || 0,
+            replay: map.arrival_replay || 0,
+            letter: map.arrival_letter || 0,
+            contributor: map.arrival_contributor || 0,
+          },
+          referrers,
+          visitors: {
+            new: map.visitor_new || 0,
+            returning: map.visitor_returning || 0,
+          },
         },
       }, 200, { 'Cache-Control': 'no-store' });
     }
     if (pathname === '/api/metrics/event' && method === 'POST') {
-      const { event } = (await request.json().catch(() => null)) || {};
+      if (!checkAnonRateLimit(request)) return jsonRes({ ok: false, error: 'Too many requests.' }, 429);
+      const body = (await request.json().catch(() => null)) || {};
+      const { event } = body;
+      if (event === 'arrival') {
+        const arrivalKey = ARRIVAL_KIND_SET.has(body.arrival) ? body.arrival : 'arrival_home';
+        const refBucket = REFERRER_BUCKET_SET.has(body.referrer)
+          ? body.referrer
+          : classifyReferrerBucket(body.referrer, url.hostname);
+        const isReturning = Boolean(body.returning || parseCookieUid(request));
+        const visitorKey = isReturning ? 'visitor_returning' : 'visitor_new';
+        const nowIso = new Date().toISOString();
+        const sql = `INSERT INTO site_metrics (key, count, updated_at) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET count = site_metrics.count + 1, updated_at = excluded.updated_at`;
+        await env.DB.batch([
+          env.DB.prepare(sql).bind(arrivalKey, nowIso),
+          env.DB.prepare(sql).bind(`ref_${refBucket}`, nowIso),
+          env.DB.prepare(sql).bind(visitorKey, nowIso),
+        ]);
+        return jsonRes({ ok: true });
+      }
       if (!TRACKED_EVENTS.has(event)) return jsonRes({ ok: false, error: 'Unknown event.' }, 400);
       await bumpMetric(env.DB, event);
       return jsonRes({ ok: true });
@@ -311,9 +344,26 @@ export async function handleApiRequest(request, env, ctx = null) {
           ).bind(glyphId),
         ]);
         const row = glyphRes.results?.[0] || null;
-        const state = row ? deserializeGlyphRow(row, meta) : emptyGlyphState(meta, null);
-        const pub = toPublicGlyph(state);
+        let state = row ? deserializeGlyphRow(row, meta) : emptyGlyphState(meta, null);
         const rawRows = rawRes.results || [];
+        if (
+          row &&
+          (state.algoVersion || 0) < ALGO_VERSION &&
+          state.drawingCount >= 2 &&
+          rawRows.length >= 2 &&
+          rawRows.length >= Math.min(20, Math.ceil(state.drawingCount * 0.5))
+        ) {
+          const healed = recomputeGlyphFromDrawings(meta, [...rawRows].reverse(), { drawingCount: state.drawingCount });
+          if (healed.strokeCount > 0 && healed.meanStrokes.length > 0) {
+            state = healed;
+            const persist = persistHealedGlyph(env.DB, healed, row.version).catch((err) => {
+              console.error(`Lazy self-heal persist failed for ${glyphId}:`, err?.message || err);
+            });
+            if (ctx?.waitUntil) ctx.waitUntil(persist);
+            else await persist;
+          }
+        }
+        const pub = toPublicGlyph(state);
         if (rawRows.length > 0) {
           pub.regionalShowdown = computeRegionalShowdown(state, rawRows);
         }
