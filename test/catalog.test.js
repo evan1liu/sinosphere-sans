@@ -390,8 +390,45 @@ test('getRegionalReadings works on common Hanzi and newly added UnihanCore2020 c
     if (getRegionalReadings(tier2UnihanHanzi[i]).length > 0) covered++;
   }
   assert.ok(covered / sampled >= 0.9, `Expected >=90% Tier-2 UnihanCore2020 Hanzi reading coverage, got ${covered}/${sampled}`);
-  assert.deepEqual(getRegionalReadings(CATALOG_BY_CHAR['囏']), []);
-  assert.deepEqual(getRegionalReadings(CATALOG_BY_CHAR['𰻞']), []);
+
+  // Full Unihan coverage across URO, Ext A, Ext B–I, Compat NFD/NFKC, and region-filter fallback
+  const jian = getRegionalReadings(CATALOG_BY_CHAR['囏']);
+  assert.ok(jian.some((r) => r.flags === '🇨🇳🇹🇼' && r.reading === 'jiān'));
+  assert.ok(jian.some((r) => r.flags === '🇭🇰' && r.reading === 'gaan1'));
+
+  const biang = getRegionalReadings(CATALOG_BY_CHAR['𰻞']);
+  assert.deepEqual(biang, [{ flags: '🇨🇳🇹🇼', reading: 'biáng' }]);
+
+  const shunExtA = getRegionalReadings(CATALOG_BY_ID['U+445E']); // 䑞
+  assert.ok(shunExtA.some((r) => r.flags === '🇨🇳🇹🇼' && r.reading === 'shùn'));
+  assert.ok(shunExtA.some((r) => r.flags === '🇯🇵' && r.reading === 'shun'));
+  assert.ok(shunExtA.some((r) => r.flags === '🇭🇰' && r.reading === 'seon3'));
+
+  const nangUro = getRegionalReadings(CATALOG_BY_ID['U+6B1C']); // 欜
+  assert.ok(nangUro.some((r) => r.flags === '🇨🇳🇹🇼' && r.reading === 'náng'));
+  assert.ok(nangUro.some((r) => r.flags === '🇭🇰' && r.reading === 'nong4'));
+
+  const jiUro = getRegionalReadings(CATALOG_BY_ID['U+4EBD']); // 亽
+  assert.ok(jiUro.some((r) => r.flags === '🇨🇳🇹🇼' && r.reading === 'jí'));
+  assert.ok(jiUro.some((r) => r.flags === '🇭🇰' && r.reading === 'zaap6'));
+
+  // Region-filter fallback: 橽 (U+6A7D) is tagged ['kr'] but Unihan only has CN/TW/JP/HK readings
+  const taFallback = getRegionalReadings(CATALOG_BY_ID['U+6A7D']);
+  assert.ok(taFallback.some((r) => r.flags === '🇨🇳🇹🇼' && r.reading === 'tà'));
+  assert.ok(taFallback.some((r) => r.flags === '🇯🇵' && r.reading === 'tatsu'));
+  assert.ok(taFallback.some((r) => r.flags === '🇭🇰' && r.reading === 'taat3'));
+
+  // CJK Compatibility Ideograph canonical NFD/NFKC lookup
+  const compatWu = getRegionalReadings(CATALOG_BY_ID['U+FA30']); // 侮 -> 侮 (U+4FAE)
+  assert.ok(compatWu.some((r) => r.flags === '🇨🇳🇹🇼' && r.reading === 'wǔ'));
+  assert.ok(compatWu.some((r) => r.flags === '🇭🇰' && r.reading === 'mou5'));
+
+  // Hangul syllables and region-specific characters still work cleanly
+  assert.deepEqual(getRegionalReadings(CATALOG_BY_ID['U+D5E6']), [{ flags: '🇰🇷', reading: 'hek' }]);
+  assert.deepEqual(getRegionalReadings(CATALOG_BY_ID['U+C488']), [{ flags: '🇰🇷', reading: 'sswol' }]);
+  assert.deepEqual(getRegionalReadings(CATALOG_BY_ID['U+4EBC']), [{ flags: '🇭🇰', reading: 'zaap6' }]);
+  // Rare Ext B character with zero Unihan readings safely returns []
+  assert.deepEqual(getRegionalReadings(CATALOG_BY_ID['U+20FBC']), []);
 });
 
 test('109k Unicode 16.0 catalog covers 100% URO + Ext A–I, excludes U+F900..U+FAFF from CATALOG, and resolves Ext B–I in O(1)', () => {

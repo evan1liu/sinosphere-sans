@@ -46,12 +46,17 @@ export {
   validateStrokes,
 };
 
-export const ALGO_VERSION = 5;
+export const ALGO_VERSION = 6;
 export const PULL = 0.2;
 const BAND = 10;
 const REV_OPEN_MULT = 1.15;
 const REV_OPEN_BIAS = 10;
 const MIN_STROKE_TANGENT_COS = 0.25;
+const HIGH_AGREE_SIM = 0.75;
+const HIGH_AGREE_MIN_COS = 0.50;
+const SMALL_RECOVERY_SIM = 0.72;
+const SMALL_RECOVERY_MIN_COS = 0.45;
+const SMALL_RECOVERY_MAX_SCRIBBLE = 420;
 const SPLIT_SHARE = 0.34;
 const MAX_FORMS = 4;
 const FAR_DIST = 95; // in 0..1000 box units
@@ -79,7 +84,7 @@ const MEDOID_SCRIBBLE_WEIGHT = 0.05;
 const MEDOID_REF_SIM_WEIGHT = 28;
 const TIGHT_DIST_TIE_GAP = 6;
 
-const densityScale = (strokeCount) => Math.max(0.62, 1 / (1 + 0.045 * Math.max(0, strokeCount - 6)));
+const densityScale = (strokeCount) => Math.max(0.78, 1 / (1 + 0.045 * Math.max(0, strokeCount - 6)));
 const maxStrokeScale = (strokeCount) => Math.max(0.84, 1 / (1 + 0.018 * Math.max(0, strokeCount - 6)));
 const farDistFor = (k) => FAR_DIST * densityScale(k);
 const maxStrokeFarFor = (k) => MAX_STROKE_FAR * maxStrokeScale(k);
@@ -87,6 +92,17 @@ const mergeDistFor = (k) => MERGE_DIST * densityScale(k);
 const mergeMaxStrokeFor = (k) => MERGE_MAX_STROKE * densityScale(k);
 const batchMaxStrokeFor = (k) => BATCH_OUTLIER_MAX_STROKE * maxStrokeScale(k);
 const batchDistFloorFor = (k) => BATCH_OUTLIER_DIST_FLOOR * densityScale(k);
+
+function isTightStrokeMatch(dist, maxStrokeDist, minCos, sim, farGate, maxStrokeGate) {
+  if (sim < MIN_SHAPE_SIM_BATCH || minCos < MIN_STROKE_TANGENT_COS) return false;
+  if (dist <= farGate && maxStrokeDist <= maxStrokeGate) return true;
+  return (
+    sim >= HIGH_AGREE_SIM &&
+    minCos >= HIGH_AGREE_MIN_COS &&
+    dist <= FAR_DIST &&
+    maxStrokeDist <= MAX_STROKE_FAR
+  );
+}
 
 function pointGap(a, b) {
   let s = 0;
@@ -458,7 +474,7 @@ export function dominantGroupKey(groups) {
     e.effSup = e.sup;
     if (e.sup <= 4 && (e.maxSharp >= 3 || e.scribble > 1000 || (e.scribble > 650 && e.maxSharp >= 2))) {
       const hasCleanHigher = entries.some(
-        (r) => r !== e && r.lines >= e.lines + 2 && r.scribble <= 420 && r.maxSharp <= 1 && r.scribble + 250 <= e.scribble
+        (r) => r !== e && r.lines >= e.lines + 1 && r.scribble <= 420 && r.maxSharp <= 1 && r.scribble + 250 <= e.scribble
       );
       if (hasCleanHigher) {
         e.effSup = e.sup * (e.maxSharp >= 3 || e.scribble > 1000 ? 0.25 : 0.45);
@@ -626,11 +642,15 @@ export function applyDrawingToGlyph(state, rawStrokes, { region = 'other', nowIs
     const match = lineUpWithOrder(resampled, mean, false);
     const far = match.costDist;
     const maxStrokeFar = match.maxStrokeCost;
-    const alike =
-      inkShareDiff(match.unwarped, mean) <= SPLIT_SHARE &&
-      far <= farGate &&
-      maxStrokeFar <= maxStrokeGate &&
-      minStrokeTangentCos(match.unwarped, mean) >= MIN_STROKE_TANGENT_COS;
+    const minCos = minStrokeTangentCos(match.unwarped, mean);
+    const withinStandard = far <= farGate && maxStrokeFar <= maxStrokeGate && minCos >= MIN_STROKE_TANGENT_COS;
+    const withinHighAgree =
+      !withinStandard &&
+      far <= FAR_DIST &&
+      maxStrokeFar <= MAX_STROKE_FAR &&
+      minCos >= HIGH_AGREE_MIN_COS &&
+      shapeSimilarity(normalized, mean) >= HIGH_AGREE_SIM;
+    const alike = inkShareDiff(match.unwarped, mean) <= SPLIT_SHARE && (withinStandard || withinHighAgree);
     if (!best || (alike && !best.alike) || (alike === best.alike && far < best.far)) {
       best = { key, group, match, far, maxStrokeFar, alike };
     }
@@ -767,11 +787,7 @@ function findBucketMedoid(bucket) {
     for (const j of peers) {
       if (i === j) continue;
       const { dist, maxStrokeDist, minCos, sim } = pairMetrics(i, j);
-      const isTight =
-        dist <= farGate &&
-        maxStrokeDist <= maxStrokeGate &&
-        minCos >= MIN_STROKE_TANGENT_COS &&
-        sim >= MIN_SHAPE_SIM_BATCH;
+      const isTight = isTightStrokeMatch(dist, maxStrokeDist, minCos, sim, farGate, maxStrokeGate);
       const pairCost = isTight
         ? dist
         : farGate * 1.35 + Math.min(farGate, Math.max(0, dist - farGate) * 0.25 + Math.max(0, maxStrokeDist - maxStrokeGate) * 0.15);
@@ -836,11 +852,8 @@ function evaluateCandidateBucket(strokeCount, items) {
 
   const tightInliers = alignedEntries.filter(
     (e) =>
-      e.sim >= MIN_SHAPE_SIM_BATCH &&
-      e.dist <= farGate &&
       e.dist <= distCutoff &&
-      e.maxStrokeDist <= maxStrokeGate &&
-      e.minCos >= MIN_STROKE_TANGENT_COS
+      isTightStrokeMatch(e.dist, e.maxStrokeDist, e.minCos, e.sim, farGate, maxStrokeGate)
   );
   const peerDists = [];
   for (const e of tightInliers) if (e.item !== medoid) peerDists.push(e.dist);
@@ -1013,14 +1026,23 @@ export function recomputeGlyphFromDrawings(meta, rawDrawings, opts = {}) {
     winner.tightMaxSharp >= 3 ||
     winner.tightScribble > 650 ||
     (refStrokeCount > 0 && winner.strokeCount <= refStrokeCount - 3 && winner.tightScribble > 480);
-  if (maxTightSize <= 4 && winnerIsCursive) {
+  const winnerIsMergedMessy =
+    !winnerIsCursive &&
+    winner.tightSize <= 3 &&
+    (winner.tightScribble > 360 || winner.tightMaxSharp >= 1);
+  if (maxTightSize <= 4 && (winnerIsCursive || winnerIsMergedMessy)) {
     const cleanHigher = evaluated.filter(
       (b) =>
         b !== winner &&
-        b.strokeCount >= winner.strokeCount + 2 &&
+        b.strokeCount >= winner.strokeCount + 1 &&
         b.tightScribble <= 420 &&
         b.tightMaxSharp <= 1 &&
-        b.tightScribble + 200 <= winner.tightScribble
+        (winnerIsCursive
+          ? b.tightScribble + 200 <= winner.tightScribble
+          : b.tightScribble <= 360 &&
+            b.tightMaxSharp <= winner.tightMaxSharp &&
+            b.tightScribble + 120 <= winner.tightScribble &&
+            (b.tightSize >= 2 || b.m >= winner.m))
     );
     const strongCleanHigher = cleanHigher.filter((b) => b.tightSize >= 2);
     const cleanHigherTotal = cleanHigher.reduce((s, b) => s + b.m, 0);
@@ -1032,6 +1054,7 @@ export function recomputeGlyphFromDrawings(meta, rawDrawings, opts = {}) {
         refStrokeCount
       );
     } else if (
+      winnerIsCursive &&
       cleanHigher.length > 0 &&
       (cleanHigherTotal >= winner.tightSize || (severeCursive && cleanHigherTotal >= 1))
     ) {
@@ -1040,6 +1063,17 @@ export function recomputeGlyphFromDrawings(meta, rawDrawings, opts = {}) {
         cleanHigher.filter((b) => b.m === maxCleanM),
         refStrokeCount
       );
+    } else if (winnerIsMergedMessy && winner.tightSize <= 2) {
+      const equalSupportClean = cleanHigher.filter(
+        (b) => b.m >= winner.m && b.tightScribble + 140 <= winner.tightScribble
+      );
+      if (equalSupportClean.length > 0) {
+        const maxCleanM = Math.max(...equalSupportClean.map((b) => b.m));
+        winner = pickBestBucketFromPool(
+          equalSupportClean.filter((b) => b.m === maxCleanM),
+          refStrokeCount
+        );
+      }
     }
   }
 
@@ -1057,15 +1091,32 @@ export function recomputeGlyphFromDrawings(meta, rawDrawings, opts = {}) {
   } = winner;
 
   let selectedInliers = tightInliers;
-  if (selectedInliers.length === 1 && m >= 4) {
-    const batchKept = alignedEntries.filter(
-      (e) =>
-        e.sim >= MIN_SHAPE_SIM_BATCH &&
-        e.dist <= distCutoff &&
-        e.maxStrokeDist <= batchMaxStroke &&
-        e.minCos >= MIN_STROKE_TANGENT_COS
-    );
-    if (batchKept.length >= 2) selectedInliers = batchKept;
+  if (selectedInliers.length === 1 && m >= 2) {
+    if (m >= 4) {
+      const batchKept = alignedEntries.filter(
+        (e) =>
+          e.sim >= MIN_SHAPE_SIM_BATCH &&
+          e.dist <= distCutoff &&
+          e.maxStrokeDist <= batchMaxStroke &&
+          e.minCos >= MIN_STROKE_TANGENT_COS
+      );
+      if (batchKept.length >= 2) selectedInliers = batchKept;
+    } else if (
+      medoid.scribbleScore <= SMALL_RECOVERY_MAX_SCRIBBLE &&
+      (medoid.maxSharp || 0) <= 1
+    ) {
+      const smallKept = alignedEntries.filter(
+        (e) =>
+          e.item === medoid ||
+          (e.sim >= SMALL_RECOVERY_SIM &&
+            e.minCos >= SMALL_RECOVERY_MIN_COS &&
+            e.dist <= BATCH_OUTLIER_DIST_FLOOR &&
+            e.maxStrokeDist <= BATCH_OUTLIER_MAX_STROKE &&
+            e.item.scribbleScore <= SMALL_RECOVERY_MAX_SCRIBBLE &&
+            (e.item.maxSharp || 0) <= 1)
+      );
+      if (smallKept.length >= 2) selectedInliers = smallKept;
+    }
   }
   const medoidTargets = medoid.resampled.map((line) => (isClosed(line) ? smoothCloseLoop(line) : line));
   const inliers = selectedInliers.map((e) => ({

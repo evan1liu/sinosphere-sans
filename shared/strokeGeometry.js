@@ -6,7 +6,7 @@
 export const BOX_SIZE = 1000;
 export const POINTS = 48;
 export const DOT_LEN = 26;
-const CLOSED_RATIO = 0.16, MIN_TANGENT_LEN = 95, GRID_SIZE = 16, GRID_MIN = 110, GRID_SPAN = 780;
+const CLOSED_RATIO = 0.16, MIN_TANGENT_LEN = 95, SHORT_STROKE_TANGENT_MAX_LEN = 225, GRID_SIZE = 16, GRID_MIN = 110, GRID_SPAN = 780;
 const GEOM_STEP = 24, SHARP_TURN_RAD = 1.75; // > ~100° direction reversal
 const SCRIBBLE_MAX_SHARP = 5, SCRIBBLE_COMBO_DEG = 1150, SCRIBBLE_COMBO_SHARP = 3, SCRIBBLE_MAX_DEG = 1450;
 const SCRIBBLE_MULTI_MIN_STROKES = 4, SCRIBBLE_MULTI_AVG_DEG = 360, SCRIBBLE_MULTI_TOTAL_SHARP = 6;
@@ -157,7 +157,9 @@ export function smoothCloseLoop(line) {
 export function minStrokeTangentCos(a, b) {
   let worst = 1;
   for (let i = 0; i < a.length; i++) {
-    if (Math.min(strokeLength(a[i]), strokeLength(b[i])) < MIN_TANGENT_LEN) continue;
+    const la = strokeLength(a[i]);
+    const lb = strokeLength(b[i]);
+    if (Math.min(la, lb) < MIN_TANGENT_LEN || Math.max(la, lb) < SHORT_STROKE_TANGENT_MAX_LEN) continue;
     let dot = 0, na = 0, nb = 0;
     for (let p = 1; p < a[i].length; p++) {
       const ax = a[i][p][0] - a[i][p - 1][0], ay = a[i][p][1] - a[i][p - 1][1];

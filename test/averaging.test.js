@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {
   ALGO_VERSION,
   applyDrawingToGlyph,
@@ -12,6 +13,8 @@ import {
   shapeSimilarity,
   validateStrokes,
 } from '../shared/averaging.js';
+import { minStrokeTangentCos } from '../shared/strokeGeometry.js';
+import { STRINGS } from '../shared/i18n.js';
 import { CATALOG, CATALOG_BY_CHAR, GROUPS, sortFlagsByPopulation, getCatalogByGroup, getGroupCounts, rankCatalogForView } from '../shared/catalog.js';
 import { getRegionalReadings } from '../shared/regionalReadings.js';
 import { pointsToSmoothPath } from '../shared/strokePath.js';
@@ -732,4 +735,91 @@ test('clean multi-stroke cluster beats small-count high-scribble cursive cluster
   const rec = recomputeGlyphFromDrawings({ id: 'U+D5EC', char: '헬' }, raw);
   assert.equal(rec.strokeCount, 9);
   assert.equal(rec.recomputeStats.inlierCount, 2);
+});
+
+const REAL_GLYPH_DRAWINGS = JSON.parse(
+  fs.readFileSync(new URL('./fixtures/realGlyphDrawings.json', import.meta.url), 'utf8')
+);
+
+test('헦 (U+D5E6) real D1 regression: short stylistic tick orientation does not veto clean k=8 cluster behind messy k=7', () => {
+  const drawings = REAL_GLYPH_DRAWINGS['U+D5E6'];
+  assert.equal(drawings.length, 6);
+  const out = recomputeGlyphFromDrawings({ id: 'U+D5E6', char: '헦' }, drawings);
+  assert.equal(out.algoVersion, ALGO_VERSION);
+  assert.equal(ALGO_VERSION, 6);
+  assert.equal(out.strokeCount, 8, 'Clean 3-hand k=8 cluster must beat messy merged k=7');
+  assert.equal(out.dominantGroupKey, '8');
+  assert.equal(out.recomputeStats.inlierCount, 3, 'All 3 clean k=8 hands must be averaged together (3/6 inliers)');
+  assert.equal(out.recomputeStats.bucketSize, 3);
+  assert.ok(out.recomputeStats.meanCoherence >= 0.8, `Expected high coherence, got ${out.recomputeStats.meanCoherence}`);
+
+  // Confirm minStrokeTangentCos exempts short stylistic ticks while still catching long structural cross-orientation
+  const shortVert = resample([[500, 120], [500, 260]]);
+  const shortHoriz = resample([[430, 190], [570, 190]]);
+  const longVert = resample([[220, 180], [220, 480]]);
+  const medHoriz = resample([[220, 330], [400, 330]]);
+  assert.equal(minStrokeTangentCos([shortVert], [shortHoriz]), 1, 'Short stylistic tick pair must be exempt from tangent veto');
+  assert.ok(minStrokeTangentCos([longVert], [medHoriz]) < 0.1, 'Structural vertical vs horizontal must still fail tangent veto');
+});
+
+test('䑞 (U+445E) real D1 regression: high-stroke complex glyph averages all 3 agreeing hands instead of collapsing to 1/3', () => {
+  const drawings = REAL_GLYPH_DRAWINGS['U+445E'];
+  assert.equal(drawings.length, 3);
+  const out = recomputeGlyphFromDrawings({ id: 'U+445E', char: '䑞' }, drawings);
+  assert.equal(out.strokeCount, 16);
+  assert.equal(out.recomputeStats.inlierCount, 3, 'All 3 agreeing 16-stroke hands must be kept (3/3 inliers)');
+  assert.equal(out.recomputeStats.bucketSize, 3);
+  assert.ok(out.recomputeStats.meanCoherence >= 0.85, `Expected high coherence, got ${out.recomputeStats.meanCoherence}`);
+});
+
+test('쒈 (U+C488) real D1 regression: all 3 agreeing k=9 hands average cleanly into 3/6 inliers', () => {
+  const drawings = REAL_GLYPH_DRAWINGS['U+C488'];
+  assert.equal(drawings.length, 6);
+  const out = recomputeGlyphFromDrawings({ id: 'U+C488', char: '쒈' }, drawings);
+  assert.equal(out.strokeCount, 9);
+  assert.equal(out.recomputeStats.inlierCount, 3, 'All 3 agreeing k=9 hands must be averaged (3/6 inliers)');
+  assert.equal(out.recomputeStats.bucketSize, 3);
+  assert.ok(out.recomputeStats.meanCoherence >= 0.82, `Expected high coherence, got ${out.recomputeStats.meanCoherence}`);
+});
+
+test('small-bucket (m=2..3) relaxed inlier recovery rescues clean high-agreement peers while still rejecting outliers', () => {
+  // Construct 2 clean agreeing 12-stroke drawings whose mean distance is ~100px (just above FAR_DIST=95)
+  // yet shapeSimilarity >= 0.72 and minCos >= 0.45, plus verify a random outlier with m=2 stays rejected (1/2)
+  const base12 = Array.from({ length: 12 }, (_, i) => {
+    const row = Math.floor(i / 2);
+    const col = i % 2;
+    const y = 180 + row * 125;
+    return col === 0 ? [[180, y], [460, y]] : [[540, y], [820, y]];
+  });
+  const shifted12 = base12.map((s, i) => s.map(([x, y]) => [x + (i % 2 === 0 ? -40 : 40), y + (i < 6 ? -35 : 35)]));
+  const outClean = recomputeGlyphFromDrawings({ id: 'U+9999', char: '香' }, [
+    { strokes: base12, region: 'tw', createdAt: '2026-12-25T00:00:00Z' },
+    { strokes: shifted12, region: 'tw', createdAt: '2026-12-25T00:01:00Z' },
+  ]);
+  assert.equal(outClean.recomputeStats.inlierCount, 2, 'Clean agreeing m=2 pair must recover both inliers');
+
+  const wildOutlier12 = Array.from({ length: 12 }, (_, i) => [
+    [160 + i * 55, 840],
+    [160 + i * 55, 160],
+  ]);
+  const outReject = recomputeGlyphFromDrawings({ id: 'U+9999', char: '香' }, [
+    { strokes: base12, region: 'tw', createdAt: '2026-12-25T00:00:00Z' },
+    { strokes: wildOutlier12, region: 'other', createdAt: '2026-12-25T00:01:00Z' },
+  ]);
+  assert.equal(outReject.recomputeStats.inlierCount, 1, 'Genuine outlier in m=2 bucket must stay rejected');
+});
+
+test('DrawStudioModal & i18n copy fixes: zero 筆/畫 collision, explicit Order labels, static single card, and flat timeline hidden', () => {
+  assert.equal(STRINGS['zh-TW'].strokeProgress, '第 {cur} / {total} 畫');
+  assert.equal(STRINGS['zh-CN'].strokeProgress, '第 {cur} / {total} 画');
+
+  const modalSrc = fs.readFileSync(new URL('../src/components/DrawStudioModal.jsx', import.meta.url), 'utf8');
+  assert.ok(modalSrc.includes('份 · ${strokeCount} 畫'), 'zh-TW formatVariantScope must use 份 and 畫');
+  assert.ok(modalSrc.includes('份 · ${strokeCount} 画'), 'zh-CN formatVariantScope must use 份 and 画');
+  assert.ok(!modalSrc.includes('筆 · ${strokeCount} 畫'), 'zh-TW formatVariantScope must not collide 筆 with 畫');
+  assert.ok(!modalSrc.includes('笔 · ${strokeCount} 画'), 'zh-CN formatVariantScope must not collide 笔 with 画');
+  assert.ok(modalSrc.includes("en: 'Order'") && modalSrc.includes("'zh-TW': '筆順'") && modalSrc.includes("ko: '획순'"), 'Order row prefixes must exist across languages');
+  assert.ok(modalSrc.includes('variant-row-static'), 'Single-variant row must render as a static card');
+  assert.ok(modalSrc.includes('showTimelineChart') && modalSrc.includes('sortedVariants.length >= 2'), 'Timeline chart must hide unanimous flat 100% timelines');
+  assert.ok(modalSrc.includes('syncFallbackReadings'), 'DrawStudioModal must show sync glyphMeta.reading fallback while lazy chunk loads');
 });

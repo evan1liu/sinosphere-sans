@@ -756,6 +756,14 @@ a {
   box-shadow: inset 3px 0 0 var(--seal);
 }
 
+.variant-row.variant-row-static {
+  cursor: default;
+}
+
+.variant-row.variant-row-static:hover {
+  border-color: var(--seal);
+}
+
 .progress-track {
   width: 100%;
   height: 6px;

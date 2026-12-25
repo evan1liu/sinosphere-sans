@@ -28,13 +28,20 @@ const OTHER_ORDERS_LABEL = {
   ja: 'その他の書き順',
   ko: '기타 획순',
 };
+const ORDER_ROW_PREFIX = {
+  en: 'Order',
+  'zh-TW': '筆順',
+  'zh-CN': '笔顺',
+  ja: '書き順',
+  ko: '획순',
+};
 
 function formatVariantScope(lang, variantTotal, totalDrawings, strokeCount) {
   switch (lang) {
     case 'zh-TW':
-      return `${variantTotal} / ${totalDrawings} 筆 · ${strokeCount} 畫`;
+      return `${variantTotal} / ${totalDrawings} 份 · ${strokeCount} 畫`;
     case 'zh-CN':
-      return `${variantTotal} / ${totalDrawings} 笔 · ${strokeCount} 画`;
+      return `${variantTotal} / ${totalDrawings} 份 · ${strokeCount} 画`;
     case 'ja':
       return `${variantTotal} / ${totalDrawings} 件 · ${strokeCount} 画`;
     case 'ko':
@@ -42,6 +49,11 @@ function formatVariantScope(lang, variantTotal, totalDrawings, strokeCount) {
     default:
       return `${variantTotal} of ${totalDrawings} drawings · ${strokeCount} ${strokeCount === 1 ? 'stroke' : 'strokes'}`;
   }
+}
+
+function syncFallbackReadings(glyphMeta) {
+  const fallback = String(glyphMeta?.reading || '').split('/')[0].trim();
+  return fallback ? [{ flags: glyphMeta.flags || '', reading: fallback }] : [];
 }
 
 function sameGlyphId(a, b) {
@@ -84,7 +96,7 @@ export default function DrawStudioModal({
   const onGlyphLoadedRef = useRef(onGlyphLoaded);
   onGlyphLoadedRef.current = onGlyphLoaded;
   const [regionalReadings, setRegionalReadings] = useState(() =>
-    cachedReadingsMod ? cachedReadingsMod.getRegionalReadings(glyphMeta) : []
+    cachedReadingsMod ? cachedReadingsMod.getRegionalReadings(glyphMeta) : syncFallbackReadings(glyphMeta)
   );
 
   useEffect(() => {
@@ -96,13 +108,17 @@ export default function DrawStudioModal({
       setRegionalReadings(cachedReadingsMod.getRegionalReadings(glyphMeta));
       return undefined;
     }
+    setRegionalReadings(syncFallbackReadings(glyphMeta));
     let cancelled = false;
     import('../../shared/regionalReadings.js')
       .then((mod) => {
         cachedReadingsMod = mod;
         if (!cancelled) setRegionalReadings(mod.getRegionalReadings(glyphMeta));
       })
-      .catch(() => {});
+      .catch((err) => {
+        cachedReadingsMod = null;
+        console.warn('Failed to load regional readings chunk:', err);
+      });
     return () => { cancelled = true; };
   }, [glyphMeta]);
 
@@ -247,6 +263,11 @@ export default function DrawStudioModal({
     variantTotal > 0 && variantTotal < totalDrawings && strokeCount > 0
       ? formatVariantScope(lang, variantTotal, totalDrawings, strokeCount)
       : `${totalDrawings} ${totalDrawings === 1 ? t(lang, 'drawingSingular') : t(lang, 'drawings')}`;
+  const isSingleVariant = visibleVariants.length === 1 && otherCount === 0;
+  const showTimelineChart =
+    timeline.length >= 2 &&
+    (sortedVariants.length >= 2 || timeline.some((pt) => (pt.dominantShare || 0) < 100));
+  const orderPrefix = ORDER_ROW_PREFIX[lang] || ORDER_ROW_PREFIX.en;
 
   const handleBackdropClick = (e) => {
     e.preventDefault();
@@ -444,24 +465,14 @@ export default function DrawStudioModal({
                       )}
 
                       {visibleVariants.length > 0 && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: timeline.length >= 2 ? '14px' : 0 }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: showTimelineChart ? '14px' : 0 }}>
                           {visibleVariants.map((v, idx) => {
                             const isSelected = selectedOrderKey === v.key || (!selectedOrderKey && idx === 0);
                             const regEntries = Object.entries(v.regions || {})
                               .filter(([, c]) => c > 0)
                               .sort((a, b) => b[1] - a[1]);
-                            return (
-                              <button
-                                key={v.key}
-                                type="button"
-                                className={`variant-row ${isSelected ? 'active' : ''}`}
-                                aria-pressed={isSelected}
-                                onClick={() => {
-                                  setSelectedOrderKey(v.key);
-                                  setPlayStep(1);
-                                  setPlaying(true);
-                                }}
-                              >
+                            const rowContent = (
+                              <>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', gap: '8px' }}>
                                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', minWidth: 0, flex: 1 }}>
                                     <span
@@ -474,30 +485,34 @@ export default function DrawStudioModal({
                                         flexShrink: 0,
                                       }}
                                     />
-                                    {regEntries.length > 0 ? (
-                                      regEntries.map(([rKey, cnt]) => (
-                                        <span
-                                          key={rKey}
-                                          style={{
-                                            fontSize: '11.5px',
-                                            fontFamily: 'var(--font-mono)',
-                                            color: 'var(--ink-soft)',
-                                            background: isSelected ? 'var(--paper)' : 'var(--surface)',
-                                            border: '1px solid var(--hairline)',
-                                            borderRadius: '4px',
-                                            padding: '1px 6px',
-                                            lineHeight: 1.35,
-                                            whiteSpace: 'nowrap',
-                                          }}
-                                        >
-                                          {REGION_FLAGS[rKey] || '🌐'} {cnt}
-                                        </span>
-                                      ))
-                                    ) : (
-                                      <span style={{ fontSize: '12px', fontFamily: 'var(--font-mono)', color: 'var(--ink-muted)' }}>
-                                        #{idx + 1}
+                                    <span
+                                      style={{
+                                        fontSize: '12px',
+                                        fontWeight: 600,
+                                        color: 'var(--ink)',
+                                        whiteSpace: 'nowrap',
+                                      }}
+                                    >
+                                      {`${orderPrefix} ${idx + 1}`}
+                                    </span>
+                                    {regEntries.map(([rKey, cnt]) => (
+                                      <span
+                                        key={rKey}
+                                        style={{
+                                          fontSize: '11.5px',
+                                          fontFamily: 'var(--font-mono)',
+                                          color: 'var(--ink-soft)',
+                                          background: isSelected ? 'var(--paper)' : 'var(--surface)',
+                                          border: '1px solid var(--hairline)',
+                                          borderRadius: '4px',
+                                          padding: '1px 6px',
+                                          lineHeight: 1.35,
+                                          whiteSpace: 'nowrap',
+                                        }}
+                                      >
+                                        {REGION_FLAGS[rKey] || '🌐'} {cnt}
                                       </span>
-                                    )}
+                                    ))}
                                   </div>
                                   <span
                                     style={{
@@ -515,6 +530,28 @@ export default function DrawStudioModal({
                                 <div className="progress-track">
                                   <div className="progress-fill" style={{ width: `${Math.max(4, v.share)}%`, background: v.color }} />
                                 </div>
+                              </>
+                            );
+                            if (isSingleVariant) {
+                              return (
+                                <div key={v.key} className="variant-row active variant-row-static">
+                                  {rowContent}
+                                </div>
+                              );
+                            }
+                            return (
+                              <button
+                                key={v.key}
+                                type="button"
+                                className={`variant-row ${isSelected ? 'active' : ''}`}
+                                aria-pressed={isSelected}
+                                onClick={() => {
+                                  setSelectedOrderKey(v.key);
+                                  setPlayStep(1);
+                                  setPlaying(true);
+                                }}
+                              >
+                                {rowContent}
                               </button>
                             );
                           })}
@@ -555,7 +592,7 @@ export default function DrawStudioModal({
                         </div>
                       )}
 
-                      {timeline.length >= 2 && (
+                      {showTimelineChart && (
                         <div style={{ borderTop: '1px solid var(--hairline)', paddingTop: '12px' }}>
                           <div style={{ fontSize: '11.5px', color: 'var(--ink-muted)', marginBottom: '6px' }}>
                             {t(lang, 'consensusOverTime', { n: timeline[timeline.length - 1].drawingCount })}
