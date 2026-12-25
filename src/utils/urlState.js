@@ -20,14 +20,12 @@ export function parseUrlState(search = '') {
   const region = String(p.get('region') || '').trim().toLowerCase();
   const tab = String(p.get('tab') || '').trim().toLowerCase();
   const cid = String(p.get('contributor') || '').trim();
-  const dailyRaw = String(p.get('daily') || '').trim().toLowerCase();
   return {
     glyph,
     region: glyph && VALID_SHOWDOWN_REGIONS.has(region) ? region : null,
     tab: VALID_TABS.has(tab) ? tab : 'all',
     q: String(p.get('q') || '').trim().slice(0, 64),
     contributor: VALID_CONTRIBUTOR.test(cid) ? cid : null,
-    daily: dailyRaw === '1' || dailyRaw === 'true',
   };
 }
 
@@ -43,13 +41,7 @@ export function buildUrlWithState(loc, patch = {}) {
     const ch = typeof patch.char === 'string' ? patch.char.trim() : patch.glyph?.char || '';
     p.delete('g');
     setOrDel(p, 'char', ch);
-    if (ch) p.delete('daily');
-    else p.delete('region');
-  }
-  if ('daily' in patch) {
-    const on = Boolean(patch.daily);
-    setOrDel(p, 'daily', on ? '1' : '');
-    if (on) { p.delete('char'); p.delete('g'); p.delete('region'); }
+    if (!ch) p.delete('region');
   }
   if ('region' in patch) {
     const r = String(patch.region || '').trim().toLowerCase();

@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { PenTool, Search, X, ChevronDown, Check } from 'lucide-react';
+import { PenTool, Search, X, ChevronDown } from 'lucide-react';
 import { CATALOG_BY_ID, GROUPS, REGION_OPTIONS } from '../../shared/catalog.js';
 import { t } from '../../shared/i18n.js';
-import '../dailyShowdown.css';
 
 const SHORT_TAB_EN = { cn: 'CN', jp: 'JP', kr: 'KR', tw: 'TW', hk: 'HK' };
 const REGION_FLAG_MAP = Object.fromEntries(REGION_OPTIONS.map((r) => [r.id, r.flags]));
@@ -19,9 +18,6 @@ export default function SpecimenHero({
   onOpenLetter,
   onOpenHistory,
   onOpenGlyph,
-  dailyChallenge = null,
-  dailyState = null,
-  onOpenDaily,
 }) {
   const [regionsOpen, setRegionsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(Boolean(searchQuery));
@@ -64,42 +60,6 @@ export default function SpecimenHero({
                 <span aria-hidden="true">→</span>
               </button>
             </div>
-
-            {dailyChallenge && onOpenDaily && (() => {
-              const done = Boolean(dailyState?.todayDate === dailyChallenge.dateKey && dailyState?.todayResult);
-              const streak = dailyState?.streak || 0;
-              const matchedFlags = (dailyState?.todayResult?.scoreResult?.matchedRegions || []).map((r) => r.flag).join('');
-              return (
-                <button type="button" id="daily-entry-strip" className={`daily-entry-strip ${done ? 'is-done' : ''}`} onClick={onOpenDaily}>
-                  <span className="daily-entry-left">
-                    <span className={`daily-char-chip ${done ? 'is-done' : ''}`}>
-                      {done && <Check size={12} className="daily-char-check" />}
-                      <span>{dailyChallenge.char}</span>
-                    </span>
-                    <span className="daily-entry-meta">
-                      {done ? (
-                        <span className="daily-entry-text">{matchedFlags ? `${matchedFlags} ${t(lang, 'dailyMatch')}` : `#${dailyChallenge.dayNumber} · ${t(lang, 'dailyDone')}`}</span>
-                      ) : (
-                        <>
-                          <span className="daily-entry-day">#{dailyChallenge.dayNumber}</span>
-                          <span className="daily-entry-sep" aria-hidden="true">·</span>
-                          <span className="daily-entry-text">{t(lang, 'dailyTitle')}</span>
-                        </>
-                      )}
-                      {streak >= 2 && (
-                        <>
-                          <span className="daily-entry-sep" aria-hidden="true">·</span>
-                          <span className="daily-streak-pill">🔥{streak}</span>
-                        </>
-                      )}
-                    </span>
-                  </span>
-                  <span className={`daily-entry-cta ${done ? 'is-share' : ''}`}>
-                    {done ? t(lang, 'dailyShare') : `${t(lang, 'dailyDraw')} →`}
-                  </span>
-                </button>
-              );
-            })()}
 
             {recentFeed.length > 0 && (
               <div className="live-feed-strip" id="live-atelier-strip" aria-label={t(lang, 'writingNow')}>

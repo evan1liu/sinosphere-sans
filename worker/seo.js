@@ -1,5 +1,4 @@
 import { CATALOG_BY_CHAR, CATALOG_BY_ID, SCRIPT_LABELS, TOTAL_CATALOG_COUNT } from '../shared/catalog.js';
-import { getDailyChallenge } from '../shared/dailyShowdown.js';
 
 const DEFAULT_ORIGIN = 'https://sinosphere-sans.com';
 const REPO_URL = 'https://github.com/evan1liu/sinosphere-sans';
@@ -171,15 +170,13 @@ export function buildSitemapXml(origin = DEFAULT_ORIGIN, glyphRows = []) {
   return renderUrlsetXml(urls);
 }
 
-export function injectDynamicHtmlMeta(html, { origin, url = '/', glyphState = null, stats = null, readings = null, letter = null, now = undefined } = {}) {
+export function injectDynamicHtmlMeta(html, { origin, url = '/', glyphState = null, stats = null, readings = null, letter = null } = {}) {
   const base = normOrigin(origin, url);
   let urlObj;
   try { urlObj = url instanceof URL ? url : new URL(String(url || '/'), base); } catch { urlObj = new URL('/', base); }
   const catalogCount = Number(stats?.catalogCount) || TOTAL_CATALOG_COUNT;
   const resolved = resolveGlyph(urlObj, glyphState);
   const letterMatch = /^\/l\/([a-z0-9]{6,16})$/i.exec(urlObj.pathname);
-  const dailyParam = String(urlObj.searchParams.get('daily') || '').trim().toLowerCase();
-  const isDaily = !resolved && !letterMatch && (dailyParam === '1' || dailyParam === 'true');
   let title, desc, canonical, ogType = 'website', jsonLd, noscript;
 
   if (resolved) {
@@ -245,14 +242,6 @@ export function injectDynamicHtmlMeta(html, { origin, url = '/', glyphState = nu
     title = to ? `A Handwritten Letter for ${to} — ${SITE}` : `Handwritten Sinosphere Letter — ${SITE}`;
     desc = snippet ? `Animated letter in Sinosphere Sans community strokes${from ? ` from ${from}` : ''}: "${snippet}"` : 'Watch an animated handwritten letter rendered stroke-by-stroke in crowd-averaged Sinosphere Sans characters.';
     jsonLd = { '@context': 'https://schema.org', '@type': 'CreativeWork', name: title, url: canonical, description: desc, isPartOf: { '@type': 'WebApplication', name: SITE, url: `${base}/` } };
-    noscript = `<noscript><main><h1>${escHtml(title)}</h1><p>${escHtml(desc)}</p><p><a href="${escHtml(`${base}/`)}">Sinosphere Sans</a></p></main></noscript>`;
-  } else if (isDaily) {
-    const daily = getDailyChallenge(now);
-    canonical = `${base}/?daily=1`;
-    ogType = 'website';
-    title = `Today's Character #${daily.dayNumber}: ${daily.char} (${daily.glyphId}) — ${SITE}`;
-    desc = `Daily Sinosphere stroke-order showdown #${daily.dayNumber}: draw ${daily.char} (${daily.glyphId}) and compare your stroke order against China, Japan, Korea, Taiwan & Hong Kong — spoiler-free.`;
-    jsonLd = { '@context': 'https://schema.org', '@type': 'WebPage', name: title, url: canonical, description: desc, isPartOf: { '@type': 'WebApplication', name: SITE, url: `${base}/` } };
     noscript = `<noscript><main><h1>${escHtml(title)}</h1><p>${escHtml(desc)}</p><p><a href="${escHtml(`${base}/`)}">Sinosphere Sans</a></p></main></noscript>`;
   } else {
     canonical = `${base}/`;
