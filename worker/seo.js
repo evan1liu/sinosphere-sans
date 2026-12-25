@@ -14,7 +14,7 @@ const STATIC_PAGES = {
   '/history': { title: 'Recent Drawing History', type: 'CollectionPage', desc: (s) => `Live stream of recent crowd handwriting runs on Sinosphere Sans (${s}). Watch stroke-by-stroke replays across China, Japan, Korea, Taiwan & Hong Kong.` },
   '/contributors': { title: 'Top Contributors', type: 'CollectionPage', desc: (s) => `Community leaderboard of contributors building Sinosphere Sans — ${s}. Explore individual handwriting runs and stroke-order contributions.` },
   '/about': { title: 'About & Method', type: 'AboutPage', license: CC0_URL, desc: () => 'How Sinosphere Sans averages crowd handwriting and stroke order across China, Japan, Korea, Taiwan & Hong Kong — MIT open-source code and CC0 1.0 public-domain typeface & dataset.' },
-  '/donations': { title: 'Support & Donations', type: 'WebPage', desc: () => 'Support hosting and infrastructure for Sinosphere Sans, a free MIT open-source and CC0 1.0 public-domain crowd-drawn East Asian typeface and stroke-order dataset.' },
+  '/donations': { title: 'Support & Donations', type: 'WebPage', desc: () => 'Support Sinosphere Sans and other independent open projects by a solo college student — free, MIT open-source, and CC0 1.0 public-domain East Asian typeface.' },
 };
 const normPathname = (p) => { const s = String(p || '/') || '/'; return s.length > 1 ? s.replace(/\/+$/, '') || '/' : '/'; };
 

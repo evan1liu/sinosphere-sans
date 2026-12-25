@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { PenTool, Search, X, ChevronDown, Download } from 'lucide-react';
+import { PenTool, Search, X, ChevronDown } from 'lucide-react';
 import { CATALOG_BY_ID, GROUPS, REGION_OPTIONS } from '../../shared/catalog.js';
 import { t } from '../../shared/i18n.js';
 import { charHref, isPlainLeftClick } from '../utils/urlState.js';
@@ -19,8 +19,6 @@ export default function SpecimenHero({
   onOpenLetter,
   onOpenHistory,
   onOpenGlyph,
-  onDownloadFont,
-  downloadingFont = false,
 }) {
   const [regionsOpen, setRegionsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(Boolean(searchQuery));
@@ -67,12 +65,6 @@ export default function SpecimenHero({
                 <span>{t(lang, 'navLetter')}</span>
                 <span aria-hidden="true">→</span>
               </a>
-              {onDownloadFont && (
-                <button type="button" id="hero-download-font-btn" className="hero-font-btn" disabled={downloadingFont} onClick={onDownloadFont}>
-                  <Download size={13} aria-hidden="true" />
-                  <span>{downloadingFont ? t(lang, 'buildingFont') : t(lang, 'downloadFont')}</span>
-                </button>
-              )}
             </div>
 
             {recentFeed.length > 0 && (

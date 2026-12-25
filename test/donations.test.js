@@ -3,14 +3,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MONTHLY_GOAL_USD, MONTHLY_RAISED_USD, getStripeDonationUrl, isInAppBrowser, isValidDonationUrl } from '../shared/donations.js';
+import * as donationsMod from '../shared/donations.js';
 import { LANGUAGES, STRINGS, t } from '../shared/i18n.js';
 
+const { getStripeDonationUrl, isInAppBrowser, isValidDonationUrl } = donationsMod;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-test('shared/donations exports truthful monthly goal constants, valid Stripe URL, and isInAppBrowser detection', () => {
-  assert.equal(MONTHLY_GOAL_USD, 50);
-  assert.equal(MONTHLY_RAISED_USD, 0);
+test('shared/donations exports valid Stripe URL and isInAppBrowser detection without invented monthly goals', () => {
+  assert.equal('MONTHLY_GOAL_USD' in donationsMod, false);
+  assert.equal('MONTHLY_RAISED_USD' in donationsMod, false);
   assert.equal(getStripeDonationUrl(), 'https://buy.stripe.com/4gM00c5vf9q02TU7vugbm01');
   assert.equal(isValidDonationUrl('https://buy.stripe.com/test'), true);
   assert.equal(isValidDonationUrl('http://insecure.test'), false);
@@ -55,28 +56,42 @@ test('shared/donations exports truthful monthly goal constants, valid Stripe URL
   }
 });
 
-test('all 5 languages ship localized $3 donation copy, header label, WebView hint, goal bar, and UI wiring', () => {
+test('all 5 languages ship truthful donation copy, @evan1liu X attribution, WebView hint, and clean UI wiring', () => {
   const expectedSupport = { en: 'Support', 'zh-TW': '贊助', 'zh-CN': '支持', ja: '応援', ko: '후원' };
+  const forbiddenKeys = ['donationsFactPay', 'donationsGoalTitle', 'donationsGoalPeriod', 'donationsGoalNote'];
+  const forbiddenCopyRe = /\$50|Cloudflare|Kakao ?Pay|Naver ?Pay|Samsung ?Pay|카카오페이|네이버페이|삼성페이/i;
+
   assert.equal(LANGUAGES.length, 5);
   for (const { code } of LANGUAGES) {
-    assert.ok(STRINGS[code], `Missing STRINGS entry for ${code}`);
+    const dict = STRINGS[code];
+    assert.ok(dict, `Missing STRINGS entry for ${code}`);
     assert.equal(t(code, 'headerSupportLabel'), expectedSupport[code]);
     assert.ok(t(code, 'donationsLead').includes('$3'), `donationsLead missing $3 for ${code}`);
+    assert.ok(t(code, 'donationsFactInfra').length > 10 && t(code, 'donationsFactFree').length > 10);
+    assert.ok(t(code, 'donationsCreatorPrefix').length >= 2);
     assert.ok(t(code, 'postRoundDonationNote').includes('$3') && t(code, 'postRoundDonationNote').includes('☕'));
-    assert.ok(t(code, 'webviewCheckoutHint').includes('X') && t(code, 'webviewCheckoutHint').includes('Safari') && t(code, 'webviewCheckoutHint').includes('Chrome'));
-    assert.ok(t(code, 'donationsGoalTitle').length > 4 && t(code, 'donationsGoalPeriod').includes('/') && t(code, 'donationsGoalNote').includes('Cloudflare'));
+    assert.ok(t(code, 'webviewCheckoutHint').includes('Safari') && t(code, 'webviewCheckoutHint').includes('Chrome'));
+    for (const k of forbiddenKeys) assert.equal(k in dict, false, `Unexpected removed key ${k} in ${code}`);
+    for (const k of ['donationsLead', 'donationsFactInfra', 'donationsFactFree', 'postRoundDonationNote', 'webviewCheckoutHint']) {
+      assert.equal(forbiddenCopyRe.test(dict[k]), false, `Forbidden donation copy in ${code}.${k}: ${dict[k]}`);
+    }
   }
+  assert.equal(/server|hosting/i.test(STRINGS.en.donationsLead + ' ' + STRINGS.en.donationsFactInfra + ' ' + STRINGS.en.postRoundDonationNote), false);
 
   const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const mobileBlock = read('src/index.css').slice(read('src/index.css').indexOf('@media (max-width: 820px)'));
   assert.ok(mobileBlock.includes('grid-template-columns: repeat(5, minmax(0, 1fr))') && !mobileBlock.includes('grid-template-columns: repeat(2, minmax(0, 1fr))'));
   assert.ok(read('src/components/Header.jsx').includes('id="header-support-btn"') && read('src/components/Header.jsx').includes("trackEvent('donate_click', { dim: 'top_bar', lang })"));
-  assert.ok(read('src/components/SpecimenHero.jsx').includes('id="hero-download-font-btn"'));
+  assert.equal(read('src/components/SpecimenHero.jsx').includes('hero-download-font-btn'), false);
   for (const tok of ['id="post-round-donation-btn"', 'id="post-round-webview-hint"', "trackEvent('donate_click', { dim: 'post_round', lang })", "trackEvent('round_completed'", "trackEvent('round_abandoned'", 'isInAppBrowser']) {
     assert.ok(read('src/components/DrawingSessionModal.jsx').includes(tok), `DrawingSessionModal missing ${tok}`);
   }
-  for (const tok of ['id="donations-goal-card"', 'id="donations-webview-hint"', 'MONTHLY_GOAL_USD', 'MONTHLY_RAISED_USD', 'donationsGoalPeriod', 'donationsGoalNote', 'https://github.com/evan1liu', 'isInAppBrowser']) {
-    assert.ok(read('src/components/DonationsView.jsx').includes(tok), `DonationsView missing ${tok}`);
+  const donationsViewSrc = read('src/components/DonationsView.jsx');
+  for (const tok of ['id="donations-stripe-cta"', 'id="donations-webview-hint"', 'https://x.com/evan1liu', '@evan1liu', 'donationsCreatorPrefix', 'donationsFactInfra', 'donationsFactFree', 'isInAppBrowser']) {
+    assert.ok(donationsViewSrc.includes(tok), `DonationsView missing ${tok}`);
+  }
+  for (const banned of ['$50', 'MONTHLY_GOAL_USD', 'MONTHLY_RAISED_USD', 'donations-goal-card', 'donationsGoal', 'donationsFactPay', 'Cloudflare', 'Kakao Pay', 'Naver Pay', 'Samsung Pay']) {
+    assert.equal(donationsViewSrc.includes(banned), false, `DonationsView must not include ${banned}`);
   }
   assert.ok(read('src/App.jsx').includes("trackEvent('view_change'"));
 });

@@ -794,8 +794,6 @@ export default function App() {
             onOpenLetter={() => navigateView('letter')}
             onOpenHistory={() => navigateView('history')}
             onOpenGlyph={handleOpenGlyph}
-            onDownloadFont={handleDownloadFont}
-            downloadingFont={downloadingFont}
           />
 
           <MatrixGrid
