@@ -230,6 +230,7 @@ export const handle: Handle = async ({ event, resolve }) => {
       const hit = await edge.match(homeCacheKey);
       if (hit && (hit.headers.get('content-type') || '').toLowerCase().includes('text/html')) {
         const headers = new Headers(hit.headers);
+        headers.set('Cache-Control', 'private, no-cache');
         headers.set('X-Cache', 'EDGE-HIT');
         return decorateResponse(new Response(hit.body, { status: hit.status, headers }), isPreviewHost, backendTag);
       }
@@ -244,7 +245,9 @@ export const handle: Handle = async ({ event, resolve }) => {
   if (edge && homeCacheKey && response.status === 200 && isHtmlResponse) {
     const htmlBody = await response.text();
     const outHeaders = new Headers(response.headers);
-    outHeaders.set('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+    // Keep browser/front-CDN non-sticky (so Cloudflare Browser Cache TTL never pins / for 4h),
+    // while our Worker-internal `caches.default` serves 15s edge-cached HTML per PoP.
+    outHeaders.set('Cache-Control', 'private, no-cache');
     outHeaders.set('Vary', 'Cookie, Accept-Language');
     if (platform?.context?.waitUntil) {
       const storeHeaders = new Headers(outHeaders);
