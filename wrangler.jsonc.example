@@ -14,7 +14,8 @@
     "enabled": true
   },
   "vars": {
-    "CANONICAL_ORIGIN": "https://sinosphere-sans.com"
+    "CANONICAL_ORIGIN": "https://sinosphere-sans.com",
+    "D1_BINARY_WRITES": "1"
   },
   "assets": {
     "directory": ".svelte-kit/cloudflare",
