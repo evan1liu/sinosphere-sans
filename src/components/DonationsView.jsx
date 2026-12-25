@@ -22,7 +22,7 @@ export default function DonationsView({ lang = 'en', stats = {}, onBack, onStart
           <p className="donations-lead">{t(lang, 'donationsLead')}</p>
           <p className="donations-creator-row">
             {t(lang, 'donationsCreatorPrefix')}{' '}
-            <a href="https://x.com/evan1liu" target="_blank" rel="noopener noreferrer" className="donations-creator-link">@evan1liu</a>
+            <a href="https://x.com/evan123liu" target="_blank" rel="noopener noreferrer" className="donations-creator-link">@evan123liu</a>
           </p>
         </header>
         {totalDrawings > 0 && (

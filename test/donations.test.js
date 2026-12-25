@@ -58,6 +58,7 @@ test('shared/donations exports valid Stripe URL and isInAppBrowser detection wit
 
 test('all 5 languages ship truthful donation copy, @evan1liu X attribution, WebView hint, and clean UI wiring', () => {
   const expectedSupport = { en: 'Support', 'zh-TW': '贊助', 'zh-CN': '支持', ja: '応援', ko: '후원' };
+  const expectedCurrency = { en: '$3', 'zh-TW': 'NT$95', 'zh-CN': '¥22', ja: '¥450', ko: '₩4,300' };
   const forbiddenKeys = ['donationsFactPay', 'donationsGoalTitle', 'donationsGoalPeriod', 'donationsGoalNote'];
   const forbiddenCopyRe = /\$50|Cloudflare|Kakao ?Pay|Naver ?Pay|Samsung ?Pay|카카오페이|네이버페이|삼성페이/i;
 
@@ -66,10 +67,11 @@ test('all 5 languages ship truthful donation copy, @evan1liu X attribution, WebV
     const dict = STRINGS[code];
     assert.ok(dict, `Missing STRINGS entry for ${code}`);
     assert.equal(t(code, 'headerSupportLabel'), expectedSupport[code]);
-    assert.ok(t(code, 'donationsLead').includes('$3'), `donationsLead missing $3 for ${code}`);
+    assert.ok(t(code, 'donationsLead').includes(expectedCurrency[code]), `donationsLead missing local currency ${expectedCurrency[code]} for ${code}`);
     assert.ok(t(code, 'donationsFactInfra').length > 10 && t(code, 'donationsFactFree').length > 10);
     assert.ok(t(code, 'donationsCreatorPrefix').length >= 2);
-    assert.ok(t(code, 'postRoundDonationNote').includes('$3') && t(code, 'postRoundDonationNote').includes('☕'));
+    assert.ok(t(code, 'postRoundDonationNote').includes(expectedCurrency[code]) && t(code, 'postRoundDonationNote').includes('☕'));
+    if (code !== 'en') assert.equal(t(code, 'postRoundDonationNote').includes('$3'), false, `Non-EN postRoundDonationNote should use local currency only for ${code}`);
     assert.ok(t(code, 'webviewCheckoutHint').includes('Safari') && t(code, 'webviewCheckoutHint').includes('Chrome'));
     for (const k of forbiddenKeys) assert.equal(k in dict, false, `Unexpected removed key ${k} in ${code}`);
     for (const k of ['donationsLead', 'donationsFactInfra', 'donationsFactFree', 'postRoundDonationNote', 'webviewCheckoutHint']) {
@@ -83,13 +85,16 @@ test('all 5 languages ship truthful donation copy, @evan1liu X attribution, WebV
   assert.ok(mobileBlock.includes('grid-template-columns: repeat(5, minmax(0, 1fr))') && !mobileBlock.includes('grid-template-columns: repeat(2, minmax(0, 1fr))'));
   assert.ok(read('src/components/Header.jsx').includes('id="header-support-btn"') && read('src/components/Header.jsx').includes("trackEvent('donate_click', { dim: 'top_bar', lang })"));
   assert.equal(read('src/components/SpecimenHero.jsx').includes('hero-download-font-btn'), false);
+  const modalSrc = read('src/components/DrawingSessionModal.jsx');
+  assert.equal(modalSrc.includes('share-nickname-input'), false, 'Post-round results should not render Nickname (optional) box');
   for (const tok of ['id="post-round-donation-btn"', 'id="post-round-webview-hint"', "trackEvent('donate_click', { dim: 'post_round', lang })", "trackEvent('round_completed'", "trackEvent('round_abandoned'", 'isInAppBrowser']) {
-    assert.ok(read('src/components/DrawingSessionModal.jsx').includes(tok), `DrawingSessionModal missing ${tok}`);
+    assert.ok(modalSrc.includes(tok), `DrawingSessionModal missing ${tok}`);
   }
   const donationsViewSrc = read('src/components/DonationsView.jsx');
-  for (const tok of ['id="donations-stripe-cta"', 'id="donations-webview-hint"', 'https://x.com/evan1liu', '@evan1liu', 'donationsCreatorPrefix', 'donationsFactInfra', 'donationsFactFree', 'isInAppBrowser']) {
+  for (const tok of ['id="donations-stripe-cta"', 'id="donations-webview-hint"', 'https://x.com/evan123liu', '@evan123liu', 'donationsCreatorPrefix', 'donationsFactInfra', 'donationsFactFree', 'isInAppBrowser']) {
     assert.ok(donationsViewSrc.includes(tok), `DonationsView missing ${tok}`);
   }
+  assert.equal(donationsViewSrc.includes('x.com/evan1liu'), false, 'DonationsView must not link broken @evan1liu X URL');
   for (const banned of ['$50', 'MONTHLY_GOAL_USD', 'MONTHLY_RAISED_USD', 'donations-goal-card', 'donationsGoal', 'donationsFactPay', 'Cloudflare', 'Kakao Pay', 'Naver Pay', 'Samsung Pay']) {
     assert.equal(donationsViewSrc.includes(banned), false, `DonationsView must not include ${banned}`);
   }

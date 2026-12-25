@@ -648,22 +648,6 @@ export default function DrawingSessionModal({
 
               {phase === 'results' ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <div className="share-nickname-box">
-                    <label htmlFor="share-nickname-input" style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--ink)' }}>
-                      {t(lang, 'nicknameLabel')}
-                    </label>
-                    <input
-                      id="share-nickname-input"
-                      type="text"
-                      maxLength={32}
-                      className="search-input"
-                      style={{ width: '100%', padding: '9px 12px', background: 'var(--surface)' }}
-                      placeholder={t(lang, 'nicknamePlaceholder')}
-                      value={nickname}
-                      onChange={(e) => setNickname(e.target.value)}
-                    />
-                  </div>
-
                   <div className="post-round-actions">
                     <button
                       type="button"

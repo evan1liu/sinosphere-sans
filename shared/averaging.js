@@ -30,6 +30,7 @@ import {
   simplify,
   smoothCloseLoop,
   strokeLength,
+  strokeTangentStats,
   validateAndNormalizeStrokes,
   validateStrokes,
 } from './strokeGeometry.js';
@@ -46,7 +47,7 @@ export {
   validateStrokes,
 };
 
-export const ALGO_VERSION = 6;
+export const ALGO_VERSION = 7;
 export const PULL = 0.2;
 const BAND = 10;
 const REV_OPEN_MULT = 1.15;
@@ -54,8 +55,14 @@ const REV_OPEN_BIAS = 10;
 const MIN_STROKE_TANGENT_COS = 0.25;
 const HIGH_AGREE_SIM = 0.75;
 const HIGH_AGREE_MIN_COS = 0.50;
+const HIGH_TANGENT_COS = 0.82;
+const HIGH_TANGENT_FAR_DIST = 108;
+const HIGH_TANGENT_MAX_STROKE = 140;
+const HIGH_TANGENT_MAX_SHARE_DIFF = 0.16;
 const SMALL_RECOVERY_SIM = 0.72;
 const SMALL_RECOVERY_MIN_COS = 0.45;
+const SMALL_RECOVERY_HIGH_COS = 0.78;
+const SMALL_RECOVERY_MAX_SHARE_DIFF = 0.20;
 const SMALL_RECOVERY_MAX_SCRIBBLE = 420;
 const SPLIT_SHARE = 0.34;
 const MAX_FORMS = 4;
@@ -93,14 +100,21 @@ const mergeMaxStrokeFor = (k) => MERGE_MAX_STROKE * densityScale(k);
 const batchMaxStrokeFor = (k) => BATCH_OUTLIER_MAX_STROKE * maxStrokeScale(k);
 const batchDistFloorFor = (k) => BATCH_OUTLIER_DIST_FLOOR * densityScale(k);
 
-function isTightStrokeMatch(dist, maxStrokeDist, minCos, sim, farGate, maxStrokeGate) {
+function isTightStrokeMatch(dist, maxStrokeDist, minCos, sim, farGate, maxStrokeGate, measuredTangentCount = 0, shareDiff = 1) {
   if (sim < MIN_SHAPE_SIM_BATCH || minCos < MIN_STROKE_TANGENT_COS) return false;
   if (dist <= farGate && maxStrokeDist <= maxStrokeGate) return true;
-  return (
+  if (
     sim >= HIGH_AGREE_SIM &&
     minCos >= HIGH_AGREE_MIN_COS &&
     dist <= FAR_DIST &&
     maxStrokeDist <= MAX_STROKE_FAR
+  ) return true;
+  return (
+    measuredTangentCount >= 1 &&
+    minCos >= HIGH_TANGENT_COS &&
+    shareDiff <= HIGH_TANGENT_MAX_SHARE_DIFF &&
+    dist <= HIGH_TANGENT_FAR_DIST &&
+    maxStrokeDist <= HIGH_TANGENT_MAX_STROKE
   );
 }
 
@@ -389,12 +403,15 @@ function median(values) {
 
 function alignedPairMetrics(linesA, linesB) {
   const k = linesA.length;
-  if (k === 0) return { dist: 0, maxStrokeDist: 0, minCos: 1 };
+  if (k === 0) return { dist: 0, maxStrokeDist: 0, minCos: 1, measuredTangentCount: 0, shareDiff: 0 };
   const match = lineUpWithOrder(linesA, linesB, false, true);
+  const { minCos, measuredCount } = strokeTangentStats(match.unwarped, linesB);
   return {
     dist: match.costDist,
     maxStrokeDist: match.maxStrokeCost,
-    minCos: minStrokeTangentCos(match.unwarped, linesB),
+    minCos,
+    measuredTangentCount: measuredCount,
+    shareDiff: inkShareDiff(match.unwarped, linesB),
   };
 }
 
@@ -642,15 +659,27 @@ export function applyDrawingToGlyph(state, rawStrokes, { region = 'other', nowIs
     const match = lineUpWithOrder(resampled, mean, false);
     const far = match.costDist;
     const maxStrokeFar = match.maxStrokeCost;
-    const minCos = minStrokeTangentCos(match.unwarped, mean);
+    const { minCos, measuredCount } = strokeTangentStats(match.unwarped, mean);
+    const shareDiff = inkShareDiff(match.unwarped, mean);
     const withinStandard = far <= farGate && maxStrokeFar <= maxStrokeGate && minCos >= MIN_STROKE_TANGENT_COS;
+    let cachedSim = null;
+    const getSim = () => (cachedSim === null ? (cachedSim = shapeSimilarity(normalized, mean)) : cachedSim);
     const withinHighAgree =
       !withinStandard &&
       far <= FAR_DIST &&
       maxStrokeFar <= MAX_STROKE_FAR &&
       minCos >= HIGH_AGREE_MIN_COS &&
-      shapeSimilarity(normalized, mean) >= HIGH_AGREE_SIM;
-    const alike = inkShareDiff(match.unwarped, mean) <= SPLIT_SHARE && (withinStandard || withinHighAgree);
+      getSim() >= HIGH_AGREE_SIM;
+    const withinHighTangent =
+      !withinStandard &&
+      !withinHighAgree &&
+      measuredCount >= 1 &&
+      minCos >= HIGH_TANGENT_COS &&
+      shareDiff <= HIGH_TANGENT_MAX_SHARE_DIFF &&
+      far <= HIGH_TANGENT_FAR_DIST &&
+      maxStrokeFar <= HIGH_TANGENT_MAX_STROKE &&
+      getSim() >= MIN_SHAPE_SIM_BATCH;
+    const alike = shareDiff <= SPLIT_SHARE && (withinStandard || withinHighAgree || withinHighTangent);
     if (!best || (alike && !best.alike) || (alike === best.alike && far < best.far)) {
       best = { key, group, match, far, maxStrokeFar, alike };
     }
@@ -771,8 +800,8 @@ function findBucketMedoid(bucket) {
   const pairMetrics = (a, b) => {
     const key = a < b ? a * m + b : b * m + a;
     if (!cache.has(key)) {
-      const { dist, maxStrokeDist, minCos } = alignedPairMetrics(bucket[a].resampled, bucket[b].resampled);
-      cache.set(key, { dist, maxStrokeDist, minCos, sim: gridDot(bucket[a].grid, bucket[b].grid) });
+      const { dist, maxStrokeDist, minCos, measuredTangentCount, shareDiff } = alignedPairMetrics(bucket[a].resampled, bucket[b].resampled);
+      cache.set(key, { dist, maxStrokeDist, minCos, measuredTangentCount, shareDiff, sim: gridDot(bucket[a].grid, bucket[b].grid) });
     }
     return cache.get(key);
   };
@@ -786,8 +815,8 @@ function findBucketMedoid(bucket) {
     let peerCount = 0;
     for (const j of peers) {
       if (i === j) continue;
-      const { dist, maxStrokeDist, minCos, sim } = pairMetrics(i, j);
-      const isTight = isTightStrokeMatch(dist, maxStrokeDist, minCos, sim, farGate, maxStrokeGate);
+      const { dist, maxStrokeDist, minCos, measuredTangentCount, shareDiff, sim } = pairMetrics(i, j);
+      const isTight = isTightStrokeMatch(dist, maxStrokeDist, minCos, sim, farGate, maxStrokeGate, measuredTangentCount, shareDiff);
       const pairCost = isTight
         ? dist
         : farGate * 1.35 + Math.min(farGate, Math.max(0, dist - farGate) * 0.25 + Math.max(0, maxStrokeDist - maxStrokeGate) * 0.15);
@@ -825,10 +854,13 @@ function evaluateCandidateBucket(strokeCount, items) {
         dist: 0,
         maxStrokeDist: 0,
         minCos: 1,
+        measuredTangentCount: medoid.resampled.length,
+        shareDiff: 0,
         sim: 1,
       };
     }
     const match = lineUpWithOrder(item.resampled, medoid.resampled, false, true);
+    const { minCos, measuredCount } = strokeTangentStats(match.unwarped, medoid.resampled);
     return {
       item,
       unwarped: match.unwarped,
@@ -837,7 +869,9 @@ function evaluateCandidateBucket(strokeCount, items) {
       reversedFlags: match.reversedFlags,
       dist: match.costDist,
       maxStrokeDist: match.maxStrokeCost,
-      minCos: minStrokeTangentCos(match.unwarped, medoid.resampled),
+      minCos,
+      measuredTangentCount: measuredCount,
+      shareDiff: inkShareDiff(match.unwarped, medoid.resampled),
       sim: gridDot(item.grid, medoid.grid),
     };
   });
@@ -853,7 +887,7 @@ function evaluateCandidateBucket(strokeCount, items) {
   const tightInliers = alignedEntries.filter(
     (e) =>
       e.dist <= distCutoff &&
-      isTightStrokeMatch(e.dist, e.maxStrokeDist, e.minCos, e.sim, farGate, maxStrokeGate)
+      isTightStrokeMatch(e.dist, e.maxStrokeDist, e.minCos, e.sim, farGate, maxStrokeGate, e.measuredTangentCount, e.shareDiff)
   );
   const peerDists = [];
   for (const e of tightInliers) if (e.item !== medoid) peerDists.push(e.dist);
@@ -1105,16 +1139,22 @@ export function recomputeGlyphFromDrawings(meta, rawDrawings, opts = {}) {
       medoid.scribbleScore <= SMALL_RECOVERY_MAX_SCRIBBLE &&
       (medoid.maxSharp || 0) <= 1
     ) {
-      const smallKept = alignedEntries.filter(
-        (e) =>
-          e.item === medoid ||
-          (e.sim >= SMALL_RECOVERY_SIM &&
-            e.minCos >= SMALL_RECOVERY_MIN_COS &&
-            e.dist <= BATCH_OUTLIER_DIST_FLOOR &&
-            e.maxStrokeDist <= BATCH_OUTLIER_MAX_STROKE &&
-            e.item.scribbleScore <= SMALL_RECOVERY_MAX_SCRIBBLE &&
-            (e.item.maxSharp || 0) <= 1)
-      );
+      const smallKept = alignedEntries.filter((e) => {
+        if (e.item === medoid) return true;
+        if (
+          e.dist > BATCH_OUTLIER_DIST_FLOOR ||
+          e.maxStrokeDist > BATCH_OUTLIER_MAX_STROKE ||
+          e.item.scribbleScore > SMALL_RECOVERY_MAX_SCRIBBLE ||
+          (e.item.maxSharp || 0) > 1
+        ) return false;
+        const denseAgree = e.sim >= SMALL_RECOVERY_SIM && e.minCos >= SMALL_RECOVERY_MIN_COS;
+        const structuralAgree =
+          e.sim >= MIN_SHAPE_SIM_LIVE &&
+          e.measuredTangentCount >= 1 &&
+          e.minCos >= SMALL_RECOVERY_HIGH_COS &&
+          e.shareDiff <= SMALL_RECOVERY_MAX_SHARE_DIFF;
+        return denseAgree || structuralAgree;
+      });
       if (smallKept.length >= 2) selectedInliers = smallKept;
     }
   }
@@ -1143,7 +1183,8 @@ export function recomputeGlyphFromDrawings(meta, rawDrawings, opts = {}) {
     canonicalToDrawn: canonicalPerm.map((oldIdx) => e.canonicalToDrawn[oldIdx]),
     reversedFlags: canonicalPerm.map((oldIdx) => e.reversedFlags[oldIdx]),
     drawnOrderOfCanonical: e.drawnOrderOfCanonical.map((oldIdx) => invPerm[oldIdx]),
-    weight: huberWeight(e.dist),
+    // In a 2-hand cluster, both peers are symmetric (d(A,B) === d(B,A)), so avoid biasing 3:1 toward the arbitrary medoid
+    weight: inliers.length <= 2 ? 1 : huberWeight(e.dist),
   }));
 
   // Majority stroke-direction voting + closed-loop seam closure & majority start-point alignment

@@ -13,7 +13,8 @@ import {
   shapeSimilarity,
   validateStrokes,
 } from '../shared/averaging.js';
-import { minStrokeTangentCos } from '../shared/strokeGeometry.js';
+import { minStrokeTangentCos, strokeTangentStats } from '../shared/strokeGeometry.js';
+import { computeRegionalShowdown } from '../shared/regionalShowdown.js';
 import { STRINGS } from '../shared/i18n.js';
 import { CATALOG, CATALOG_BY_CHAR, GROUPS, sortFlagsByPopulation, getCatalogByGroup, getGroupCounts, rankCatalogForView } from '../shared/catalog.js';
 import { getRegionalReadings } from '../shared/regionalReadings.js';
@@ -746,7 +747,7 @@ test('헦 (U+D5E6) real D1 regression: short stylistic tick orientation does not
   assert.equal(drawings.length, 6);
   const out = recomputeGlyphFromDrawings({ id: 'U+D5E6', char: '헦' }, drawings);
   assert.equal(out.algoVersion, ALGO_VERSION);
-  assert.equal(ALGO_VERSION, 6);
+  assert.ok(ALGO_VERSION >= 6);
   assert.equal(out.strokeCount, 8, 'Clean 3-hand k=8 cluster must beat messy merged k=7');
   assert.equal(out.dominantGroupKey, '8');
   assert.equal(out.recomputeStats.inlierCount, 3, 'All 3 clean k=8 hands must be averaged together (3/6 inliers)');
@@ -807,6 +808,93 @@ test('small-bucket (m=2..3) relaxed inlier recovery rescues clean high-agreement
     { strokes: wildOutlier12, region: 'other', createdAt: '2026-12-25T00:01:00Z' },
   ]);
   assert.equal(outReject.recomputeStats.inlierCount, 1, 'Genuine outlier in m=2 bucket must stay rejected');
+});
+
+test('又 (U+53C8) real D1 regression: aspect-varied sparse 2-stroke hands average symmetrically in Global without closed-loop distortion', () => {
+  const drawings = REAL_GLYPH_DRAWINGS['U+53C8'];
+  assert.equal(drawings.length, 32);
+  const all = recomputeGlyphFromDrawings({ id: 'U+53C8', char: '又' }, drawings);
+  assert.equal(ALGO_VERSION, 7);
+  assert.equal(all.algoVersion, ALGO_VERSION);
+  assert.equal(all.strokeCount, 2);
+  assert.deepEqual(all.consensusOrder, [0, 1]);
+  assert.equal(all.dominantShare, 100);
+  assert.ok(all.recomputeStats.inlierCount >= 29, `Expected >=29 clean inliers on All, got ${all.recomputeStats.inlierCount}`);
+  assert.ok(all.recomputeStats.meanCoherence >= 0.8, `Expected high coherence on All, got ${all.recomputeStats.meanCoherence}`);
+  // Stroke 1 (㇇) starts upper-left, peaks upper-right, sweeps lower-left; Stroke 2 (㇏) starts clearly below top bar and sweeps lower-right
+  const [s0, s1] = all.meanStrokes;
+  assert.ok(s0[0][0] < 320 && s0[0][1] < 260, `Expected ㇇ start upper-left, got ${s0[0]}`);
+  assert.ok(s0[s0.length - 1][0] < 220 && s0[s0.length - 1][1] > 700, `Expected ㇇ end lower-left, got ${s0[s0.length - 1]}`);
+  assert.ok(s1[0][1] - s0[0][1] >= 100, `Expected ㇏ start well below top bar on All, got gap=${s1[0][1] - s0[0][1]}`);
+  assert.ok(s1[s1.length - 1][0] > 780 && s1[s1.length - 1][1] > 740, `Expected ㇏ end lower-right, got ${s1[s1.length - 1]}`);
+
+  // Regional Showdown: Global (other) has 2 valid 2-stroke hands (wide + tall) and 1 single-stroke loop.
+  // V7 must recover both valid 2-stroke hands (2/3) with symmetric 50/50 weighting instead of collapsing to the tall closed-loop hand alone (1/3).
+  const showdown = computeRegionalShowdown(all, drawings);
+  const globalReg = showdown.regions.find((r) => r.region === 'other');
+  assert.ok(globalReg, 'Expected Global (other) regional showdown entry');
+  assert.equal(globalReg.drawingCount, 3);
+  assert.equal(globalReg.strokeCount, 2);
+  assert.equal(globalReg.inlierCount, 2, 'Global (other) must recover both clean 2-stroke hands (2/3)');
+  assert.equal(globalReg.outliersRemoved, 1, '1-stroke loop drawing must remain excluded');
+  assert.deepEqual(globalReg.consensusOrder, [0, 1]);
+  const [gs0, gs1] = globalReg.meanStrokes;
+  assert.ok(
+    gs1[0][1] - gs0[0][1] >= 45,
+    `Expected Global (other) stroke 2 to start cleanly below stroke 1 top bar (no closed-loop collision), got s0[0]=${gs0[0]}, s1[0]=${gs1[0]}`
+  );
+  // Every other region stays clean 2-stroke with consensus order [0, 1]
+  for (const r of showdown.regions) {
+    assert.equal(r.strokeCount, 2, `Region ${r.region} must stay 2 strokes`);
+    assert.deepEqual(r.consensusOrder, [0, 1], `Region ${r.region} must keep consensus order 0-1`);
+  }
+});
+
+test('high-tangent sparse aspect-ratio recovery averages symmetric 2-hand pairs while blocking vacuous dots and mismatched strokes', () => {
+  // Two clean 2-stroke sparse glyphs with identical tangent geometry but 1.5:1 vs 1.0:1 aspect ratio
+  const wide = [
+    [[140, 260], [660, 250], [160, 740]],
+    [[160, 340], [860, 720]],
+  ];
+  const tall = [
+    [[210, 140], [740, 150], [150, 790]],
+    [[260, 220], [850, 860]],
+  ];
+  const outPair = recomputeGlyphFromDrawings({ id: 'U+53C8', char: '又' }, [
+    { strokes: wide, region: 'other', createdAt: '2026-12-25T00:00:00Z' },
+    { strokes: tall, region: 'other', createdAt: '2026-12-25T00:01:00Z' },
+  ]);
+  assert.equal(outPair.recomputeStats.inlierCount, 2, 'Aspect-varied clean sparse pair must recover both inliers');
+  // Symmetric 50/50 weight: start Y should sit midway between wide (260) and tall (140), ~200 (not 75/25 skewed)
+  const startY = outPair.meanStrokes[0][0][1];
+  assert.ok(startY >= 180 && startY <= 225, `Expected symmetric 50/50 start Y near 200, got ${startY}`);
+
+  // Vacuous tiny-dot-only strokes (measuredCount === 0) must NOT trigger high-tangent structural recovery
+  const dotsA = [
+    [[200, 200], [270, 200]],
+    [[700, 200], [770, 200]],
+    [[200, 750], [270, 750]],
+    [[700, 750], [770, 750]],
+  ];
+  const dotsB = [
+    [[220, 260], [220, 330]],
+    [[740, 260], [740, 330]],
+    [[220, 680], [220, 750]],
+    [[740, 680], [740, 750]],
+  ];
+  const dotStats = strokeTangentStats(fitBox(dotsA).map((s) => resample(s)), fitBox(dotsB).map((s) => resample(s)));
+  assert.equal(dotStats.measuredCount, 0, 'All-short dot strokes must report measuredCount=0');
+
+  // Incompatible orthogonal 2-stroke drawing must still be rejected
+  const cross = [
+    [[500, 140], [500, 860]],
+    [[140, 500], [860, 500]],
+  ];
+  const outBad = recomputeGlyphFromDrawings({ id: 'U+53C8', char: '又' }, [
+    { strokes: wide, region: 'other', createdAt: '2026-12-25T00:00:00Z' },
+    { strokes: cross, region: 'other', createdAt: '2026-12-25T00:01:00Z' },
+  ]);
+  assert.equal(outBad.recomputeStats.inlierCount, 1, 'Orthogonal wrong-character drawing must stay rejected');
 });
 
 test('DrawStudioModal & i18n copy fixes: zero 筆/畫 collision, explicit Order labels, static single card, and flat timeline hidden', () => {

@@ -154,8 +154,9 @@ export function smoothCloseLoop(line) {
   return out;
 }
 
-export function minStrokeTangentCos(a, b) {
-  let worst = 1;
+export function strokeTangentStats(a, b) {
+  let minCos = 1;
+  let measuredCount = 0;
   for (let i = 0; i < a.length; i++) {
     const la = strokeLength(a[i]);
     const lb = strokeLength(b[i]);
@@ -166,10 +167,17 @@ export function minStrokeTangentCos(a, b) {
       const bx = b[i][p][0] - b[i][p - 1][0], by = b[i][p][1] - b[i][p - 1][1];
       dot += ax * bx + ay * by; na += ax * ax + ay * ay; nb += bx * bx + by * by;
     }
-    const c = na > 1 && nb > 1 ? dot / Math.sqrt(na * nb) : 1;
-    if (c < worst) worst = c;
+    if (na > 1 && nb > 1) {
+      measuredCount++;
+      const c = dot / Math.sqrt(na * nb);
+      if (c < minCos) minCos = c;
+    }
   }
-  return worst;
+  return { minCos, measuredCount };
+}
+
+export function minStrokeTangentCos(a, b) {
+  return strokeTangentStats(a, b).minCos;
 }
 
 export function inkShareDiff(a, b) {
