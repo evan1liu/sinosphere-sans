@@ -1,4 +1,4 @@
-const DEFAULT_STRIPE_DONATION_URL = 'https://donate.stripe.com/9B628kf5P6dO7aa4jigbm00';
+const DEFAULT_STRIPE_DONATION_URL = 'https://buy.stripe.com/4gM00c5vf9q02TU7vugbm01';
 
 export function isValidDonationUrl(url) {
   try { return new URL(String(url || '').trim()).protocol === 'https:'; } catch { return false; }
