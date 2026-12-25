@@ -82,30 +82,92 @@ export function buildLlmsTxt(origin = DEFAULT_ORIGIN, stats = {}) {
   ].join('\n');
 }
 
-export function buildSitemapXml(origin = DEFAULT_ORIGIN, glyphRows = []) {
-  const base = normOrigin(origin);
+export const SITEMAP_PAGE_SIZE = 10000;
+
+const CORE_SITEMAP_PATHS = [
+  { path: '/', priority: '1.00', changefreq: 'daily' },
+  { path: '/#letter', priority: '0.80', changefreq: 'weekly' },
+  { path: '/#history', priority: '0.80', changefreq: 'daily' },
+  { path: '/#contributors', priority: '0.70', changefreq: 'daily' },
+  { path: '/#about', priority: '0.70', changefreq: 'monthly' },
+];
+
+function renderUrlsetXml(urls) {
+  const body = urls
+    .map(
+      (u) =>
+        `  <url>\n    <loc>${escXml(u.loc)}</loc>${u.lastmod ? `\n    <lastmod>${escXml(u.lastmod)}</lastmod>` : ''}\n    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`
+    )
+    .join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body ? `${body}\n` : ''}</urlset>\n`;
+}
+
+function normalizeSitemapRows(glyphRows, { minCount = 0, limit = SITEMAP_PAGE_SIZE } = {}) {
   const seen = new Set();
   const rows = [];
   for (const r of Array.isArray(glyphRows) ? glyphRows : []) {
     const char = typeof r?.char === 'string' ? r.char.trim() : '';
-    if (!char || seen.has(char)) continue;
+    const count = Math.max(0, Number(r?.drawing_count ?? r?.drawingCount ?? r?.count) || 0);
+    if (!char || count < minCount || seen.has(char)) continue;
     seen.add(char);
     const rawMod = String(r.updated_at || r.updatedAt || r.lastmod || '').trim();
-    rows.push({ char, count: Math.max(0, Number(r.drawing_count ?? r.drawingCount ?? r.count) || 0), lastmod: /^\d{4}-\d{2}-\d{2}(?:$|[T\s])/.test(rawMod) ? rawMod.slice(0, 10) : '' });
+    rows.push({
+      char,
+      glyphId: String(r.glyph_id || r.glyphId || ''),
+      count,
+      lastmod: /^\d{4}-\d{2}-\d{2}(?:$|[T\s])/.test(rawMod) ? rawMod.slice(0, 10) : '',
+    });
   }
-  rows.sort((a, b) => b.count - a.count);
-  const top = rows.slice(0, 1000);
+  rows.sort((a, b) => (b.count - a.count) || (a.glyphId < b.glyphId ? -1 : a.glyphId > b.glyphId ? 1 : 0));
+  return rows.slice(0, limit);
+}
+
+export function buildSitemapIndexXml(origin = DEFAULT_ORIGIN, totalDrawnCount = 0) {
+  const base = normOrigin(origin);
+  const total = Math.max(0, Math.floor(Number(totalDrawnCount) || 0));
+  const pageCount = Math.ceil(total / SITEMAP_PAGE_SIZE);
+  const locs = [
+    `${base}/sitemap-pages.xml`,
+    ...Array.from({ length: pageCount }, (_, i) => `${base}/sitemap-chars-${i + 1}.xml`),
+  ];
+  const body = locs.map((loc) => `  <sitemap>\n    <loc>${escXml(loc)}</loc>\n  </sitemap>`).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</sitemapindex>\n`;
+}
+
+export function buildCoreSitemapXml(origin = DEFAULT_ORIGIN) {
+  const base = normOrigin(origin);
+  return renderUrlsetXml(
+    CORE_SITEMAP_PATHS.map((p) => ({ loc: `${base}${p.path}`, priority: p.priority, changefreq: p.changefreq }))
+  );
+}
+
+export function buildCharSitemapXml(origin = DEFAULT_ORIGIN, glyphRows = []) {
+  const base = normOrigin(origin);
+  const rows = normalizeSitemapRows(glyphRows, { minCount: 1, limit: SITEMAP_PAGE_SIZE });
+  const maxLog = Math.max(Math.log10((rows[0]?.count || 1) + 1), 3);
+  const urls = rows.map((r) => ({
+    loc: `${base}/?char=${encodeURIComponent(r.char)}`,
+    lastmod: r.lastmod,
+    changefreq: 'weekly',
+    priority: (0.5 + 0.4 * Math.min(1, Math.log10(r.count + 1) / maxLog)).toFixed(2),
+  }));
+  return renderUrlsetXml(urls);
+}
+
+export function buildSitemapXml(origin = DEFAULT_ORIGIN, glyphRows = []) {
+  const base = normOrigin(origin);
+  const top = normalizeSitemapRows(glyphRows, { minCount: 0, limit: 1000 });
   const maxLog = Math.log10((top[0]?.count || 1) + 1) || 1;
   const urls = [
-    { loc: `${base}/`, priority: '1.00', changefreq: 'daily' },
-    { loc: `${base}/#letter`, priority: '0.80', changefreq: 'weekly' },
-    { loc: `${base}/#history`, priority: '0.80', changefreq: 'daily' },
-    { loc: `${base}/#contributors`, priority: '0.70', changefreq: 'daily' },
-    { loc: `${base}/#about`, priority: '0.70', changefreq: 'monthly' },
-    ...top.map((r) => ({ loc: `${base}/?char=${encodeURIComponent(r.char)}`, lastmod: r.lastmod, changefreq: 'weekly', priority: (0.5 + 0.4 * Math.min(1, Math.log10(r.count + 1) / maxLog)).toFixed(2) })),
+    ...CORE_SITEMAP_PATHS.map((p) => ({ loc: `${base}${p.path}`, priority: p.priority, changefreq: p.changefreq })),
+    ...top.map((r) => ({
+      loc: `${base}/?char=${encodeURIComponent(r.char)}`,
+      lastmod: r.lastmod,
+      changefreq: 'weekly',
+      priority: (0.5 + 0.4 * Math.min(1, Math.log10(r.count + 1) / maxLog)).toFixed(2),
+    })),
   ];
-  const body = urls.map((u) => `  <url>\n    <loc>${escXml(u.loc)}</loc>${u.lastmod ? `\n    <lastmod>${escXml(u.lastmod)}</lastmod>` : ''}\n    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`).join('\n');
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`;
+  return renderUrlsetXml(urls);
 }
 
 export function injectDynamicHtmlMeta(html, { origin, url = '/', glyphState = null, stats = null, readings = null, letter = null } = {}) {

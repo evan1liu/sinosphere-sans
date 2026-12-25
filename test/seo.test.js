@@ -1,11 +1,54 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { TOTAL_CATALOG_COUNT } from '../shared/catalog.js';
-import { buildLlmsTxt, buildRobotsTxt, buildSitemapXml, injectDynamicHtmlMeta } from '../worker/seo.js';
+import {
+  SITEMAP_PAGE_SIZE,
+  buildCharSitemapXml,
+  buildCoreSitemapXml,
+  buildLlmsTxt,
+  buildRobotsTxt,
+  buildSitemapIndexXml,
+  buildSitemapXml,
+  injectDynamicHtmlMeta,
+} from '../worker/seo.js';
+import workerDefault, { resetWorkerCachesForTest } from '../worker/index.js';
+import { queryStatsSummary } from '../worker/store.js';
 
 const INDEX_HTML = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const ORIGIN = 'https://sinosphere-sans.com';
+
+function createMockD1() {
+  const sqlite = new DatabaseSync(':memory:');
+  for (const file of ['0001_init.sql', '0002_sessions.sql', '0003_owner_idx.sql', '0004_letters_and_metrics.sql', '0005_perf_indexes.sql']) {
+    sqlite.exec(fs.readFileSync(new URL(`../migrations/${file}`, import.meta.url), 'utf8'));
+  }
+  const makeStmt = (sql, params = []) => ({
+    bind: (...args) => makeStmt(sql, args),
+    async first() {
+      const row = sqlite.prepare(sql).get(...params);
+      return row === undefined ? null : row;
+    },
+    async all() {
+      return { results: sqlite.prepare(sql).all(...params), success: true };
+    },
+    async run() {
+      const info = sqlite.prepare(sql).run(...params);
+      return { success: true, meta: { changes: Number(info.changes) || 0 } };
+    },
+    _sql: sql,
+  });
+  return {
+    sqlite,
+    prepare: (sql) => makeStmt(sql),
+    async batch(stmts) {
+      const out = [];
+      for (const s of stmts) out.push(/^\s*SELECT\b/i.test(s._sql) ? await s.all() : await s.run());
+      return out;
+    },
+  };
+}
 
 function extractJsonLd(html) {
   const m = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/i.exec(html);
@@ -74,6 +117,185 @@ test('buildSitemapXml emits valid XML, CJK/4-byte encoding, priority weighting, 
   const escaped = buildSitemapXml('https://example.com/a?x=1&y=2', [{ char: '月', drawing_count: 5 }]);
   assert.ok(escaped.includes('&amp;y=2'));
   assert.doesNotMatch(escaped, /&(?!(amp|lt|gt|quot|apos);)/);
+});
+
+test('buildSitemapIndexXml generates core + chunked char sitemaps for 0, 10k, 36,504, and full catalog counts', () => {
+  assert.equal(SITEMAP_PAGE_SIZE, 10000);
+
+  // 36,504 drawn chars -> core sitemap + 4 char sitemaps (5 total)
+  const idx = buildSitemapIndexXml(`${ORIGIN}/`, 36504);
+  assert.ok(idx.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
+  assert.ok(idx.includes('<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'));
+  assert.equal((idx.match(/<sitemap>/g) || []).length, 5);
+  assert.ok(idx.includes(`<loc>${ORIGIN}/sitemap-pages.xml</loc>`));
+  for (let p = 1; p <= 4; p++) {
+    assert.ok(idx.includes(`<loc>${ORIGIN}/sitemap-chars-${p}.xml</loc>`), `missing chunk ${p}`);
+  }
+  assert.ok(!idx.includes('sitemap-chars-5.xml'));
+
+  // Edge counts: 0 -> core only; 10,000 -> 1 char chunk; 10,001 -> 2 char chunks; 109,141 -> 11 char chunks
+  assert.equal((buildSitemapIndexXml(ORIGIN, 0).match(/<sitemap>/g) || []).length, 1);
+  assert.equal((buildSitemapIndexXml(ORIGIN, 10000).match(/<sitemap>/g) || []).length, 2);
+  assert.equal((buildSitemapIndexXml(ORIGIN, 10001).match(/<sitemap>/g) || []).length, 3);
+  assert.equal((buildSitemapIndexXml(ORIGIN, TOTAL_CATALOG_COUNT).match(/<sitemap>/g) || []).length, 12);
+
+  // XML escaping on special characters in origin
+  const escaped = buildSitemapIndexXml('https://example.com/a?x=1&y=<2>', 50);
+  assert.ok(escaped.includes('&amp;y=&lt;2&gt;/sitemap-pages.xml'));
+  assert.ok(escaped.includes('&amp;y=&lt;2&gt;/sitemap-chars-1.xml'));
+  assert.doesNotMatch(escaped, /&(?!(amp|lt|gt|quot|apos);)/);
+});
+
+test('buildCoreSitemapXml emits core pages only with valid XML and escaping', () => {
+  const xml = buildCoreSitemapXml(`${ORIGIN}/`);
+  assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
+  assert.ok(xml.includes('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'));
+  assert.equal((xml.match(/<url>/g) || []).length, 5);
+  for (const core of [`${ORIGIN}/`, `${ORIGIN}/#letter`, `${ORIGIN}/#history`, `${ORIGIN}/#contributors`, `${ORIGIN}/#about`]) {
+    assert.ok(xml.includes(`<loc>${core}</loc>`), `missing core URL ${core}`);
+  }
+  assert.ok(!xml.includes('?char='));
+
+  const escaped = buildCoreSitemapXml('https://example.com/p?a=1&b=2');
+  assert.ok(escaped.includes('&amp;b=2/#letter'));
+  assert.doesNotMatch(escaped, /&(?!(amp|lt|gt|quot|apos);)/);
+});
+
+test('buildCharSitemapXml encodes CJK + 4-byte Ext G, excludes n=0 thin pages, weights priority, and escapes XML', () => {
+  const rows = [
+    { glyph_id: 'U+6708', char: '月', drawing_count: 135, updated_at: '2026-12-24T12:00:00Z' },
+    { glyph_id: 'U+BCF4', char: '보', drawing_count: 42, updated_at: '2026-12-23T08:00:00Z' },
+    { glyph_id: 'U+30EDE', char: '𰻞', drawing_count: 3, updated_at: '2026-12-22T01:00:00Z' },
+    { glyph_id: 'U+4E00', char: '一', drawing_count: 0, updated_at: '2026-12-21T00:00:00Z' }, // thin n=0 must be excluded
+    { glyph_id: 'U+6708', char: '月', drawing_count: 10, updated_at: '2026-12-20T00:00:00Z' }, // duplicate char skipped
+  ];
+  const xml = buildCharSitemapXml(ORIGIN, rows);
+  assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
+  assert.equal((xml.match(/<url>/g) || []).length, 3);
+  assert.ok(!xml.includes(`${ORIGIN}/#about`), 'char sitemap must not duplicate core pages');
+  assert.ok(xml.includes(`<loc>${ORIGIN}/?char=${encodeURIComponent('月')}</loc>`));
+  assert.ok(xml.includes(`<loc>${ORIGIN}/?char=${encodeURIComponent('보')}</loc>`));
+  assert.ok(xml.includes(`<loc>${ORIGIN}/?char=${encodeURIComponent('𰻞')}</loc>`));
+  assert.ok(!xml.includes(encodeURIComponent('一')), 'empty n=0 character must be excluded');
+  assert.ok(xml.includes('<lastmod>2026-12-24</lastmod>'));
+
+  const prioOf = (ch) => {
+    const m = new RegExp(`<loc>[^<]*${encodeURIComponent(ch)}</loc>[\\s\\S]*?<priority>([0-9.]+)</priority>`).exec(xml);
+    return Number(m?.[1]);
+  };
+  assert.ok(prioOf('月') > prioOf('보') && prioOf('보') > prioOf('𰻞'), 'priority must scale with drawing count');
+
+  // Tail chunk with only n=1 chars must stay modest (~0.54), not inflate to 0.90
+  const tailXml = buildCharSitemapXml(ORIGIN, [{ glyph_id: 'U+30EDE', char: '𰻞', drawing_count: 1 }]);
+  const tailPrio = Number(/<priority>([0-9.]+)<\/priority>/.exec(tailXml)?.[1]);
+  assert.ok(tailPrio >= 0.5 && tailPrio < 0.6, `expected modest priority for n=1 tail char, got ${tailPrio}`);
+
+  // XML escaping on '&', '<', '>' in origin
+  const escaped = buildCharSitemapXml('https://example.com/a?x=1&y=<2>', [{ glyph_id: 'U+6708', char: '月', drawing_count: 5 }]);
+  assert.ok(escaped.includes('&amp;y=&lt;2&gt;/?char=%E6%9C%88'));
+  assert.doesNotMatch(escaped, /&(?!(amp|lt|gt|quot|apos);)/);
+});
+
+test('Worker SEO endpoints serve chunked sitemap index, live /llms.txt uniqueDrawn, homepage JSON-LD stats, and 404 invalid chunks', async () => {
+  resetWorkerCachesForTest();
+  const db = createMockD1();
+  const insertGlyph = db.sqlite.prepare(
+    'INSERT INTO glyphs (glyph_id, char, drawing_count, stroke_count, updated_at) VALUES (?, ?, ?, ?, ?)'
+  );
+  insertGlyph.run('U+6708', '月', 120, 4, '2026-12-24T12:00:00Z');
+  insertGlyph.run('U+30EDE', '𰻞', 5, 58, '2026-12-23T08:00:00Z');
+  insertGlyph.run('U+BCF4', '보', 5, 6, '2026-12-22T06:00:00Z');
+  insertGlyph.run('U+4E00', '一', 0, 1, '2026-12-21T00:00:00Z'); // n=0 must not be counted or listed
+  db.sqlite
+    .prepare('INSERT INTO wall_credits (id, display_name, is_anonymous, region, drawing_count, updated_at) VALUES (?, ?, 0, ?, ?, ?)')
+    .run('anon_u1', 'Mina', 'jp', 130, '2026-12-24T12:00:00Z');
+
+  // 1. queryStatsSummary returns real uniqueDrawn (3, excluding n=0 row)
+  const summary = await queryStatsSummary(db);
+  assert.equal(summary.totalDrawings, 130);
+  assert.equal(summary.totalContributors, 1);
+  assert.equal(summary.uniqueDrawn, 3);
+
+  const env = {
+    DB: db,
+    CANONICAL_ORIGIN: ORIGIN,
+    ASSETS: {
+      async fetch() {
+        return new Response(INDEX_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      },
+    },
+  };
+
+  // 2. /llms.txt reports real uniqueDrawn (3 / 109,141) instead of 0
+  const llmsRes1 = await workerDefault.fetch(new Request(`${ORIGIN}/llms.txt`), env);
+  assert.equal(llmsRes1.status, 200);
+  assert.equal(llmsRes1.headers.get('X-Cache'), 'MISS');
+  const llmsTxt = await llmsRes1.text();
+  assert.match(llmsTxt, /Total drawings: 130/);
+  assert.match(llmsTxt, /Total contributors: 1/);
+  assert.match(llmsTxt, /Unique characters drawn: 3 \/ 109,141/);
+
+  const llmsRes2 = await workerDefault.fetch(new Request(`${ORIGIN}/llms.txt`), env);
+  assert.equal(llmsRes2.headers.get('X-Cache'), 'ISO-HIT');
+
+  // 3. Homepage HTML JSON-LD & description show real live stats even on a cold isolate
+  resetWorkerCachesForTest();
+  const homeRes = await workerDefault.fetch(new Request(`${ORIGIN}/`), env);
+  assert.equal(homeRes.status, 200);
+  const homeHtml = await homeRes.text();
+  assert.ok(homeHtml.includes('130 drawings by 1 contributors across 3 characters'));
+  const { data: homeLd } = extractJsonLd(homeHtml);
+  const ds = homeLd['@graph'].find((n) => n['@type'] === 'Dataset');
+  const dsProps = Object.fromEntries(ds.additionalProperty.map((p) => [p.name, p.value]));
+  assert.equal(dsProps['Unique Characters Drawn'], 3);
+  assert.equal(dsProps['Total Drawings'], 130);
+
+  // 4. /sitemap.xml returns Sitemap Index with core + 1 char chunk
+  const idxRes = await workerDefault.fetch(new Request(`${ORIGIN}/sitemap.xml`), env);
+  assert.equal(idxRes.status, 200);
+  assert.match(idxRes.headers.get('Content-Type') || '', /application\/xml/);
+  assert.equal(idxRes.headers.get('X-Cache'), 'MISS');
+  const idxXml = await idxRes.text();
+  assert.ok(idxXml.includes('<sitemapindex'));
+  assert.ok(idxXml.includes(`<loc>${ORIGIN}/sitemap-pages.xml</loc>`));
+  assert.ok(idxXml.includes(`<loc>${ORIGIN}/sitemap-chars-1.xml</loc>`));
+  assert.ok(!idxXml.includes('sitemap-chars-2.xml'));
+
+  // 5. /sitemap-pages.xml returns core pages cached 1h
+  const pagesRes = await workerDefault.fetch(new Request(`${ORIGIN}/sitemap-pages.xml`), env);
+  assert.equal(pagesRes.status, 200);
+  assert.match(pagesRes.headers.get('Cache-Control') || '', /max-age=3600/);
+  const pagesXml = await pagesRes.text();
+  assert.ok(pagesXml.includes(`<loc>${ORIGIN}/#letter</loc>`));
+
+  // 6. /sitemap-chars-1.xml returns 3 drawn chars ordered by drawing_count DESC, glyph_id ASC, cached 15m
+  const c1Res1 = await workerDefault.fetch(new Request(`${ORIGIN}/sitemap-chars-1.xml`), env);
+  assert.equal(c1Res1.status, 200);
+  assert.match(c1Res1.headers.get('Cache-Control') || '', /max-age=900/);
+  assert.equal(c1Res1.headers.get('X-Cache'), 'MISS');
+  const c1Xml = await c1Res1.text();
+  assert.equal((c1Xml.match(/<url>/g) || []).length, 3);
+  assert.ok(!c1Xml.includes(encodeURIComponent('一')), 'n=0 row must be excluded');
+  // U+30EDE ('3') sorts before U+BCF4 ('B') on tied drawing_count=5
+  assert.ok(c1Xml.indexOf(encodeURIComponent('月')) < c1Xml.indexOf(encodeURIComponent('𰻞')));
+  assert.ok(c1Xml.indexOf(encodeURIComponent('𰻞')) < c1Xml.indexOf(encodeURIComponent('보')));
+
+  const c1Res2 = await workerDefault.fetch(new Request(`${ORIGIN}/sitemap-chars-1.xml`), env);
+  assert.equal(c1Res2.status, 200);
+  assert.equal(c1Res2.headers.get('X-Cache'), 'ISO-HIT');
+
+  // 7. Empty chunk beyond total & invalid page params return 404 (never SPA index.html)
+  for (const badPath of [
+    '/sitemap-chars-2.xml',
+    '/sitemap-chars-0.xml',
+    '/sitemap-chars-16.xml',
+    '/sitemap-chars-01.xml',
+    '/sitemap-chars-abc.xml',
+    '/sitemap-chars-.xml',
+  ]) {
+    const res = await workerDefault.fetch(new Request(`${ORIGIN}${badPath}`), env);
+    assert.equal(res.status, 404, `expected 404 for ${badPath}, got ${res.status}`);
+  }
 });
 
 test('injectDynamicHtmlMeta renders homepage WebApplication + Dataset JSON-LD, OG/Twitter tags, and noscript', () => {

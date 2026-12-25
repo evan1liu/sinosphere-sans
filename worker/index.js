@@ -1,7 +1,15 @@
 import { CATALOG_BY_ID, lookupGlyphByChar, lookupGlyphById } from '../shared/catalog.js';
 import { validateStrokes } from '../shared/averaging.js';
 import { computeRegionalShowdown } from '../shared/regionalShowdown.js';
-import { buildLlmsTxt, buildRobotsTxt, buildSitemapXml, injectDynamicHtmlMeta } from './seo.js';
+import {
+  SITEMAP_PAGE_SIZE,
+  buildCharSitemapXml,
+  buildCoreSitemapXml,
+  buildLlmsTxt,
+  buildRobotsTxt,
+  buildSitemapIndexXml,
+  injectDynamicHtmlMeta,
+} from './seo.js';
 import {
   applyDrawingWithCas,
   deserializeGlyphRow,
@@ -24,6 +32,7 @@ const CACHE_ORIGIN = 'https://cache.sinosphere.internal/v3';
 const ISO_STALE_MS = 10 * 60 * 1000;
 const ANON_RATE_WINDOW_MS = 10 * 60 * 1000;
 const ANON_RATE_MAX = 150;
+const MAX_SITEMAP_CHAR_PAGES = 15;
 
 const anonHitsByIp = new Map();
 const isoCache = new Map();
@@ -399,6 +408,9 @@ export async function handleApiRequest(request, env, ctx = null) {
         const nextBucket = normRegionBucket(cleanRegion);
         const prevCount = Number(prevCredit?.drawing_count) || 0;
         s.totalDrawings = Math.max(s.totalDrawings + 1, cas.nextState.drawingCount);
+        if (cas.nextState.drawingCount === 1) {
+          s.uniqueDrawn = (Number(s.uniqueDrawn) || 0) + 1;
+        }
         if (prevCount <= 0) {
           s.totalContributors += 1;
           s.regionContributors[nextBucket] += 1;
@@ -417,6 +429,7 @@ export async function handleApiRequest(request, env, ctx = null) {
         statsPayload = {
           totalDrawings: s.totalDrawings,
           totalContributors: s.totalContributors,
+          uniqueDrawn: Number(s.uniqueDrawn) || 0,
           regionContributors: { ...s.regionContributors },
           regionDrawings: { ...s.regionDrawings },
           updatedAt: nowIso,
@@ -427,6 +440,7 @@ export async function handleApiRequest(request, env, ctx = null) {
         statsPayload = {
           totalDrawings: Math.max(fresh.totalDrawings, cas.nextState.drawingCount),
           totalContributors: fresh.totalContributors,
+          uniqueDrawn: fresh.uniqueDrawn,
           regionContributors: { ...fresh.regionContributors },
           regionDrawings: { ...fresh.regionDrawings },
           updatedAt: nowIso,
@@ -507,18 +521,88 @@ export function resetWorkerCachesForTest() {
   liveStatsCache = null;
 }
 
-async function cachedText(cacheKey, contentType, ttlSec, computeFn) {
+async function getLiveStats(db) {
+  if (liveStatsCache && Date.now() < liveStatsCache.expiresAt) return liveStatsCache.stats;
+  if (!db) return liveStatsCache?.stats || null;
+  if (!inFlight.has('__live_stats__')) {
+    const pending = (async () => {
+      try {
+        const fresh = await queryStatsSummary(db);
+        liveStatsCache = { stats: fresh, expiresAt: Date.now() + LIVE_STATS_TTL_MS };
+        return fresh;
+      } catch {
+        return liveStatsCache?.stats || null;
+      } finally {
+        inFlight.delete('__live_stats__');
+      }
+    })();
+    inFlight.set('__live_stats__', pending);
+  }
+  return inFlight.get('__live_stats__');
+}
+
+async function cachedText(cachePath, contentType, ttlSec, computeFn, ctx = null) {
+  const cc = `public, max-age=${ttlSec}, stale-while-revalidate=${ttlSec * 5}`;
+  const staleMs = Math.max(ISO_STALE_MS, ttlSec * 2000);
   const now = Date.now();
-  const hit = isoCache.get(cacheKey);
+  const hit = isoCache.get(cachePath);
   if (hit && now < hit.expiresAt) {
-    return new Response(hit.body, { headers: { 'Content-Type': contentType, 'Cache-Control': `public, max-age=${ttlSec}, stale-while-revalidate=${ttlSec * 5}` } });
+    return new Response(hit.body, { headers: { 'Content-Type': contentType, 'Cache-Control': cc, 'X-Cache': 'ISO-HIT' } });
+  }
+  const edge = getEdgeCache();
+  const key = edge ? edgeKey(cachePath) : null;
+  const startRefresh = () => {
+    if (!inFlight.has(cachePath)) {
+      const pending = (async () => {
+        try {
+          const body = await computeFn();
+          if (body !== null && body !== undefined) {
+            setIsoCacheEntry(cachePath, body, ttlSec * 1000, staleMs);
+            if (edge && key && ctx?.waitUntil) {
+              ctx.waitUntil(
+                edge.put(key, new Response(body, { headers: { 'Content-Type': contentType, 'Cache-Control': `public, max-age=${ttlSec}` } }))
+              );
+            }
+          }
+          return body;
+        } finally {
+          inFlight.delete(cachePath);
+        }
+      })();
+      inFlight.set(cachePath, pending);
+    }
+    return inFlight.get(cachePath);
+  };
+  if (hit && now < hit.staleUntil) {
+    if (!inFlight.has(cachePath)) {
+      const bg = startRefresh().catch((err) => {
+        console.error(`Background cache refresh failed for ${cachePath}:`, err?.message || err);
+      });
+      if (ctx?.waitUntil) ctx.waitUntil(bg);
+    }
+    return new Response(hit.body, { headers: { 'Content-Type': contentType, 'Cache-Control': cc, 'X-Cache': 'ISO-STALE' } });
+  }
+  if (edge && key && !inFlight.has(cachePath)) {
+    const edgeHit = await edge.match(key);
+    if (edgeHit) {
+      const body = await edgeHit.text();
+      setIsoCacheEntry(cachePath, body, ttlSec * 1000, staleMs);
+      return new Response(body, { headers: { 'Content-Type': contentType, 'Cache-Control': cc, 'X-Cache': 'EDGE-HIT' } });
+    }
   }
   try {
-    const body = await computeFn();
-    setIsoCacheEntry(cacheKey, body, ttlSec * 1000);
-    return new Response(body, { headers: { 'Content-Type': contentType, 'Cache-Control': `public, max-age=${ttlSec}, stale-while-revalidate=${ttlSec * 5}` } });
+    const body = await startRefresh();
+    if (body === null || body === undefined) {
+      return new Response('Not found', {
+        status: 404,
+        headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=60', 'X-Cache': 'MISS' },
+      });
+    }
+    return new Response(body, { headers: { 'Content-Type': contentType, 'Cache-Control': cc, 'X-Cache': 'MISS' } });
   } catch (err) {
-    if (hit?.body) return new Response(hit.body, { headers: { 'Content-Type': contentType, 'Cache-Control': `public, max-age=60` } });
+    if (hit?.body) {
+      return new Response(hit.body, { headers: { 'Content-Type': contentType, 'Cache-Control': 'public, max-age=60', 'X-Cache': 'ISO-STALE-FALLBACK' } });
+    }
     throw err;
   }
 }
@@ -536,18 +620,46 @@ export default {
       return new Response(buildRobotsTxt(origin), { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' } });
     }
     if (request.method === 'GET' && url.pathname === '/llms.txt') {
-      return cachedText('/seo/llms.txt', 'text/plain; charset=utf-8', 600, async () => {
-        const stats = liveStatsCache?.stats || (env?.DB ? await queryStatsSummary(env.DB).catch(() => null) : null);
+      return cachedText(`/seo/llms.txt?o=${encodeURIComponent(origin)}`, 'text/plain; charset=utf-8', 600, async () => {
+        const stats = await getLiveStats(env?.DB);
         return buildLlmsTxt(origin, stats);
-      });
+      }, ctx);
     }
     if (request.method === 'GET' && url.pathname === '/sitemap.xml') {
-      return cachedText('/seo/sitemap.xml', 'application/xml; charset=utf-8', 600, async () => {
+      return cachedText(`/seo/sitemap.xml?o=${encodeURIComponent(origin)}`, 'application/xml; charset=utf-8', 600, async () => {
+        const row = env?.DB
+          ? await env.DB.prepare('SELECT COUNT(*) AS n FROM glyphs WHERE drawing_count > 0').first()
+          : null;
+        return buildSitemapIndexXml(origin, Number(row?.n) || 0);
+      }, ctx);
+    }
+    if (request.method === 'GET' && url.pathname === '/sitemap-pages.xml') {
+      return cachedText(`/seo/sitemap-pages.xml?o=${encodeURIComponent(origin)}`, 'application/xml; charset=utf-8', 3600, () =>
+        buildCoreSitemapXml(origin), ctx);
+    }
+    if (request.method === 'GET' && url.pathname.startsWith('/sitemap-chars-') && url.pathname.endsWith('.xml')) {
+      const match = /^\/sitemap-chars-([1-9]\d*)\.xml$/.exec(url.pathname);
+      const page = match ? Number(match[1]) : 0;
+      if (!Number.isInteger(page) || page < 1 || page > MAX_SITEMAP_CHAR_PAGES) {
+        return new Response('Not found', {
+          status: 404,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' },
+        });
+      }
+      const offset = (page - 1) * SITEMAP_PAGE_SIZE;
+      return cachedText(`/seo/sitemap-chars-${page}.xml?o=${encodeURIComponent(origin)}`, 'application/xml; charset=utf-8', 900, async () => {
         const res = env?.DB
-          ? await env.DB.prepare('SELECT glyph_id, char, drawing_count, updated_at FROM glyphs WHERE drawing_count > 0 ORDER BY drawing_count DESC LIMIT 1000').all().catch(() => ({ results: [] }))
+          ? await env.DB
+              .prepare(
+                'SELECT glyph_id, char, drawing_count, updated_at FROM glyphs WHERE drawing_count > 0 ORDER BY drawing_count DESC, glyph_id ASC LIMIT ? OFFSET ?'
+              )
+              .bind(SITEMAP_PAGE_SIZE, offset)
+              .all()
           : { results: [] };
-        return buildSitemapXml(origin, res.results || []);
-      });
+        const rows = res.results || [];
+        if (rows.length === 0) return null;
+        return buildCharSitemapXml(origin, rows);
+      }, ctx);
     }
     if (!env.ASSETS) return new Response('Not found', { status: 404 });
     const assetRes = await env.ASSETS.fetch(request);
@@ -567,11 +679,13 @@ export default {
           glyphState = row ? toPublicGlyph(deserializeGlyphRow(row, meta)) : toPublicGlyph(emptyGlyphState(meta, null));
         }
       }
+      const isLetterPath = /^\/l\/[a-z0-9]{6,16}$/i.test(url.pathname);
+      const stats = !glyphState && !isLetterPath ? await getLiveStats(env?.DB) : liveStatsCache?.stats || null;
       const html = injectDynamicHtmlMeta(await assetRes.text(), {
         origin,
         url: url.toString(),
         glyphState,
-        stats: liveStatsCache?.stats || null,
+        stats,
       });
       const headers = new Headers(assetRes.headers);
       headers.delete('content-length');

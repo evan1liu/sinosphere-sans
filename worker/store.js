@@ -145,7 +145,7 @@ export async function queryAtlasBatch(db, ids = []) {
 
 export async function queryStatsSummary(db) {
   const [statsRes, regionRes] = await db.batch([
-    db.prepare('SELECT COALESCE(SUM(drawing_count), 0) AS total_drawings FROM glyphs'),
+    db.prepare('SELECT COALESCE(SUM(drawing_count), 0) AS total_drawings, COUNT(*) AS unique_drawn FROM glyphs WHERE drawing_count > 0'),
     db.prepare(
       'SELECT region, COUNT(*) AS people, COALESCE(SUM(drawing_count), 0) AS drawings FROM wall_credits WHERE drawing_count > 0 GROUP BY region'
     ),
@@ -163,6 +163,7 @@ export async function queryStatsSummary(db) {
   return {
     totalDrawings: Number(statsRes.results?.[0]?.total_drawings) || 0,
     totalContributors,
+    uniqueDrawn: Number(statsRes.results?.[0]?.unique_drawn) || 0,
     regionContributors,
     regionDrawings,
   };
