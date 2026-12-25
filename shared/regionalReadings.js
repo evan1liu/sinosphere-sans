@@ -319,7 +319,10 @@ export function getRegionalReadings(glyphMeta) {
   }
   const [cn = '', twRaw = '', jp = '', kr = '', hk = ''] = raw.split('|');
   const tw = twRaw === '=' ? cn : twRaw;
-  let entries = formatReadings(cn, tw, jp, kr, hk, groups);
+  // Generic Unicode CJK fallback blocks (URO / Ext A–I) omit 'kr' in placeholder groups;
+  // show all official Unihan readings present for them while keeping curated region splits (e.g. 愛 != CN).
+  const isGenericUnicodeCjk = String(glyphMeta.originNote || '').startsWith('Unicode CJK');
+  let entries = formatReadings(cn, tw, jp, kr, hk, isGenericUnicodeCjk ? null : groups);
   if (entries.length === 0) {
     entries = formatReadings(cn, tw, jp, kr, hk, null);
   }

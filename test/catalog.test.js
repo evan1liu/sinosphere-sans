@@ -408,8 +408,9 @@ test('getRegionalReadings works on common Hanzi and newly added UnihanCore2020 c
   assert.ok(nangUro.some((r) => r.flags === '🇨🇳🇹🇼' && r.reading === 'náng'));
   assert.ok(nangUro.some((r) => r.flags === '🇭🇰' && r.reading === 'nong4'));
 
-  const jiUro = getRegionalReadings(CATALOG_BY_ID['U+4EBD']); // 亽
+  const jiUro = getRegionalReadings(CATALOG_BY_ID['U+4EBD']); // 亽 (URO + Korean Gugyeol K2-2153)
   assert.ok(jiUro.some((r) => r.flags === '🇨🇳🇹🇼' && r.reading === 'jí'));
+  assert.ok(jiUro.some((r) => r.flags === '🇰🇷' && r.reading === 'la'));
   assert.ok(jiUro.some((r) => r.flags === '🇭🇰' && r.reading === 'zaap6'));
 
   // Region-filter fallback: 橽 (U+6A7D) is tagged ['kr'] but Unihan only has CN/TW/JP/HK readings
