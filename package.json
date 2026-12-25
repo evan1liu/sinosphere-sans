@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "description": "Sinosphere Sans (漢字圈共書) — a crowdsourced East Asian typeface tracking averaged CJKV character shapes and stroke order over time.",
+  "description": "Sinosphere Sans (漢字圈共書) — crowdsourced East Asian typeface and stroke-order dataset built with Svelte 5, SvelteKit 2, TypeScript, and Cloudflare Workers + D1.",
   "homepage": "https://sinosphere-sans.com",
   "repository": {
     "type": "git",
@@ -14,22 +14,29 @@
     "url": "https://github.com/evan1liu/sinosphere-sans/issues"
   },
   "scripts": {
-    "dev": "vite",
-    "dev:worker": "wrangler dev",
+    "dev": "vite dev",
+    "dev:worker": "vite build && wrangler dev",
     "build": "vite build",
-    "deploy": "vite build && wrangler pages deploy dist --project-name=sinosphere-sans --branch=main",
-    "deploy:worker": "vite build && wrangler deploy",
+    "preview": "vite preview",
+    "deploy": "npm run build && npx wrangler deploy",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+    "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
+    "test": "vitest run",
     "db:migrate:local": "wrangler d1 migrations apply sinosphere-sans --local",
-    "db:migrate:remote": "wrangler d1 migrations apply sinosphere-sans --remote",
-    "test": "node --test test/averaging.test.js test/catalog.test.js test/scribble.test.js test/worker.test.js test/letter.test.js test/fontExport.test.js test/regionalShowdown.test.js test/urlState.test.js test/seo.test.js test/shareSession.test.js test/telemetry.test.js test/donations.test.js"
+    "db:migrate:remote": "wrangler d1 migrations apply sinosphere-sans --remote"
   },
-  "dependencies": {},
+  "dependencies": {
+    "qrcode": "^1.5.4"
+  },
   "devDependencies": {
-    "@vitejs/plugin-react": "^4.3.4",
-    "lucide-react": "^0.475.0",
-    "qrcode": "^1.5.4",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "vite": "^6.2.0"
+    "@sveltejs/adapter-cloudflare": "^7.0.0",
+    "@sveltejs/kit": "^2.20.0",
+    "@sveltejs/vite-plugin-svelte": "^5.0.3",
+    "@types/qrcode": "^1.5.5",
+    "svelte": "^5.56.0",
+    "svelte-check": "^4.1.6",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0",
+    "vitest": "^5.1.2"
   }
 }

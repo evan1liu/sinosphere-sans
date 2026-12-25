@@ -1,9 +1,12 @@
 node_modules/
+.svelte-kit/
+build/
 dist/
 .wrangler/
 wrangler.jsonc
 .env
 .env.*
+!.env.example
 .dev.vars
 .dev.vars.*
 *.local

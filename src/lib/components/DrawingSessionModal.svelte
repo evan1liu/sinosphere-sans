@@ -1,0 +1,248 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import { fitBox } from '$lib/domain/strokeGeometry';
+  import { canRenderGlyph } from '$lib/domain/tofuGuard';
+  import { ORIGIN_CHOICES, ORIGIN_BY_ID } from '$lib/constants';
+  import { t, type Dict } from '$lib/i18n';
+  import { getAnonIdSync } from '$lib/utils/identity';
+  import { saveContributorNameApi, submitDrawingApi } from '$lib/utils/drawApi';
+  import { trackEvent } from '$lib/utils/telemetry';
+  import { getAppState } from '$lib/state/appState.svelte';
+  import type { AtlasEntry, GlyphMeta, RegionId, ReplayItem, ReplayPayload, Stroke } from '$lib/types';
+  import SessionDrawPad from './SessionDrawPad.svelte';
+  import SessionResultsView from './SessionResultsView.svelte';
+  import Icon from './Icon.svelte';
+
+  const appState = getAppState();
+
+  interface Props {
+    dict: Dict;
+    initialReplay?: ReplayPayload | null;
+    onClose: () => void;
+    onDrawingSaved?: (glyphId: string, atlasEntry: AtlasEntry) => void;
+  }
+
+  let { dict, initialReplay = null, onClose, onDrawingSaved }: Props = $props();
+
+  const initReplay = untrack(() => initialReplay);
+  let phase = $state<'origin' | 'draw' | 'results' | 'replay'>(initReplay ? 'replay' : 'origin');
+  let originId = $state<RegionId>(initReplay?.originId || appState.selectedOriginId || 'cn');
+  let nickname = $state<string>(initReplay?.nickname || appState.contributorName || '');
+  let loadingRound = $state(false);
+  let roundGlyphs = $state<GlyphMeta[]>([]);
+  let currentIdx = $state(0);
+  let strokes = $state<Stroke[]>([]);
+  let draftItems = $state<Array<ReplayItem | null>>([]);
+  let completedItems = $state<ReplayItem[]>(initReplay?.items || []);
+  let savedCount = $state(0);
+  let saveState = $state<'idle' | 'saving' | 'done'>('idle');
+  let failedItems = $state<ReplayItem[]>([]);
+
+  let sessionId = '', flushed = false;
+  let roundStartMs = 0, roundCompletedFired = false, abandonedFired = false;
+  const currentGlyph = $derived(roundGlyphs[currentIdx] || null);
+  const displayItems = $derived(phase === 'replay' ? initialReplay?.items || [] : completedItems);
+
+  async function submitItemsWithRetry(itemsToSave: ReplayItem[], region: RegionId): Promise<void> {
+    if (itemsToSave.length === 0) return;
+    saveState = 'saving';
+    const delays = [400, 1000, 2000];
+    const failed: ReplayItem[] = [];
+    for (const it of itemsToSave) {
+      let ok = false;
+      let lastStatus = 0;
+      for (let i = 0; i <= delays.length; i++) {
+        if (i > 0) trackEvent('api_retry', { dim: `/api/drawings:${lastStatus}`, val: delays[i - 1], lang: appState.lang });
+        const res = await submitDrawingApi({
+          glyphId: it.glyphId, strokes: it.rawStrokes || it.strokes, region, sessionId, displayName: nickname.trim(),
+        });
+        if (res.ok) {
+          savedCount += 1;
+          if (res.stats) appState.mergeStats(res.stats);
+          if (res.atlasEntry) {
+            appState.notifyDrawingSaved(it.glyphId, res.atlasEntry);
+            onDrawingSaved?.(it.glyphId, res.atlasEntry);
+          }
+          ok = true; break;
+        }
+        lastStatus = res.status || 0;
+        if (!res.retryable || i === delays.length) break;
+        await new Promise((r) => setTimeout(r, delays[i]));
+      }
+      if (!ok) failed.push(it);
+    }
+    failedItems = failed;
+    saveState = 'done';
+  }
+
+  function trackAbandonIfMidRound(): void {
+    if (abandonedFired || phase !== 'draw') return;
+    const doneCount = draftItems.filter((it) => Boolean(it && (it.rawStrokes?.length || it.strokes.length))).length;
+    if (doneCount > 0 && doneCount < 10) {
+      abandonedFired = true;
+      trackEvent('round_abandoned', { dim: String(doneCount), val: doneCount, lang: appState.lang });
+    }
+  }
+
+  function flushDrafts(itemsList: Array<ReplayItem | null>, mode: 'fetch' | 'beacon' = 'fetch'): void {
+    if (flushed) return;
+    const ready = itemsList.filter((it): it is ReplayItem => Boolean(it && (it.rawStrokes?.length || it.strokes.length)));
+    if (ready.length === 0) return;
+    flushed = true;
+    const chosen = ORIGIN_BY_ID[originId] || ORIGIN_BY_ID.other;
+    try {
+      const prevSeen = JSON.parse(window.localStorage.getItem('sinosphere_seen_glyphs') || '[]') as string[];
+      const newIds = ready.map((it) => it.glyphId);
+      window.localStorage.setItem('sinosphere_seen_glyphs', JSON.stringify([...prevSeen.filter((id) => !newIds.includes(id)), ...newIds].slice(-250)));
+    } catch { /* ignore */ }
+    if (mode === 'beacon' && typeof navigator !== 'undefined' && navigator.sendBeacon) {
+      const anonId = getAnonIdSync(), displayName = nickname.trim() || undefined;
+      for (const it of ready) {
+        const body = JSON.stringify({ glyphId: it.glyphId, strokes: it.rawStrokes || it.strokes, region: chosen.backendRegion, sessionId, anonId, displayName });
+        navigator.sendBeacon('/api/drawings', new Blob([body], { type: 'application/json' }));
+      }
+      return;
+    }
+    void submitItemsWithRetry(ready, chosen.backendRegion);
+  }
+
+  $effect(() => {
+    const onPageHide = () => {
+      if (phase === 'draw') {
+        trackAbandonIfMidRound();
+        flushDrafts(draftItems, 'beacon');
+      }
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') handleCloseModal(); };
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('pagehide', onPageHide); window.removeEventListener('keydown', onKey); };
+  });
+
+  function handleCloseModal(): void {
+    if (phase === 'draw') {
+      trackAbandonIfMidRound();
+      flushDrafts(draftItems, 'fetch');
+    }
+    onClose();
+  }
+
+  async function startRoundWithOrigin(chosenId: RegionId): Promise<void> {
+    if (loadingRound) return;
+    const chosen = ORIGIN_BY_ID[chosenId] || ORIGIN_BY_ID.other;
+    originId = chosen.id;
+    appState.selectedOriginId = chosen.id;
+    loadingRound = true;
+    sessionId = `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    flushed = false;
+    roundStartMs = Date.now();
+    roundCompletedFired = false;
+    abandonedFired = false;
+    let seenIds: string[] = [];
+    try { seenIds = JSON.parse(window.localStorage.getItem('sinosphere_seen_glyphs') || '[]'); } catch { seenIds = []; }
+    try {
+      const res = (await fetch('/api/round', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ origin: chosen.id, seenIds }),
+      }).then((r) => r.json())) as { ok?: boolean; glyphs?: GlyphMeta[]; backups?: GlyphMeta[] };
+      const backups = [...(res.backups || [])];
+      const nextRound = (res.glyphs || []).map((g) => (canRenderGlyph(g.char) ? g : backups.shift() || g));
+      if (nextRound.length === 0) return;
+      roundGlyphs = nextRound; draftItems = new Array(nextRound.length).fill(null);
+      currentIdx = 0; strokes = []; completedItems = []; savedCount = 0; saveState = 'idle'; failedItems = [];
+      phase = 'draw';
+      trackEvent('pad_opened', { dim: chosen.id, lang: appState.lang });
+    } finally {
+      loadingRound = false;
+    }
+  }
+
+  const buildDraftItem = (glyph: GlyphMeta, raw: Stroke[]): ReplayItem => ({
+    glyphId: glyph.id, meta: glyph, strokes: fitBox(raw), rawStrokes: raw, isCrossRegion: Boolean(glyph.isCrossRegion),
+  });
+
+  function handleStrokesChange(next: Stroke[]): void {
+    strokes = next;
+    // Keep draftItems[currentIdx] in sync when revisiting an earlier character via Back
+    if (draftItems[currentIdx] !== null && currentGlyph) {
+      const updated = [...draftItems];
+      updated[currentIdx] = next.length > 0 ? buildDraftItem(currentGlyph, next) : null;
+      draftItems = updated;
+    }
+  }
+
+  function handleBackCharacter(): void {
+    if (currentIdx <= 0) return;
+    const next = [...draftItems];
+    next[currentIdx] = currentGlyph && strokes.length > 0 ? buildDraftItem(currentGlyph, strokes) : null;
+    draftItems = next; currentIdx -= 1; strokes = next[currentIdx]?.rawStrokes || [];
+  }
+
+  function handleAdvanceCharacter(): void {
+    if (!currentGlyph || strokes.length === 0) return;
+    const next = [...draftItems];
+    next[currentIdx] = buildDraftItem(currentGlyph, strokes);
+    draftItems = next;
+    trackEvent('char_submitted', { dim: originId, val: currentIdx + 1, lang: appState.lang });
+    if (currentIdx + 1 >= roundGlyphs.length) {
+      completedItems = next.filter((x): x is ReplayItem => Boolean(x));
+      strokes = []; phase = 'results';
+      if (!roundCompletedFired) {
+        roundCompletedFired = true;
+        const elapsedSec = roundStartMs ? Math.round((Date.now() - roundStartMs) / 1000) : 0;
+        trackEvent('round_completed', { dim: originId, val: elapsedSec, lang: appState.lang });
+      }
+      flushDrafts(completedItems, 'fetch');
+    } else {
+      currentIdx += 1; strokes = next[currentIdx]?.rawStrokes || [];
+    }
+  }
+</script>
+
+<!-- svelte-ignore a11y_click_events_have_key_events -->
+<div class="modal-backdrop" onclick={(e) => { e.preventDefault(); e.stopPropagation(); handleCloseModal(); }} role="dialog" aria-modal="true" aria-label={t(dict, 'startDrawing')} tabindex="-1">
+  <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+  <div class="modal-sheet {phase === 'origin' || phase === 'draw' ? 'modal-sheet-compact' : ''}" onclick={(e) => e.stopPropagation()}>
+    {#if phase === 'origin'}
+      <div class="modal-header">
+        <strong style="font-size:16px;">{t(dict, 'whereAreYouFrom')}</strong>
+        <button type="button" class="menu-trigger" onclick={onClose} aria-label={t(dict, 'close')}><Icon name="x" size={20} /></button>
+      </div>
+      <div class="modal-body" style="padding:18px 20px 22px;">
+        <div class="origin-picker-grid">
+          {#each ORIGIN_CHOICES as opt (opt.id)}
+            {const locLabel = $derived(t(dict, `region_${opt.id}`))}
+            <button type="button" disabled={loadingRound} class="origin-choice-btn {appState.selectedOriginId === opt.id ? 'selected' : ''}" onclick={() => startRoundWithOrigin(opt.id)}>
+              <span class="origin-choice-flag">{opt.flag}</span>
+              <span class="origin-choice-label">{locLabel}</span>
+              {#if opt.native !== locLabel}<span class="origin-choice-native">{opt.native}</span>{/if}
+            </button>
+          {/each}
+        </div>
+      </div>
+    {:else if phase === 'draw' && currentGlyph}
+      <SessionDrawPad
+        lang={appState.lang} {dict} glyph={currentGlyph} stepIdx={currentIdx} totalSteps={roundGlyphs.length} {strokes}
+        onStrokesChange={handleStrokesChange}
+        onBack={handleBackCharacter} onNext={handleAdvanceCharacter} onClose={handleCloseModal}
+      />
+    {:else}
+      <SessionResultsView
+        lang={appState.lang} {dict} phase={phase === 'replay' ? 'replay' : 'results'} {originId} {nickname} items={displayItems}
+        {saveState} {savedCount} failedCount={failedItems.length}
+        onSyncNickname={() => {
+          const clean = nickname.trim();
+          if (clean) { appState.contributorName = clean; void saveContributorNameApi(clean); }
+          return clean;
+        }}
+        onRetryFailed={() => {
+          const toRetry = [...failedItems]; failedItems = [];
+          void submitItemsWithRetry(toRetry, (ORIGIN_BY_ID[originId] || ORIGIN_BY_ID.other).backendRegion);
+        }}
+        onStartAnother={() => startRoundWithOrigin(originId)}
+        onDrawOwn={() => (phase = 'origin')}
+        {onClose}
+      />
+    {/if}
+  </div>
+</div>

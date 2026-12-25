@@ -1,0 +1,161 @@
+<script lang="ts">
+  import { onMount, untrack } from 'svelte';
+  import type { Snippet } from 'svelte';
+  import { afterNavigate } from '$app/navigation';
+  import type { LayoutData } from './$types';
+  import '$lib/styles/index.css';
+  import { AppState, setAppState } from '$lib/state/appState.svelte';
+  import { getStripeDonationUrl } from '$lib/domain/donations';
+  import { classifyArrivalKind, classifyReferrerBucket } from '$lib/domain/arrivalMetrics';
+  import { hydrateAnonId } from '$lib/utils/identity';
+  import { initTelemetryListeners, trackEvent } from '$lib/utils/telemetry';
+  import { t } from '$lib/i18n';
+  import Header from '$lib/components/Header.svelte';
+  import Icon from '$lib/components/Icon.svelte';
+
+  let { data, children }: { data: LayoutData; children: Snippet } = $props();
+
+  let SessionModalComp = $state<typeof import('$lib/components/DrawingSessionModal.svelte').default | null>(null);
+  const stripeUrl = getStripeDonationUrl();
+
+  const initialLayout = untrack(() => data);
+  // Per-request isolated AppState (safe for concurrent Cloudflare Workers SSR!)
+  const appState = setAppState(
+    new AppState({
+      lang: initialLayout.lang,
+      dict: initialLayout.dict,
+      stats: initialLayout.stats,
+      logoAtlas: initialLayout.logoAtlas,
+    })
+  );
+
+  let lastHydratedData = initialLayout;
+  $effect(() => {
+    const next = data;
+    if (next === lastHydratedData) return;
+    lastHydratedData = next;
+    appState.hydrateFromServer({
+      lang: next.lang,
+      dict: next.dict,
+      stats: next.stats,
+      logoAtlas: next.logoAtlas,
+    });
+  });
+
+  // Lazy-load DrawingSessionModal ONLY when opened
+  $effect(() => {
+    if ((appState.sessionOpen || appState.sharedReplay) && !SessionModalComp) {
+      import('$lib/components/DrawingSessionModal.svelte').then((m) => {
+        SessionModalComp = m.default;
+      });
+    }
+  });
+
+  afterNavigate(({ from, to }) => {
+    const p = to?.url.pathname || '/';
+    if (!from || from.url.pathname === p) return;
+    const view = p === '/' ? 'matrix'
+      : p.startsWith('/letter') || p.startsWith('/l/') ? 'letter'
+      : p.startsWith('/history') ? 'history'
+      : p.startsWith('/contributors') ? 'contributors'
+      : p.startsWith('/about') ? 'notes'
+      : p.startsWith('/donations') ? 'donations'
+      : null;
+    if (view) trackEvent('view_change', { dim: view, lang: appState.lang });
+  });
+
+  onMount(() => {
+    initTelemetryListeners();
+    void hydrateAnonId();
+    try {
+      if (window.sessionStorage.getItem('sinosphere_arrival_logged') !== '1') {
+        const priorVisit = Boolean(
+          window.localStorage.getItem('sinosphere_visited') ||
+            window.localStorage.getItem('sinosphere_anon_id') ||
+            /(?:^|;\s*)ss_uid=/.test(document.cookie || '')
+        );
+        window.sessionStorage.setItem('sinosphere_arrival_logged', '1');
+        window.localStorage.setItem('sinosphere_visited', '1');
+        const arrival = classifyArrivalKind(window.location);
+        const referrer = classifyReferrerBucket(document.referrer, window.location.hostname);
+        fetch('/api/metrics/event', {
+          method: 'POST',
+          credentials: 'same-origin',
+          keepalive: true,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ event: 'arrival', arrival, referrer, returning: priorVisit }),
+        }).catch(() => {});
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+  });
+</script>
+
+<div style="min-height:100vh;display:flex;flex-direction:column;">
+  <Header
+    lang={appState.lang}
+    dict={appState.dict}
+    atlas={appState.logoAtlas}
+    totalDrawings={appState.stats.totalDrawings || 0}
+    uniqueDrawn={appState.stats.uniqueDrawn || 0}
+    downloadingFont={appState.downloadingFont}
+    onChangeLang={(next) => appState.changeLang(next)}
+    onDownloadFont={() => appState.triggerDownloadFont('drawer')}
+  />
+
+  {@render children()}
+
+  <footer class="site-footer" aria-label="Site navigation">
+    <div class="site-footer-inner">
+      <nav class="site-footer-nav">
+        <a href="/">{t(appState.dict, 'navMatrix')}</a>
+        <a href="/letter">{t(appState.dict, 'navLetter')}</a>
+        <a href="/history">{t(appState.dict, 'navHistory')}</a>
+        <a href="/contributors">{t(appState.dict, 'navContributors')}</a>
+        <a href="/about">{t(appState.dict, 'navNotes')}</a>
+        {#if stripeUrl}
+          <a href="/donations">{t(appState.dict, 'navDonations')}</a>
+        {/if}
+      </nav>
+      <span>{t(appState.dict, 'brandNative')} · CC0 1.0</span>
+    </div>
+  </footer>
+
+  {#if (appState.sessionOpen || appState.sharedReplay) && SessionModalComp}
+    <SessionModalComp
+      dict={appState.dict}
+      initialReplay={appState.sharedReplay}
+      onClose={() => appState.closeSession()}
+    />
+  {/if}
+
+  {#if appState.fontDownloadToast && stripeUrl}
+    <aside class="font-donation-toast" id="font-donation-toast" role="status" aria-live="polite">
+      <span class="font-donation-toast-copy">{t(appState.dict, 'fontDownloadedTitle')}</span>
+      <div class="font-donation-toast-actions">
+        <a
+          class="font-donation-toast-cta"
+          href={stripeUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          onclick={() => {
+            trackEvent('donate_click', { dim: 'font_toast', lang: appState.lang });
+            appState.fontDownloadToast = false;
+          }}
+        >
+          <Icon name="coffee" size={13} />
+          <span>{t(appState.dict, 'navDonations')}</span>
+        </a>
+        <button
+          type="button"
+          class="icon-btn"
+          aria-label={t(appState.dict, 'close')}
+          onclick={() => (appState.fontDownloadToast = false)}
+        >
+          <Icon name="x" size={15} />
+        </button>
+      </div>
+    </aside>
+  {/if}
+</div>

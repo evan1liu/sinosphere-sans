@@ -1,0 +1,264 @@
+<script lang="ts">
+  import { onMount, untrack } from 'svelte';
+  import { goto } from '$app/navigation';
+  import { getPaperTheme, getSealTheme, resolveInkStyle, formatLetterDate } from '$lib/domain/letterThemes';
+  import { buildLetterTimeline, buildLetterUrl, collectLookupChars, decodeLetterPayload } from '$lib/utils/letterShare';
+  import { getAnonIdSync } from '$lib/utils/identity';
+  import { submitDrawingApi } from '$lib/utils/drawApi';
+  import { trackEvent } from '$lib/utils/telemetry';
+  import { getAppState } from '$lib/state/appState.svelte';
+  import { t, type Dict } from '$lib/i18n';
+  import type { AtlasEntry, GlyphMeta, LangCode, LetterData, SubmitDrawingParams, SubmitDrawingResult } from '$lib/types';
+  import LetterComposerBar from './LetterComposerBar.svelte';
+  import LetterPaper from './LetterPaper.svelte';
+  import Icon from './Icon.svelte';
+  import '$lib/styles/letter.css';
+
+  const appState = getAppState();
+
+  interface Props {
+    lang: LangCode;
+    dict: Dict;
+    initialLetter?: LetterData | null;
+    initialAtlas?: Record<string, AtlasEntry>;
+    initialMetaByChar?: Record<string, GlyphMeta>;
+  }
+
+  let { lang, dict, initialLetter = null, initialAtlas = {}, initialMetaByChar = {} }: Props = $props();
+
+  const initLetter = untrack(() => initialLetter);
+  const initAtlas = untrack(() => initialAtlas);
+  const initMetaByChar = untrack(() => initialMetaByChar);
+
+  let atlas = $state<Record<string, AtlasEntry>>({ ...initAtlas });
+  let metaByChar = $state<Record<string, GlyphMeta | null>>({ ...initMetaByChar });
+  let isReading = $state(Boolean(initLetter?.text));
+  let envelopeSealed = $state(Boolean(initLetter?.text));
+  let envelopeOpening = $state(false);
+  let text = $state(initLetter?.text || '');
+  let to = $state(initLetter?.to || '');
+  let from = $state(initLetter?.text ? initLetter.from || '' : appState.contributorName || '');
+  let paper = $state(initLetter?.paper || 'washi');
+  let ink = $state(initLetter?.ink || (initLetter?.colorByOrder ? 'order' : 'sumi'));
+  let dir = $state<'h' | 'v'>(initLetter?.dir || 'h');
+  let seal = $state(initLetter?.seal || 'gong');
+  let hydratedKey = initLetter?.id || (initLetter?.text ? `raw:${initLetter.text}` : 'compose');
+
+  $effect(() => {
+    const key = initialLetter?.id || (initialLetter?.text ? `raw:${initialLetter.text}` : 'compose');
+    if (key === hydratedKey) return;
+    hydratedKey = key;
+    atlas = { ...initialAtlas };
+    metaByChar = { ...initialMetaByChar };
+    isReading = Boolean(initialLetter?.text);
+    envelopeSealed = Boolean(initialLetter?.text);
+    envelopeOpening = false;
+    text = initialLetter?.text || '';
+    to = initialLetter?.to || '';
+    from = initialLetter?.text ? initialLetter.from || '' : appState.contributorName || '';
+    paper = initialLetter?.paper || 'washi';
+    ink = initialLetter?.ink || (initialLetter?.colorByOrder ? 'order' : 'sumi');
+    dir = initialLetter?.dir || 'h';
+    seal = initialLetter?.seal || 'gong';
+    for (const ch of Object.keys(initialMetaByChar)) requestedChars.add(ch);
+  });
+  let globalTick = $state(0);
+  let playing = $state(false);
+  let replayNonce = $state(0);
+  let shareFeedback = $state('');
+  let sharing = $state(false);
+  let textareaEl = $state<HTMLTextAreaElement | null>(null);
+  let drawMissingMeta = $state<GlyphMeta | null>(null);
+  let QuickDrawComp = $state<typeof import('./QuickDrawGlyphModal.svelte').default | null>(null);
+  let savedShare = { sig: '', url: '' };
+  const requestedChars = new Set<string>(Object.keys(initMetaByChar));
+
+  const timeline = $derived(buildLetterTimeline(text, atlas, metaByChar));
+  const paperTheme = $derived(getPaperTheme(paper));
+  const sealTheme = $derived(getSealTheme(seal));
+  const inkStyle = $derived(resolveInkStyle(paper, ink));
+  const dateLabel = $derived(formatLetterDate(lang));
+  const curStepObj = $derived(timeline.steps[Math.min(Math.max(globalTick - 1, 0), Math.max(0, timeline.totalSteps - 1))]);
+  const activeDurSec = $derived(curStepObj ? Math.max(0.06, Math.round(curStepObj.drawMs) / 1000) : 0.18);
+  const paperStyle = $derived(
+    `--lp-bg:${paperTheme.paperBg};--lp-border:${paperTheme.border};--lp-frame:${paperTheme.innerFrame};--lp-rule:${paperTheme.ruleColor};--lp-muted:${paperTheme.mutedText};--lp-head:${paperTheme.headerText};--lp-ink:${inkStyle.strokeColor};`
+  );
+
+  const restartPlayback = () => { globalTick = 1; playing = true; replayNonce += 1; };
+
+  onMount(() => {
+    if (!initialLetter && window.location.hash.startsWith('#letter=')) {
+      const decoded = decodeLetterPayload(window.location.hash);
+      if (decoded?.text) {
+        isReading = true; envelopeSealed = true; text = decoded.text; to = decoded.to || '';
+        from = decoded.from || ''; paper = decoded.paper || 'washi'; ink = decoded.ink || 'sumi';
+        dir = decoded.dir || 'h'; seal = decoded.seal || 'gong';
+      }
+    }
+  });
+
+  $effect(() => {
+    const needed = collectLookupChars(text).filter((ch) => !requestedChars.has(ch));
+    if (needed.length === 0) return;
+    needed.forEach((ch) => requestedChars.add(ch));
+    const timer = setTimeout(() => {
+      fetch(`/api/glyph-meta?chars=${encodeURIComponent(needed.join(''))}&atlas=1`)
+        .then((r) => r.json())
+        .then((res: { ok?: boolean; byChar?: Record<string, GlyphMeta>; atlas?: Record<string, AtlasEntry> }) => {
+          if (!res?.ok) return;
+          const nextMeta: Record<string, GlyphMeta | null> = { ...metaByChar };
+          for (const ch of needed) nextMeta[ch] = res.byChar?.[ch] ?? null;
+          metaByChar = nextMeta;
+          if (res.atlas && Object.keys(res.atlas).length > 0) atlas = { ...atlas, ...res.atlas };
+        })
+        .catch(() => { needed.forEach((ch) => requestedChars.delete(ch)); });
+    }, 120);
+    return () => clearTimeout(timer);
+  });
+
+  $effect(() => {
+    if (!playing || timeline.totalSteps === 0 || envelopeSealed) return;
+    const cur = timeline.steps[Math.min(Math.max(globalTick - 1, 0), timeline.totalSteps - 1)];
+    if (!cur) return;
+    if (globalTick >= timeline.totalSteps) {
+      const done = setTimeout(() => (playing = false), cur.drawMs + 80);
+      return () => clearTimeout(done);
+    }
+    const timer = setTimeout(() => (globalTick = Math.min(timeline.totalSteps, globalTick + 1)), Math.max(45, cur.drawMs + cur.gapMs));
+    return () => clearTimeout(timer);
+  });
+
+  function handleOpenEnvelope(): void {
+    if (envelopeOpening) return;
+    envelopeOpening = true;
+    setTimeout(() => {
+      envelopeSealed = false; envelopeOpening = false;
+      if (timeline.totalSteps > 0) restartPlayback();
+    }, 460);
+  }
+
+  function handleCreateOwn(): void {
+    isReading = false; envelopeSealed = false; text = ''; to = ''; from = appState.contributorName || '';
+    globalTick = 0; playing = false;
+    void goto('/letter', { replaceState: true });
+    setTimeout(() => textareaEl?.focus(), 40);
+  }
+
+  async function openQuickDraw(meta: GlyphMeta): Promise<void> {
+    if (!QuickDrawComp) QuickDrawComp = (await import('./QuickDrawGlyphModal.svelte')).default;
+    drawMissingMeta = meta;
+  }
+
+  async function handleQuickSubmit(params: SubmitDrawingParams): Promise<SubmitDrawingResult> {
+    const res = await submitDrawingApi(params);
+    if (res.ok) {
+      trackEvent('quick_draw_submitted', { dim: params.region || 'other', lang });
+      if (res.atlasEntry) {
+        atlas = { ...atlas, [params.glyphId]: res.atlasEntry };
+        appState.notifyDrawingSaved(params.glyphId, res.atlasEntry);
+      }
+      if (res.stats) appState.mergeStats(res.stats);
+    }
+    return res;
+  }
+
+  async function handleShareLetter(): Promise<void> {
+    if (!text.trim() || sharing) return;
+    const payload = { text, to, from, paper, ink, dir, seal, colorByOrder: ink === 'order' };
+    let shareUrl = initialLetter?.id && isReading ? `${window.location.origin}/l/${initialLetter.id}` : '';
+    const sig = JSON.stringify(payload);
+    if (!shareUrl && savedShare.sig === sig && savedShare.url) shareUrl = savedShare.url;
+    if (!shareUrl) {
+      sharing = true;
+      try {
+        const res = (await fetch('/api/letters', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+          body: JSON.stringify({ ...payload, anonId: getAnonIdSync() }),
+        }).then((r) => r.json())) as { ok?: boolean; id?: string; url?: string };
+        if (res?.ok && (res.id || res.url)) {
+          shareUrl = res.id ? `${window.location.origin}/l/${res.id}` : res.url!;
+          savedShare = { sig, url: shareUrl };
+        }
+      } catch { /* fallback below */ } finally { sharing = false; }
+    }
+    if (!shareUrl) shareUrl = buildLetterUrl(payload);
+    trackEvent('letter_shared', { dim: paper, lang });
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try { await navigator.share({ title: t(dict, 'brandNative'), url: shareUrl }); return; }
+      catch (err) { if ((err as Error)?.name === 'AbortError') return; }
+    }
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      shareFeedback = t(dict, 'letterLinkCopied');
+      setTimeout(() => (shareFeedback = ''), 2600);
+    } catch { window.prompt(t(dict, 'letterShareLink'), shareUrl); }
+  }
+</script>
+
+<main class="page-container letter-page">
+  <h1 class="sr-only">{t(dict, 'navLetter')}</h1>
+  <a href="/" class="page-back-btn" id="letter-back-btn"><Icon name="arrow-left" size={15} /><span>{t(dict, 'back')}</span></a>
+
+  {#if !isReading}
+    <LetterComposerBar
+      {dict} {text} {to} {from} {paper} {ink} {dir} {seal} bind:textareaEl
+      onTextChange={(v) => { text = v; if (v.trim()) restartPlayback(); }}
+      onToChange={(v) => (to = v)} onFromChange={(v) => (from = v)} onPaperChange={(v) => (paper = v)}
+      onInkChange={(v) => (ink = v)} onToggleDir={() => (dir = dir === 'h' ? 'v' : 'h')} onSealChange={(v) => (seal = v)}
+    />
+  {/if}
+
+  {#if envelopeSealed}
+    <div
+      class="letter-envelope is-{paper} {envelopeOpening ? 'is-opening' : ''}" style={paperStyle}
+      onclick={handleOpenEnvelope} role="button" tabindex="0"
+      onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleOpenEnvelope(); } }}
+      aria-label={t(dict, 'letterEnvelopeTap')}
+    >
+      <div class="envelope-flap"></div>
+      <div class="envelope-body">
+        {#if to.trim()}<div class="envelope-to">{t(dict, 'letterSalutation', { name: to.trim() })}</div>{/if}
+        <div class="envelope-seal is-{sealTheme.shape}" style="background:{sealTheme.bg};"><span>{sealTheme.char}</span></div>
+        <div class="envelope-meta">
+          {#if from.trim()}<span class="envelope-from">{from.trim()}</span>{/if}
+          <span class="envelope-tap">{t(dict, 'letterEnvelopeTap')}</span>
+        </div>
+      </div>
+    </div>
+  {:else}
+    <LetterPaper {dict} {paper} {dir} {paperStyle} {dateLabel} {to} {from} {sealTheme} {inkStyle} {timeline} {playing} {globalTick} {replayNonce} {activeDurSec} onDrawMissing={openQuickDraw} />
+  {/if}
+
+  <div class="letter-toolbar">
+    {#if !envelopeSealed}
+      <button type="button" id="letter-replay-btn" class="btn-ghost" disabled={timeline.totalSteps === 0} onclick={() => timeline.totalSteps > 0 && restartPlayback()}>
+        <Icon name="play" size={14} /><span>{t(dict, 'replayRun')}</span>
+      </button>
+    {/if}
+    {#if !isReading && !envelopeSealed}
+      <button type="button" class="btn-ghost" disabled={!text.trim()} onclick={() => (envelopeSealed = true)}>
+        <Icon name="mail" size={14} /><span>{t(dict, 'letterPreviewEnvelope')}</span>
+      </button>
+    {/if}
+    <button type="button" id="letter-share-btn" class={isReading ? 'btn-ghost' : 'btn-seal'} disabled={!text.trim() || sharing} onclick={handleShareLetter}>
+      <Icon name="share-2" size={14} /><span>{shareFeedback || t(dict, 'letterShareLink')}</span>
+    </button>
+    {#if isReading}
+      <button type="button" id="letter-create-own-btn" class="btn-primary" onclick={handleCreateOwn}>
+        <Icon name="pen-tool" size={14} /><span>{t(dict, 'letterCreateOwn')}</span>
+      </button>
+      <button type="button" id="letter-start-drawing-btn" class="btn-seal" onclick={() => appState.openSession()}>
+        <Icon name="pen-tool" size={14} /><span>{t(dict, 'startDrawing')}</span>
+      </button>
+    {/if}
+  </div>
+
+  {#if drawMissingMeta && QuickDrawComp}
+    <QuickDrawComp
+      {lang} {dict} glyphMeta={drawMissingMeta} initialRegion={appState.selectedOriginId}
+      onSelectRegion={(rid) => (appState.selectedOriginId = rid)}
+      onSubmitDrawing={handleQuickSubmit}
+      onClose={(res) => { drawMissingMeta = null; if (res?.ok) restartPlayback(); }}
+    />
+  {/if}
+</main>

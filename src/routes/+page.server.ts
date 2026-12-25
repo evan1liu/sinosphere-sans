@@ -1,0 +1,63 @@
+import type { PageServerLoad } from './$types';
+import { fetchGlyphDetail, getRequestBootstrap } from '$lib/server/upstream';
+import { compactMeta, normalizeGroup, queryCatalogPage, resolveGlyphParam } from '$lib/server/catalogQuery';
+import { getRegionalReadings } from '$lib/server/regionalReadings';
+import { buildCharSeo, buildHomeSeo } from '$lib/server/seo';
+import { CANONICAL_ORIGIN, VALID_SHOWDOWN_REGIONS } from '$lib/constants';
+import type { GlyphDetail, GlyphMeta, RegionalReading } from '$lib/types';
+
+export const load: PageServerLoad = async ({ url, locals }) => {
+  const origin = locals.isProductionHost ? CANONICAL_ORIGIN : url.origin;
+  const activeGroup = normalizeGroup(url.searchParams.get('tab'));
+  const searchQuery = String(url.searchParams.get('q') || '').trim().slice(0, 64);
+  const rawChar = (url.searchParams.get('char') || url.searchParams.get('g') || '').trim();
+  const rawRegion = String(url.searchParams.get('region') || '').trim().toLowerCase();
+
+  const bootstrap = await getRequestBootstrap(locals);
+  const initialPage = await queryCatalogPage(locals.upstreamOrigin, {
+    group: activeGroup,
+    q: searchQuery,
+    offset: 0,
+    limit: 60,
+    bootstrapInput: bootstrap,
+    db: locals.db,
+  });
+
+  // Support legacy /?char=... directly in SSR HTML on byte 1!
+  let modalGlyph: GlyphMeta | null = null;
+  let modalDetail: GlyphDetail | null = null;
+  let modalReadings: RegionalReading[] = [];
+  let modalRegion: string | null = null;
+
+  if (rawChar) {
+    const resolved = resolveGlyphParam(rawChar);
+    if (resolved) {
+      modalGlyph = compactMeta(resolved);
+      modalReadings = getRegionalReadings(resolved);
+      modalRegion = VALID_SHOWDOWN_REGIONS.has(rawRegion) ? rawRegion : null;
+      const detailRes = await fetchGlyphDetail(locals.upstreamOrigin, resolved.id, locals.db, locals.ctx);
+      modalDetail = detailRes.glyph;
+    }
+  }
+
+  const homeSeo = buildHomeSeo(origin, bootstrap.stats);
+  const seo = modalGlyph
+    ? buildCharSeo(origin, modalGlyph, modalDetail, modalReadings)
+    : homeSeo;
+
+  return {
+    activeGroup,
+    searchQuery,
+    items: initialPage.items,
+    atlas: initialPage.atlas,
+    total: initialPage.total,
+    hasMore: initialPage.hasMore,
+    recentFeed: bootstrap.recentFeed || [],
+    modalGlyph,
+    modalDetail,
+    modalReadings,
+    modalRegion,
+    homeTitle: homeSeo.title,
+    seo,
+  };
+};

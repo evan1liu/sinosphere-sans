@@ -1,0 +1,187 @@
+import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { ALGO_VERSION } from '$lib/domain/averaging';
+import { handleApiRequest, resetWorkerCachesForTest } from '$lib/server/api/router';
+import { queryStatsSummary } from '$lib/server/api/storeQueries';
+import { paginateDrawingsIntoRuns } from '$lib/server/api/storeFeeds';
+import type { D1Database, D1DrawingRow, D1PreparedStatement, WorkerEnv } from '$lib/server/api/d1Types';
+import type { Point, Stroke } from '$lib/types';
+
+function createMockD1() {
+  const sqlite = new DatabaseSync(':memory:');
+  for (const f of ['0001_init.sql', '0002_sessions.sql', '0003_owner_idx.sql', '0004_letters_and_metrics.sql', '0005_perf_indexes.sql', '0006_daily_metrics.sql']) {
+    sqlite.exec(fs.readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
+  }
+  const makeStmt = (sql: string, params: unknown[] = []): D1PreparedStatement & { _sql: string } => ({
+    bind: (...args: unknown[]) => makeStmt(sql, args),
+    first: async <T>() => { const r = sqlite.prepare(sql).get(...(params as never[])); return (r === undefined ? null : r) as T | null; },
+    all: async <T>() => ({ results: sqlite.prepare(sql).all(...(params as never[])) as T[], success: true }),
+    run: async () => ({ success: true, meta: { changes: Number(sqlite.prepare(sql).run(...(params as never[])).changes) || 0 } }),
+    _sql: sql,
+  });
+  const db: D1Database & { sqlite: DatabaseSync } = {
+    sqlite,
+    prepare: (sql: string) => makeStmt(sql),
+    async batch<T>(stmts: D1PreparedStatement[]) {
+      const out = [];
+      for (const s of stmts) {
+        const sql = (s as D1PreparedStatement & { _sql: string })._sql;
+        out.push(/^\s*SELECT\b/i.test(sql) ? await s.all<T>() : await s.run());
+      }
+      return out as never;
+    },
+  };
+  return db;
+}
+
+const SHAN: Stroke[] = [[[500, 180], [500, 780]], [[220, 420], [220, 780], [780, 780]], [[780, 400], [780, 820]]];
+const jitter = (strokes: Stroke[], dx: number, dy: number): Stroke[] =>
+  strokes.map((s) => s.map(([x, y]): Point => [x + dx, y + dy]));
+
+describe('Native TypeScript D1 API router & feeds', () => {
+  it('handles full drawing lifecycle, idempotent session dedupe, identity, rank, nickname, history, and font-pack', async () => {
+    resetWorkerCachesForTest();
+    const db = createMockD1();
+    const env: WorkerEnv = { DB: db, CANONICAL_ORIGIN: 'https://sinosphere-sans.com', ADMIN_IMPORT_TOKEN: 'secret-token-123' };
+
+    // Health + HEAD support on direct D1 endpoints + backend header proof
+    const health = await handleApiRequest(new Request('https://sinosphere-sans.com/api/health'), env);
+    expect(health.status).toBe(200);
+    expect(health.headers.get('x-sinosphere-backend')).toBe('sveltekit-d1');
+    expect((await health.json() as { ok: boolean }).ok).toBe(true);
+
+    const headBoot = await handleApiRequest(new Request('https://sinosphere-sans.com/api/bootstrap', { method: 'HEAD' }), env);
+    expect(headBoot.status).toBe(200);
+    expect(headBoot.headers.get('x-sinosphere-backend')).toBe('sveltekit-d1');
+    expect(await headBoot.text()).toBe('');
+
+    const headMetrics = await handleApiRequest(new Request('https://sinosphere-sans.com/api/metrics', { method: 'HEAD' }), env);
+    expect(headMetrics.status).toBe(200);
+    expect(headMetrics.headers.get('x-sinosphere-backend')).toBe('sveltekit-d1');
+    expect(await headMetrics.text()).toBe('');
+
+    // Identity cookie issuance
+    const idRes = await handleApiRequest(new Request('https://sinosphere-sans.com/api/identity?anonId=user_alpha1'), env);
+    expect(idRes.status).toBe(200);
+    expect(idRes.headers.get('set-cookie')).toContain('ss_uid=user_alpha1');
+
+    // Submit 2 drawings from CN & JP (different stroke orders -> regional showdown)
+    const d1 = await handleApiRequest(new Request('https://sinosphere-sans.com/api/drawings', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ glyphId: 'U+5C71', strokes: SHAN, region: 'cn', anonId: 'user_alpha1', sessionId: 'sess_1' }),
+    }), env);
+    expect(d1.status).toBe(201);
+    const b1 = await d1.json() as { ok: boolean; glyph: { drawingCount: number }; stats: { totalDrawings: number; uniqueDrawn: number } };
+    expect(b1.ok).toBe(true);
+    expect(b1.glyph.drawingCount).toBe(1);
+    expect(b1.stats.uniqueDrawn).toBe(1);
+
+    // Duplicate retry with same (owner, session, glyph) deduplicates cleanly
+    const dup = await handleApiRequest(new Request('https://sinosphere-sans.com/api/drawings', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ glyphId: 'U+5C71', strokes: SHAN, region: 'cn', anonId: 'user_alpha1', sessionId: 'sess_1' }),
+    }), env);
+    expect(dup.status).toBe(200);
+    expect((await dup.json() as { deduplicated?: boolean }).deduplicated).toBe(true);
+
+    // Second user from JP
+    const d2 = await handleApiRequest(new Request('https://sinosphere-sans.com/api/drawings', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ glyphId: 'U+5C71', strokes: jitter([SHAN[1], SHAN[0], SHAN[2]], 5, -4), region: 'jp', anonId: 'user_beta22', sessionId: 'sess_2', displayName: 'Yuki' }),
+    }), env);
+    expect(d2.status).toBe(201);
+
+    // Bootstrap, Atlas, Font Pack, Glyph Detail with regionalShowdown
+    resetWorkerCachesForTest();
+    const boot = await (await handleApiRequest(new Request('https://sinosphere-sans.com/api/bootstrap'), env)).json() as { ok: boolean; stats: { totalDrawings: number; totalContributors: number }; counts: Record<string, number> };
+    expect(boot.stats.totalDrawings).toBe(2);
+    expect(boot.stats.totalContributors).toBe(2);
+    expect(boot.counts['U+5C71']).toBe(2);
+
+    const atlas = await (await handleApiRequest(new Request('https://sinosphere-sans.com/api/atlas?ids=U%2B5C71'), env)).json() as { atlas: Record<string, { n: number }> };
+    expect(atlas.atlas['U+5C71'].n).toBe(2);
+
+    const fp = await (await handleApiRequest(new Request('https://sinosphere-sans.com/api/font-pack?download=1'), env)).json() as { count: number; glyphs: Array<{ id: string }> };
+    expect(fp.count).toBe(1);
+    expect(fp.glyphs[0].id).toBe('U+5C71');
+
+    const glyphRes = await (await handleApiRequest(new Request('https://sinosphere-sans.com/api/glyphs/U%2B5C71'), env)).json() as { glyph: { drawingCount: number; regionalShowdown?: { regionCount: number } } };
+    expect(glyphRes.glyph.drawingCount).toBe(2);
+    expect(glyphRes.glyph.regionalShowdown?.regionCount).toBe(2);
+
+    // Contributors, Rank, Contributor Runs, Nickname Update, History
+    const contrib = await (await handleApiRequest(new Request('https://sinosphere-sans.com/api/contributors'), env)).json() as { contributors: Array<{ id: string }>; totalContributors: number };
+    expect(contrib.totalContributors).toBe(2);
+
+    const rank = await (await handleApiRequest(new Request('https://sinosphere-sans.com/api/rank?ownerId=anon_user_beta22'), env)).json() as { ranked: boolean; rank: number };
+    expect(rank.ranked).toBe(true);
+    expect(rank.rank).toBeGreaterThanOrEqual(1);
+
+    const runs = await (await handleApiRequest(new Request('https://sinosphere-sans.com/api/contributors/anon_user_beta22/runs'), env)).json() as { contributor: { displayName: string }; runs: unknown[] };
+    expect(runs.contributor.displayName).toBe('Yuki');
+    expect(runs.runs.length).toBe(1);
+
+    const rename = await handleApiRequest(new Request('https://sinosphere-sans.com/api/contributor-name', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ anonId: 'user_alpha1', displayName: 'Mei' }),
+    }), env);
+    expect(rename.status).toBe(200);
+
+    const hist = await (await handleApiRequest(new Request('https://sinosphere-sans.com/api/history'), env)).json() as { runs: unknown[] };
+    expect(hist.runs.length).toBe(2);
+
+    // Letters POST & GET + Metrics
+    const letterPost = await handleApiRequest(new Request('https://sinosphere-sans.com/api/letters', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: '平安喜樂', to: 'Mina', from: 'Evan', paper: 'genko', ink: 'indigo', dir: 'v', seal: 'ai', anonId: 'user_alpha1' }),
+    }), env);
+    expect(letterPost.status).toBe(201);
+    const lp = await letterPost.json() as { id: string; url: string };
+    expect(lp.url).toBe(`https://sinosphere-sans.com/l/${lp.id}`);
+
+    const letterGet = await (await handleApiRequest(new Request(`https://sinosphere-sans.com/api/letters/${lp.id}`), env)).json() as { letter: { text: string; views: number } };
+    expect(letterGet.letter.text).toBe('平安喜樂');
+    expect(letterGet.letter.views).toBe(1);
+
+    // Arrival metric & Admin import auth check
+    expect((await handleApiRequest(new Request('https://sinosphere-sans.com/api/metrics/event', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event: 'arrival', arrival: 'arrival_char', referrer: 'https://x.com/evan123liu', returning: false }),
+    }), env)).status).toBe(200);
+    const metrics = await (await handleApiRequest(new Request('https://sinosphere-sans.com/api/metrics'), env)).json() as { metrics: { fontDownloads: number; lettersCreated: number; arrivals: { char: number }; referrers: { x: number } } };
+    expect(metrics.metrics.fontDownloads).toBe(1);
+    expect(metrics.metrics.lettersCreated).toBe(1);
+    expect(metrics.metrics.arrivals.char).toBe(1);
+    expect(metrics.metrics.referrers.x).toBe(1);
+
+    expect((await handleApiRequest(new Request('https://sinosphere-sans.com/api/admin/import', { method: 'POST', body: '{}' }), env)).status).toBe(401);
+    expect((await queryStatsSummary(db)).uniqueDrawn).toBe(1);
+  });
+
+  it('lazy-heals stale algo_version glyphs on GET /api/glyphs/:id and paginates runs at clean boundaries', async () => {
+    resetWorkerCachesForTest();
+    const db = createMockD1();
+    const env: WorkerEnv = { DB: db };
+    const staleAtlas = JSON.stringify({ n: 2, s: SHAN, o: [0, 1, 2], sh: 100, vc: 1, v: 2, u: '2026-12-20T00:00:00Z' });
+    db.sqlite.prepare(`INSERT INTO glyphs (glyph_id, char, drawing_count, stroke_count, dominant_group_key, mean_strokes_json, groups_json, consensus_order_json, dominant_share, order_variants_json, order_timeline_json, atlas_json, version, updated_at)
+      VALUES ('U+5C71', '山', 2, 3, '3', ?, '{}', '[0,1,2]', 100, '{}', '[]', ?, 1, '2026-12-20T00:00:00Z')`).run(JSON.stringify(SHAN), staleAtlas);
+    db.sqlite.prepare(`INSERT INTO drawings (id, owner_id, session_id, contributor_name, glyph_id, char, region, strokes_json, matched_order, created_at) VALUES (?, ?, ?, 'A', 'U+5C71', '山', 'cn', ?, '0-1-2', ?)`).run('d1', 'anon_u1', 's1', JSON.stringify(SHAN), '2026-12-20T00:00:00Z');
+    db.sqlite.prepare(`INSERT INTO drawings (id, owner_id, session_id, contributor_name, glyph_id, char, region, strokes_json, matched_order, created_at) VALUES (?, ?, ?, 'B', 'U+5C71', '山', 'tw', ?, '0-1-2', ?)`).run('d2', 'anon_u2', 's2', JSON.stringify(jitter(SHAN, 4, -3)), '2026-12-20T00:01:00Z');
+
+    const res = await handleApiRequest(new Request('https://sinosphere-sans.com/api/glyphs/U%2B5C71'), env);
+    expect(res.status).toBe(200);
+    const healedRow = db.sqlite.prepare('SELECT atlas_json, version FROM glyphs WHERE glyph_id = ?').get('U+5C71') as { atlas_json: string; version: number };
+    expect(JSON.parse(healedRow.atlas_json).v).toBe(ALGO_VERSION);
+    expect(healedRow.version).toBe(2);
+
+    const rows: D1DrawingRow[] = Array.from({ length: 6 }, (_, i) => ({
+      rowid: i + 1, id: `r_${i}`, owner_id: `anon_u${Math.floor(i / 2)}`, session_id: `sess_${Math.floor(i / 2)}`,
+      glyph_id: 'U+5C71', char: '山', region: 'tw', strokes_json: JSON.stringify(SHAN), created_at: `2026-12-25T00:0${5 - i}:00Z`,
+    }));
+    const page = paginateDrawingsIntoRuns(rows, { pageSize: 2, hasMoreRows: true });
+    expect(page.runs.length).toBe(2);
+    expect(page.hasMore).toBe(true);
+    expect(page.nextCursor).toBeTruthy();
+  });
+});

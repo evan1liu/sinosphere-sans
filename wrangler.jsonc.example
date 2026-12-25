@@ -1,17 +1,18 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "sinosphere-sans",
-  "main": "worker/index.js",
+  "main": ".svelte-kit/cloudflare/_worker.js",
   "compatibility_date": "2026-01-01",
-  "workers_dev": true,
+  "compatibility_flags": ["nodejs_compat"],
   "observability": {
     "enabled": true
   },
+  "vars": {
+    "CANONICAL_ORIGIN": "https://sinosphere-sans.com"
+  },
   "assets": {
-    "directory": "./dist",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
+    "directory": ".svelte-kit/cloudflare",
+    "binding": "ASSETS"
   },
   "d1_databases": [
     {

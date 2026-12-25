@@ -1,0 +1,240 @@
+<script lang="ts">
+  import { onMount, untrack } from 'svelte';
+  import { goto, pushState, replaceState } from '$app/navigation';
+  import { page } from '$app/state';
+  import type { PageData } from './$types';
+  import { SITE_NAME } from '$lib/constants';
+  import { getAppState } from '$lib/state/appState.svelte';
+  import { handleLegacyHomeHashes, buildHomeQueryUrl } from '$lib/utils/homeUrl';
+  import { trackEvent } from '$lib/utils/telemetry';
+  import type { AtlasEntry, GlyphDetail, GlyphMeta, GroupId, RecentFeedItem, RegionalReading } from '$lib/types';
+  import SpecimenHero from '$lib/components/SpecimenHero.svelte';
+  import MatrixGrid from '$lib/components/MatrixGrid.svelte';
+  import DrawStudioModal from '$lib/components/DrawStudioModal.svelte';
+
+  let { data }: { data: PageData } = $props();
+  const appState = getAppState();
+
+  const init = untrack(() => data);
+  let activeGroup = $state<GroupId>(init.activeGroup);
+  let searchQuery = $state<string>(init.searchQuery);
+  let items = $state<GlyphMeta[]>(init.items);
+  let atlas = $state<Record<string, AtlasEntry>>({ ...init.atlas });
+  let hasMore = $state<boolean>(init.hasMore);
+  let loadingMore = $state(false);
+  let recentFeed = $state<RecentFeedItem[]>(init.recentFeed);
+  let liveUpdateNonce = $state<Record<string, number>>({});
+
+  let initialModalGlyph = $state<GlyphMeta | null>(init.modalGlyph);
+  let studioDetail = $state<GlyphDetail | null>(init.modalDetail);
+  let studioReadings = $state<RegionalReading[]>(init.modalReadings);
+  let initialModalRegion = $state<string | null>(init.modalRegion);
+  let DesktopQrComp = $state<typeof import('$lib/components/DesktopQrDialog.svelte').default | null>(null);
+  let qrDismissed = $state(false);
+
+  // Shallow-routed modal driven cleanly by SvelteKit page.state (so Back/Forward preserves scroll!)
+  const studioGlyph = $derived(page.state.modalGlyph !== undefined ? page.state.modalGlyph : initialModalGlyph);
+  const studioRegion = $derived(page.state.modalRegion !== undefined ? page.state.modalRegion : initialModalRegion);
+  const pageTitle = $derived(
+    studioGlyph
+      ? `${studioGlyph.char} (${studioGlyph.id}) Stroke Order & Crowd Shape — ${SITE_NAME}`
+      : data.homeTitle || data.seo.title
+  );
+
+  let queryVersion = 0;
+  let searchTimer: ReturnType<typeof setTimeout> | null = null;
+
+  async function fetchCatalogSlice(group: GroupId, q: string, offset: number, append: boolean): Promise<void> {
+    const v = ++queryVersion;
+    loadingMore = true;
+    try {
+      const qs = new URLSearchParams({ group, q, offset: String(offset), limit: append ? '96' : '72' });
+      const res = (await fetch(`/api/catalog-page?${qs}`).then((r) => r.json())) as {
+        ok?: boolean; items?: GlyphMeta[]; atlas?: Record<string, AtlasEntry>; hasMore?: boolean;
+      };
+      if (v !== queryVersion || !res?.ok) return;
+      if (append) {
+        const seen = new Set(items.map((it) => it.id));
+        items = [...items, ...(res.items || []).filter((it) => !seen.has(it.id))];
+      } else {
+        items = res.items || [];
+      }
+      if (res.atlas) atlas = { ...atlas, ...res.atlas };
+      hasMore = Boolean(res.hasMore);
+      if (!append && q.trim()) {
+        trackEvent('search_query', { dim: (res.items || []).length > 0 ? 'hit' : 'miss', lang: appState.lang });
+      }
+    } catch { /* non-blocking */ } finally {
+      if (v === queryVersion) loadingMore = false;
+    }
+  }
+
+  function handleSelectGroup(next: GroupId): void {
+    if (next === activeGroup) return;
+    activeGroup = next;
+    replaceState(buildHomeQueryUrl(next, searchQuery), {});
+    void fetchCatalogSlice(next, searchQuery, 0, false);
+  }
+
+  function handleSearchChange(nextQ: string): void {
+    searchQuery = nextQ;
+    replaceState(buildHomeQueryUrl(activeGroup, nextQ), {});
+    if (searchTimer) clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      void fetchCatalogSlice(activeGroup, nextQ, 0, false);
+    }, 180);
+  }
+
+  function handleOpenGlyph(meta: GlyphMeta): void {
+    const plainMeta = $state.snapshot(meta);
+    initialModalGlyph = null;
+    studioDetail = null;
+    studioReadings = [];
+    initialModalRegion = null;
+    const homeUrl = buildHomeQueryUrl(activeGroup, searchQuery);
+    pushState(`/char/${encodeURIComponent(plainMeta.char)}`, { modalGlyph: plainMeta, modalRegion: null, homeUrl });
+  }
+
+  async function handleOpenCharById(char: string, glyphId: string): Promise<void> {
+    const existing = items.find((it) => it.id === glyphId);
+    if (existing) { handleOpenGlyph(existing); return; }
+    try {
+      const res = (await fetch(`/api/glyph-meta?ids=${encodeURIComponent(glyphId)}`).then((r) => r.json())) as { byId?: Record<string, GlyphMeta> };
+      if (res?.byId?.[glyphId]) { handleOpenGlyph(res.byId[glyphId]); return; }
+    } catch { /* fallback below */ }
+    void goto(`/char/${encodeURIComponent(char)}`);
+  }
+
+  function handleSelectModalRegion(r: string | null): void {
+    if (!studioGlyph) return;
+    const plainMeta = $state.snapshot(studioGlyph);
+    const prevState = $state.snapshot(page.state);
+    const target = `/char/${encodeURIComponent(plainMeta.char)}${r ? `?region=${encodeURIComponent(r)}` : ''}`;
+    replaceState(target, { ...prevState, modalGlyph: plainMeta, modalRegion: r });
+  }
+
+  function handleCloseGlyph(): void {
+    studioDetail = null;
+    studioReadings = [];
+    initialModalGlyph = null;
+    initialModalRegion = null;
+    if (page.state.modalGlyph) {
+      window.history.back();
+    } else {
+      replaceState(buildHomeQueryUrl(activeGroup, searchQuery), { modalGlyph: null, modalRegion: null });
+    }
+  }
+
+  function handleGlyphLoaded(glyph: GlyphDetail, nextAtlas?: AtlasEntry): void {
+    const entry: AtlasEntry = nextAtlas || {
+      n: glyph.drawingCount, s: glyph.meanStrokes, o: glyph.consensusOrder, sh: glyph.dominantShare, u: glyph.updatedAt ?? null,
+    };
+    if (entry.s?.length || entry.n > 0) {
+      const prevN = atlas[glyph.glyphId]?.n || 0;
+      atlas = { ...atlas, [glyph.glyphId]: entry };
+      if (entry.n > prevN) liveUpdateNonce = { ...liveUpdateNonce, [glyph.glyphId]: (liveUpdateNonce[glyph.glyphId] || 0) + 1 };
+      appState.mergeLogoAtlas({ [glyph.glyphId]: entry });
+    }
+  }
+
+  async function pollBootstrap(): Promise<void> {
+    try {
+      const res = (await fetch('/api/bootstrap').then((r) => r.json())) as {
+        ok?: boolean; stats?: typeof appState.stats; atlas?: Record<string, AtlasEntry>; recentFeed?: RecentFeedItem[];
+      };
+      if (!res?.ok) return;
+      if (res.stats) appState.mergeStats(res.stats);
+      if (Array.isArray(res.recentFeed)) recentFeed = res.recentFeed;
+      if (res.atlas) {
+        const bumped: Record<string, number> = {};
+        const merged = { ...atlas };
+        for (const [id, entry] of Object.entries(res.atlas)) {
+          if ((atlas[id]?.n || 0) > 0 && entry.n > (atlas[id]?.n || 0)) bumped[id] = (liveUpdateNonce[id] || 0) + 1;
+          merged[id] = entry;
+        }
+        atlas = merged;
+        appState.mergeLogoAtlas(res.atlas);
+        if (Object.keys(bumped).length > 0) liveUpdateNonce = { ...liveUpdateNonce, ...bumped };
+      }
+    } catch { /* non-blocking */ }
+  }
+
+  onMount(() => {
+    const unsubDrawings = appState.onDrawingSaved((glyphId, entry) => {
+      atlas = { ...atlas, [glyphId]: entry };
+      liveUpdateNonce = { ...liveUpdateNonce, [glyphId]: (liveUpdateNonce[glyphId] || 0) + 1 };
+    });
+
+    if (handleLegacyHomeHashes((payload) => appState.openReplay(payload))) {
+      return () => unsubDrawings();
+    }
+
+    try {
+      if (window.sessionStorage.getItem('sinosphere_qr_dismissed') === '1') qrDismissed = true;
+      else if (window.matchMedia('(min-width: 821px) and (pointer: fine)').matches && !studioGlyph) {
+        import('$lib/components/DesktopQrDialog.svelte').then((m) => (DesktopQrComp = m.default));
+      }
+    } catch { /* ignore */ }
+
+    const poll = setInterval(() => { if (document.visibilityState === 'visible') void pollBootstrap(); }, 15000);
+    const onVisible = () => { if (document.visibilityState === 'visible') void pollBootstrap(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      unsubDrawings();
+      clearInterval(poll);
+      document.removeEventListener('visibilitychange', onVisible);
+      if (searchTimer) clearTimeout(searchTimer);
+    };
+  });
+</script>
+
+<svelte:head>
+  <title>{pageTitle}</title>
+  <meta name="description" content={data.seo.description} />
+  <link rel="canonical" href={data.seo.canonical} />
+  <meta property="og:title" content={data.seo.title} />
+  <meta property="og:description" content={data.seo.description} />
+  <meta property="og:url" content={data.seo.canonical} />
+  <meta property="og:type" content={data.seo.ogType} />
+  <meta property="og:site_name" content="Sinosphere Sans · 漢字圈共書" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content={data.seo.title} />
+  <meta name="twitter:description" content={data.seo.description} />
+  {@html data.seo.jsonLdScript}
+</svelte:head>
+
+<main style="flex:1;">
+  <h1 class="sr-only">{data.seo.title}</h1>
+  <SpecimenHero
+    lang={appState.lang} dict={appState.dict} stats={appState.stats} {recentFeed} {activeGroup} {searchQuery}
+    onSelectGroup={handleSelectGroup} onSearchChange={handleSearchChange}
+    onStartDrawing={() => appState.openSession('matrix')} onOpenChar={handleOpenCharById}
+  />
+
+  <MatrixGrid
+    {items} {atlas} {liveUpdateNonce} {activeGroup} {hasMore} {loadingMore} dict={appState.dict}
+    onOpenGlyph={handleOpenGlyph}
+    onLoadMore={() => { if (!loadingMore && hasMore) void fetchCatalogSlice(activeGroup, searchQuery, items.length, true); }}
+  />
+
+  {#if DesktopQrComp && !qrDismissed && !studioGlyph && !appState.sessionOpen && !appState.sharedReplay}
+    <DesktopQrComp
+      dict={appState.dict}
+      onDismiss={() => {
+        qrDismissed = true;
+        trackEvent('qr_banner_dismiss', { dim: 'dismiss', lang: appState.lang });
+        try { window.sessionStorage.setItem('sinosphere_qr_dismissed', '1'); } catch { /* ignore */ }
+      }}
+    />
+  {/if}
+
+  {#if studioGlyph}
+    <DrawStudioModal
+      lang={appState.lang} dict={appState.dict} glyphMeta={studioGlyph}
+      atlasEntry={atlas[studioGlyph.id] ?? null}
+      initialGlyphDetail={studioDetail} initialReadings={studioReadings} selectedRegion={studioRegion}
+      onSelectRegion={handleSelectModalRegion}
+      onGlyphLoaded={handleGlyphLoaded} onClose={handleCloseGlyph}
+    />
+  {/if}
+</main>

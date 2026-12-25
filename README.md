@@ -2,7 +2,7 @@
 
 A crowdsourced East Asian typeface and living stroke-order dataset drawn by hands across China (🇨🇳), Japan (🇯🇵), Korea (🇰🇷), Taiwan (🇹🇼), and Hong Kong (🇭🇰).
 
-**Live Demo:** [sinosphere-sans.com](https://sinosphere-sans.com)
+**Live Site:** [sinosphere-sans.com](https://sinosphere-sans.com)
 
 Inspired by [Community Sans](https://github.com/clementrog/community-sans) by Clément Rog, reimagined for multi-stroke East Asian writing systems where **both character shape and stroke order** vary across regions and individuals.
 
@@ -10,25 +10,32 @@ Inspired by [Community Sans](https://github.com/clementrog/community-sans) by Cl
 
 ## Highlights
 
-- **32,447 pure Sinosphere characters** — 20,984 UnihanCore2020 + national-standard Hanzi/Kanji/Hanja (China 通用规范汉字表 & GB2312, Taiwan CNS Plane 1, Japan JIS X 0208 / Jōyō / Jinmeiyō, Korea KS X 1001, Hong Kong Cantonese), all 11,172 Unicode Hangul syllables + 51 Jamo, full Hiragana (83) & Katakana (86), all 41 Bopomofo + tone marks, and CJK punctuation.
-- **Robust order-invariant point-by-point averaging** — Normalizes every drawing into a `1000×1000` em-box, aligns incoming strokes via exact **Hungarian optimal bipartite matching** + **Dynamic Time Warping (DTW)**, guards against extreme scribbles with a stroke-count-independent **16×16 blurred ink-silhouette similarity** filter + **Huber soft down-weighting**, and preserves true cumulative stroke-count clusters so one outlier can never hijack the crowd.
+- **109,000+ Unicode 16.0 Sinosphere characters** — Full CJK Unified Ideographs (BMP + Extensions A–I, including national-standard Hanzi/Kanji/Hanja across China, Taiwan, Japan, Korea, and Hong Kong), all 11,172 Unicode Hangul syllables + Jamo, Hiragana & Katakana, Bopomofo + tone marks, and CJK punctuation, paired with 61,600+ Unihan regional readings.
+- **Robust order-invariant point-by-point averaging (v7)** — Normalizes every drawing into a `1000×1000` em-box, aligns incoming strokes via exact **Hungarian optimal bipartite matching** + **Dynamic Time Warping (DTW)**, guards against extreme scribbles with a stroke-count-independent **16×16 blurred ink-silhouette similarity** filter + **Huber soft down-weighting**, and preserves true cumulative stroke-count clusters so one outlier can never hijack the crowd.
 - **Regional Stroke-Order Showdown** — Extracts the exact canonical stroke-order permutation of each submission, compares competing China, Japan, Korea, Taiwan, and Hong Kong stroke orders side by side, and records chronological consensus timelines.
-- **Downloadable CC0 `.ttf` Community Font** — Pure zero-dependency TrueType/SFNT outline generator (`shared/fontBuilder.js`) that builds an installable `.ttf` typeface directly from live community-averaged glyphs.
-- **Write a Letter** — Compose animated real-time handwritten messages in community strokes across Washi, Lined, Genkō, Sakura, and Night stationery (horizontal or vertical), tap any undrawn character to draw it inline, and share a live replay link.
-- **10-character rounds, replays & leaderboard** — Continuous power-law usage-aligned sampling with smooth diminishing returns, redraw/back support, shareable stroke-order replay cards & QR codes, live **Runs** feed, and **Top Contributors** rankings.
-- **Zero cold-start edge architecture** — Built with **React + Vite + Cloudflare Pages & Workers + D1**, using optimistic concurrency (CAS) updates, lightweight `/api/bootstrap` + on-demand `/api/atlas` batching, and edge caching.
+- **Downloadable CC0 `.ttf` Community Font** — Pure zero-dependency TypeScript TrueType/SFNT outline generator (`src/lib/domain/fontBuilder.ts`) that builds an installable `.ttf` typeface directly from live community-averaged glyphs.
+- **Write a Letter** — Compose animated real-time handwritten messages in community strokes across Washi, Lined, Genkō, Sakura, and Night stationery (horizontal or vertical), tap any undrawn character to draw it inline, and share a live replay link (`/l/[id]`).
+- **10-character rounds, replays & leaderboard** — Continuous power-law usage-aligned sampling with smooth diminishing returns, redraw/back support, shareable stroke-order replay cards & QR codes, live **Runs** feed (`/history`), and **Top Contributors** rankings (`/contributors`).
+- **Edge SSR architecture** — Built with **Svelte 5 + SvelteKit 2 + TypeScript** on **Cloudflare Workers (Static Assets) + D1 + Workers Analytics Engine**, using optimistic concurrency (CAS) updates, edge + isolate caching, native `/api/*` routing, and full SSR SEO metadata, sitemaps, `robots.txt`, and `llms.txt`.
 
 ## Project Structure
 
 ```text
 sinosphere-sans/
-├── src/                  # React 19 + Vite frontend (live feed, matrix, drawing rounds, Write a Letter, showdown, runs & leaderboard)
-├── shared/               # 32,447-glyph catalog, Hungarian+DTW averaging, CC0 TTF font builder, regional showdown, Unihan readings, i18n
-├── worker/               # Cloudflare Worker API, D1 persistence (CAS updates), and admin snapshot importer
-├── functions/            # Cloudflare Pages Functions API bridge
+├── src/
+│   ├── hooks.server.ts   # Request routing, canonical 301 redirects, D1 API dispatch & language detection
+│   ├── routes/           # SvelteKit 2 SSR pages (/, /char/[char], /letter, /l/[id], /history, /contributors, /about, /donations, sitemaps, robots.txt, llms.txt)
+│   └── lib/
+│       ├── components/   # Svelte 5 UI components (canvas studio, matrix grid, live wordmark, letter composer, showdown)
+│       ├── domain/       # Pure TypeScript averaging (v7), catalog, regional showdown, CC0 TTF builder, scribble guard, sampling
+│       ├── server/       # D1 queries/store, API router, SEO builders, Unihan readings, telemetry (Analytics Engine)
+│       ├── state/        # Reactive Svelte 5 runes state
+│       └── styles/       # Modular CSS stylesheets
 ├── migrations/           # Cloudflare D1 SQLite schema migrations
-├── scripts/              # Offline D1 outlier-recompute maintenance utility
-├── test/                 # Node test runner suites for averaging, catalog, font export, showdown, letter, and Worker API
+├── test/                 # Vitest TypeScript test suite (averaging, catalog, sampling, font export, showdown, letter, SEO, Worker API)
+├── svelte.config.js      # SvelteKit + @sveltejs/adapter-cloudflare config
+├── vite.config.ts        # Vite build configuration
+├── vitest.config.ts      # Vitest test configuration
 └── wrangler.jsonc.example
 ```
 
@@ -38,28 +45,27 @@ Requires **Node.js 20+** and [Wrangler](https://developers.cloudflare.com/worker
 
 ```bash
 # 1. Install dependencies
-npm install
+npm ci
 
-# 2. Run unit & Worker API tests
+# 2. Typecheck & run Svelte diagnostics
+npm run check && npx tsc --noEmit
+
+# 3. Run Vitest test suite
 npm test
 
-# 3. Apply local D1 migrations
+# 4. Apply local D1 migrations
 npm run db:migrate:local
 ```
 
-**Option A — Single-process local preview (built frontend + Worker + local D1):**
+**Run locally with Cloudflare Workers + local D1:**
 
 ```bash
-npm run build && npm run dev:worker
+npm run build && npx wrangler dev --local
 ```
 
-**Option B — Frontend HMR + local Worker API (two terminals):**
+**Run Vite dev server (HMR):**
 
 ```bash
-# Terminal 1: run Worker API on :8080 (matches vite.config.js /api proxy)
-npx wrangler dev --port 8080
-
-# Terminal 2: run Vite dev server on :5173
 npm run dev
 ```
 
