@@ -188,3 +188,63 @@ test('aligns to glyphMeta.meanStrokes when provided and safely ignores invalid d
   assert.equal(normalizeShowdownRegion('JP'), 'jp');
   assert.equal(normalizeShowdownRegion('mars'), 'other');
 });
+
+test('漢-style regional protection: global shape/stroke prior blocks cursive/off-char hijacks and emits regional orderTimeline', () => {
+  // Clean 13-stroke grid-like character representing global consensus (n=50)
+  const makeGrid = (k) => {
+    const h = Math.ceil(k / 2);
+    const v = k - h;
+    return [
+      ...Array.from({ length: h }, (_, i) => [[180, 180 + (640 * i) / Math.max(1, h - 1)], [820, 180 + (640 * i) / Math.max(1, h - 1)]]),
+      ...Array.from({ length: v }, (_, j) => [[220 + (560 * j) / Math.max(1, v - 1), 160], [220 + (560 * j) / Math.max(1, v - 1), 840]]),
+    ];
+  };
+  const global13 = makeGrid(13);
+  const global14 = makeGrid(14);
+  const offCharSlash = [[[160, 160], [840, 840]]];
+  // 2-stroke cursive + 4 normal strokes = 6-stroke mild cursive that passes validateStrokes
+  const cursive6 = [
+    [[200, 180], [500, 195], [220, 320], [510, 340], [230, 470]],
+    [[560, 180], [820, 195], [580, 320], [820, 340], [590, 470]],
+    [[200, 620], [800, 620]],
+    [[200, 740], [800, 740]],
+    [[380, 560], [380, 840]],
+    [[640, 560], [640, 840]],
+  ];
+
+  const rawDrawings = [
+    // CN: 2 duplicate cursive 6-stroke retries + 1 clean 13-stroke + 1 clean 14-stroke
+    { owner_id: 'cn_dup', session_id: 's_dup', region: 'cn', strokes: cursive6, created_at: '2026-12-24T16:11:56Z' },
+    { owner_id: 'cn_dup', session_id: 's_dup', region: 'cn', strokes: cursive6, created_at: '2026-12-24T16:11:58Z' },
+    { owner_id: 'cn_a', session_id: 's_a', region: 'cn', strokes: jitter(global13, 3, -2), created_at: '2026-12-24T07:18:00Z' },
+    { owner_id: 'cn_b', session_id: 's_b', region: 'cn', strokes: jitter(global14, -4, 3), created_at: '2026-12-24T07:19:00Z' },
+    // TW: 1 off-character 1-stroke slash + 1 clean 13-stroke drawing (랑 [tw] regression!)
+    { owner_id: 'tw_bad', region: 'tw', strokes: offCharSlash, created_at: '2026-12-24T08:00:00Z' },
+    { owner_id: 'tw_ok', region: 'tw', strokes: jitter(global13, 2, 2), created_at: '2026-12-24T08:01:00Z' },
+    // JP: 4 clean 13-stroke drawings to verify regional orderTimeline
+    ...Array.from({ length: 4 }, (_, i) => ({
+      owner_id: `jp_${i}`,
+      region: 'jp',
+      strokes: jitter(global13, i * 3, -i * 2),
+      created_at: `2026-12-24T09:0${i}:00Z`,
+    })),
+  ];
+
+  const sd = computeRegionalShowdown(
+    { id: 'U+6F22', char: '漢', drawingCount: 74, meanStrokes: global13 },
+    rawDrawings
+  );
+
+  const cn = getRegionalEntry(sd, 'cn');
+  assert.equal(cn.drawingCount, 3, 'Duplicate same-owner retry must be deduplicated from regional count');
+  assert.equal(cn.strokeCount, 13, 'CN must prefer clean 13-stroke (matching global prior) over 6-stroke cursive');
+
+  const tw = getRegionalEntry(sd, 'tw');
+  assert.equal(tw.strokeCount, 13, 'TW off-character 1-stroke slash must never beat clean on-character 13-stroke drawing');
+
+  const jp = getRegionalEntry(sd, 'jp');
+  assert.equal(jp.drawingCount, 4);
+  assert.ok(Array.isArray(jp.orderTimeline) && jp.orderTimeline.length >= 2, 'Regional showdown must include compact orderTimeline');
+  assert.equal(jp.orderTimeline[jp.orderTimeline.length - 1].drawingCount, 4, 'Regional orderTimeline end must match regional drawingCount');
+  assert.equal(jp.orderTimeline[0].strokes, undefined, 'Regional orderTimeline must stay compact without embedded stroke geometry');
+});

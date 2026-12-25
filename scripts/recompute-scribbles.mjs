@@ -94,7 +94,8 @@ function toAtlasEntry(state) {
   const compact = (state.meanStrokes || []).map((s) => s.map(([x, y]) => [Math.round(x), Math.round(y)]));
   const sc = state.strokeCount || compact.length;
   const vc = Object.keys(state.orderVariants || {}).filter((k) => !sc || parseOrderKey(k).length === sc).length;
-  return { n: state.drawingCount, s: compact, o: state.consensusOrder, sh: state.dominantShare, vc, u: state.updatedAt };
+  const v = Number(state.algoVersion) || 0;
+  return { n: state.drawingCount, s: compact, o: state.consensusOrder, sh: state.dominantShare, vc, ...(v > 0 ? { v } : {}), u: state.updatedAt };
 }
 
 function buildUpdateSql(state) {
@@ -156,13 +157,19 @@ async function fetchDrawingsByGlyph(glyphIds) {
   for (let i = 0; i < glyphIds.length; i += chunkSize) {
     const list = glyphIds.slice(i, i + chunkSize).map(sqlLit).join(',');
     const rows = await d1Query(
-      `SELECT glyph_id, region, strokes_json, created_at FROM drawings WHERE glyph_id IN (${list}) AND owner_id != 'migrated' ORDER BY glyph_id, created_at DESC;`
+      `SELECT glyph_id, owner_id, session_id, region, strokes_json, created_at FROM drawings WHERE glyph_id IN (${list}) AND owner_id != 'migrated' ORDER BY glyph_id, created_at DESC;`
     );
     for (const r of rows) {
       let arr = byGlyph.get(r.glyph_id);
       if (!arr) { arr = []; byGlyph.set(r.glyph_id, arr); }
       if (arr.length < 120) {
-        arr.push({ strokes: parseJson(r.strokes_json, null), region: r.region || 'other', createdAt: r.created_at || null });
+        arr.push({
+          ownerId: r.owner_id || '',
+          sessionId: r.session_id || '',
+          strokes: parseJson(r.strokes_json, null),
+          region: r.region || 'other',
+          createdAt: r.created_at || null,
+        });
       }
     }
     const batchNum = Math.floor(i / chunkSize) + 1;

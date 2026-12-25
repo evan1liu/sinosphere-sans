@@ -705,7 +705,7 @@ export async function persistHealedGlyph(db, state, expectedVersion) {
   return (writeRes?.meta?.changes || 0) === 1;
 }
 
-export async function applyDrawingWithCas(db, meta, strokes, { region, nowIso }) {
+export async function applyDrawingWithCas(db, meta, strokes, { region, nowIso, ownerId = null, sessionId = null }) {
   for (let attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt++) {
     const existingRow = await db.prepare('SELECT * FROM glyphs WHERE glyph_id = ?').bind(meta.id).first();
     const currentState = existingRow ? deserializeGlyphRow(existingRow, meta) : emptyGlyphState(meta, null);
@@ -719,7 +719,7 @@ export async function applyDrawingWithCas(db, meta, strokes, { region, nowIso })
     if (needsHeal) {
       const rawRes = await db
         .prepare(
-          `SELECT region, strokes_json, created_at FROM drawings
+          `SELECT owner_id, session_id, region, strokes_json, created_at FROM drawings
            WHERE glyph_id = ? AND owner_id != 'migrated'
            ORDER BY created_at DESC LIMIT 80`
         )
@@ -731,7 +731,7 @@ export async function applyDrawingWithCas(db, meta, strokes, { region, nowIso })
       if (combinedCount >= 3 && combinedCount >= Math.min(20, Math.ceil(nextState.drawingCount * 0.5))) {
         const combined = [
           ...rawRows.reverse(),
-          { region, strokes: applied.summary.drawnNormalized, createdAt: nowIso },
+          { ownerId, sessionId, region, strokes: applied.summary.drawnNormalized, createdAt: nowIso },
         ];
         const healed = recomputeGlyphFromDrawings(meta, combined, { drawingCount: nextState.drawingCount });
         if (healed.strokeCount > 0 && healed.meanStrokes.length > 0) {

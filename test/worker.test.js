@@ -1107,3 +1107,53 @@ test('Zero-PII arrival, referrer bucket, and new-vs-returning visitor tracking i
   assert.equal(metricsRes.metrics.referrers.direct, 1);
   assert.deepEqual(metricsRes.metrics.visitors, { new: 1, returning: 2 });
 });
+
+test('POST /api/drawings deduplicates same-session retries idempotently and GET /api/glyphs hides owner_id', async () => {
+  resetWorkerCachesForTest();
+  const db = createMockD1();
+  const env = { DB: db };
+
+  const payload = {
+    glyphId: 'U+5C71',
+    strokes: SAMPLE_SHAN,
+    region: 'cn',
+    anonId: 'retry_user01',
+    sessionId: 'sess_retry_99',
+  };
+  const first = await handleApiRequest(
+    new Request('https://test.local/api/drawings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '5.5.5.5' },
+      body: JSON.stringify(payload),
+    }),
+    env
+  );
+  assert.equal(first.status, 201);
+  const firstBody = await first.json();
+  assert.equal(firstBody.glyph.drawingCount, 1);
+
+  // Simulated network retry for the exact same (owner, session, glyph) -> 200 deduplicated, zero extra rows
+  const retry = await handleApiRequest(
+    new Request('https://test.local/api/drawings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': '5.5.5.5' },
+      body: JSON.stringify(payload),
+    }),
+    env
+  );
+  assert.equal(retry.status, 200);
+  const retryBody = await retry.json();
+  assert.equal(retryBody.ok, true);
+  assert.equal(retryBody.deduplicated, true);
+  assert.equal(retryBody.drawingId, firstBody.drawingId);
+  assert.equal(retryBody.glyph.drawingCount, 1);
+  assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS n FROM drawings WHERE glyph_id = ?').get('U+5C71').n, 1);
+  assert.equal(db.sqlite.prepare('SELECT drawing_count FROM wall_credits WHERE id = ?').get('anon_retry_user01').drawing_count, 1);
+
+  // GET /api/glyphs/:id never exposes owner_id or session_id in public JSON
+  resetWorkerCachesForTest();
+  const gRes = await handleApiRequest(new Request('https://test.local/api/glyphs/U%2B5C71'), env);
+  assert.equal(gRes.status, 200);
+  const gText = await gRes.text();
+  assert.ok(!gText.includes('retry_user01') && !gText.includes('sess_retry_99'), 'Public glyph payload must never leak owner_id or session_id');
+});

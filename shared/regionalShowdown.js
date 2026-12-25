@@ -67,7 +67,15 @@ export function computeRegionalShowdown(glyphMeta, rawDrawings, opts = {}) {
   }
 
   const maxPerRegion = typeof opts.maxPerRegion === 'number' && opts.maxPerRegion > 0 ? Math.floor(opts.maxPerRegion) : null;
-  const recomputeOpts = typeof opts.pull === 'number' ? { pull: opts.pull } : {};
+  const externalRef = opts.referenceStrokes || glyphMeta?.meanStrokes;
+  const hasValidRef = isValidRef(externalRef);
+  const refCount =
+    Number(opts.referenceCount ?? glyphMeta?.drawingCount) ||
+    (Array.isArray(rawDrawings) ? rawDrawings.length : 0);
+  const recomputeOpts = {
+    ...(typeof opts.pull === 'number' ? { pull: opts.pull } : {}),
+    ...(hasValidRef && refCount >= 4 ? { referenceStrokes: externalRef, referenceCount: refCount } : {}),
+  };
 
   const rawResults = [];
   for (const region of REGION_ORDER) {
@@ -91,8 +99,7 @@ export function computeRegionalShowdown(glyphMeta, rawDrawings, opts = {}) {
 
   // Shared canonical stroke-index reference per stroke count (preserves cross-region stroke numbering)
   const refByStrokeCount = new Map();
-  const externalRef = opts.referenceStrokes || glyphMeta?.meanStrokes;
-  if (isValidRef(externalRef)) {
+  if (hasValidRef) {
     const resampled = fitBox(externalRef).map((s) => resample(s, POINTS));
     refByStrokeCount.set(resampled.length, { sourceRegion: null, resampled });
   }
@@ -150,6 +157,17 @@ export function computeRegionalShowdown(glyphMeta, rawDrawings, opts = {}) {
         ? Math.round(computed.dominantShare)
         : topOrders[0]?.share ?? 100;
 
+    const orderTimeline = Array.isArray(computed.orderTimeline)
+      ? computed.orderTimeline.map((pt) => {
+          const mappedOrder = parseOrderKey(pt.dominantOrder).map((localIdx) => localToShared[localIdx]);
+          return {
+            drawingCount: Number(pt.drawingCount) || 0,
+            dominantOrder: orderKeyFromArray(mappedOrder),
+            dominantShare: typeof pt.dominantShare === 'number' ? Math.round(pt.dominantShare) : 100,
+          };
+        })
+      : [];
+
     return {
       region,
       drawingCount: validCount,
@@ -161,6 +179,7 @@ export function computeRegionalShowdown(glyphMeta, rawDrawings, opts = {}) {
       consensusOrderKey,
       dominantShare,
       topOrders,
+      orderTimeline,
     };
   });
 

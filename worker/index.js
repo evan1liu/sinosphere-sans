@@ -1,5 +1,5 @@
 import { CATALOG_BY_ID, lookupGlyphByChar, lookupGlyphById } from '../shared/catalog.js';
-import { ALGO_VERSION, recomputeGlyphFromDrawings, validateStrokes } from '../shared/averaging.js';
+import { ALGO_VERSION, orderKeyFromArray, recomputeGlyphFromDrawings, validateStrokes } from '../shared/averaging.js';
 import { ARRIVAL_KIND_SET, REFERRER_BUCKETS, REFERRER_BUCKET_SET, classifyReferrerBucket } from '../shared/arrivalMetrics.js';
 import { computeRegionalShowdown } from '../shared/regionalShowdown.js';
 import {
@@ -28,6 +28,7 @@ import {
   queryTopContributors,
   sanitizeAnonId,
   sanitizeRegion,
+  toAtlasEntry,
   toPublicGlyph,
 } from './store.js';
 import { runAdminImport } from './import.js';
@@ -338,7 +339,7 @@ export async function handleApiRequest(request, env, ctx = null) {
         const [glyphRes, rawRes] = await env.DB.batch([
           env.DB.prepare('SELECT * FROM glyphs WHERE glyph_id = ?').bind(glyphId),
           env.DB.prepare(
-            `SELECT region, strokes_json, created_at FROM drawings
+            `SELECT owner_id, session_id, region, strokes_json, created_at FROM drawings
              WHERE glyph_id = ? AND owner_id != 'migrated'
              ORDER BY created_at DESC LIMIT 200`
           ).bind(glyphId),
@@ -463,7 +464,53 @@ export async function handleApiRequest(request, env, ctx = null) {
       const trimmedName = String(displayName || '').replace(/[\r\n\t<>]/g, ' ').trim().slice(0, 48);
       const publicName = trimmedName || 'Anonymous';
 
-      const cas = await applyDrawingWithCas(env.DB, meta, strokes, { region: cleanRegion, nowIso });
+      // Idempotent guard: ignore duplicate retries for the same (owner, session, glyph)
+      if (cleanSessionId) {
+        const dup = await env.DB
+          .prepare(
+            `SELECT id, matched_order FROM drawings
+             WHERE session_id = ? AND owner_id = ? AND glyph_id = ?
+             LIMIT 1`
+          )
+          .bind(cleanSessionId, anonKey, meta.id)
+          .first();
+        if (dup) {
+          const existingRow = await env.DB.prepare('SELECT * FROM glyphs WHERE glyph_id = ?').bind(meta.id).first();
+          const existingState = existingRow ? deserializeGlyphRow(existingRow, meta) : emptyGlyphState(meta, nowIso);
+          const freshStats = liveStatsCache?.stats || (await queryStatsSummary(env.DB));
+          const consensusKey = orderKeyFromArray(existingState.consensusOrder || []);
+          return jsonRes(
+            {
+              ok: true,
+              accepted: true,
+              deduplicated: true,
+              glyph: toPublicGlyph(existingState),
+              atlasEntry: toAtlasEntry(existingState),
+              summary: {
+                matchedOrder: dup.matched_order || consensusKey,
+                consensusOrder: consensusKey,
+                matchedConsensus: (dup.matched_order || consensusKey) === consensusKey,
+                orderSwitched: false,
+                dominantShare: existingState.dominantShare,
+                avgDistance: 0,
+              },
+              stats: { ...freshStats, updatedAt: existingState.updatedAt || nowIso },
+              drawingId: dup.id,
+              anonId: effectiveAnon,
+              contributorName: publicName,
+            },
+            200,
+            uidCookie(effectiveAnon, request)
+          );
+        }
+      }
+
+      const cas = await applyDrawingWithCas(env.DB, meta, strokes, {
+        region: cleanRegion,
+        nowIso,
+        ownerId: anonKey,
+        sessionId: cleanSessionId,
+      });
       if (!cas.accepted) return jsonRes({ ok: false, error: cas.reason }, 422);
 
       const drawingId = crypto.randomUUID();

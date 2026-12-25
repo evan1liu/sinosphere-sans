@@ -153,10 +153,12 @@ export default function DrawStudioModal({
     return crowdStrokes.map((_, i) => i);
   }, [selectedOrderKey, activeRegionEntry, fullGlyph, atlasEntry, strokeCount, crowdStrokes]);
 
-  const timeline = useMemo(
-    () => (Array.isArray(fullGlyph?.orderTimeline) ? fullGlyph.orderTimeline : []),
-    [fullGlyph]
-  );
+  const timeline = useMemo(() => {
+    if (activeRegionEntry) {
+      return Array.isArray(activeRegionEntry.orderTimeline) ? activeRegionEntry.orderTimeline : [];
+    }
+    return Array.isArray(fullGlyph?.orderTimeline) ? fullGlyph.orderTimeline : [];
+  }, [activeRegionEntry, fullGlyph]);
 
   const orderColorMap = useMemo(() => {
     const map = {};

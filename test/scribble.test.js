@@ -52,6 +52,13 @@ const makeCursiveSquiggle = (count = 6) =>
     ];
   });
 
+// Sub-threshold mildly loopy strokes (valid individually, but high scribbleScore vs clean strokes)
+const makeMildCursive = (count = 6) =>
+  Array.from({ length: count }, (_, i) => {
+    const y = 180 + i * 110;
+    return [[200, y], ...sampleArc(490, y + 20, 200, 42, 180, 490, 18)];
+  });
+
 const emptyState = (glyphId = 'U+9C57', char = '鱗') => ({
   glyphId, char, drawingCount: 0, strokeCount: 0, groups: {}, meanStrokes: [],
   consensusOrder: [], dominantShare: 100, orderVariants: {}, orderTimeline: [],
@@ -107,13 +114,25 @@ test('blatant multi-radical zigzag, spiral, and combo scribbles are rejected by 
     [[580, 200], [820, 240], [580, 380], [820, 460], [580, 640]],
   ];
   assert.equal(validateStrokes(separated).ok, true, 'Combo gate must evaluate each stroke individually');
+
+  // Multi-stroke cursive zigzag (like 6-stroke cursive 漢 with avgDeg>360 & totalSharp>=6) is rejected outright
+  const multiCursive = makeCursiveSquiggle(6);
+  assert.deepEqual(validateStrokes(multiCursive), { ok: false, reason: SCRIBBLE_REASON });
+
+  // Multi-stroke drawing (k>=3) with a 4-sharp-turn >820° fused-radical stroke is rejected outright
+  const fusedRadical = [
+    [[180, 180], [520, 200], [190, 300], [520, 330], [200, 440], [520, 470], ...sampleArc(350, 600, 140, 80, -30, 260, 18)],
+    [[640, 200], [640, 800]],
+    [[560, 500], [840, 500]],
+  ];
+  assert.deepEqual(validateStrokes(fusedRadical), { ok: false, reason: SCRIBBLE_REASON });
 });
 
-test('dominantGroupKey & applyDrawingToGlyph pick clean 11-stroke drawing over 6-stroke squiggle on 1-vs-1 tie regardless of order', () => {
-  const squiggle6 = makeCursiveSquiggle(6);
+test('dominantGroupKey & applyDrawingToGlyph pick clean 11-stroke drawing over 6-stroke cursive on 1-vs-1 tie regardless of order', () => {
+  const squiggle6 = makeMildCursive(6);
   const clean11 = makeCleanStrokes(11);
   const clean6 = makeCleanStrokes(6);
-  const squiggle11 = makeCursiveSquiggle(11);
+  const squiggle11 = makeMildCursive(11);
 
   assert.equal(validateStrokes(squiggle6).ok, true);
   assert.ok(analyzeStrokeGeometry(squiggle6).scribbleScore - analyzeStrokeGeometry(clean11).scribbleScore > 200);
@@ -146,8 +165,8 @@ test('dominantGroupKey & applyDrawingToGlyph pick clean 11-stroke drawing over 6
 });
 
 test('recomputeGlyphFromDrawings picks clean higher-stroke drawing over sloppy fewer-stroke scribble on 1-vs-1 and 1-vs-1-vs-1 ties', () => {
-  const squiggle6 = makeCursiveSquiggle(6);
-  const squiggle8 = makeCursiveSquiggle(8);
+  const squiggle6 = makeMildCursive(6);
+  const squiggle8 = makeMildCursive(8);
   const clean9 = makeCleanStrokes(9);
   const clean11 = makeCleanStrokes(11);
   const clean14 = makeCleanStrokes(14);
@@ -185,4 +204,34 @@ test('recomputeGlyphFromDrawings picks clean higher-stroke drawing over sloppy f
   ]);
   assert.equal(r5.strokeCount, 11);
   assert.equal(r5.recomputeStats.validCount, 1);
+
+  // Same-owner duplicate retries cannot fabricate a fake 2-hand cluster over clean higher-stroke drawings
+  const dupMild = makeMildCursive(6);
+  const r6 = recomputeGlyphFromDrawings(meta, [
+    { ownerId: 'anon_dup', sessionId: 's1', strokes: dupMild, region: 'cn', createdAt: '2026-12-24T01:00:00Z' },
+    { ownerId: 'anon_dup', sessionId: 's1', strokes: dupMild, region: 'cn', createdAt: '2026-12-24T01:00:02Z' },
+    { ownerId: 'anon_u2', sessionId: 's2', strokes: clean14, region: 'cn', createdAt: '2026-12-24T02:00:00Z' },
+  ]);
+  assert.equal(r6.strokeCount, 14);
+  assert.equal(r6.recomputeStats.duplicatesRemoved, 1);
+  assert.equal(r6.recomputeStats.validCount, 2);
+
+  // Split clean higher-stroke drawings (e.g. 13 + 14) beat a small high-scribble cluster even without dedup
+  const highCursive6 = [
+    [[200, 180], [500, 195], [220, 300], [510, 320], [230, 440], [510, 460]],
+    [[560, 180], [820, 195], [580, 300], [820, 320], [590, 440], [820, 460]],
+    [[220, 620], [780, 620]],
+    [[220, 720], [780, 720]],
+    [[400, 560], [400, 820]],
+    [[620, 560], [620, 820]],
+  ];
+  assert.equal(validateStrokes(highCursive6).ok, true);
+  assert.ok(analyzeStrokeGeometry(highCursive6).scribbleScore > 650);
+  const r7 = recomputeGlyphFromDrawings(meta, [
+    { ownerId: 'anon_c1', strokes: highCursive6, region: 'cn', createdAt: '2026-12-24T01:00:00Z' },
+    { ownerId: 'anon_c2', strokes: highCursive6.map((s) => s.map(([x, y]) => [x + 4, y - 3])), region: 'cn', createdAt: '2026-12-24T01:01:00Z' },
+    { ownerId: 'anon_g1', strokes: makeCleanStrokes(13), region: 'cn', createdAt: '2026-12-24T02:00:00Z' },
+    { ownerId: 'anon_g2', strokes: makeCleanStrokes(14), region: 'cn', createdAt: '2026-12-24T02:01:00Z' },
+  ]);
+  assert.ok(r7.strokeCount >= 13, `Expected clean 13/14-stroke drawing to beat 2-hand cursive 6-stroke, got ${r7.strokeCount}`);
 });
