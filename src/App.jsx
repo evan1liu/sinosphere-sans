@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { ArrowLeft, Download, X, PenTool } from 'lucide-react';
+import { ArrowLeft, Coffee, Download, X, PenTool } from 'lucide-react';
 import {
   CATALOG,
   CATALOG_BY_ID,
@@ -15,6 +15,7 @@ import { ORIGIN_BY_ID, decodeReplayPayload } from './utils/shareSession.js';
 import { decodeLetterPayload } from './utils/letterShare.js';
 import { adoptAnonId, getAnonIdSync, hydrateAnonId, ownerIdFromAnon } from './utils/identity.js';
 import { parseUrlState, syncHistoryUrl } from './utils/urlState.js';
+import { getStripeDonationUrl } from '../shared/donations.js';
 import Header from './components/Header.jsx';
 import GlyphSvg from './components/GlyphSvg.jsx';
 import SpecimenHero from './components/SpecimenHero.jsx';
@@ -22,6 +23,7 @@ import DrawStudioModal from './components/DrawStudioModal.jsx';
 import DrawingSessionModal from './components/DrawingSessionModal.jsx';
 import HistoryViews from './components/HistoryViews.jsx';
 import LetterView from './components/LetterView.jsx';
+import DonationsView from './components/DonationsView.jsx';
 
 function loadStoredNickname() {
   if (typeof window === 'undefined') return '';
@@ -44,6 +46,7 @@ function parseViewFromHash(hash, pathname = '') {
   if (h === '#history') return 'history';
   if (h === '#contributors') return 'contributors';
   if (h === '#about') return 'notes';
+  if (h === '#donations') return 'donations';
   return 'matrix';
 }
 
@@ -81,6 +84,7 @@ export default function App() {
   const [liveUpdateNonce, setLiveUpdateNonce] = useState({});
   const [stats, setStats] = useState({ totalDrawings: 0, totalContributors: 0 });
   const [downloadingFont, setDownloadingFont] = useState(false);
+  const [fontDownloadToast, setFontDownloadToast] = useState(false);
   const fetchingAtlasRef = useRef(new Set());
   const prevCountsRef = useRef(null);
 
@@ -330,6 +334,7 @@ export default function App() {
           await new Promise((r) => setTimeout(r, 250));
         }
       }
+      setFontDownloadToast(true);
     } catch (err) {
       console.error('Font export error:', err);
     } finally {
@@ -824,6 +829,15 @@ export default function App() {
                   <Download size={14} />
                   <span>{downloadingFont ? t(lang, 'buildingFont') : t(lang, 'downloadFont')}</span>
                 </button>
+                <button
+                  type="button"
+                  id="about-donations-btn"
+                  className="btn-ghost"
+                  onClick={() => navigateView('donations')}
+                >
+                  <Coffee size={14} />
+                  <span>{t(lang, 'navDonations')}</span>
+                </button>
                 <a
                   className="btn-ghost"
                   href="https://github.com/evan1liu/sinosphere-sans"
@@ -883,6 +897,18 @@ export default function App() {
         </main>
       )}
 
+      {/* VIEW 4: DONATIONS */}
+      {view === 'donations' && (
+        <DonationsView
+          lang={lang}
+          stats={stats}
+          onBack={handleGoBack}
+          onStartDrawing={handleStartDrawing}
+          onDownloadFont={handleDownloadFont}
+          downloadingFont={downloadingFont}
+        />
+      )}
+
       {studioGlyph && (
         <DrawStudioModal
           lang={lang}
@@ -904,6 +930,11 @@ export default function App() {
           initialReplay={sharedReplay}
           onSelectOrigin={(choice) => setSelectedOrigin(choice)}
           onSubmitDrawing={handleSubmitDrawing}
+          onOpenDonations={() => {
+            setSessionOpen(false);
+            setSharedReplay(null);
+            navigateView('donations');
+          }}
           onClose={() => {
             setSessionOpen(false);
             if (sharedReplay) {
@@ -914,6 +945,25 @@ export default function App() {
             }
           }}
         />
+      )}
+      {fontDownloadToast && (
+        <aside className="font-donation-toast" id="font-donation-toast" role="status" aria-live="polite">
+          <span className="font-donation-toast-copy">{t(lang, 'fontDownloadedTitle')}</span>
+          <div className="font-donation-toast-actions">
+            {getStripeDonationUrl() ? (
+              <a className="font-donation-toast-cta" href={getStripeDonationUrl()} target="_blank" rel="noopener noreferrer" onClick={() => setFontDownloadToast(false)}>
+                <Coffee size={13} /><span>{t(lang, 'navDonations')}</span>
+              </a>
+            ) : (
+              <button type="button" className="font-donation-toast-cta" onClick={() => { setFontDownloadToast(false); navigateView('donations'); }}>
+                <Coffee size={13} /><span>{t(lang, 'navDonations')}</span>
+              </button>
+            )}
+            <button type="button" className="icon-btn" aria-label={t(lang, 'close')} onClick={() => setFontDownloadToast(false)}>
+              <X size={15} />
+            </button>
+          </div>
+        </aside>
       )}
     </div>
   );

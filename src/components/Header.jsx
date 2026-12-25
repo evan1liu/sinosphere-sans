@@ -9,6 +9,7 @@ const NAV_ITEMS = [
   { id: 'history', labelKey: 'navHistory' },
   { id: 'contributors', labelKey: 'navContributors' },
   { id: 'notes', labelKey: 'navNotes' },
+  { id: 'donations', labelKey: 'navDonations' },
 ];
 
 export default function Header({
@@ -115,6 +116,7 @@ export default function Header({
                     className="drawer-nav-item"
                     disabled={downloadingFont}
                     onClick={() => {
+                      setMenuOpen(false);
                       onDownloadFont();
                     }}
                   >

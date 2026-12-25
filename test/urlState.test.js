@@ -88,4 +88,11 @@ test('buildUrlWithState updates char/region/tab/q/contributor cleanly while pres
     { view: 'matrix', contributor: null }
   );
   assert.equal(backHome, '/');
+
+  // Navigating to Donations sidebar page updates hash to #donations and clears char/region
+  const toDonations = buildUrlWithState(
+    { pathname: '/', search: '?tab=tw&char=%E6%84%9B', hash: '' },
+    { view: 'donations', glyph: null, region: null }
+  );
+  assert.equal(toDonations, '/?tab=tw#donations');
 });

@@ -9,9 +9,11 @@ import {
   RotateCcw,
   Undo2,
   Trash2,
+  Coffee,
 } from 'lucide-react';
 import { fitBox } from '../../shared/averaging.js';
 import { t } from '../../shared/i18n.js';
+import { getStripeDonationUrl } from '../../shared/donations.js';
 import {
   ORIGIN_CHOICES,
   ORIGIN_BY_ID,
@@ -36,6 +38,7 @@ export default function DrawingSessionModal({
   initialReplay = null,
   onSelectOrigin,
   onSubmitDrawing,
+  onOpenDonations,
   onClose,
 }) {
   const [phase, setPhase] = useState(initialReplay ? 'replay' : 'origin');
@@ -695,6 +698,24 @@ export default function DrawingSessionModal({
                       <span>{t(lang, 'startAnotherTen')}</span>
                     </button>
                   </div>
+
+                  {(() => {
+                    const stripeUrl = getStripeDonationUrl();
+                    return (
+                      <div className="post-round-donation" id="post-round-donation-bar">
+                        <span className="post-round-donation-note">{t(lang, 'postRoundDonationNote')}</span>
+                        {stripeUrl ? (
+                          <a className="post-round-donation-btn" href={stripeUrl} target="_blank" rel="noopener noreferrer">
+                            <Coffee size={13} /><span>{t(lang, 'postRoundDonationCta')}</span>
+                          </a>
+                        ) : (
+                          <button type="button" className="post-round-donation-btn" onClick={onOpenDonations}>
+                            <Coffee size={13} /><span>{t(lang, 'postRoundDonationCta')}</span>
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               ) : (
                 <div style={{ display: 'flex', justifyContent: 'center', paddingTop: '4px' }}>

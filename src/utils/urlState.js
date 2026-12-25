@@ -3,7 +3,7 @@ import { lookupGlyphByChar, lookupGlyphById } from '../../shared/catalog.js';
 export const VALID_TABS = new Set(['all', 'cn', 'jp', 'kr', 'tw', 'hk']);
 export const VALID_SHOWDOWN_REGIONS = new Set(['cn', 'jp', 'kr', 'tw', 'hk', 'tw_hk', 'other']);
 const VALID_CONTRIBUTOR = /^[a-zA-Z0-9_-]{3,64}$/;
-const VIEW_HASH = { letter: '#letter', history: '#history', contributors: '#contributors', notes: '#about', matrix: '' };
+const VIEW_HASH = { letter: '#letter', history: '#history', contributors: '#contributors', notes: '#about', donations: '#donations', matrix: '' };
 const setOrDel = (params, k, v) => (v ? params.set(k, v) : params.delete(k));
 
 export function resolveGlyphToken(rawToken) {
