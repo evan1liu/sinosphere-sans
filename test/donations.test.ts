@@ -174,6 +174,7 @@ describe('donations & 5-language copy parity (531eeae)', () => {
       expect(avatarBytes.includes(Buffer.from(forbiddenChunk))).toBe(false);
     }
     expect(donationsSrc).not.toContain('donationsFactFree');
+    expect(donationsSrc).not.toContain('donations-metrics');
     expect(donationsSrc).not.toContain('x.com/evan1liu');
     for (const banned of ['$50', 'MONTHLY_GOAL_USD', 'MONTHLY_RAISED_USD', 'donations-goal-card', 'donationsGoal', 'donationsFactPay', 'Cloudflare', 'Kakao Pay', 'Naver Pay', 'Samsung Pay']) {
       expect(donationsSrc).not.toContain(banned);

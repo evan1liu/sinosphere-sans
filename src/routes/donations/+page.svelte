@@ -15,9 +15,6 @@
   onMount(() => {
     inAppWebView = isInAppBrowser();
   });
-  const totalDrawings = $derived(Number(appState.stats.totalDrawings || 0));
-  const totalContributors = $derived(Number(appState.stats.totalContributors || 0));
-  const peopleParts = $derived(t(appState.dict, 'peopleUnit', { n: '__N__' }).split('__N__'));
 </script>
 
 <svelte:head>
@@ -61,21 +58,6 @@
         </p>
       </div>
     </header>
-
-    {#if totalDrawings > 0}
-      <div class="donations-metrics">
-        <span class="donations-metric">
-          <strong>{totalDrawings.toLocaleString()}</strong> {t(appState.dict, 'drawings')}
-        </span>
-        {#if totalContributors > 0}
-          <span class="donations-metric">
-            {#each peopleParts as part, i (i)}
-              {#if i === 1}<strong>{totalContributors.toLocaleString()}</strong>{/if}{part}
-            {/each}
-          </span>
-        {/if}
-      </div>
-    {/if}
 
     <section class="lab-panel donations-card">
       <p class="donations-infra-note">{t(appState.dict, 'donationsFactInfra')}</p>
