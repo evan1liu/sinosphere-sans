@@ -282,6 +282,14 @@
 }
 
 @media (max-width: 560px) {
+  .my-rank-card {
+    flex-wrap: wrap;
+    padding: 12px 14px;
+    gap: 10px;
+  }
+  .my-rank-right {
+    align-items: flex-start;
+  }
   .contributor-rank-row {
     padding: 11px 12px;
     gap: 8px;

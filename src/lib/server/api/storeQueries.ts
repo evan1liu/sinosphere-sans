@@ -1,4 +1,6 @@
+import { CORE_CATALOG_COUNT, isLegacyCompatGlyphId } from '$lib/constants';
 import { simplify } from '$lib/domain/averaging';
+import { isCoreCatalogGlyphId, isExtCatalogGlyphId } from '$lib/server/catalog';
 import type { AtlasEntry, BootstrapPayload, Point, Stroke } from '$lib/types';
 import { readDb, type D1Database } from './d1Types';
 import { compactAtlasEntry, safeJsonParse, type StoredAtlasEntry } from './storeCore';
@@ -7,6 +9,8 @@ export interface StatsSummary {
   totalDrawings: number;
   totalContributors: number;
   uniqueDrawn: number;
+  coreDrawn: number;
+  extDrawn: number;
   regionContributors: Record<string, number>;
   regionDrawings: Record<string, number>;
 }
@@ -59,8 +63,8 @@ export async function queryAtlasBatch(
 }
 
 export async function queryStatsSummary(db: D1Database): Promise<StatsSummary> {
-  const [statsRes, regionRes] = await db.batch([
-    db.prepare('SELECT COALESCE(SUM(drawing_count), 0) AS total_drawings, COUNT(*) AS unique_drawn FROM glyphs WHERE drawing_count > 0'),
+  const [glyphRes, regionRes] = await db.batch([
+    db.prepare('SELECT glyph_id, drawing_count FROM glyphs WHERE drawing_count > 0'),
     db.prepare('SELECT region, COUNT(*) AS people, COALESCE(SUM(drawing_count), 0) AS drawings FROM wall_credits WHERE drawing_count > 0 GROUP BY region'),
   ]);
   const regionContributors: Record<string, number> = { cn: 0, jp: 0, kr: 0, tw: 0, hk: 0, other: 0 };
@@ -73,11 +77,25 @@ export async function queryStatsSummary(db: D1Database): Promise<StatsSummary> {
     regionDrawings[key] += Number(r.drawings) || 0;
     totalContributors += people;
   }
-  const row0 = (statsRes.results?.[0] || {}) as { total_drawings?: number; unique_drawn?: number };
+  let totalDrawings = 0;
+  let coreDrawn = 0;
+  let extDrawn = 0;
+  for (const row of (glyphRes.results || []) as Array<{ glyph_id: string; drawing_count: number }>) {
+    const n = Number(row.drawing_count) || 0;
+    if (n <= 0) continue;
+    totalDrawings += n;
+    if (isLegacyCompatGlyphId(row.glyph_id)) continue;
+    if (isCoreCatalogGlyphId(row.glyph_id)) coreDrawn++;
+    else if (isExtCatalogGlyphId(row.glyph_id)) extDrawn++;
+  }
+  coreDrawn = Math.min(CORE_CATALOG_COUNT, coreDrawn);
+  const uniqueDrawn = coreDrawn + extDrawn;
   return {
-    totalDrawings: Number(row0.total_drawings) || 0,
+    totalDrawings,
     totalContributors,
-    uniqueDrawn: Number(row0.unique_drawn) || 0,
+    uniqueDrawn,
+    coreDrawn,
+    extDrawn,
     regionContributors,
     regionDrawings,
   };
@@ -99,11 +117,21 @@ export async function queryBootstrapPayload(db: D1Database): Promise<BootstrapPa
 
   const counts: Record<string, number> = {};
   let totalDrawings = 0;
-  let uniqueDrawn = 0;
+  let coreDrawn = 0;
+  let extDrawn = 0;
   for (const row of (countsRes.results || []) as Array<{ glyph_id: string; drawing_count: number }>) {
     const n = Number(row.drawing_count) || 0;
-    if (n > 0) { counts[row.glyph_id] = n; totalDrawings += n; uniqueDrawn++; }
+    if (n > 0) {
+      counts[row.glyph_id] = n;
+      totalDrawings += n;
+      if (!isLegacyCompatGlyphId(row.glyph_id)) {
+        if (isCoreCatalogGlyphId(row.glyph_id)) coreDrawn++;
+        else if (isExtCatalogGlyphId(row.glyph_id)) extDrawn++;
+      }
+    }
   }
+  coreDrawn = Math.min(CORE_CATALOG_COUNT, coreDrawn);
+  const uniqueDrawn = coreDrawn + extDrawn;
   const feedRows = (recentFeedRes?.results || []) as Array<{ id: string; glyph_id: string; char: string; region?: string; created_at?: string }>;
   const atlas: Record<string, AtlasEntry> = {};
   for (const row of (pinnedAtlasRes.results || []) as Array<{ glyph_id: string; atlas_json: string }>) {
@@ -133,6 +161,8 @@ export async function queryBootstrapPayload(db: D1Database): Promise<BootstrapPa
       totalDrawings,
       totalContributors,
       uniqueDrawn,
+      coreDrawn,
+      extDrawn,
       onlineNow,
       regionContributors,
       regionDrawings,

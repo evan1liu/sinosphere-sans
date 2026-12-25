@@ -142,6 +142,19 @@ function synthesizeLazyGlyph(cp: number): GlyphMeta | undefined {
   return glyph;
 }
 
+export function isCoreCatalogGlyphId(id: string): boolean {
+  return typeof id === 'string' && RAW_CATALOG_BY_ID[id] !== undefined;
+}
+
+export function isExtCatalogGlyphId(id: string): boolean {
+  if (typeof id !== 'string' || RAW_CATALOG_BY_ID[id] !== undefined) return false;
+  const m = GLYPH_ID_RE.exec(id);
+  if (!m) return false;
+  const cp = Number.parseInt(m[1], 16);
+  if ('U+' + cp.toString(16).toUpperCase().padStart(4, '0') !== id) return false;
+  return findExtendedCjkBlock(cp) !== null;
+}
+
 export function lookupGlyphById(id: string): GlyphMeta | undefined {
   if (typeof id !== 'string') return undefined;
   const direct = RAW_CATALOG_BY_ID[id];

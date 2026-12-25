@@ -37,7 +37,7 @@ export async function renderSessionCardBlob({
   canvas.height = H;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
-  const uiFont = 'Inter, -apple-system, "PingFang TC", "Hiragino Sans", "Apple SD Gothic Neo", sans-serif';
+  const uiFont = 'Inter, -apple-system, "PingFang TC", "Hiragino Sans", "Apple SD Gothic Neo", "SinosphereExt", sans-serif';
 
   ctx.fillStyle = '#f7f5f0';
   ctx.fillRect(0, 0, W, H);

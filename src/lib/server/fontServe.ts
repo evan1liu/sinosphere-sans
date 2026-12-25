@@ -2,12 +2,14 @@
  * Zero-copy R2 streaming handlers for `/api/font.ttf` and `/api/font-manifest`.
  */
 import type { ExecutionCtx, R2Object, R2Range, WorkerEnv } from './api/d1Types';
-import { bumpMetric, CORS_HEADERS, jsonRes } from './api/routerCache';
+import { bumpMetric, CORS_HEADERS, edgeKey, getEdgeCache, jsonRes } from './api/routerCache';
 import { FONT_MANIFEST_KEY, FONT_REGULAR_KEY } from './fontCron';
 
 const FONT_CACHE_CONTROL = 'public, max-age=300, s-maxage=3600';
 const MANIFEST_CACHE_CONTROL = 'public, max-age=60, s-maxage=300';
+const EXT_FONT_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 const ALLOWED_EXT_PART_RE = /^ext([2-9])?$/i;
+const EXT_FONT_FILE_RE = /^([0-9a-f]{5}\.woff2|ext\.css|OFL\.txt)$/;
 
 export function resolveFontObjectKey(url: URL): { key: string; filename: string } {
   const part = (url.searchParams.get('part') || '').trim();
@@ -201,4 +203,132 @@ export async function handleFontManifestRequest(request: Request, env: WorkerEnv
     return new Response(null, { status: 200, headers });
   }
   return new Response(obj.body, { status: 200, headers });
+}
+
+function extFontContentType(file: string): string {
+  if (file.endsWith('.woff2')) return 'font/woff2';
+  if (file === 'ext.css') return 'text/css; charset=utf-8';
+  return 'text/plain; charset=utf-8';
+}
+
+export async function handleExtFontRequest(
+  request: Request,
+  env: WorkerEnv,
+  ctx: ExecutionCtx | null = null,
+  file: string
+): Promise<Response> {
+  const method = request.method.toUpperCase();
+  if (method === 'OPTIONS') {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type',
+        'Access-Control-Max-Age': '86400',
+      },
+    });
+  }
+  if (method !== 'GET' && method !== 'HEAD') {
+    return jsonRes({ ok: false, error: 'Method not allowed.' }, 405, { Allow: 'GET, HEAD, OPTIONS' });
+  }
+  if (!EXT_FONT_FILE_RE.test(file)) {
+    return new Response('Not found', {
+      status: 404,
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Access-Control-Allow-Origin': '*',
+      },
+    });
+  }
+
+  const ifNoneMatch = request.headers.get('if-none-match');
+  const edge = getEdgeCache();
+  const cacheKey = edge ? edgeKey(`/api/ext-font/v1/${file}`) : null;
+  if (edge && cacheKey) {
+    try {
+      const hit = await edge.match(cacheKey);
+      if (hit) {
+        const headers = new Headers(hit.headers);
+        headers.set('X-Cache', 'EDGE-HIT');
+        const hitEtag = headers.get('etag') || '';
+        if (hitEtag && etagMatchesHeader(ifNoneMatch, hitEtag)) {
+          return new Response(null, { status: 304, headers });
+        }
+        return new Response(method === 'HEAD' ? null : hit.body, { status: hit.status, headers });
+      }
+    } catch { /* ignore edge cache read failure */ }
+  }
+
+  const bucket = env.FONT_BUCKET;
+  if (!bucket) {
+    return jsonRes({ ok: false, error: 'Font bucket unavailable.' }, 503, { 'Cache-Control': 'no-store' });
+  }
+
+  const r2Key = `ext-font/v1/${file}`;
+  const contentType = extFontContentType(file);
+
+  if (method === 'HEAD') {
+    const head = await bucket.head(r2Key);
+    if (!head) {
+      return new Response('Not found', {
+        status: 404,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'Access-Control-Allow-Origin': '*',
+        },
+      });
+    }
+    const headers = new Headers({
+      'Content-Type': contentType,
+      'Cache-Control': EXT_FONT_CACHE_CONTROL,
+      'Access-Control-Allow-Origin': '*',
+      'Content-Length': String(head.size),
+      'X-Cache': 'MISS',
+    });
+    const etag = head.httpEtag || (head.etag ? `"${head.etag}"` : '');
+    if (etag) headers.set('ETag', etag);
+    if (etagMatchesHeader(ifNoneMatch, head.httpEtag, head.etag)) {
+      return new Response(null, { status: 304, headers });
+    }
+    return new Response(null, { status: 200, headers });
+  }
+
+  const obj = await bucket.get(r2Key);
+  if (!obj) {
+    return new Response('Not found', {
+      status: 404,
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Access-Control-Allow-Origin': '*',
+      },
+    });
+  }
+
+  const headers = new Headers({
+    'Content-Type': contentType,
+    'Cache-Control': EXT_FONT_CACHE_CONTROL,
+    'Access-Control-Allow-Origin': '*',
+    'Content-Length': String(obj.size),
+    'X-Cache': 'MISS',
+  });
+  const etag = obj.httpEtag || (obj.etag ? `"${obj.etag}"` : '');
+  if (etag) headers.set('ETag', etag);
+  if (etagMatchesHeader(ifNoneMatch, obj.httpEtag, obj.etag)) {
+    return new Response(null, { status: 304, headers });
+  }
+
+  const bytes = await obj.arrayBuffer();
+  if (edge && cacheKey) {
+    const cacheHeaders = new Headers(headers);
+    cacheHeaders.delete('X-Cache');
+    const putPromise = edge.put(cacheKey, new Response(bytes.slice(0), { status: 200, headers: cacheHeaders })).catch(() => {});
+    if (ctx?.waitUntil) ctx.waitUntil(putPromise);
+    else await putPromise;
+  }
+
+  return new Response(bytes, { status: 200, headers });
 }

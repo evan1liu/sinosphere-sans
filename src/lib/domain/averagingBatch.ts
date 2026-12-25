@@ -1,6 +1,6 @@
 import type { Point, Stroke } from '$lib/types';
 import {
-  POINTS, buildInkGridUnit, fitBox, gridDot, isClosed, normalizedStrokeSignature,
+  POINTS, buildInkGridUnit, fitBox, gridDot, isClosed, isScribbleGeometry, normalizedStrokeSignature,
   resample, smoothCloseLoop, validateAndNormalizeStrokes,
 } from './strokeGeometry';
 import { warp } from './averagingAlign';
@@ -55,7 +55,7 @@ export function recomputeGlyphFromDrawings(
       if (sessKey) seenOwnerSession.add(sessKey);
     }
     const resampled = normalized.map((s) => resample(s, POINTS)), grid = buildInkGridUnit(resampled, true);
-    valid.push({ idx, normalized, resampled, grid, strokeCount: resampled.length, scribbleScore: geom.scribbleScore, maxSharp: geom.maxSharp, refSim: refGrid ? gridDot(grid, refGrid) : null, region: rec.region && VALID_ORDER_REGIONS.has(rec.region) ? rec.region : 'other', createdAt: createdAt ? String(createdAt) : null });
+    valid.push({ idx, normalized, resampled, grid, strokeCount: resampled.length, scribbleScore: geom.scribbleScore, maxSharp: geom.maxSharp, refSim: refGrid ? gridDot(grid, refGrid) : null, region: rec.region && VALID_ORDER_REGIONS.has(rec.region) ? rec.region : 'other', createdAt: createdAt ? String(createdAt) : null, isScribble: isScribbleGeometry(geom, resampled.length) });
   }
 
   const preservedCount = hasExplicitCount ? opts.drawingCount! : Math.max(0, rawList.length - duplicatesRemoved);
@@ -68,8 +68,10 @@ export function recomputeGlyphFromDrawings(
   }
 
   valid.sort((a, b) => (a.createdAt && b.createdAt && a.createdAt !== b.createdAt ? (a.createdAt < b.createdAt ? -1 : 1) : a.idx - b.idx));
-  let poolValid = valid;
-  if (refGrid) { const onChar = valid.filter((item) => (item.refSim ?? 0) >= MIN_SHAPE_SIM_BATCH); if (onChar.length > 0) poolValid = onChar; }
+  let poolValid: ValidBucketItem[] = valid;
+  const nonScribble = valid.filter((item) => !item.isScribble);
+  if (nonScribble.length > 0) poolValid = nonScribble;
+  if (refGrid) { const onChar = poolValid.filter((item) => (item.refSim ?? 0) >= MIN_SHAPE_SIM_BATCH); if (onChar.length > 0) poolValid = onChar; }
 
   const buckets = new Map<number, ValidBucketItem[]>();
   for (const item of poolValid) { const list = buckets.get(item.strokeCount) || []; list.push(item); buckets.set(item.strokeCount, list); }

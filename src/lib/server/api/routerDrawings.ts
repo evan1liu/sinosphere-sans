@@ -1,4 +1,5 @@
-import { lookupGlyphById } from '$lib/server/catalog';
+import { CORE_CATALOG_COUNT, isLegacyCompatGlyphId } from '$lib/constants';
+import { isCoreCatalogGlyphId, isExtCatalogGlyphId, lookupGlyphById } from '$lib/server/catalog';
 import { ALGO_VERSION, applyDrawingToGlyph, orderKeyFromArray, recomputeGlyphFromDrawings, validateStrokes } from '$lib/domain/averaging';
 import { computeRegionalShowdown } from '$lib/domain/regionalShowdown';
 import type { AtlasEntry, GlyphDetail, GlyphMeta, Stroke } from '$lib/types';
@@ -104,9 +105,10 @@ function tryWarmLiveStatsFromIsoBootstrap(): void {
 async function resolvePostDrawingStats(
   db: D1Database,
   ctx: ExecutionCtx | null,
-  { addedDrawings, addedUnique, minGlyphCount, region, nowIso }: {
+  { addedDrawings, addedCoreUnique, addedExtUnique, minGlyphCount, region, nowIso }: {
     addedDrawings: number;
-    addedUnique: number;
+    addedCoreUnique: number;
+    addedExtUnique: number;
     minGlyphCount: number;
     region: string;
     nowIso: string;
@@ -117,12 +119,18 @@ async function resolvePostDrawingStats(
     const s = liveStatsCache.stats;
     const bucket = normRegionBucket(region);
     s.totalDrawings = Math.max(s.totalDrawings + addedDrawings, minGlyphCount);
-    if (addedUnique > 0) s.uniqueDrawn = (Number(s.uniqueDrawn) || 0) + addedUnique;
+    if (addedCoreUnique > 0) s.coreDrawn = Math.min(CORE_CATALOG_COUNT, (Number(s.coreDrawn) || 0) + addedCoreUnique);
+    if (addedExtUnique > 0) s.extDrawn = (Number(s.extDrawn) || 0) + addedExtUnique;
+    if (addedCoreUnique > 0 || addedExtUnique > 0) {
+      s.uniqueDrawn = (Number(s.coreDrawn) || 0) + (Number(s.extDrawn) || 0);
+    }
     if (addedDrawings > 0) s.regionDrawings[bucket] = (Number(s.regionDrawings[bucket]) || 0) + addedDrawings;
     return {
       totalDrawings: s.totalDrawings,
       totalContributors: s.totalContributors,
       uniqueDrawn: Number(s.uniqueDrawn) || 0,
+      coreDrawn: Number(s.coreDrawn) || 0,
+      extDrawn: Number(s.extDrawn) || 0,
       regionContributors: { ...s.regionContributors },
       regionDrawings: { ...s.regionDrawings },
       updatedAt: nowIso,
@@ -140,6 +148,8 @@ async function resolvePostDrawingStats(
     totalDrawings: Math.max(fresh.totalDrawings, minGlyphCount),
     totalContributors: fresh.totalContributors,
     uniqueDrawn: fresh.uniqueDrawn,
+    coreDrawn: fresh.coreDrawn,
+    extDrawn: fresh.extDrawn,
     regionContributors: { ...fresh.regionContributors },
     regionDrawings: { ...fresh.regionDrawings },
     updatedAt: nowIso,
@@ -226,7 +236,7 @@ export async function handleDrawingsPost(request: Request, db: D1Database, ctx: 
       );
       const existingState = existingRow ? deserializeGlyphRow(existingRow, meta) : emptyGlyphState(meta, nowIso);
       const statsPayload = await resolvePostDrawingStats(db, ctx, {
-        addedDrawings: 0, addedUnique: 0, minGlyphCount: existingState.drawingCount, region: cleanRegion, nowIso,
+        addedDrawings: 0, addedCoreUnique: 0, addedExtUnique: 0, minGlyphCount: existingState.drawingCount, region: cleanRegion, nowIso,
       });
       const consensusKey = orderKeyFromArray(existingState.consensusOrder || []);
       return jsonRes({
@@ -259,9 +269,11 @@ export async function handleDrawingsPost(request: Request, db: D1Database, ctx: 
     ])
   );
 
+  const isFirstTracked = cas.nextState.drawingCount === 1 && !isLegacyCompatGlyphId(meta.id);
   const statsPayload = await resolvePostDrawingStats(db, ctx, {
     addedDrawings: 1,
-    addedUnique: cas.nextState.drawingCount === 1 ? 1 : 0,
+    addedCoreUnique: isFirstTracked && isCoreCatalogGlyphId(meta.id) ? 1 : 0,
+    addedExtUnique: isFirstTracked && isExtCatalogGlyphId(meta.id) ? 1 : 0,
     minGlyphCount: cas.nextState.drawingCount,
     region: cleanRegion,
     nowIso,
@@ -471,7 +483,8 @@ export async function handleDrawingsBatchPost(request: Request, db: D1Database, 
 
   const batchRes = await runWithD1Retry(() => db.batch(stmts));
   const edge = getEdgeCache();
-  let addedUnique = 0;
+  let addedCoreUnique = 0;
+  let addedExtUnique = 0;
   let maxGlyphCount = 0;
 
   // 5. Handle any rare per-glyph CAS version conflict cleanly via targeted single-glyph CAS retry
@@ -498,7 +511,10 @@ export async function handleDrawingsBatchPost(request: Request, db: D1Database, 
       scheduleDeferredGlyphHeal(db, w.meta, ctx);
     }
 
-    if (!w.existingRow && finalState.drawingCount === w.items.length) addedUnique += 1;
+    if (!w.existingRow && finalState.drawingCount === w.items.length && !isLegacyCompatGlyphId(w.meta.id)) {
+      if (isCoreCatalogGlyphId(w.meta.id)) addedCoreUnique += 1;
+      else if (isExtCatalogGlyphId(w.meta.id)) addedExtUnique += 1;
+    }
     if (finalState.drawingCount > maxGlyphCount) maxGlyphCount = finalState.drawingCount;
 
     const compactEntry = compactAtlasEntry(finalAtlas) || finalAtlas;
@@ -514,7 +530,8 @@ export async function handleDrawingsBatchPost(request: Request, db: D1Database, 
 
   const statsPayload = await resolvePostDrawingStats(db, ctx, {
     addedDrawings: acceptedItems.length,
-    addedUnique,
+    addedCoreUnique,
+    addedExtUnique,
     minGlyphCount: maxGlyphCount,
     region: cleanRegion,
     nowIso,

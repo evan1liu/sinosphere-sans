@@ -2,14 +2,16 @@ import type { Stroke } from '$lib/types';
 import { gridDot, inkShareDiff, strokeTangentStats } from './strokeGeometry';
 import { alignedPairMetrics, lineUpWithOrder } from './averagingAlign';
 import {
+  CONSISTENT_CURSIVE_DIST_RATIO, CONSISTENT_CURSIVE_MAX_SHARP, CONSISTENT_CURSIVE_MIN_TIGHT,
   MEDOID_CAND_CAP, MEDOID_FULL_MAX, MEDOID_PEER_CAP, MEDOID_REF_SIM_WEIGHT,
-  MEDOID_SCRIBBLE_WEIGHT, MEDOID_SIM_PEER_CAP, SCRIBBLE_TIE_GAP, TIGHT_DIST_TIE_GAP,
-  batchDistFloorFor, batchMaxStrokeFor, farDistFor, isTightStrokeMatch, maxStrokeFarFor, median,
+  MEDOID_SCRIBBLE_WEIGHT, MEDOID_SIM_PEER_CAP, MIN_SHAPE_SIM_BATCH, SCRIBBLE_TIE_GAP,
+  TIGHT_DIST_TIE_GAP, batchDistFloorFor, batchMaxStrokeFor, farDistFor, isTightStrokeMatch,
+  maxStrokeFarFor, median,
 } from './averagingTypes';
 
 export interface ValidBucketItem {
   idx: number; normalized: Stroke[]; resampled: Stroke[]; grid: Float32Array | null;
-  strokeCount: number; scribbleScore: number; maxSharp: number; refSim: number | null;
+  strokeCount: number; scribbleScore: number; maxSharp: number; isScribble?: boolean; refSim: number | null;
   region: string; createdAt: string | null;
 }
 
@@ -23,7 +25,8 @@ export interface EvaluatedBucket {
   strokeCount: number; items: ValidBucketItem[]; m: number; medoidIdx: number; medoid: ValidBucketItem;
   alignedEntries: AlignedBucketEntry[]; medianDist: number; mad: number; distCutoff: number;
   batchMaxStroke: number; tightInliers: AlignedBucketEntry[]; tightSize: number;
-  tightMedianDist: number; tightScribble: number; tightMaxSharp: number; tightRefSim: number | null;
+  tightMedianDist: number; tightScribble: number; tightMaxSharp: number; tightScribbleCount: number;
+  tightRefSim: number | null;
 }
 
 function strideIndices(total: number, limit: number): number[] {
@@ -95,12 +98,30 @@ export function evaluateCandidateBucket(strokeCount: number, items: ValidBucketI
   const tightInliers = alignedEntries.filter((e) => e.dist <= distCutoff && isTightStrokeMatch(e.dist, e.maxStrokeDist, e.minCos, e.sim, farGate, maxStrokeGate, e.measuredTangentCount, e.shareDiff));
   const peerDists = tightInliers.filter((e) => e.item !== medoid).map((e) => e.dist);
   const refSims = tightInliers.map((e) => e.item.refSim).filter((v): v is number => typeof v === 'number');
-  return { strokeCount, items, m, medoidIdx, medoid, alignedEntries, medianDist, mad, distCutoff, batchMaxStroke, tightInliers, tightSize: tightInliers.length, tightMedianDist: peerDists.length > 0 ? median(peerDists) : Infinity, tightScribble: median(tightInliers.map((e) => e.item.scribbleScore)), tightMaxSharp: median(tightInliers.map((e) => e.item.maxSharp || 0)), tightRefSim: refSims.length > 0 ? median(refSims) : null };
+  const tightScribbleCount = tightInliers.reduce((acc, e) => acc + (e.item.isScribble ? 1 : 0), 0);
+  return { strokeCount, items, m, medoidIdx, medoid, alignedEntries, medianDist, mad, distCutoff, batchMaxStroke, tightInliers, tightSize: tightInliers.length, tightMedianDist: peerDists.length > 0 ? median(peerDists) : Infinity, tightScribble: median(tightInliers.map((e) => e.item.scribbleScore)), tightMaxSharp: median(tightInliers.map((e) => e.item.maxSharp || 0)), tightScribbleCount, tightRefSim: refSims.length > 0 ? median(refSims) : null };
+}
+
+/**
+ * Language-agnostic inter-human consistency test:
+ * Authentic cursive (Korean, Chinese, Japanese, etc.) exhibits tight agreement across >= 3
+ * independent hands without extreme zigzag chaos, whereas noisy scribbles diverge or trip chaos bounds.
+ */
+export function hasStrongInterHumanConsistency(b: EvaluatedBucket): boolean {
+  if (b.tightSize < CONSISTENT_CURSIVE_MIN_TIGHT) return false;
+  if (!Number.isFinite(b.tightMedianDist)) return false;
+  if (b.tightMedianDist > farDistFor(b.strokeCount) * CONSISTENT_CURSIVE_DIST_RATIO) return false;
+  if (b.tightMaxSharp > CONSISTENT_CURSIVE_MAX_SHARP) return false;
+  if (b.tightSize - b.tightScribbleCount < CONSISTENT_CURSIVE_MIN_TIGHT) return false;
+  if (typeof b.tightRefSim === 'number' && b.tightRefSim < MIN_SHAPE_SIM_BATCH) return false;
+  return true;
 }
 
 function pickBestBucketFromPool(pool: EvaluatedBucket[], refStrokeCount = 0): EvaluatedBucket {
-  const minScribble = Math.min(...pool.map((b) => b.tightScribble));
-  const cleanPool = pool.filter((b) => b.tightScribble <= minScribble + SCRIBBLE_TIE_GAP);
+  const consistentPool = pool.filter(hasStrongInterHumanConsistency);
+  const basePool = consistentPool.length > 0 ? consistentPool : pool;
+  const minScribble = Math.min(...basePool.map((b) => b.tightScribble));
+  const cleanPool = basePool.filter((b) => b.tightScribble <= minScribble + SCRIBBLE_TIE_GAP);
   const minDist = Math.min(...cleanPool.map((b) => b.tightMedianDist));
   const tightPool = Number.isFinite(minDist) ? cleanPool.filter((b) => b.tightMedianDist <= minDist + TIGHT_DIST_TIE_GAP) : cleanPool;
   return tightPool.sort((a, b) => {
@@ -112,7 +133,7 @@ function pickBestBucketFromPool(pool: EvaluatedBucket[], refStrokeCount = 0): Ev
 
 export function selectWinningBucket(evaluated: EvaluatedBucket[], maxTightSize: number, refStrokeCount: number): EvaluatedBucket {
   let winner = pickBestBucketFromPool(evaluated.filter((b) => b.tightSize === maxTightSize), refStrokeCount);
-  if (maxTightSize === 3) {
+  if (maxTightSize === 3 && !hasStrongInterHumanConsistency(winner)) {
     const runners = evaluated.filter((b) => b.tightSize === maxTightSize - 1 && (
       (b.tightScribble + SCRIBBLE_TIE_GAP * 2 <= winner.tightScribble && b.tightMedianDist <= winner.tightMedianDist) ||
       (b.tightMedianDist <= winner.tightMedianDist * 0.72 && b.tightScribble <= winner.tightScribble + SCRIBBLE_TIE_GAP)
@@ -121,7 +142,7 @@ export function selectWinningBucket(evaluated: EvaluatedBucket[], maxTightSize: 
   }
   const winnerIsCursive = winner.tightMaxSharp >= 3 || winner.tightScribble > 650 || (refStrokeCount > 0 && winner.strokeCount <= refStrokeCount - 3 && winner.tightScribble > 480);
   const winnerIsMergedMessy = !winnerIsCursive && winner.tightSize <= 3 && (winner.tightScribble > 360 || winner.tightMaxSharp >= 1);
-  if (maxTightSize <= 4 && (winnerIsCursive || winnerIsMergedMessy)) {
+  if (maxTightSize <= 4 && !hasStrongInterHumanConsistency(winner) && (winnerIsCursive || winnerIsMergedMessy)) {
     const cleanHigher = evaluated.filter((b) =>
       b !== winner && b.strokeCount >= winner.strokeCount + 1 && b.tightScribble <= 420 && b.tightMaxSharp <= 1 &&
       (winnerIsCursive ? b.tightScribble + 200 <= winner.tightScribble : b.tightScribble <= 360 && b.tightMaxSharp <= winner.tightMaxSharp && b.tightScribble + 120 <= winner.tightScribble && (b.tightSize >= 2 || b.m >= winner.m))

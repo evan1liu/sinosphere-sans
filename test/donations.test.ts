@@ -56,30 +56,37 @@ describe('donations & 5-language copy parity (531eeae)', () => {
     }
   });
 
-  it('ships truthful local-currency donation copy, @evan123liu X link, WebView hint, and clean Svelte UI wiring', () => {
+  it('ships calm zero-price donation copy [R421], @evan123liu X link, WebView hint, decluttered nav, and clean Svelte UI wiring', () => {
     const expectedSupport: Record<string, string> = { en: 'Support', 'zh-TW': '贊助', 'zh-CN': '支持', ja: '応援', ko: '후원' };
-    const expectedCurrency: Record<string, string> = { en: '$3', 'zh-TW': 'NT$95', 'zh-CN': '¥22', ja: '¥450', ko: '₩4,300' };
-    const forbiddenKeys = ['donationsFactPay', 'donationsGoalTitle', 'donationsGoalPeriod', 'donationsGoalNote'];
-    const forbiddenCopyRe = /\$50|Cloudflare|Kakao ?Pay|Naver ?Pay|Samsung ?Pay|카카오페이|네이버페이|삼성페이/i;
+    const expectedNavContrib: Record<string, string> = { en: 'Contributors', 'zh-TW': '參與者', 'zh-CN': '参与者', ja: '参加者', ko: '참여자' };
+    const expectedTabRecent: Record<string, string> = { en: 'Recent', 'zh-TW': '最新書寫', 'zh-CN': '最新书写', ja: '最近の投稿', ko: '최근 참여' };
+    const expectedTabTop: Record<string, string> = { en: 'Top Contributors', 'zh-TW': '書寫排行', 'zh-CN': '书写排行', ja: 'ランキング', ko: '참여 랭킹' };
+    const forbiddenKeys = ['donationsFactFree', 'donationsFactPay', 'donationsGoalTitle', 'donationsGoalPeriod', 'donationsGoalNote'];
+    const forbiddenCopyRe = /\$|NT\$|₩|¥|Cloudflare|Kakao ?Pay|Naver ?Pay|Samsung ?Pay|카카오페이|네이버페이|삼성페이/i;
 
     expect(LANGUAGES.length).toBe(5);
     for (const { code } of LANGUAGES) {
       const dict = STRINGS[code];
       expect(dict).toBeTruthy();
       expect(t(code, 'headerSupportLabel')).toBe(expectedSupport[code]);
-      expect(t(code, 'donationsLead')).toContain(expectedCurrency[code]);
+      expect(t(code, 'navContributors')).toBe(expectedNavContrib[code]);
+      expect(t(code, 'contributorsTabRecent')).toBe(expectedTabRecent[code]);
+      expect(t(code, 'contributorsTabTop')).toBe(expectedTabTop[code]);
+      expect(t(code, 'starOnGitHub')).toContain('GitHub');
+      expect(t(code, 'viewOnGitHub')).toContain('GitHub');
+      expect(t(code, 'donationsLead')).toContain('CC0 1.0');
       expect(t(code, 'donationsFactInfra').length).toBeGreaterThan(10);
-      expect(t(code, 'donationsFactFree').length).toBeGreaterThan(10);
       expect(t(code, 'donationsCreatorPrefix').length).toBeGreaterThanOrEqual(2);
-      expect(t(code, 'postRoundDonationNote')).toContain(expectedCurrency[code]);
-      expect(t(code, 'postRoundDonationNote')).toContain('☕');
-      if (code !== 'en') expect(t(code, 'postRoundDonationNote').includes('$3')).toBe(false);
+      expect(t(code, 'postRoundDonationNote').length).toBeGreaterThan(4);
+      expect(t(code, 'postRoundDonationCta').length).toBeGreaterThanOrEqual(2);
       expect(t(code, 'webviewCheckoutHint')).toContain('Safari');
       expect(t(code, 'webviewCheckoutHint')).toContain('Chrome');
       for (const k of forbiddenKeys) expect(k in dict).toBe(false);
-      for (const k of ['donationsLead', 'donationsFactInfra', 'donationsFactFree', 'postRoundDonationNote', 'webviewCheckoutHint']) {
+      for (const k of ['donationsLead', 'donationsFactInfra', 'postRoundDonationNote', 'postRoundDonationCta', 'webviewCheckoutHint']) {
         expect(forbiddenCopyRe.test(dict[k])).toBe(false);
+        expect(dict[k]).not.toContain('·');
       }
+      expect(dict.starOnGitHub).not.toContain('·');
     }
     expect(/server|hosting/i.test(`${STRINGS.en.donationsLead} ${STRINGS.en.donationsFactInfra} ${STRINGS.en.postRoundDonationNote}`)).toBe(false);
 
@@ -88,30 +95,93 @@ describe('donations & 5-language copy parity (531eeae)', () => {
     const mobileBlock = css.slice(css.indexOf('@media (max-width: 820px)'));
     expect(mobileBlock).toContain('grid-template-columns: repeat(5, minmax(0, 1fr))');
     expect(mobileBlock).not.toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
+    // [R421] + [R277]: Post-round donation row is quiet/understated (NOT a bright crimson banner)
+    const postRoundBtnRule = /\.post-round-donation-btn\s*\{[^}]*\}/.exec(css)?.[0] || '';
+    expect(postRoundBtnRule).not.toContain('background: var(--seal)');
 
+    // Task #2715 + #2709: Simple counter pill + exact 4-item sidebar (no Write a Letter, no History, no Download Font)
     const headerSrc = read('src/lib/components/Header.svelte');
+    expect(headerSrc).toContain('id="homepage-char-progress"');
+    expect(headerSrc).toContain('{uniqueDrawn.toLocaleString()}');
+    expect(headerSrc).toContain('{TOTAL_CATALOG_COUNT.toLocaleString()}');
+    expect(headerSrc).not.toContain('progressCoreDone');
+    expect(headerSrc).not.toContain('counter-pill-phase2');
     expect(headerSrc).toContain('id="header-support-btn"');
     expect(headerSrc).toContain("trackEvent('donate_click', { dim: 'top_bar', lang })");
+    const navMatch = /const NAV_ITEMS = \[([\s\S]*?)\];/.exec(headerSrc);
+    expect(navMatch).toBeTruthy();
+    const navHrefs = Array.from(navMatch![1].matchAll(/href:\s*'([^']+)'/g), (m) => m[1]);
+    expect(navHrefs).toEqual(['/', '/contributors', '/about', '/donations']);
+    expect(headerSrc).not.toContain('drawer-download-font-btn');
+    expect(headerSrc).not.toContain('/api/font.ttf');
     expect(read('src/lib/components/SpecimenHero.svelte')).not.toContain('hero-download-font-btn');
 
+    // Task #2709: Combined /contributors (Recent + Top Contributors tabs) & /history redirect
+    const contribSrc = read('src/routes/contributors/+page.svelte');
+    for (const tok of ['id={`contributors-tab-${tabId}`}', '/contributors?tab=${tabId}', 'goto(`/contributors?tab=${next}`', '/api/history?cursor=', '/api/contributors?cursor=']) {
+      expect(contribSrc).toContain(tok);
+    }
+    expect(contribSrc).not.toContain('pushState(');
+    expect(contribSrc.slice(contribSrc.indexOf('<main'))).not.toContain('·');
+    expect(read('src/routes/contributors/+page.server.ts')).not.toContain('searchParams');
+    expect(read('src/routes/history/+page.server.ts')).toContain("redirect(302, '/contributors?tab=recent')");
+
+    // Task #2709: Prominent GitHub + Download Font in About & Method + preserved SIL OFL credit
+    const aboutSrc = read('src/routes/about/+page.svelte');
+    expect(aboutSrc).toContain('id="about-github-cta"');
+    expect(aboutSrc).toContain('https://github.com/evan1liu/sinosphere-sans');
+    expect(aboutSrc).toContain('id="about-download-font-btn"');
+    expect(aboutSrc).toContain("appState.notifyFontDownload('about')");
+    expect(aboutSrc).toContain('/api/ext-font/v1/OFL.txt');
+
+    // Task #2696: Post-round donation CTA routes cleanly to /donations without raw WebView hint
     const resultsSrc = read('src/lib/components/SessionResultsView.svelte');
     const sessionSrc = read('src/lib/components/DrawingSessionModal.svelte');
     expect(resultsSrc).not.toContain('share-nickname-input');
-    for (const tok of ['id="post-round-donation-btn"', 'id="post-round-webview-hint"', "trackEvent('donate_click', { dim: 'post_round', lang })", 'isInAppBrowser']) {
+    for (const tok of ['id="post-round-donation-btn"', 'href="/donations"', 'onClose()', "trackEvent('donate_click', { dim: 'post_round', lang })"]) {
       expect(resultsSrc).toContain(tok);
     }
+    expect(resultsSrc).not.toContain('id="post-round-webview-hint"');
+    expect(resultsSrc).not.toContain('href={stripeUrl}');
     expect(sessionSrc).toContain("trackEvent('round_completed'");
     expect(sessionSrc).toContain("trackEvent('round_abandoned'");
 
+    // Task #2696 + #2724: /donations page merges free+CC0 into donationsLead above @evan123liu with EXIF-free creator avatar
     const donationsSrc = read('src/routes/donations/+page.svelte');
-    for (const tok of ['id="donations-stripe-cta"', 'id="donations-webview-hint"', 'https://x.com/evan123liu', '@evan123liu', 'donationsCreatorPrefix', 'donationsFactInfra', 'donationsFactFree', 'isInAppBrowser']) {
+    for (const tok of [
+      'id="donations-stripe-cta"',
+      'id="donations-webview-hint"',
+      'https://x.com/evan123liu',
+      '@evan123liu',
+      'donationsCreatorPrefix',
+      'donationsFactInfra',
+      'isInAppBrowser',
+      'src="/evan-starship.webp"',
+      'alt="Evan Liu"',
+      'loading="eager"',
+      'decoding="async"',
+      'object-fit: cover',
+    ]) {
       expect(donationsSrc).toContain(tok);
     }
+    const avatarBytes = fs.readFileSync(path.join(ROOT, 'static/evan-starship.webp'));
+    expect(avatarBytes.subarray(0, 4).toString('ascii')).toBe('RIFF');
+    expect(avatarBytes.subarray(8, 12).toString('ascii')).toBe('WEBP');
+    expect(avatarBytes.length).toBeGreaterThan(2000);
+    expect(avatarBytes.length).toBeLessThan(35000);
+    // [R290] Verify zero EXIF/XMP/ICC metadata chunks in published portrait asset
+    for (const forbiddenChunk of ['EXIF', 'XMP ', 'ICCP', 'iPhone', 'Apple']) {
+      expect(avatarBytes.includes(Buffer.from(forbiddenChunk))).toBe(false);
+    }
+    expect(donationsSrc).not.toContain('donationsFactFree');
     expect(donationsSrc).not.toContain('x.com/evan1liu');
     for (const banned of ['$50', 'MONTHLY_GOAL_USD', 'MONTHLY_RAISED_USD', 'donations-goal-card', 'donationsGoal', 'donationsFactPay', 'Cloudflare', 'Kakao Pay', 'Naver Pay', 'Samsung Pay']) {
       expect(donationsSrc).not.toContain(banned);
     }
-    expect(read('src/routes/+layout.svelte')).toContain("trackEvent('view_change'");
+    const layoutSrc = read('src/routes/+layout.svelte');
+    expect(layoutSrc).toContain("trackEvent('view_change'");
+    expect(layoutSrc).not.toContain('href="/history"');
+    expect(layoutSrc).not.toContain('· CC0 1.0');
     expect(read('src/routes/+page.svelte')).toContain('<title>{pageTitle}</title>');
     expect(read('src/routes/+page.server.ts')).toContain('homeTitle:');
 

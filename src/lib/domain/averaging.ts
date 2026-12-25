@@ -2,7 +2,7 @@
  * Sinosphere Sans — Point-by-Point Stroke Averaging & Stroke Order Over Time Engine (V7)
  */
 export {
-  BOX_SIZE, POINTS, analyzeStrokeGeometry, fitBox, resample, shapeSimilarity,
+  BOX_SIZE, POINTS, analyzeStrokeGeometry, fitBox, isScribbleGeometry, resample, shapeSimilarity,
   simplify, strokeLength, validateStrokes,
 } from './strokeGeometry';
 export {

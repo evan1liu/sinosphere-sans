@@ -4,6 +4,9 @@ import type { Dict } from '$lib/i18n';
 import { loadStoredNickname } from '$lib/utils/identity';
 import { downloadCommunityFont, fetchFontManifest, type FontManifestSummary } from '$lib/utils/fontDownload';
 import { trackEvent } from '$lib/utils/telemetry';
+import { mergeStatsSnapshot } from './statsMerge';
+
+export { mergeStatsSnapshot };
 
 const APP_STATE_KEY = Symbol('sinosphere_app_state');
 
@@ -19,7 +22,7 @@ type DrawingSavedListener = (glyphId: string, atlasEntry: AtlasEntry) => void;
 export class AppState {
   lang = $state<LangCode>('en');
   dict = $state<Dict>({});
-  stats = $state<SiteStats>({ totalDrawings: 0, totalContributors: 0, uniqueDrawn: 0, onlineNow: 0 });
+  stats = $state<SiteStats>({ totalDrawings: 0, totalContributors: 0, uniqueDrawn: 0, coreDrawn: 0, extDrawn: 0, onlineNow: 0 });
   logoAtlas = $state<Record<string, AtlasEntry>>({});
   contributorName = $state<string>('');
   selectedOriginId = $state<RegionId | null>(null);
@@ -51,32 +54,7 @@ export class AppState {
 
   mergeStats(next: Partial<SiteStats> | null | undefined): void {
     if (!next) return;
-    const prev = this.stats;
-    const mergedRegionContributors = next.regionContributors
-      ? { ...(prev.regionContributors || {}), ...next.regionContributors }
-      : prev.regionContributors;
-    if (mergedRegionContributors && prev.regionContributors && next.regionContributors) {
-      for (const k of Object.keys(mergedRegionContributors)) {
-        mergedRegionContributors[k] = Math.max(prev.regionContributors[k] || 0, next.regionContributors[k] || 0);
-      }
-    }
-    const mergedRegionDrawings = next.regionDrawings
-      ? { ...(prev.regionDrawings || {}), ...next.regionDrawings }
-      : prev.regionDrawings;
-    if (mergedRegionDrawings && prev.regionDrawings && next.regionDrawings) {
-      for (const k of Object.keys(mergedRegionDrawings)) {
-        mergedRegionDrawings[k] = Math.max(prev.regionDrawings[k] || 0, next.regionDrawings[k] || 0);
-      }
-    }
-    this.stats = {
-      ...prev,
-      ...next,
-      totalDrawings: Math.max(prev.totalDrawings || 0, next.totalDrawings ?? 0),
-      totalContributors: Math.max(prev.totalContributors || 0, next.totalContributors ?? 0),
-      uniqueDrawn: Math.max(prev.uniqueDrawn || 0, next.uniqueDrawn ?? 0),
-      ...(mergedRegionContributors ? { regionContributors: mergedRegionContributors } : {}),
-      ...(mergedRegionDrawings ? { regionDrawings: mergedRegionDrawings } : {}),
-    };
+    this.stats = mergeStatsSnapshot(this.stats, next);
   }
 
   mergeLogoAtlas(entries: Record<string, AtlasEntry> | null | undefined): void {

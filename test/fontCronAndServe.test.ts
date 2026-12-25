@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { calcTableChecksum } from '$lib/domain/sfntTables';
 import { buildFontsToR2, FONT_MANIFEST_KEY, FONT_REGULAR_KEY } from '$lib/server/fontCron';
-import { handleFontBinaryRequest, handleFontManifestRequest } from '$lib/server/fontServe';
+import { handleExtFontRequest, handleFontBinaryRequest, handleFontManifestRequest } from '$lib/server/fontServe';
 import type {
   D1Database, D1PreparedStatement, R2Bucket, R2GetOptions, R2HTTPMetadata,
   R2MultipartUpload, R2Object, R2ObjectBody, R2PutOptions, R2Range, R2UploadedPart, WorkerEnv,
@@ -218,5 +218,63 @@ describe('Streaming R2 Multipart font Cron & zero-copy /api/font.ttf delivery', 
     verifySfntIntegrity(body);
     const afterCount = db.sqlite.prepare("SELECT count FROM site_metrics WHERE key = 'font_downloads'").get() as { count: number };
     expect(afterCount.count).toBe(1);
+  });
+
+  it('strictly allowlists /api/ext-font/v1/[file], returns immutable headers, and hits caches.default', async () => {
+    const r2 = createMockR2();
+    await r2.bucket.put('ext-font/v1/20000.woff2', new Uint8Array([0x77, 0x4f, 0x46, 0x32, 0x00, 0x01]));
+    await r2.bucket.put('ext-font/v1/ext.css', '@font-face { font-family: "SinosphereExt"; }');
+    await r2.bucket.put('ext-font/v1/OFL.txt', 'SIL OPEN FONT LICENSE Version 1.1');
+
+    const origCaches = (globalThis as { caches?: unknown }).caches;
+    const edgeStore = new Map<string, Response>();
+    let r2Reads = 0;
+    const origGet = r2.bucket.get.bind(r2.bucket);
+    r2.bucket.get = (k, o) => { r2Reads++; return origGet(k, o); };
+    (globalThis as { caches?: unknown }).caches = {
+      default: {
+        async match(req: Request) { return edgeStore.get(req.url)?.clone(); },
+        async put(req: Request, res: Response) { edgeStore.set(req.url, res.clone()); },
+        async delete(req: Request) { return edgeStore.delete(req.url); },
+      },
+    };
+    try {
+      const bg: Promise<unknown>[] = [];
+      const ctx = { waitUntil(p: Promise<unknown>) { bg.push(p); } };
+      const env: WorkerEnv = { FONT_BUCKET: r2.bucket };
+
+      for (const bad of ['../secret', '20000.ttf', '2000A.woff2', '2000.woff2', 'evil.js', 'ofl.txt']) {
+        expect((await handleExtFontRequest(new Request(`https://sinosphere-sans.com/api/ext-font/v1/${bad}`), env, ctx, bad)).status).toBe(404);
+      }
+      expect(r2Reads).toBe(0);
+
+      const woff = await handleExtFontRequest(new Request('https://sinosphere-sans.com/api/ext-font/v1/20000.woff2'), env, ctx, '20000.woff2');
+      expect(woff.status).toBe(200);
+      expect(woff.headers.get('content-type')).toBe('font/woff2');
+      expect(woff.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+      expect(woff.headers.get('access-control-allow-origin')).toBe('*');
+      expect(new Uint8Array(await woff.arrayBuffer())).toEqual(new Uint8Array([0x77, 0x4f, 0x46, 0x32, 0x00, 0x01]));
+      await Promise.all(bg);
+      expect(r2Reads).toBe(1);
+
+      const woffHit = await handleExtFontRequest(new Request('https://sinosphere-sans.com/api/ext-font/v1/20000.woff2'), env, ctx, '20000.woff2');
+      expect(woffHit.status).toBe(200);
+      expect(woffHit.headers.get('x-cache')).toBe('EDGE-HIT');
+      expect(r2Reads).toBe(1);
+
+      const css = await handleExtFontRequest(new Request('https://sinosphere-sans.com/api/ext-font/v1/ext.css'), env, ctx, 'ext.css');
+      expect(css.status).toBe(200);
+      expect(css.headers.get('content-type')).toBe('text/css; charset=utf-8');
+
+      const ofl = await handleExtFontRequest(new Request('https://sinosphere-sans.com/api/ext-font/v1/OFL.txt'), env, ctx, 'OFL.txt');
+      expect(ofl.status).toBe(200);
+      expect(ofl.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+
+      const opt = await handleExtFontRequest(new Request('https://sinosphere-sans.com/api/ext-font/v1/ext.css', { method: 'OPTIONS' }), env, ctx, 'ext.css');
+      expect(opt.status).toBe(204);
+      expect((await handleExtFontRequest(new Request('https://sinosphere-sans.com/api/ext-font/v1/20900.woff2'), env, ctx, '20900.woff2')).status).toBe(404);
+    } finally {
+      (globalThis as { caches?: unknown }).caches = origCaches;
+    }
   });
 });

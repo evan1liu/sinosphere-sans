@@ -138,8 +138,12 @@ export const handle: Handle = async ({ event, resolve }) => {
   event.locals.ctx = platform?.context ?? null;
   event.locals.lang = detectRequestLanguage(cookies.get('ss_lang'), request.headers.get('accept-language'));
 
-  // 1. Handle /api/* (except SvelteKit-local catalog/round/glyph-meta/i18n endpoints)
-  if (url.pathname.startsWith('/api/') && !LOCAL_API_PATHS.has(url.pathname)) {
+  // 1. Handle /api/* (except SvelteKit-local catalog/round/glyph-meta/i18n/ext-font endpoints)
+  if (
+    url.pathname.startsWith('/api/') &&
+    !LOCAL_API_PATHS.has(url.pathname) &&
+    !url.pathname.startsWith('/api/ext-font/')
+  ) {
     if (db || (url.pathname === '/api/telemetry' && platform?.env?.AE)) {
       const res = await handleApiRequest(request, platform?.env || {}, platform?.context ?? null);
       return decorateResponse(res, isPreviewHost, db ? 'sveltekit-d1' : undefined);

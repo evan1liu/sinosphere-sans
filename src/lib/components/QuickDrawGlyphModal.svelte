@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { BOX_SIZE, validateStrokes } from '$lib/domain/strokeGeometry';
+  import { ensureExtFontLoaded } from '$lib/domain/tofuGuard';
   import { ORIGIN_CHOICES, ORIGIN_BY_ID } from '$lib/constants';
   import { t, type Dict } from '$lib/i18n';
   import { paintDrawingPad } from '$lib/utils/padPainter';
@@ -51,6 +52,17 @@
   const redraw = () => paintDrawingPad(canvasEl, cssSize, glyphMeta.char, strokes, activeStroke);
 
   $effect(() => { void strokes; void glyphMeta.char; redraw(); });
+
+  $effect(() => {
+    const ch = glyphMeta.char;
+    if ((ch.codePointAt(0) ?? 0) > 0xffff) {
+      let cancelled = false;
+      void ensureExtFontLoaded(ch).then((ok) => {
+        if (ok && !cancelled) redraw();
+      });
+      return () => { cancelled = true; };
+    }
+  });
 
   $effect(() => {
     if (!padEl) return;

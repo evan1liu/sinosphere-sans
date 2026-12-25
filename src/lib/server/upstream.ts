@@ -77,7 +77,7 @@ function projectGlyphDetail(raw: GlyphDetail | null): GlyphDetail | null {
 const EMPTY_BOOTSTRAP: BootstrapPayload = {
   ok: true,
   stats: {
-    totalDrawings: 0, totalContributors: 0, uniqueDrawn: 0, onlineNow: 0,
+    totalDrawings: 0, totalContributors: 0, uniqueDrawn: 0, coreDrawn: 0, extDrawn: 0, onlineNow: 0,
     regionContributors: { cn: 0, jp: 0, kr: 0, tw: 0, hk: 0, other: 0 },
     regionDrawings: { cn: 0, jp: 0, kr: 0, tw: 0, hk: 0, other: 0 },
     updatedAt: null,

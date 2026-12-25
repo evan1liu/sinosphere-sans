@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { CORE_CATALOG_COUNT, EXT_CATALOG_COUNT, TOTAL_CATALOG_COUNT, isLegacyCompatGlyphId } from '$lib/constants';
 import { ALGO_VERSION } from '$lib/domain/averaging';
 import { handleApiRequest, resetWorkerCachesForTest } from '$lib/server/api/router';
-import { queryStatsSummary } from '$lib/server/api/storeQueries';
+import { queryBootstrapPayload, queryStatsSummary } from '$lib/server/api/storeQueries';
 import { paginateDrawingsIntoRuns } from '$lib/server/api/storeFeeds';
 import type { D1Database, D1DrawingRow, D1PreparedStatement, WorkerEnv } from '$lib/server/api/d1Types';
 import type { Point, Stroke } from '$lib/types';
@@ -183,5 +184,42 @@ describe('Native TypeScript D1 API router & feeds', () => {
     expect(page.runs.length).toBe(2);
     expect(page.hasMore).toBe(true);
     expect(page.nextCursor).toBeTruthy();
+  });
+
+  it('excludes legacy U+F900..U+FAFF Compat rows from uniqueDrawn while keeping totalDrawings and coreDrawn + extDrawn split', async () => {
+    expect(CORE_CATALOG_COUNT + EXT_CATALOG_COUNT).toBe(TOTAL_CATALOG_COUNT);
+    expect(isLegacyCompatGlyphId('U+F900')).toBe(true);
+    expect(isLegacyCompatGlyphId('U+FAFF')).toBe(true);
+    expect(isLegacyCompatGlyphId('U+F8FF')).toBe(false);
+    expect(isLegacyCompatGlyphId('U+FB00')).toBe(false);
+    expect(isLegacyCompatGlyphId('U+2F825')).toBe(false);
+
+    resetWorkerCachesForTest();
+    const db = createMockD1();
+    const env: WorkerEnv = { DB: db };
+
+    const batchRes = await handleApiRequest(new Request('https://sinosphere-sans.com/api/drawings/batch', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        items: [{ glyphId: 'U+5C71', strokes: SHAN }, { glyphId: 'U+20000', strokes: SHAN }, { glyphId: 'U+F905', strokes: SHAN }],
+        region: 'tw', anonId: 'compat_u1', sessionId: 'compat_s1',
+      }),
+    }), env);
+    expect(batchRes.status).toBe(201);
+    const b = (await batchRes.json()) as { stats: { totalDrawings: number; uniqueDrawn: number; coreDrawn: number; extDrawn: number } };
+    expect(b.stats).toMatchObject({ totalDrawings: 3, coreDrawn: 1, extDrawn: 1, uniqueDrawn: 2 });
+
+    const singleCompat = await handleApiRequest(new Request('https://sinosphere-sans.com/api/drawings', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ glyphId: 'U+F92D', strokes: SHAN, region: 'jp', anonId: 'compat_u2', sessionId: 'compat_s2' }),
+    }), env);
+    expect(singleCompat.status).toBe(201);
+    const s = (await singleCompat.json()) as { stats: { totalDrawings: number; uniqueDrawn: number; coreDrawn: number; extDrawn: number } };
+    expect(s.stats).toMatchObject({ totalDrawings: 4, coreDrawn: 1, extDrawn: 1, uniqueDrawn: 2 });
+
+    expect(await queryStatsSummary(db)).toMatchObject({ totalDrawings: 4, coreDrawn: 1, extDrawn: 1, uniqueDrawn: 2 });
+    const boot = await queryBootstrapPayload(db);
+    expect(boot.stats).toMatchObject({ totalDrawings: 4, coreDrawn: 1, extDrawn: 1, uniqueDrawn: 2 });
+    expect(boot.counts['U+F905']).toBe(1);
   });
 });

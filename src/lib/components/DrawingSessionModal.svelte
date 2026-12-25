@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { fitBox } from '$lib/domain/strokeGeometry';
-  import { canRenderGlyph } from '$lib/domain/tofuGuard';
+  import { ensureExtGlyphRenderable } from '$lib/domain/tofuGuard';
   import { ORIGIN_CHOICES, ORIGIN_BY_ID } from '$lib/constants';
   import { t, type Dict } from '$lib/i18n';
   import { getAnonIdSync } from '$lib/utils/identity';
@@ -203,8 +203,10 @@
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ origin: chosen.id, seenIds }),
       }).then((r) => r.json())) as { ok?: boolean; glyphs?: GlyphMeta[]; backups?: GlyphMeta[] };
+      const glyphs = res.glyphs || [];
       const backups = [...(res.backups || [])];
-      const nextRound = (res.glyphs || []).map((g) => (canRenderGlyph(g.char) ? g : backups.shift() || g));
+      const okList = await Promise.all(glyphs.map((g) => ensureExtGlyphRenderable(g.char)));
+      const nextRound = glyphs.map((g, idx) => (okList[idx] ? g : backups.shift() || g));
       if (nextRound.length === 0) return;
       roundGlyphs = nextRound; draftItems = new Array(nextRound.length).fill(null);
       currentIdx = 0; strokes = []; completedItems = []; savedCount = 0; saveState = 'idle'; failedItems = [];

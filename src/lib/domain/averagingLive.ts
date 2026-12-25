@@ -1,6 +1,6 @@
 import type { Point, Stroke } from '$lib/types';
 import {
-  POINTS, inkShareDiff, resample, shapeSimilarity, strokeTangentStats, validateAndNormalizeStrokes,
+  POINTS, inkShareDiff, isScribbleGeometry, resample, shapeSimilarity, strokeTangentStats, validateAndNormalizeStrokes,
 } from './strokeGeometry';
 import { lineUpWithOrder } from './averagingAlign';
 import {
@@ -11,7 +11,7 @@ import {
   ALGO_VERSION, FAR_DIST, HIGH_AGREE_MIN_COS, HIGH_AGREE_SIM, HIGH_TANGENT_COS,
   HIGH_TANGENT_FAR_DIST, HIGH_TANGENT_MAX_SHARE_DIFF, HIGH_TANGENT_MAX_STROKE,
   MAX_FORMS, MAX_STROKE_FAR, MIN_SHAPE_SIM_BATCH, MIN_SHAPE_SIM_LIVE,
-  MIN_STROKE_TANGENT_COS, PULL, REJECT_FAR, REJECT_MAX_STROKE_FAR,
+  MIN_STROKE_TANGENT_COS, OUTLIER_SKIP_FAR, OUTLIER_SKIP_MAX_STROKE_FAR, PULL,
   SPLIT_SHARE, farDistFor, huberWeight, linesOf, maxStrokeFarFor, tenth,
   type GlyphState, type LineUpResult, type StrokeGroup,
 } from './averagingTypes';
@@ -27,6 +27,7 @@ export interface ApplyDrawingSummary {
   afterStrokes: Stroke[];
   drawnNormalized: Stroke[];
   groupSwitched: boolean;
+  outlierSkippedFromMean: boolean;
 }
 
 export type ApplyDrawingResult =
@@ -53,15 +54,11 @@ export function applyDrawingToGlyph(
   const prevStrokes = state.meanStrokes || [];
   const domMeanStrokes = prevDomGroup ? meanOfGroup(prevDomGroup) : prevStrokes;
 
-  if (prevDomGroup && domCount >= 4 && shapeSimilarity(normalized, domMeanStrokes) < MIN_SHAPE_SIM_LIVE) {
-    return {
-      accepted: false,
-      reason: 'That looked very different from the crowd’s strokes for this character. Try following the guide lightly!',
-      state,
-    };
-  }
-
   const strokeCount = resampled.length;
+  const scribbleAgainstExisting = Boolean(prevDomGroup && isScribbleGeometry(check.geom, strokeCount));
+  const lowShapeSim = Boolean(
+    prevDomGroup && domCount >= 4 && shapeSimilarity(normalized, domMeanStrokes) < MIN_SHAPE_SIM_LIVE
+  );
   const farGate = farDistFor(strokeCount);
   const maxStrokeGate = maxStrokeFarFor(strokeCount);
   const sameCountKeys = Object.keys(groups).filter((k) => linesOf(k) === strokeCount);
@@ -101,29 +98,28 @@ export function applyDrawingToGlyph(
     }
   }
 
-  if (best && !best.alike) {
-    const established = Math.max(groupSupport(best.group), maxSameCountSupport) >= 3;
-    if ((established || sameCountKeys.length >= MAX_FORMS) && (best.far > REJECT_FAR || best.maxStrokeFar > REJECT_MAX_STROKE_FAR)) {
-      return {
-        accepted: false,
-        reason: 'That looked very far from the crowd’s strokes for this character. Try following the guide lightly!',
-        state,
-      };
-    }
-  }
+  // Outlier protection is post-processing / mean-protection ONLY — never block a human submission!
+  const isSameCountExtremeOutlier = Boolean(
+    best &&
+      !best.alike &&
+      (Math.max(groupSupport(best.group), maxSameCountSupport) >= 3 || sameCountKeys.length >= MAX_FORMS) &&
+      (best.far > OUTLIER_SKIP_FAR || best.maxStrokeFar > OUTLIER_SKIP_MAX_STROKE_FAR)
+  );
+  const isFormCapOverflow = Boolean(best && !best.alike && sameCountKeys.length >= MAX_FORMS);
+  const outlierSkippedFromMean = scribbleAgainstExisting || lowShapeSim || isSameCountExtremeOutlier || isFormCapOverflow;
 
   let matchedGroupKey: string | null = null;
   let recordedOrder: number[];
   let avgDistance = 0;
 
-  if (best && best.alike) {
+  if (outlierSkippedFromMean) {
+    recordedOrder = best ? best.match.drawnOrderOfCanonical : resampled.map((_, idx) => idx);
+    avgDistance = best ? Math.round(best.far) : 0;
+  } else if (best && best.alike) {
     recordedOrder = best.match.drawnOrderOfCanonical;
     avgDistance = Math.round(best.far);
     addToGroup(best.group, best.match.aligned, huberWeight(best.far), 1);
     matchedGroupKey = mergeNearGroups(groups, best.key);
-  } else if (best && sameCountKeys.length >= MAX_FORMS) {
-    recordedOrder = best.match.drawnOrderOfCanonical;
-    avgDistance = Math.round(best.far);
   } else {
     let key = String(resampled.length);
     for (let i = 1; key in groups; i++) key = `${resampled.length}.${i}`;
@@ -142,7 +138,11 @@ export function applyDrawingToGlyph(
   const domStrokeCount = meanStrokes.length;
   const orderKey = orderKeyFromArray(recordedOrder);
   const contributed = Boolean(matchedGroupKey && matchedGroupKey === newDomKey && recordedOrder.length === domStrokeCount);
-  const recordOrder = Boolean(matchedGroupKey && recordedOrder.length === linesOf(matchedGroupKey));
+  const recordOrder = Boolean(
+    matchedGroupKey &&
+      recordedOrder.length === linesOf(matchedGroupKey) &&
+      (matchedGroupKey === newDomKey || linesOf(matchedGroupKey) !== domStrokeCount)
+  );
 
   const { prunedVariants, consensusOrder, dominantKey, dominantShare, orderSwitched } = advanceOrderState(
     orderVariants,
@@ -172,7 +172,7 @@ export function applyDrawingToGlyph(
     summary: {
       matchedOrder: orderKey,
       consensusOrder: dominantKey,
-      matchedConsensus: orderKey === dominantKey,
+      matchedConsensus: !outlierSkippedFromMean && contributed && orderKey === dominantKey,
       orderSwitched,
       dominantShare,
       avgDistance,
@@ -180,6 +180,7 @@ export function applyDrawingToGlyph(
       afterStrokes: meanStrokes,
       drawnNormalized: normalized,
       groupSwitched: Boolean(prevDomKey && prevDomKey !== newDomKey),
+      outlierSkippedFromMean,
     },
   };
 }

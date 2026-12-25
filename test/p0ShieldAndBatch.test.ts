@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { BOOTSTRAP_R2_KEY } from '$lib/server/api/routerCache';
 import { handleApiRequest, resetWorkerCachesForTest } from '$lib/server/api/router';
 import { queryAtlasBatch, queryBootstrapPayload, queryFontPack } from '$lib/server/api/storeQueries';
 import { fetchAtlasBatch, fetchContributorsPage, fetchHistoryPage } from '$lib/server/upstream';
@@ -157,10 +158,10 @@ describe('P0 D1 overload shield, R2 bootstrap snapshot, batch drawing writes & c
 
     // 2. Stale R2 snapshot (>60s) still serves 200 when D1 is overloaded
     resetWorkerCachesForTest();
-    const snap = JSON.parse(bucket.store.get('cache/bootstrap.json')!.body) as { generatedAt: number; data: { atlas: Record<string, unknown> } };
+    const snap = JSON.parse(bucket.store.get(BOOTSTRAP_R2_KEY)!.body) as { generatedAt: number; data: { atlas: Record<string, unknown> } };
     snap.generatedAt = Date.now() - 120_000;
     delete snap.data.atlas['U+5149']; // force fetchAtlasBatch path for catalog-page
-    bucket.store.set('cache/bootstrap.json', { body: JSON.stringify(snap), uploaded: new Date(snap.generatedAt) });
+    bucket.store.set(BOOTSTRAP_R2_KEY, { body: JSON.stringify(snap), uploaded: new Date(snap.generatedAt) });
 
     // 3. Degraded /api/catalog-page returns incomplete=true with Cache-Control: no-store (NEVER poisons cache!)
     const locals = { lang: 'en' as const, upstreamOrigin: 'https://sinosphere-sans.com', canonicalOrigin: 'https://sinosphere-sans.com', isProductionHost: true, db, bucket, ctx };
@@ -188,5 +189,93 @@ describe('P0 D1 overload shield, R2 bootstrap snapshot, batch drawing writes & c
     expect(aePoints.some((p) => p.indexes?.[0] === 'ev:arrival')).toBe(true);
     expect((await fetchHistoryPage('https://sinosphere-sans.com', null, db, ctx)).runs).toEqual([]);
     expect((await fetchContributorsPage('https://sinosphere-sans.com', null, db, ctx)).contributors).toEqual([]);
+  });
+
+  it('accepts Korean 2-stroke cursive ㅂ and scribbles via POST /api/drawings & /api/drawings/batch while preserving clean consensus ([R420])', async () => {
+    resetWorkerCachesForTest();
+    const db = createInstrumentedD1();
+    const env: WorkerEnv = { DB: db };
+    const { ctx, flush } = makeCtx();
+
+    const BIEUP_4: Stroke[] = [
+      [[260, 200], [260, 800]],
+      [[740, 200], [740, 800]],
+      [[260, 500], [740, 500]],
+      [[260, 800], [740, 800]],
+    ];
+    const CURSIVE_BIEUP_2: Stroke[] = [
+      [[260, 200], [260, 510], [265, 795]],
+      [[275, 505], [715, 495], [735, 215], [740, 790], [275, 795]],
+    ];
+    const WILD_ZIGZAG: Stroke[] = [
+      [[160, 160], [840, 210], [160, 310], [840, 370], [160, 480], [840, 550], [160, 670], [840, 760]],
+    ];
+
+    // Seed U+3142 (ㅂ) with 5 clean 4-stroke drawings and U+5C71 (山) with 4 clean 3-stroke drawings
+    for (let i = 0; i < 5; i++) {
+      const r = await handleApiRequest(new Request('https://sinosphere-sans.com/api/drawings', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ glyphId: 'U+3142', strokes: shift(BIEUP_4, (i - 2) * 4), region: 'kr', anonId: `seed_kr_${i}`, sessionId: `s_b_${i}` }),
+      }), env, ctx);
+      expect(r.status).toBe(201);
+    }
+    for (let i = 0; i < 4; i++) {
+      const r = await handleApiRequest(new Request('https://sinosphere-sans.com/api/drawings', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ glyphId: 'U+5C71', strokes: shift(SHAN, (i - 1) * 4), region: 'tw', anonId: `seed_tw_${i}`, sessionId: `s_s_${i}` }),
+      }), env, ctx);
+      expect(r.status).toBe(201);
+    }
+    await flush();
+
+    const bieupBefore = JSON.parse(
+      (db.sqlite.prepare('SELECT mean_strokes_json FROM glyphs WHERE glyph_id = ?').get('U+3142') as { mean_strokes_json: string }).mean_strokes_json
+    ) as Stroke[];
+    const shanBefore = JSON.parse(
+      (db.sqlite.prepare('SELECT mean_strokes_json FROM glyphs WHERE glyph_id = ?').get('U+5C71') as { mean_strokes_json: string }).mean_strokes_json
+    ) as Stroke[];
+    expect(bieupBefore.length).toBe(4);
+    expect(shanBefore.length).toBe(3);
+
+    // 1. Single POST /api/drawings with authentic Korean 2-stroke cursive ㅂ -> 201 accepted, persisted, mean untouched
+    const singleRes = await handleApiRequest(new Request('https://sinosphere-sans.com/api/drawings', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ glyphId: 'U+3142', strokes: CURSIVE_BIEUP_2, region: 'kr', anonId: 'seir_ari', sessionId: 'sess_cursive', displayName: 'Ari' }),
+    }), env, ctx);
+    expect(singleRes.status).toBe(201);
+    await flush();
+    const singleBody = (await singleRes.json()) as { ok: boolean; accepted: boolean; glyph: { drawingCount: number; strokeCount: number; meanStrokes: Stroke[] } };
+    expect(singleBody.ok && singleBody.accepted).toBe(true);
+    expect(singleBody.glyph.drawingCount).toBe(6);
+    expect(singleBody.glyph.strokeCount).toBe(4);
+    expect(singleBody.glyph.meanStrokes).toEqual(bieupBefore);
+    expect((db.sqlite.prepare('SELECT drawing_count FROM wall_credits WHERE id = ?').get('anon_seir_ari') as { drawing_count: number }).drawing_count).toBe(1);
+    expect((db.sqlite.prepare('SELECT COUNT(*) AS c FROM drawings WHERE owner_id = ?').get('anon_seir_ari') as { c: number }).c).toBe(1);
+
+    // 2. 10-char round POST /api/drawings/batch including 2-stroke cursive ㅂ & wild zigzag scribble on established 山 -> all 10/10 saved!
+    const batchItems = [
+      { glyphId: 'U+3142', strokes: CURSIVE_BIEUP_2 },
+      { glyphId: 'U+5C71', strokes: WILD_ZIGZAG },
+      ...ROUND_GLYPHS.slice(2).map((glyphId, i) => ({ glyphId, strokes: shift(SHAN, i * 2) })),
+    ];
+    const batchRes = await handleApiRequest(new Request('https://sinosphere-sans.com/api/drawings/batch', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: batchItems, region: 'kr', anonId: 'kr_round_10', sessionId: 'sess_kr_10', displayName: 'Jisoo' }),
+    }), env, ctx);
+    expect(batchRes.status).toBe(201);
+    await flush();
+    const batchBody = (await batchRes.json()) as { ok: boolean; savedCount: number; results: Array<{ ok: boolean }> };
+    expect(batchBody.ok && batchBody.savedCount === 10 && batchBody.results.every((r) => r.ok)).toBe(true);
+    expect((db.sqlite.prepare('SELECT drawing_count FROM wall_credits WHERE id = ?').get('anon_kr_round_10') as { drawing_count: number }).drawing_count).toBe(10);
+    expect((db.sqlite.prepare('SELECT COUNT(*) AS c FROM drawings WHERE owner_id = ?').get('anon_kr_round_10') as { c: number }).c).toBe(10);
+
+    const bieupAfter = JSON.parse(
+      (db.sqlite.prepare('SELECT mean_strokes_json FROM glyphs WHERE glyph_id = ?').get('U+3142') as { mean_strokes_json: string }).mean_strokes_json
+    ) as Stroke[];
+    const shanAfter = JSON.parse(
+      (db.sqlite.prepare('SELECT mean_strokes_json FROM glyphs WHERE glyph_id = ?').get('U+5C71') as { mean_strokes_json: string }).mean_strokes_json
+    ) as Stroke[];
+    expect(bieupAfter).toEqual(bieupBefore);
+    expect(shanAfter).toEqual(shanBefore);
   });
 });

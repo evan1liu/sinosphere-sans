@@ -17,7 +17,7 @@ async function buildRoundResponse(locals: App.Locals, originRaw: string, seenIds
     canRenderGlyph: (ch) => (ch.codePointAt(0) ?? 0) <= 0xffff,
   })
     .filter((g) => !pickedIds.has(g.id) && (g.char.codePointAt(0) ?? 0) <= 0xffff)
-    .slice(0, 3)
+    .slice(0, 4)
     .map(compactMeta);
 
   return json(

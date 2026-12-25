@@ -46,7 +46,7 @@ export function paintDrawingPad(
   ctx.textBaseline = 'middle';
   if (ghostChar) {
     ctx.fillStyle = 'rgba(22, 22, 20, 0.085)';
-    ctx.font = `400 ${Math.round(size * 0.74)}px "PingFang TC", "Hiragino Sans", "Apple SD Gothic Neo", "Microsoft JhengHei", sans-serif`;
+    ctx.font = `400 ${Math.round(size * 0.74)}px "PingFang TC", "Hiragino Sans", "Apple SD Gothic Neo", "Microsoft JhengHei", "SinosphereExt", sans-serif`;
     ctx.fillText(ghostChar, half, size * 0.515);
   }
 

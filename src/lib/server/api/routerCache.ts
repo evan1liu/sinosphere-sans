@@ -4,7 +4,8 @@ import { sanitizeAnonId } from './storeCore';
 import { queryBootstrapPayload, type StatsSummary } from './storeQueries';
 
 export const CACHE_ORIGIN = 'https://cache.sinosphere.internal/v4';
-const ISO_STALE_MS = 10 * 60 * 1000;
+const ISO_STALE_MS = 2 * 60 * 1000;
+const BOOTSTRAP_ISO_STALE_MS = 90 * 1000;
 const ANON_RATE_WINDOW_MS = 10 * 60 * 1000;
 const ANON_RATE_MAX = 150;
 export const LIVE_STATS_TTL_MS = 60_000;
@@ -22,8 +23,53 @@ const UID_COOKIE = 'ss_uid';
 const VALID_ANON = /^[a-zA-Z0-9_-]{6,48}$/;
 const LETTER_ID_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
 
-interface IsoEntry { body: string; expiresAt: number; staleUntil: number }
+interface BootstrapFreshness { totalDrawings: number; updatedAt: string | null }
+interface IsoEntry { body: string; expiresAt: number; staleUntil: number; bootstrapFreshness?: BootstrapFreshness }
 interface CachedAtlasItem { entry: AtlasEntry; expiresAt: number; staleUntil: number }
+
+function isOlderIsoTimestamp(candidate: string | null | undefined, current: string | null | undefined): boolean {
+  if (!candidate || !current) return false;
+  const cMs = Date.parse(candidate);
+  const pMs = Date.parse(current);
+  if (Number.isFinite(cMs) && Number.isFinite(pMs)) return cMs < pMs;
+  return candidate < current;
+}
+
+function isOlderBootstrapStats(
+  candidate: { totalDrawings?: number; updatedAt?: string | null } | null | undefined,
+  current: { totalDrawings?: number; updatedAt?: string | null } | null | undefined
+): boolean {
+  if (!candidate || !current) return false;
+  const curDrawings = Number(current.totalDrawings) || 0;
+  const candDrawings = candidate.totalDrawings !== undefined ? Number(candidate.totalDrawings) || 0 : undefined;
+  if (candDrawings !== undefined && curDrawings > 0 && candDrawings < curDrawings) return true;
+  if (isOlderIsoTimestamp(candidate.updatedAt, current.updatedAt)) return true;
+  return false;
+}
+
+function parseBootstrapFreshness(body: string): BootstrapFreshness | undefined {
+  try {
+    const parsed = JSON.parse(body) as { ok?: boolean; stats?: { totalDrawings?: number; updatedAt?: string | null } } | null;
+    if (!parsed?.ok || !parsed.stats) return undefined;
+    return {
+      totalDrawings: Number(parsed.stats.totalDrawings) || 0,
+      updatedAt: parsed.stats.updatedAt ?? null,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function getCachedBootstrapPayload(): BootstrapPayload | null {
+  const hit = isoCache.get('/api/bootstrap');
+  if (!hit?.body) return null;
+  try {
+    const parsed = JSON.parse(hit.body) as BootstrapPayload | null;
+    return parsed?.ok ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 
 export const isoCache = new Map<string, IsoEntry>();
 export const inFlight = new Map<string, Promise<unknown>>();
@@ -38,11 +84,14 @@ export function setLiveStatsCache(val: { stats: StatsSummary; expiresAt: number 
 export function seedLiveStatsFromBootstrap(stats: Partial<StatsSummary> | null | undefined): void {
   if (!stats || typeof stats.totalDrawings !== 'number') return;
   if (liveStatsCache && Date.now() < liveStatsCache.expiresAt) return;
+  if (liveStatsCache && (Number(stats.totalDrawings) || 0) < (liveStatsCache.stats.totalDrawings || 0)) return;
   liveStatsCache = {
     stats: {
       totalDrawings: Number(stats.totalDrawings) || 0,
       totalContributors: Number(stats.totalContributors) || 0,
       uniqueDrawn: Number(stats.uniqueDrawn) || 0,
+      coreDrawn: Number(stats.coreDrawn) || 0,
+      extDrawn: Number(stats.extDrawn) || 0,
       regionContributors: { cn: 0, jp: 0, kr: 0, tw: 0, hk: 0, other: 0, ...(stats.regionContributors || {}) },
       regionDrawings: { cn: 0, jp: 0, kr: 0, tw: 0, hk: 0, other: 0, ...(stats.regionDrawings || {}) },
     },
@@ -164,14 +213,25 @@ export function checkAnonRateLimit(request: Request): boolean {
   return true;
 }
 
-export function setIsoCacheEntry(path: string, body: string, isoTtlMs: number, staleMs = ISO_STALE_MS): void {
+export function setIsoCacheEntry(path: string, body: string, isoTtlMs: number, staleMs = ISO_STALE_MS): boolean {
   const ts = Date.now();
+  const effectiveStaleMs = path === '/api/bootstrap' ? Math.min(staleMs, BOOTSTRAP_ISO_STALE_MS) : staleMs;
+  let bootstrapFreshness: BootstrapFreshness | undefined;
+  if (path === '/api/bootstrap') {
+    bootstrapFreshness = parseBootstrapFreshness(body);
+    const existing = isoCache.get(path);
+    const existingFreshness = existing?.bootstrapFreshness || (existing?.body ? parseBootstrapFreshness(existing.body) : undefined);
+    if (existing && existingFreshness && bootstrapFreshness && isOlderBootstrapStats(bootstrapFreshness, existingFreshness)) {
+      return false;
+    }
+  }
   if (isoCache.size >= 400 && !isoCache.has(path)) {
     const oldest = isoCache.keys().next().value;
     if (oldest) isoCache.delete(oldest);
   }
   isoCache.delete(path);
-  isoCache.set(path, { body, expiresAt: ts + isoTtlMs, staleUntil: ts + staleMs });
+  isoCache.set(path, { body, expiresAt: ts + isoTtlMs, staleUntil: ts + effectiveStaleMs, bootstrapFreshness });
+  return true;
 }
 
 export async function cachedJson(
@@ -205,9 +265,11 @@ export async function cachedJson(
       const body = JSON.stringify(value);
       if (cacheable) {
         setIsoCacheEntry(path, body, isoTtlMs, staleMs);
+        const storedBody = isoCache.get(path)?.body || body;
         if (edge && ctx?.waitUntil) {
-          ctx.waitUntil(edge.put(key, rawJson(body, 200, { 'Cache-Control': `public, max-age=${edgeTtlSec}` })));
+          ctx.waitUntil(edge.put(key, rawJson(storedBody, 200, { 'Cache-Control': `public, max-age=${edgeTtlSec}` })));
         }
+        return { body: storedBody, cacheable };
       }
       return { body, cacheable };
     });
@@ -223,8 +285,9 @@ export async function cachedJson(
       const hit = await edge.match(key);
       if (hit) {
         const body = await hit.text();
-        setIsoCacheEntry(path, body, isoTtlMs, staleMs);
-        return rawJson(body, 200, { 'Cache-Control': cc, 'X-Cache': 'EDGE-HIT' });
+        if (setIsoCacheEntry(path, body, isoTtlMs, staleMs)) {
+          return rawJson(body, 200, { 'Cache-Control': cc, 'X-Cache': 'EDGE-HIT' });
+        }
       }
     } catch { /* ignore edge cache read failure */ }
   }
@@ -289,12 +352,12 @@ export async function recordSiteMetricsBuffered(
   );
 }
 
-const BOOTSTRAP_R2_KEY = 'cache/bootstrap.json';
+export const BOOTSTRAP_R2_KEY = 'cache/bootstrap-v2.json';
 const BOOTSTRAP_R2_TTL_MS = 60_000;
 
 /**
  * Global R2-backed bootstrap compute shared across all 300+ Cloudflare PoPs:
- * reads `cache/bootstrap.json` from FONT_BUCKET (60s global TTL) before ever touching D1,
+ * reads `cache/bootstrap-v2.json` from FONT_BUCKET (60s global TTL) before ever touching D1,
  * cutting full-table D1 bootstrap scans by ~150x and serving stale R2 snapshot if D1 is busy.
  */
 export async function computeBootstrapViaR2(
@@ -302,6 +365,7 @@ export async function computeBootstrapViaR2(
   ctx: ExecutionCtx | null | undefined,
   bucket?: R2Bucket | null
 ): Promise<BootstrapPayload> {
+  const existingIso = getCachedBootstrapPayload();
   let staleR2: BootstrapPayload | null = null;
   if (bucket) {
     try {
@@ -316,6 +380,9 @@ export async function computeBootstrapViaR2(
         if (wrapped?.data?.ok) {
           staleR2 = wrapped.data;
           if (Date.now() - wrapped.generatedAt < BOOTSTRAP_R2_TTL_MS) {
+            if (existingIso && isOlderBootstrapStats(wrapped.data.stats, existingIso.stats)) {
+              return existingIso;
+            }
             seedLiveStatsFromBootstrap(wrapped.data.stats);
             setCachedAtlasEntries(wrapped.data.atlas);
             return wrapped.data;
@@ -327,6 +394,9 @@ export async function computeBootstrapViaR2(
 
   try {
     const fresh = await queryBootstrapPayload(db);
+    if (existingIso && isOlderBootstrapStats(fresh.stats, existingIso.stats)) {
+      return existingIso;
+    }
     seedLiveStatsFromBootstrap(fresh.stats);
     setCachedAtlasEntries(fresh.atlas);
     if (bucket) {
@@ -340,6 +410,9 @@ export async function computeBootstrapViaR2(
     }
     return fresh;
   } catch (err) {
+    if (existingIso && (!staleR2 || isOlderBootstrapStats(staleR2.stats, existingIso.stats))) {
+      return existingIso;
+    }
     if (staleR2) {
       seedLiveStatsFromBootstrap(staleR2.stats);
       setCachedAtlasEntries(staleR2.atlas);

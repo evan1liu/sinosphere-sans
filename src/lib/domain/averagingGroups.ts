@@ -5,6 +5,7 @@ import {
 } from './strokeGeometry';
 import { lineUpWithOrder } from './averagingAlign';
 import {
+  CONSISTENT_CURSIVE_MAX_SHARP, CONSISTENT_CURSIVE_MIN_TIGHT,
   MAX_GROUP_WEIGHT, MAX_ORDER_VARIANTS, MAX_TIMELINE_POINTS, MIN_STROKE_TANGENT_COS,
   PULL, SCRIBBLE_TIE_GAP, SPLIT_SHARE, VALID_ORDER_REGIONS, linesOf, mergeDistFor,
   mergeMaxStrokeFor, tenth, type OrderTimelineRecord, type OrderVariantRecord, type StrokeGroup,
@@ -77,7 +78,8 @@ export function dominantGroupKey(groups: Record<string, StrokeGroup> | null | un
   });
 
   for (const e of entries) {
-    if (e.sup <= 4 && (e.maxSharp >= 3 || e.scribble > 1000 || (e.scribble > 650 && e.maxSharp >= 2))) {
+    const uncorroboratedOrChaotic = e.sup < CONSISTENT_CURSIVE_MIN_TIGHT || e.maxSharp > CONSISTENT_CURSIVE_MAX_SHARP;
+    if (uncorroboratedOrChaotic && (e.maxSharp >= 3 || e.scribble > 1000 || (e.scribble > 650 && e.maxSharp >= 2))) {
       const hasCleanHigher = entries.some(
         (r) => r !== e && r.lines >= e.lines + 1 && r.scribble <= 420 && r.maxSharp <= 1 && r.scribble + 250 <= e.scribble
       );

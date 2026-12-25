@@ -12,6 +12,7 @@ import {
   validateStrokes,
 } from '$lib/domain/averaging';
 import { pointsToSmoothPath } from '$lib/domain/strokePath';
+import { hasStrongInterHumanConsistency, selectWinningBucket, type EvaluatedBucket } from '$lib/domain/averagingMedoid';
 import type { GlyphState } from '$lib/domain/averagingTypes';
 import type { Point, Stroke } from '$lib/types';
 
@@ -74,7 +75,7 @@ describe('averaging core: Hungarian, order consensus, outlier rejection, Bezier,
     expect(state.orderTimeline[state.orderTimeline.length - 1].dominantOrder).toBe('1-0-2');
   });
 
-  it('protects 혼/费 majority clusters, rejects off-character & extreme outliers, and renders crisp Bezier paths', () => {
+  it('protects 혼/山/ㅂ majority clusters without rejecting submissions ([R420]), and renders crisp Bezier paths', () => {
     let state = emptyState('U+D63C', '혼');
     for (let i = 0; i < 8; i++) state = applyDrawingToGlyph(state, jitter(CLEAN_HON_6, (i % 3) * 6 - 6, (i % 2) * 5), { region: 'kr' }).state;
     const beforeMean = structuredClone(state.meanStrokes);
@@ -85,16 +86,318 @@ describe('averaging core: Hungarian, order consensus, outlier rejection, Bezier,
 
     const slash: Stroke[] = [[[150, 150], [850, 850]]];
     expect(shapeSimilarity(CLEAN_HON_6, slash)).toBeLessThan(0.42);
-    expect(applyDrawingToGlyph(state, slash, { region: 'other' }).accepted).toBe(false);
+    const slashRes = applyDrawingToGlyph(state, slash, { region: 'other' });
+    expect(slashRes.accepted).toBe(true);
+    if (slashRes.accepted) {
+      expect(slashRes.summary.outlierSkippedFromMean).toBe(true);
+      expect(slashRes.summary.matchedConsensus).toBe(false);
+      expect(slashRes.state.drawingCount).toBe(state.drawingCount + 1);
+      expect(slashRes.state.meanStrokes).toEqual(beforeMean);
+      expect(slashRes.state.orderVariants).toEqual(state.orderVariants);
+      expect(dominantGroupKey(slashRes.state.groups)).toBe('6');
+    }
 
     const shan: Stroke[] = [[[500, 180], [500, 780]], [[220, 420], [220, 780], [780, 780]], [[780, 400], [780, 820]]];
     let sShan = emptyState('U+5C71', '山');
     for (let i = 0; i < 5; i++) sShan = applyDrawingToGlyph(sShan, jitter(shan, i * 3, i * 2), { region: 'tw' }).state;
+    const shanBeforeMean = structuredClone(sShan.meanStrokes);
+    const shanBeforeOrders = structuredClone(sShan.orderVariants);
     for (let k = 1; k <= 3; k++) sShan.groups[`3.${k}`] = { n: 1, count: 1, sum: sShan.groups['3'].sum.map((l) => l.map(([x, y]): Point => [x / sShan.groups['3'].n, y / sShan.groups['3'].n])) };
-    expect(applyDrawingToGlyph(sShan, [shan[0], shan[1], [[140, 140], [860, 140]]], { region: 'other' }).accepted).toBe(false);
+    const shanOutlier = applyDrawingToGlyph(sShan, [shan[0], shan[1], [[140, 140], [860, 140]]], { region: 'other' });
+    expect(shanOutlier.accepted).toBe(true);
+    if (shanOutlier.accepted) {
+      expect(shanOutlier.summary.outlierSkippedFromMean).toBe(true);
+      expect(shanOutlier.summary.matchedConsensus).toBe(false);
+      expect(shanOutlier.state.drawingCount).toBe(sShan.drawingCount + 1);
+      expect(shanOutlier.state.meanStrokes).toEqual(shanBeforeMean);
+      expect(shanOutlier.state.orderVariants).toEqual(shanBeforeOrders);
+      expect(shanOutlier.state.dominantShare).toBe(100);
+    }
 
     expect(pointsToSmoothPath([[200, 500], [320, 320], [500, 240], [680, 320], [800, 500]])).toContain(' Q ');
     expect(pointsToSmoothPath([[200, 200], [800, 200], [800, 800]])).toBe('M 200 200 L 800 200 L 800 800');
+  });
+
+  it('accepts authentic Korean 2-stroke cursive ㅂ and wild scribbles against 4-stroke consensus (n=50) without corrupting meanStrokes ([R420])', () => {
+    const BIEUP_4: Stroke[] = [
+      [[260, 200], [260, 800]],
+      [[740, 200], [740, 800]],
+      [[260, 500], [740, 500]],
+      [[260, 800], [740, 800]],
+    ];
+    // Authentic Korean 2-stroke cursive ㅂ: left vertical + fluid looped 2nd stroke across middle, bottom & right vertical
+    const CURSIVE_BIEUP_2: Stroke[] = [
+      [[260, 200], [260, 510], [265, 795]],
+      [[275, 505], [715, 495], [735, 215], [740, 790], [275, 795]],
+    ];
+    // Alternate authentic 2-stroke ㅂ (L-shaped left+bottom + right-down-middle hook) to exercise same-k variant against established 2-stroke group
+    const ALT_CURSIVE_BIEUP_2: Stroke[] = [
+      [[255, 205], [255, 795], [745, 795]],
+      [[745, 205], [745, 505], [265, 505]],
+    ];
+    // Wild 4-stroke scribble + single-stroke zigzag scribble
+    const WILD_SCRIBBLE_4: Stroke[] = [
+      [[150, 150], [850, 850], [160, 620], [840, 220]],
+      [[850, 150], [150, 850], [820, 740], [180, 260]],
+      [[160, 300], [840, 340], [160, 440], [840, 480], [160, 600], [840, 660]],
+      [[220, 840], [780, 180], [520, 820], [260, 220]],
+    ];
+    const WILD_ZIGZAG_1: Stroke[] = [
+      [[160, 160], [840, 210], [160, 310], [840, 370], [160, 480], [840, 550], [160, 670], [840, 760]],
+    ];
+
+    let state = emptyState('U+3142', 'ㅂ');
+    const history: Array<{ strokes: Stroke[]; region: string; createdAt: string }> = [];
+    for (let i = 0; i < 50; i++) {
+      const s = jitter(BIEUP_4, ((i % 5) - 2) * 5, ((i % 3) - 1) * 4);
+      const createdAt = `2026-12-25T00:${String(Math.floor(i / 2)).padStart(2, '0')}:${String((i % 2) * 30).padStart(2, '0')}Z`;
+      const res = applyDrawingToGlyph(state, s, { region: 'kr', nowIso: createdAt });
+      expect(res.accepted).toBe(true);
+      state = res.state;
+      history.push({ strokes: s, region: 'kr', createdAt });
+    }
+    expect(state.drawingCount).toBe(50);
+    expect(state.strokeCount).toBe(4);
+    const beforeMean = structuredClone(state.meanStrokes);
+
+    // 1. Multiple authentic Korean 2-stroke cursive ㅂ drawings MUST be accepted, accumulate cleanly in group '2', and leave 4-stroke consensus untouched
+    expect(validateStrokes(CURSIVE_BIEUP_2).ok).toBe(true);
+    for (let k = 0; k < 3; k++) {
+      const sample = jitter(CURSIVE_BIEUP_2, (k - 1) * 4, k * 3);
+      const ts = `2026-12-25T01:00:0${k}Z`;
+      const cursiveRes = applyDrawingToGlyph(state, sample, { region: 'kr', nowIso: ts });
+      expect(cursiveRes.accepted).toBe(true);
+      if (!cursiveRes.accepted) throw new Error('expected accepted');
+      expect(cursiveRes.summary.matchedConsensus).toBe(false);
+      expect(cursiveRes.state.drawingCount).toBe(51 + k);
+      expect(cursiveRes.state.strokeCount).toBe(4);
+      expect(dominantGroupKey(cursiveRes.state.groups)).toBe('4');
+      expect(cursiveRes.state.groups['2']?.count).toBe(k + 1);
+      expect(cursiveRes.state.meanStrokes).toEqual(beforeMean);
+      expect(cursiveRes.state.consensusOrder).toEqual([0, 1, 2, 3]);
+      expect(cursiveRes.state.dominantShare).toBe(100);
+      expect(cursiveRes.state.orderVariants['0-1-2-3']?.count).toBe(50);
+      state = cursiveRes.state;
+      history.push({ strokes: sample, region: 'kr', createdAt: ts });
+    }
+
+    // 1b. Alternate 2-stroke cursive ㅂ against the now-established 2-stroke group (count=3) MUST also be accepted without error
+    const altCursiveRes = applyDrawingToGlyph(state, ALT_CURSIVE_BIEUP_2, { region: 'kr', nowIso: '2026-12-25T01:00:30Z' });
+    expect(altCursiveRes.accepted).toBe(true);
+    if (!altCursiveRes.accepted) throw new Error('expected accepted');
+    expect(altCursiveRes.summary.matchedConsensus).toBe(false);
+    expect(altCursiveRes.state.drawingCount).toBe(54);
+    expect(altCursiveRes.state.meanStrokes).toEqual(beforeMean);
+    expect(altCursiveRes.state.orderVariants['0-1-2-3']?.count).toBe(50);
+    state = altCursiveRes.state;
+    history.push({ strokes: ALT_CURSIVE_BIEUP_2, region: 'kr', createdAt: '2026-12-25T01:00:30Z' });
+
+    // 2. Wild 4-stroke scribble MUST also be accepted (never blocked at submit time), while skipping mean update
+    expect(validateStrokes(WILD_SCRIBBLE_4).ok).toBe(true);
+    const scribble4Res = applyDrawingToGlyph(state, WILD_SCRIBBLE_4, { region: 'other', nowIso: '2026-12-25T01:01:00Z' });
+    expect(scribble4Res.accepted).toBe(true);
+    if (!scribble4Res.accepted) throw new Error('expected accepted');
+    expect(scribble4Res.summary.outlierSkippedFromMean).toBe(true);
+    expect(scribble4Res.summary.matchedConsensus).toBe(false);
+    expect(scribble4Res.state.drawingCount).toBe(55);
+    expect(scribble4Res.state.meanStrokes).toEqual(beforeMean);
+    expect(scribble4Res.state.orderVariants['0-1-2-3']?.count).toBe(50);
+    expect(scribble4Res.state.dominantShare).toBe(100);
+    state = scribble4Res.state;
+    history.push({ strokes: WILD_SCRIBBLE_4, region: 'other', createdAt: '2026-12-25T01:01:00Z' });
+
+    // 3. Single-stroke zigzag scribble MUST also be accepted at submit time, while skipping mean update
+    expect(validateStrokes(WILD_ZIGZAG_1).ok).toBe(true);
+    const zigzagRes = applyDrawingToGlyph(state, WILD_ZIGZAG_1, { region: 'other', nowIso: '2026-12-25T01:02:00Z' });
+    expect(zigzagRes.accepted).toBe(true);
+    if (!zigzagRes.accepted) throw new Error('expected accepted');
+    expect(zigzagRes.summary.outlierSkippedFromMean).toBe(true);
+    expect(zigzagRes.summary.matchedConsensus).toBe(false);
+    expect(zigzagRes.state.drawingCount).toBe(56);
+    expect(zigzagRes.state.meanStrokes).toEqual(beforeMean);
+    expect(zigzagRes.state.orderVariants['0-1-2-3']?.count).toBe(50);
+    history.push({ strokes: WILD_ZIGZAG_1, region: 'other', createdAt: '2026-12-25T01:02:00Z' });
+
+    // 4. V7 post-processing (recomputeGlyphFromDrawings) preserves all counts while filtering scribbles & minority stroke counts
+    const recomputed = recomputeGlyphFromDrawings({ id: 'U+3142', char: 'ㅂ' }, history);
+    expect(recomputed.drawingCount).toBe(56);
+    expect(recomputed.strokeCount).toBe(4);
+    expect(recomputed.recomputeStats.inlierCount).toBe(50);
+    expect(recomputed.recomputeStats.outliersRemoved).toBe(6);
+    expect(shapeSimilarity(recomputed.meanStrokes, BIEUP_4)).toBeGreaterThan(0.98);
+  });
+
+  it('fairly rewards tight multi-human cursive consensus across Korean, Chinese & Japanese while blocking scribbles (Option A)', () => {
+    const handVary = (strokes: Stroke[], seed: number): Stroke[] => {
+      const sx = 0.95 + ((seed * 37) % 11) * 0.01;
+      const sy = 0.95 + ((seed * 53) % 11) * 0.01;
+      const ox = ((seed * 29) % 25) - 12;
+      const oy = ((seed * 43) % 25) - 12;
+      return strokes.map((s, si) =>
+        s.map(([x, y], pi): Point => [
+          500 + (x - 500) * sx + ox + (((seed + 1) * 19 + si * 31 + pi * 13) % 17) - 8,
+          500 + (y - 500) * sy + oy + (((seed + 1) * 23 + si * 37 + pi * 17) % 17) - 8,
+        ])
+      );
+    };
+    const makeRecords = (base: Stroke[], n: number, region: string, startMin = 0) =>
+      Array.from({ length: n }, (_, i) => ({
+        strokes: handVary(base, i + 1),
+        region,
+        createdAt: `2026-12-25T02:${String(startMin + i).padStart(2, '0')}:00Z`,
+      }));
+
+    // 1. Korean 2-stroke cursive ㅂ (U+3142)
+    const BIEUP_4: Stroke[] = [
+      [[260, 200], [260, 800]], [[740, 200], [740, 800]], [[260, 500], [740, 500]], [[260, 800], [740, 800]],
+    ];
+    const CURSIVE_BIEUP_2: Stroke[] = [
+      [[260, 200], [260, 510], [265, 795]],
+      [[275, 505], [715, 495], [735, 215], [740, 790], [275, 795]],
+    ];
+    const WILD_ZIGZAG: Stroke[] = [
+      [[160, 160], [840, 210], [160, 310], [840, 370], [160, 480], [840, 550], [160, 670], [840, 760]],
+    ];
+
+    // 1a. Minority (3 cursive vs 6 block): clean 4-stroke block wins; live path keeps cursive unblurred in group '2'
+    const krMinority = recomputeGlyphFromDrawings({ id: 'U+3142', char: 'ㅂ' }, [
+      ...makeRecords(BIEUP_4, 6, 'kr', 0),
+      ...makeRecords(CURSIVE_BIEUP_2, 3, 'kr', 10),
+    ]);
+    expect(krMinority.strokeCount).toBe(4);
+    expect(krMinority.recomputeStats.inlierCount).toBe(6);
+    expect(krMinority.recomputeStats.meanCoherence).toBeGreaterThanOrEqual(0.85);
+    expect(shapeSimilarity(krMinority.meanStrokes, BIEUP_4)).toBeGreaterThan(0.8);
+
+    let liveBieup = emptyState('U+3142', 'ㅂ');
+    for (let i = 0; i < 6; i++) liveBieup = applyDrawingToGlyph(liveBieup, handVary(BIEUP_4, i + 1), { region: 'kr' }).state;
+    const blockMeanBefore = structuredClone(liveBieup.meanStrokes);
+    for (let i = 0; i < 3; i++) liveBieup = applyDrawingToGlyph(liveBieup, handVary(CURSIVE_BIEUP_2, i + 1), { region: 'kr' }).state;
+    expect(dominantGroupKey(liveBieup.groups)).toBe('4');
+    expect(liveBieup.groups['2']?.count).toBe(3);
+    expect(liveBieup.meanStrokes).toEqual(blockMeanBefore);
+
+    // 1b. Tight majority (3 vs 2, 4 vs 2, and 5 vs 3): clean legible 2-stroke cursive wins even with block reference!
+    for (const [cN, bN] of [[3, 2], [4, 2], [5, 3]] as const) {
+      const krMaj = recomputeGlyphFromDrawings(
+        { id: 'U+3142', char: 'ㅂ' },
+        [...makeRecords(BIEUP_4, bN, 'kr', 0), ...makeRecords(CURSIVE_BIEUP_2, cN, 'kr', 10), { strokes: WILD_ZIGZAG, region: 'other', createdAt: '2026-12-25T02:50:00Z' }],
+        { referenceStrokes: BIEUP_4, referenceCount: 20 }
+      );
+      expect(krMaj.strokeCount).toBe(2);
+      expect(krMaj.recomputeStats.inlierCount).toBe(cN);
+      expect(krMaj.recomputeStats.meanCoherence).toBeGreaterThanOrEqual(0.85);
+      expect(shapeSimilarity(krMaj.meanStrokes, CURSIVE_BIEUP_2)).toBeGreaterThan(0.85);
+    }
+
+    // 2. Chinese semi-cursive connected strokes: 2-stroke 心 & 1-stroke 之
+    const XIN_4: Stroke[] = [
+      [[210, 560], [160, 750]], [[320, 460], [360, 760], [680, 780], [730, 660]], [[490, 260], [560, 410]], [[760, 430], [860, 610]],
+    ];
+    const XIN_2_CURSIVE: Stroke[] = [
+      [[210, 560], [165, 745]],
+      [[320, 470], [365, 765], [665, 780], [510, 330], [565, 450], [780, 460], [855, 610]],
+    ];
+    const zhXin = recomputeGlyphFromDrawings({ id: 'U+5FC3', char: '心' }, [
+      ...makeRecords(XIN_4, 2, 'cn', 0),
+      ...makeRecords(XIN_2_CURSIVE, 4, 'cn', 10),
+    ]);
+    expect(zhXin.strokeCount).toBe(2);
+    expect(zhXin.recomputeStats.inlierCount).toBe(4);
+    expect(zhXin.recomputeStats.meanCoherence).toBeGreaterThanOrEqual(0.85);
+    expect(shapeSimilarity(zhXin.meanStrokes, XIN_2_CURSIVE)).toBeGreaterThan(0.85);
+
+    const ZHI_3: Stroke[] = [
+      [[470, 170], [540, 290]], [[270, 400], [660, 380], [240, 730]], [[240, 730], [450, 700], [820, 780]],
+    ];
+    const ZHI_1_CURSIVE: Stroke[] = [
+      [[470, 170], [535, 285], [275, 405], [655, 385], [245, 730], [460, 705], [820, 780]],
+    ];
+    const zhZhi = recomputeGlyphFromDrawings({ id: 'U+4E4B', char: '之' }, [
+      ...makeRecords(ZHI_3, 2, 'cn', 0),
+      ...makeRecords(ZHI_1_CURSIVE, 4, 'cn', 10),
+    ]);
+    expect(zhZhi.strokeCount).toBe(1);
+    expect(zhZhi.recomputeStats.inlierCount).toBe(4);
+    expect(zhZhi.recomputeStats.meanCoherence).toBeGreaterThanOrEqual(0.85);
+    expect(shapeSimilarity(zhZhi.meanStrokes, ZHI_1_CURSIVE)).toBeGreaterThan(0.85);
+
+    // Live path parity for 1-stroke 之: 3+ tightly agreeing cursive hands beat 2 block hands cleanly
+    let liveZhi = emptyState('U+4E4B', '之');
+    for (let i = 0; i < 2; i++) liveZhi = applyDrawingToGlyph(liveZhi, handVary(ZHI_3, i + 1), { region: 'cn' }).state;
+    for (let i = 0; i < 4; i++) liveZhi = applyDrawingToGlyph(liveZhi, handVary(ZHI_1_CURSIVE, i + 1), { region: 'cn' }).state;
+    expect(dominantGroupKey(liveZhi.groups)).toBe('1');
+    expect(liveZhi.strokeCount).toBe(1);
+
+    // 3. Japanese connected/looped kana: 1-stroke connected り & 2-stroke cursive looped あ
+    const RI_2: Stroke[] = [[[310, 200], [300, 600]], [[690, 190], [700, 560], [540, 820]]];
+    const RI_1_CONNECTED: Stroke[] = [[[310, 200], [300, 600], [410, 490], [685, 205], [700, 565], [540, 820]]];
+    const jpRi = recomputeGlyphFromDrawings({ id: 'U+308A', char: 'り' }, [
+      ...makeRecords(RI_2, 2, 'jp', 0),
+      ...makeRecords(RI_1_CONNECTED, 4, 'jp', 10),
+    ]);
+    expect(jpRi.strokeCount).toBe(1);
+    expect(jpRi.recomputeStats.inlierCount).toBe(4);
+    expect(jpRi.recomputeStats.meanCoherence).toBeGreaterThanOrEqual(0.85);
+    expect(shapeSimilarity(jpRi.meanStrokes, RI_1_CONNECTED)).toBeGreaterThan(0.85);
+
+    const A_3: Stroke[] = [
+      [[250, 280], [720, 250]],
+      [[460, 150], [430, 520], [470, 810]],
+      [[630, 380], [440, 660], ...makeArcLoop(340, 680, 100, 90, 40, 180, 12), ...makeArcLoop(520, 570, 220, 190, -140, 220, 18)],
+    ];
+    const A_2_LOOPED: Stroke[] = [
+      [[250, 280], [720, 250]],
+      [[460, 150], [435, 520], [470, 790], [630, 390], [440, 660], ...makeArcLoop(340, 680, 100, 90, 40, 180, 12), ...makeArcLoop(520, 570, 220, 190, -140, 220, 18)],
+    ];
+    const jpA = recomputeGlyphFromDrawings({ id: 'U+3042', char: 'あ' }, [
+      ...makeRecords(A_3, 2, 'jp', 0),
+      ...makeRecords(A_2_LOOPED, 4, 'jp', 10),
+    ]);
+    expect(jpA.strokeCount).toBe(2);
+    expect(jpA.recomputeStats.inlierCount).toBe(4);
+    expect(jpA.recomputeStats.meanCoherence).toBeGreaterThanOrEqual(0.85);
+    expect(shapeSimilarity(jpA.meanStrokes, A_2_LOOPED)).toBeGreaterThan(0.85);
+
+    // 4. Anti-regression: repeated chaotic zigzags, loose unagreed 1-2 hand messy strokes, and unrelated doodles NEVER beat clean consensus
+    const trollSpam = recomputeGlyphFromDrawings(
+      { id: 'U+3142', char: 'ㅂ' },
+      [
+        ...makeRecords(WILD_ZIGZAG, 4, 'other', 0),
+        { strokes: [[[150, 150], [850, 850]]], region: 'other', createdAt: '2026-12-25T02:20:00Z' },
+        ...makeRecords(BIEUP_4, 2, 'kr', 30),
+      ],
+      { referenceStrokes: BIEUP_4, referenceCount: 10 }
+    );
+    expect(trollSpam.strokeCount).toBe(4);
+    expect(trollSpam.recomputeStats.inlierCount).toBe(2);
+    expect(shapeSimilarity(trollSpam.meanStrokes, BIEUP_4)).toBeGreaterThan(0.8);
+
+    // Low-agreement pair (tightSize=2) of messy 1-stroke 之 still loses to clean 3-stroke 之 pair
+    const tieMessyVsClean = recomputeGlyphFromDrawings({ id: 'U+4E4B', char: '之' }, [
+      ...makeRecords(ZHI_1_CURSIVE, 2, 'cn', 0),
+      ...makeRecords(ZHI_3, 2, 'cn', 10),
+    ]);
+    expect(tieMessyVsClean.strokeCount).toBe(3);
+    expect(tieMessyVsClean.recomputeStats.inlierCount).toBe(2);
+
+    // Direct consistency gate verification: loose 3-hand messy cluster (tightMedianDist > 0.72*95) loses to clean 2-hand block, while tight 3-hand cursive wins
+    const mkBucket = (overrides: Partial<EvaluatedBucket>): EvaluatedBucket => ({
+      strokeCount: 2, items: [], m: 3, medoidIdx: 0, medoid: null as never, alignedEntries: [],
+      medianDist: 30, mad: 8, distCutoff: 125, batchMaxStroke: 175, tightInliers: [], tightSize: 3,
+      tightMedianDist: 35, tightScribble: 500, tightMaxSharp: 2, tightScribbleCount: 0, tightRefSim: 0.8,
+      ...overrides,
+    });
+    const tightCursive = mkBucket({ strokeCount: 2, tightSize: 3, tightMedianDist: 38, tightScribble: 700, tightMaxSharp: 2 });
+    const looseMessy = mkBucket({ strokeCount: 2, tightSize: 3, tightMedianDist: 78, tightScribble: 700, tightMaxSharp: 2 });
+    const cleanBlock2 = mkBucket({ strokeCount: 4, m: 2, tightSize: 2, tightMedianDist: 24, tightScribble: 40, tightMaxSharp: 0 });
+    expect(hasStrongInterHumanConsistency(tightCursive)).toBe(true);
+    expect(hasStrongInterHumanConsistency(looseMessy)).toBe(false);
+    expect(hasStrongInterHumanConsistency(mkBucket({ tightMaxSharp: 5 }))).toBe(false);
+    expect(hasStrongInterHumanConsistency(mkBucket({ tightScribbleCount: 1 }))).toBe(false);
+    expect(hasStrongInterHumanConsistency(mkBucket({ tightRefSim: 0.35 }))).toBe(false);
+    expect(selectWinningBucket([tightCursive, cleanBlock2], 3, 4).strokeCount).toBe(2);
+    expect(selectWinningBucket([looseMessy, cleanBlock2], 3, 4).strokeCount).toBe(4);
   });
 
   it('drops early trolls, splits bimodal 보/뱃 allographs, and aligns majority stroke direction & closed loops (뻥)', () => {

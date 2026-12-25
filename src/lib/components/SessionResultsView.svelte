@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
-  import { getStripeDonationUrl, isInAppBrowser } from '$lib/domain/donations';
+  import { getStripeDonationUrl } from '$lib/domain/donations';
   import { ORIGIN_BY_ID } from '$lib/constants';
   import { t, type Dict } from '$lib/i18n';
   import { buildReplayUrl } from '$lib/utils/replayCodec';
@@ -38,7 +39,6 @@
   let sharingImage = $state(false);
 
   const stripeUrl = getStripeDonationUrl();
-  const inAppWebView = isInAppBrowser();
   const currentOrigin = $derived(ORIGIN_BY_ID[originId] || ORIGIN_BY_ID.other);
   const currentOriginLabel = $derived(t(dict, `region_${currentOrigin.id}`));
   const cleanNickname = $derived(nickname.trim());
@@ -104,21 +104,26 @@
     }
   }
 
-  const heading = $derived(
+  const headingTitle = $derived(
     phase === 'replay'
       ? cleanNickname
-        ? `${t(dict, 'whoseTenHands', { name: cleanNickname })} · ${currentOrigin.flag} ${currentOriginLabel}`
-        : `${currentOrigin.flag} ${currentOriginLabel} · ${t(dict, 'tenHandsReplay')}`
+        ? t(dict, 'whoseTenHands', { name: cleanNickname })
+        : t(dict, 'tenHandsReplay')
       : cleanNickname
-        ? `${t(dict, 'whoseTenHands', { name: cleanNickname })} · ${currentOrigin.flag} ${currentOriginLabel}`
-        : `${t(dict, 'myTenHands')} · ${currentOrigin.flag} ${currentOriginLabel}`
+        ? t(dict, 'whoseTenHands', { name: cleanNickname })
+        : t(dict, 'myTenHands')
   );
 </script>
 
 <div class="modal-header">
-  <strong style="font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0;">
-    {heading}
-  </strong>
+  <div style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;overflow:hidden;">
+    <strong style="font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;">
+      {headingTitle}
+    </strong>
+    <span style="font-size:12.5px;color:var(--ink-soft);white-space:nowrap;flex-shrink:0;">
+      {currentOrigin.flag} {currentOriginLabel}
+    </span>
+  </div>
   <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
     <button type="button" id="replay-strokes-btn" class="btn-ghost" style="padding:5px 10px;font-size:12.5px;" onclick={handleReplayStrokes}>
       <Icon name="play" size={13} /><span>{t(dict, 'replayRun')}</span>
@@ -190,19 +195,19 @@
             <a
               id="post-round-donation-btn"
               class="post-round-donation-btn"
-              href={stripeUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onclick={() => trackEvent('donate_click', { dim: 'post_round', lang })}
+              href="/donations"
+              onclick={(e) => {
+                trackEvent('donate_click', { dim: 'post_round', lang });
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                  e.preventDefault();
+                  onClose();
+                  void goto('/donations');
+                }
+              }}
             >
-              <Icon name="coffee" size={15} /><span>{t(dict, 'postRoundDonationCta')}</span><Icon name="arrow-up-right" size={14} />
+              <Icon name="coffee" size={13} /><span>{t(dict, 'postRoundDonationCta')}</span><Icon name="arrow-right" size={12} />
             </a>
           </div>
-          {#if inAppWebView}
-            <p class="webview-checkout-hint post-round-webview-hint" id="post-round-webview-hint">
-              {t(dict, 'webviewCheckoutHint')}
-            </p>
-          {/if}
         </div>
       {/if}
     </div>

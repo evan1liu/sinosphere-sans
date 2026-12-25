@@ -1,6 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { LANGUAGES, TOTAL_CATALOG_COUNT } from '$lib/constants';
+  import { LANGUAGES, ORIGIN_CHOICES, TOTAL_CATALOG_COUNT } from '$lib/constants';
   import { getStripeDonationUrl } from '$lib/domain/donations';
   import { trackEvent } from '$lib/utils/telemetry';
   import { t, type Dict } from '$lib/i18n';
@@ -14,9 +14,7 @@
     atlas: Record<string, AtlasEntry>;
     totalDrawings: number;
     uniqueDrawn: number;
-    downloadingFont?: boolean;
     onChangeLang: (lang: LangCode) => void;
-    onDownloadFont: () => void;
   }
 
   let {
@@ -25,9 +23,7 @@
     atlas,
     totalDrawings,
     uniqueDrawn,
-    downloadingFont = false,
     onChangeLang,
-    onDownloadFont,
   }: Props = $props();
 
   let menuOpen = $state(false);
@@ -37,9 +33,7 @@
 
   const NAV_ITEMS = [
     { href: '/', labelKey: 'navMatrix', match: (p: string) => p === '/' || p.startsWith('/char/') },
-    { href: '/letter', labelKey: 'navLetter', match: (p: string) => p === '/letter' || p.startsWith('/l/') },
-    { href: '/history', labelKey: 'navHistory', match: (p: string) => p === '/history' },
-    { href: '/contributors', labelKey: 'navContributors', match: (p: string) => p.startsWith('/contributors') },
+    { href: '/contributors', labelKey: 'navContributors', match: (p: string) => p.startsWith('/contributors') || p === '/history' },
     { href: '/about', labelKey: 'navNotes', match: (p: string) => p === '/about' },
     ...(stripeUrl ? [{ href: '/donations', labelKey: 'navDonations', match: (p: string) => p === '/donations' }] : []),
   ];
@@ -138,22 +132,6 @@
               <span>{t(dict, item.labelKey)}</span>
             </a>
           {/each}
-
-          <a
-            id="drawer-download-font-btn"
-            href="/api/font.ttf"
-            download="SinosphereSans-Regular.ttf"
-            class="drawer-nav-item"
-            onclick={() => {
-              menuOpen = false;
-              onDownloadFont();
-            }}
-          >
-            <span style="display:inline-flex;align-items:center;gap:8px;">
-              <Icon name="download" size={15} />
-              <span>{t(dict, 'downloadFont')}</span>
-            </span>
-          </a>
         </nav>
 
         <div style="margin-top:24px;padding-top:16px;border-top:1px solid var(--hairline);">
@@ -175,8 +153,13 @@
       </div>
 
       <div style="margin-top:24px;padding-top:16px;border-top:1px solid var(--hairline);">
-        <div style="font-size:11px;color:var(--ink-muted);line-height:1.5;">
-          {t(dict, 'footerRegions')}
+        <div class="drawer-regions">
+          {#each ORIGIN_CHOICES.filter((o) => o.id !== 'other') as r (r.id)}
+            <span class="drawer-region-item">
+              <span>{r.flag}</span>
+              <span>{t(dict, `region_${r.id}`)}</span>
+            </span>
+          {/each}
         </div>
       </div>
     </div>

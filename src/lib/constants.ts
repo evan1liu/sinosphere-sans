@@ -1,8 +1,19 @@
 import type { GroupId, LangCode, OriginChoice, RegionId } from './types';
 
+export const CORE_CATALOG_COUNT = 40951;
+export const EXT_CATALOG_COUNT = 68190;
 export const TOTAL_CATALOG_COUNT = 109141;
 export const SITE_NAME = 'Sinosphere Sans · 漢字圈共書';
 export const CANONICAL_ORIGIN = 'https://sinosphere-sans.com';
+
+const GLYPH_HEX_ID_RE = /^U\+([0-9A-F]{4,6})$/i;
+
+export function isLegacyCompatGlyphId(id: string): boolean {
+  const m = GLYPH_HEX_ID_RE.exec(String(id || ''));
+  if (!m) return false;
+  const cp = Number.parseInt(m[1], 16);
+  return cp >= 0xf900 && cp <= 0xfaff;
+}
 
 export const LANGUAGES: ReadonlyArray<{ code: LangCode; label: string }> = [
   { code: 'en', label: 'English' },

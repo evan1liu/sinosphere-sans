@@ -107,6 +107,8 @@ export interface SiteStats {
   totalDrawings: number;
   totalContributors: number;
   uniqueDrawn: number;
+  coreDrawn?: number;
+  extDrawn?: number;
   onlineNow?: number;
   regionContributors?: Record<string, number>;
   regionDrawings?: Record<string, number>;

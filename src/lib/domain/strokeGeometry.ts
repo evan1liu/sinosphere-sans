@@ -11,7 +11,23 @@ const GEOM_STEP = 24, SHARP_TURN_RAD = 1.75;
 const SCRIBBLE_MAX_SHARP = 5, SCRIBBLE_COMBO_DEG = 1150, SCRIBBLE_COMBO_SHARP = 3, SCRIBBLE_MAX_DEG = 1450;
 const SCRIBBLE_MULTI_MIN_STROKES = 4, SCRIBBLE_MULTI_AVG_DEG = 360, SCRIBBLE_MULTI_TOTAL_SHARP = 6;
 const SCRIBBLE_MULTI_STROKE_MIN_K = 3, SCRIBBLE_MULTI_STROKE_SHARP = 4, SCRIBBLE_MULTI_STROKE_DEG = 820;
-const SCRIBBLE_REASON = 'Please lift your finger between strokes instead of connecting multiple strokes into one scribble.';
+
+export function isScribbleGeometry(geom: NormalizedGeometrySummary, strokeCount: number): boolean {
+  if (strokeCount >= SCRIBBLE_MULTI_MIN_STROKES && geom.avgDeg > SCRIBBLE_MULTI_AVG_DEG && geom.totalSharp >= SCRIBBLE_MULTI_TOTAL_SHARP) {
+    return true;
+  }
+  for (const { turnDeg, sharpTurns } of geom.perStroke) {
+    if (
+      sharpTurns >= SCRIBBLE_MAX_SHARP ||
+      (turnDeg > SCRIBBLE_COMBO_DEG && sharpTurns >= SCRIBBLE_COMBO_SHARP) ||
+      turnDeg > SCRIBBLE_MAX_DEG ||
+      (strokeCount >= SCRIBBLE_MULTI_STROKE_MIN_K && sharpTurns >= SCRIBBLE_MULTI_STROKE_SHARP && turnDeg > SCRIBBLE_MULTI_STROKE_DEG)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export interface PerStrokeGeometry { len: number; turnDeg: number; sharpTurns: number; }
 export interface StrokeGeometrySummary { maxLen: number; maxDeg: number; maxSharp: number; avgDeg: number; scribbleScore: number; }
@@ -92,16 +108,7 @@ export function validateAndNormalizeStrokes(strokes: unknown): ValidationResult 
   if (totalInk < 35) return { ok: false, reason: 'Drawing is too small — draw clearly inside the square.' };
   if (totalInk > 16000) return { ok: false, reason: 'Too much ink — please draw just the requested character.' };
 
-  const normalized = fitBox(typed), geom = analyzeNormalizedGeometry(normalized), k = normalized.length;
-  if (k >= SCRIBBLE_MULTI_MIN_STROKES && geom.avgDeg > SCRIBBLE_MULTI_AVG_DEG && geom.totalSharp >= SCRIBBLE_MULTI_TOTAL_SHARP) {
-    return { ok: false, reason: SCRIBBLE_REASON };
-  }
-  for (const { turnDeg, sharpTurns } of geom.perStroke) {
-    if (sharpTurns >= SCRIBBLE_MAX_SHARP || (turnDeg > SCRIBBLE_COMBO_DEG && sharpTurns >= SCRIBBLE_COMBO_SHARP) ||
-      turnDeg > SCRIBBLE_MAX_DEG || (k >= SCRIBBLE_MULTI_STROKE_MIN_K && sharpTurns >= SCRIBBLE_MULTI_STROKE_SHARP && turnDeg > SCRIBBLE_MULTI_STROKE_DEG)) {
-      return { ok: false, reason: SCRIBBLE_REASON };
-    }
-  }
+  const normalized = fitBox(typed), geom = analyzeNormalizedGeometry(normalized);
   return { ok: true, normalized, geom };
 }
 

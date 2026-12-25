@@ -4,13 +4,18 @@ import {
   analyzeStrokeGeometry,
   applyDrawingToGlyph,
   dominantGroupKey,
+  isScribbleGeometry,
   recomputeGlyphFromDrawings,
   validateStrokes,
 } from '$lib/domain/averaging';
+import { validateAndNormalizeStrokes } from '$lib/domain/strokeGeometry';
 import type { GlyphState } from '$lib/domain/averagingTypes';
 import type { Point, Stroke } from '$lib/types';
 
-const SCRIBBLE_REASON = 'Please lift your finger between strokes instead of connecting multiple strokes into one scribble.';
+const checkIsScribble = (strokes: Stroke[]): boolean => {
+  const v = validateAndNormalizeStrokes(strokes);
+  return v.ok && isScribbleGeometry(v.geom, v.normalized.length);
+};
 
 const sampleArc = (cx: number, cy: number, rx: number, ry: number, startDeg: number, endDeg: number, steps = 24): Stroke =>
   Array.from({ length: steps + 1 }, (_, i): Point => {
@@ -77,33 +82,74 @@ describe('scribble detection & clean-stroke preference', () => {
       ['ㅇ', [sampleArc(500, 500, 260, 260, -90, 285, 32)]],
       ['乙', [[[240, 220], [700, 220], [300, 680], ...sampleArc(500, 740, 200, 90, 160, 20, 14), [760, 620]]]],
       ['凸', [[[200, 780], [200, 480], [380, 480], [380, 220], [620, 220], [620, 480], [800, 480], [800, 780]], [[200, 780], [800, 780]]]],
+      ['ㅂ(2-stroke)', [[[260, 200], [260, 510], [265, 795]], [[275, 505], [715, 495], [735, 215], [740, 790], [275, 795]]]],
+      ['ㄹ(1-stroke)', [[[240, 200], [760, 200], [750, 475], [250, 485], [245, 785], [780, 785]]]],
+      ['心(2-stroke)', [[[210, 560], [165, 745]], [[320, 470], [365, 765], [665, 780], [510, 330], [565, 450], [780, 460], [855, 610]]]],
+      ['之(1-stroke)', [[[470, 170], [535, 285], [275, 405], [655, 385], [245, 730], [460, 705], [820, 780]]]],
+      ['り(1-stroke)', [[[310, 200], [300, 600], [410, 490], [685, 205], [700, 565], [540, 820]]]],
+      ['あ(looped)', [[[250, 280], [720, 250]], [[460, 150], [430, 520], [470, 810]], [[630, 380], [440, 660], ...sampleArc(340, 680, 100, 90, 40, 220, 12), ...sampleArc(520, 570, 220, 190, -140, 80, 18)]]],
+      ['む(looped)', [[[230, 300], [620, 280]], [[420, 160], [410, 560], ...sampleArc(350, 610, 75, 75, -20, 330, 18), [410, 780], [760, 770], [740, 600]], [[730, 270], [830, 390]]]],
+      ['そ(1-stroke)', [[[320, 200], [660, 200], [260, 470], [720, 430], ...sampleArc(550, 630, 190, 170, -120, -280, 18)]]],
     ];
-    for (const [, strokes] of cases) expect(validateStrokes(strokes).ok).toBe(true);
+    for (const [, strokes] of cases) {
+      expect(validateStrokes(strokes).ok).toBe(true);
+      expect(checkIsScribble(strokes)).toBe(false);
+    }
   });
 
-  it('rejects blatant zigzag, spiral, combo, and multi-cursive scribbles', () => {
+  it('never blocks scribbles at submit time ([R420]), classifies them via isScribbleGeometry, and filters them in post-processing', () => {
     const zigzag: Stroke[] = [[[180, 180], [820, 220], [180, 310], [820, 370], [180, 470], [820, 540], [180, 660], [820, 740]]];
     expect(analyzeStrokeGeometry(zigzag).maxSharp).toBeGreaterThanOrEqual(5);
-    expect(validateStrokes(zigzag)).toEqual({ ok: false, reason: SCRIBBLE_REASON });
+    expect(validateStrokes(zigzag).ok).toBe(true);
+    expect(checkIsScribble(zigzag)).toBe(true);
 
     const spiral: Stroke[] = [sampleSpiral(500, 500, 80, 360, 4.5, 28)];
     expect(analyzeStrokeGeometry(spiral).maxDeg).toBeGreaterThan(1450);
-    expect(validateStrokes(spiral)).toEqual({ ok: false, reason: SCRIBBLE_REASON });
+    expect(validateStrokes(spiral).ok).toBe(true);
+    expect(checkIsScribble(spiral)).toBe(true);
 
     const combo: Stroke[] = [[[180, 200], [780, 220], [200, 340], [780, 400], [260, 520], ...sampleArc(500, 620, 240, 140, -145, 575, 48)]];
-    expect(validateStrokes(combo)).toEqual({ ok: false, reason: SCRIBBLE_REASON });
+    expect(validateStrokes(combo).ok).toBe(true);
+    expect(checkIsScribble(combo)).toBe(true);
 
     const separated: Stroke[] = [sampleSpiral(320, 500, 60, 190, 3.4, 24), [[580, 200], [820, 240], [580, 380], [820, 460], [580, 640]]];
     expect(validateStrokes(separated).ok).toBe(true);
+    expect(checkIsScribble(separated)).toBe(false);
 
-    expect(validateStrokes(makeCursiveSquiggle(6))).toEqual({ ok: false, reason: SCRIBBLE_REASON });
+    const cursiveSquiggle = makeCursiveSquiggle(6);
+    expect(validateStrokes(cursiveSquiggle).ok).toBe(true);
+    expect(checkIsScribble(cursiveSquiggle)).toBe(true);
 
     const fusedRadical: Stroke[] = [
       [[180, 180], [520, 200], [190, 300], [520, 330], [200, 440], [520, 470], ...sampleArc(350, 600, 140, 80, -30, 260, 18)],
       [[640, 200], [640, 800]],
       [[560, 500], [840, 500]],
     ];
-    expect(validateStrokes(fusedRadical)).toEqual({ ok: false, reason: SCRIBBLE_REASON });
+    expect(validateStrokes(fusedRadical).ok).toBe(true);
+    expect(checkIsScribble(fusedRadical)).toBe(true);
+
+    // Live apply accepts scribbles without corrupting an existing clean glyph, and batch recompute excludes them
+    const clean6 = makeCleanStrokes(6);
+    const seed = applyDrawingToGlyph(emptyState(), clean6, { region: 'tw', nowIso: '2026-12-24T01:00:00Z' });
+    expect(seed.accepted).toBe(true);
+    const cleanMean = structuredClone(seed.state.meanStrokes);
+    const liveScribble = applyDrawingToGlyph(seed.state, zigzag, { region: 'other', nowIso: '2026-12-24T02:00:00Z' });
+    expect(liveScribble.accepted).toBe(true);
+    if (liveScribble.accepted) {
+      expect(liveScribble.summary.outlierSkippedFromMean).toBe(true);
+      expect(liveScribble.state.drawingCount).toBe(2);
+      expect(liveScribble.state.meanStrokes).toEqual(cleanMean);
+    }
+
+    const batchCleaned = recomputeGlyphFromDrawings({ id: 'U+9C57', char: '鱗' }, [
+      { strokes: zigzag, region: 'other', createdAt: '2026-12-24T01:00:00Z' },
+      { strokes: spiral, region: 'other', createdAt: '2026-12-24T02:00:00Z' },
+      { strokes: clean6, region: 'tw', createdAt: '2026-12-24T03:00:00Z' },
+    ]);
+    expect(batchCleaned.drawingCount).toBe(3);
+    expect(batchCleaned.strokeCount).toBe(6);
+    expect(batchCleaned.recomputeStats.inlierCount).toBe(1);
+    expect(batchCleaned.recomputeStats.outliersRemoved).toBe(2);
   });
 
   it('prefers clean 11-stroke over mild cursive 6-stroke on 1-vs-1 ties in live & batch averaging', () => {

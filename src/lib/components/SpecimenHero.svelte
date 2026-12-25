@@ -137,7 +137,7 @@
             {#each ['cn', 'jp', 'kr', 'tw', 'hk', 'other'] as rid (rid)}
               {const cnt = $derived(stats.regionContributors[rid] || 0)}
               {#if cnt > 0}
-                <a href="/history" class="region-legend-item">
+                <a href="/contributors?tab=recent" class="region-legend-item">
                   <span>{REGION_FLAG_MAP[rid] || '🌐'}</span>
                   <span>{t(dict, `region_${rid}`)}</span>
                   <strong>{cnt.toLocaleString()}</strong>

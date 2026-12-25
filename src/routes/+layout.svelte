@@ -100,9 +100,7 @@
     atlas={appState.logoAtlas}
     totalDrawings={appState.stats.totalDrawings || 0}
     uniqueDrawn={appState.stats.uniqueDrawn || 0}
-    downloadingFont={appState.downloadingFont}
     onChangeLang={(next) => appState.changeLang(next)}
-    onDownloadFont={() => appState.notifyFontDownload('drawer')}
   />
 
   {@render children()}
@@ -111,15 +109,16 @@
     <div class="site-footer-inner">
       <nav class="site-footer-nav">
         <a href="/">{t(appState.dict, 'navMatrix')}</a>
-        <a href="/letter">{t(appState.dict, 'navLetter')}</a>
-        <a href="/history">{t(appState.dict, 'navHistory')}</a>
         <a href="/contributors">{t(appState.dict, 'navContributors')}</a>
         <a href="/about">{t(appState.dict, 'navNotes')}</a>
         {#if stripeUrl}
           <a href="/donations">{t(appState.dict, 'navDonations')}</a>
         {/if}
       </nav>
-      <span>{t(appState.dict, 'brandNative')} · CC0 1.0</span>
+      <div class="site-footer-meta">
+        <span>{t(appState.dict, 'brandNative')}</span>
+        <span>CC0 1.0</span>
+      </div>
     </div>
   </footer>
 

@@ -15,7 +15,6 @@
   onMount(() => {
     inAppWebView = isInAppBrowser();
   });
-  const facts = ['donationsFactInfra', 'donationsFactFree'];
   const totalDrawings = $derived(Number(appState.stats.totalDrawings || 0));
   const totalContributors = $derived(Number(appState.stats.totalContributors || 0));
   const peopleParts = $derived(t(appState.dict, 'peopleUnit', { n: '__N__' }).split('__N__'));
@@ -46,10 +45,21 @@
     <header class="donations-header">
       <h1 class="donations-title">{t(appState.dict, 'navDonations')}</h1>
       <p class="donations-lead">{t(appState.dict, 'donationsLead')}</p>
-      <p class="donations-creator-row">
-        {t(appState.dict, 'donationsCreatorPrefix')}
-        <a href="https://x.com/evan123liu" target="_blank" rel="noopener noreferrer" class="donations-creator-link">@evan123liu</a>
-      </p>
+      <div class="donations-creator">
+        <img
+          src="/evan-starship.webp"
+          alt="Evan Liu"
+          width="60"
+          height="60"
+          loading="eager"
+          decoding="async"
+          class="donations-creator-avatar"
+        />
+        <p class="donations-creator-row">
+          {t(appState.dict, 'donationsCreatorPrefix')}
+          <a href="https://x.com/evan123liu" target="_blank" rel="noopener noreferrer" class="donations-creator-link">@evan123liu</a>
+        </p>
+      </div>
     </header>
 
     {#if totalDrawings > 0}
@@ -68,11 +78,7 @@
     {/if}
 
     <section class="lab-panel donations-card">
-      <ul class="donations-facts">
-        {#each facts as k (k)}
-          <li>{t(appState.dict, k)}</li>
-        {/each}
-      </ul>
+      <p class="donations-infra-note">{t(appState.dict, 'donationsFactInfra')}</p>
       <div class="donations-actions">
         {#if stripeUrl}
           <a
@@ -93,7 +99,8 @@
             <span>{t(appState.dict, 'donateViaStripe')}</span>
           </button>
         {/if}
-        <a class="btn-ghost" href="https://github.com/evan1liu/sinosphere-sans" target="_blank" rel="noreferrer">
+        <a class="btn-ghost" href="https://github.com/evan1liu/sinosphere-sans" target="_blank" rel="noopener noreferrer">
+          <Icon name="github" size={14} />
           <span>{t(appState.dict, 'viewOnGitHub')}</span>
           <Icon name="arrow-up-right" size={14} />
         </a>
@@ -124,3 +131,35 @@
     </div>
   </div>
 </main>
+
+<style>
+  .donations-creator {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 8px;
+  }
+  .donations-creator-avatar {
+    width: 60px;
+    height: 60px;
+    flex-shrink: 0;
+    display: block;
+    border-radius: 50%;
+    object-fit: cover;
+    object-position: center;
+    border: 1px solid var(--hairline);
+    background: var(--paper-deep);
+  }
+  .donations-creator .donations-creator-row {
+    margin: 0;
+    line-height: 1.45;
+    min-width: 0;
+  }
+  .donations-infra-note {
+    margin: 0;
+    font-size: 13.5px;
+    color: var(--ink-soft);
+    line-height: 1.55;
+    text-wrap: balance;
+  }
+</style>
