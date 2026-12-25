@@ -10,6 +10,7 @@ import {
   Undo2,
   Trash2,
   Coffee,
+  ArrowUpRight,
 } from 'lucide-react';
 import { fitBox } from '../../shared/averaging.js';
 import { t } from '../../shared/i18n.js';
@@ -706,11 +707,11 @@ export default function DrawingSessionModal({
                         <span className="post-round-donation-note">{t(lang, 'postRoundDonationNote')}</span>
                         {stripeUrl ? (
                           <a className="post-round-donation-btn" href={stripeUrl} target="_blank" rel="noopener noreferrer">
-                            <Coffee size={13} /><span>{t(lang, 'postRoundDonationCta')}</span>
+                            <Coffee size={15} /><span>{t(lang, 'postRoundDonationCta')}</span><ArrowUpRight size={14} />
                           </a>
                         ) : (
                           <button type="button" className="post-round-donation-btn" onClick={onOpenDonations}>
-                            <Coffee size={13} /><span>{t(lang, 'postRoundDonationCta')}</span>
+                            <Coffee size={15} /><span>{t(lang, 'postRoundDonationCta')}</span><ArrowUpRight size={14} />
                           </button>
                         )}
                       </div>
