@@ -51,6 +51,17 @@ function slimAtlasString(rawAtlas) {
   } catch { return '{}'; }
 }
 
+function parseWranglerJson(out) {
+  const trimmed = String(out || '').trim();
+  if (!trimmed) return [];
+  try { return JSON.parse(trimmed); } catch { /* fall through to extract JSON after wrangler progress lines */ }
+  const m = trimmed.match(/(?:^|\r?\n)(\[\s*\r?\n\s*\{[\s\S]*\])\s*$/);
+  if (m) return JSON.parse(m[1]);
+  const idx = trimmed.indexOf('\n[');
+  if (idx >= 0) return JSON.parse(trimmed.slice(idx + 1));
+  throw new Error(`Could not parse wrangler JSON output: ${trimmed.slice(0, 200)}`);
+}
+
 function createExecutor({ sqlitePath, dbName, dbId, useWrangler }) {
   if (sqlitePath) {
     const db = new DatabaseSync(sqlitePath);
@@ -68,14 +79,21 @@ function createExecutor({ sqlitePath, dbName, dbId, useWrangler }) {
   if (!useWrangler && acct && token) {
     const endpoint = `https://api.cloudflare.com/client/v4/accounts/${acct}/d1/database/${dbId}/query`;
     const runHttp = async (sql) => {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sql }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json?.success) throw new Error(`D1 API error: ${JSON.stringify(json?.errors || json)}`);
-      return json.result?.[0]?.results || [];
+      for (let attempt = 1; ; attempt++) {
+        try {
+          const res = await fetch(endpoint, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sql }),
+          });
+          const json = await res.json();
+          if (!res.ok || !json?.success) throw new Error(`D1 API error: ${JSON.stringify(json?.errors || json)}`);
+          return json.result?.[0]?.results || [];
+        } catch (err) {
+          if (attempt >= 4) throw err;
+          await sleep(1000 * Math.pow(2, attempt - 1));
+        }
+      }
     };
     return {
       query: runHttp,
@@ -83,25 +101,37 @@ function createExecutor({ sqlitePath, dbName, dbId, useWrangler }) {
       close: () => {},
     };
   }
-  const runWrangler = (sql, isFile) => {
-    const args = ['wrangler', 'd1', 'execute', dbName, '--remote', '--json'];
-    let tmp = null;
-    try {
-      if (isFile) {
-        tmp = path.join(os.tmpdir(), `d1-compress-${process.pid}-${Date.now()}.sql`);
-        fs.writeFileSync(tmp, sql, 'utf8');
-        args.push('--file', tmp);
-      } else {
-        args.push('--command', sql);
-      }
-      const out = execFileSync('npx', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-      const parsed = JSON.parse(out);
-      return Array.isArray(parsed) ? (parsed[0]?.results || []) : (parsed?.results || []);
-    } finally { if (tmp) fs.rmSync(tmp, { force: true }); }
+  const localWrangler = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../node_modules/.bin/wrangler');
+  const bin = fs.existsSync(localWrangler) ? localWrangler : 'npx';
+  const baseArgs = bin === 'npx' ? ['wrangler'] : [];
+  const runWrangler = async (sql, isFile) => {
+    for (let attempt = 1; ; attempt++) {
+      const args = [...baseArgs, 'd1', 'execute', dbName, '--remote', '--json'];
+      let tmp = null;
+      try {
+        if (isFile) {
+          tmp = path.join(os.tmpdir(), `d1-compress-${process.pid}-${Date.now()}.sql`);
+          fs.writeFileSync(tmp, sql, 'utf8');
+          args.push('--file', tmp);
+        } else {
+          args.push('--command', sql);
+        }
+        const out = execFileSync(bin, args, {
+          encoding: 'utf8',
+          maxBuffer: 64 * 1024 * 1024,
+          env: { ...process.env, WRANGLER_HIDE_BANNER: 'true' },
+        });
+        const parsed = parseWranglerJson(out);
+        return Array.isArray(parsed) ? (parsed[0]?.results || []) : (parsed?.results || []);
+      } catch (err) {
+        if (attempt >= 4) throw err;
+        await sleep(1000 * Math.pow(2, attempt - 1));
+      } finally { if (tmp) fs.rmSync(tmp, { force: true }); }
+    }
   };
   return {
-    query: async (sql) => runWrangler(sql, false),
-    execBatch: async (stmts) => { if (stmts.length > 0) runWrangler(stmts.join('\n'), true); },
+    query: (sql) => runWrangler(sql, false),
+    execBatch: async (stmts) => { if (stmts.length > 0) await runWrangler(stmts.join('\n'), true); },
     close: () => {},
   };
 }
@@ -115,7 +145,11 @@ export async function runBackfill(opts = {}) {
   const log = (...a) => { if (!silent) console.log(...a); };
   const exec = createExecutor({ sqlitePath, dbName, dbId, useWrangler });
   const summary = {
-    glyphs: { scanned: 0, updated: 0, skipped: 0, bytesBefore: 0, bytesAfter: 0, lastCursor: '' },
+    glyphs: {
+      scanned: 0, updated: 0, skipped: 0, bytesBefore: 0, bytesAfter: 0,
+      groupsBefore: 0, groupsAfter: 0, tlBefore: 0, tlAfter: 0, atlasBefore: 0, atlasAfter: 0,
+      lastCursor: '',
+    },
     drawings: { scanned: 0, updated: 0, skipped: 0, bytesBefore: 0, bytesAfter: 0, lastCursor: 0 },
   };
   try {
@@ -149,12 +183,17 @@ export async function runBackfill(opts = {}) {
           if (needsGroups) {
             const check = await decodeGroupsPayload(encodedGroups);
             for (const [k, g] of Object.entries(groupsObj)) {
-              if (!check[k] || check[k].n !== g.n || check[k].count !== g.count || maxStrokeErr(g.sum, check[k].sum) !== 0) {
+              const expN = Number.isFinite(g.n) ? g.n : 0;
+              const expC = typeof g.count === 'number' && Number.isFinite(g.count) ? g.count : undefined;
+              if (!check[k] || check[k].n !== expN || check[k].count !== expC || maxStrokeErr(g.sum, check[k].sum) !== 0) {
                 throw new Error(`Bit-exact verification failed for glyph ${cursor} group ${k}`);
               }
             }
           }
           const gAfter = encodedGroups.byteLength, tlAfter = Buffer.byteLength(nextTl, 'utf8'), atAfter = Buffer.byteLength(nextAtlas, 'utf8');
+          s.groupsBefore += gBefore; s.groupsAfter += gAfter;
+          s.tlBefore += tlBefore; s.tlAfter += tlAfter;
+          s.atlasBefore += atBefore; s.atlasAfter += atAfter;
           cBefore += gBefore + tlBefore + atBefore; cAfter += gAfter + tlAfter + atAfter; cUpd++;
           if (apply) {
             stmts.push(
