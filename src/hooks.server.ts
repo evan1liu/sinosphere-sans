@@ -212,19 +212,23 @@ export const handle: Handle = async ({ event, resolve }) => {
     }
   }
 
-  // 4. Edge-cache anonymous homepage SSR HTML per language (15s TTL + 60s SWR) to absorb viral surges
+  // 4. Edge-cache anonymous homepage SSR HTML per language (15s TTL + 60s SWR) to absorb viral surges.
+  // CRITICAL: Exclude SvelteKit client-navigation data requests (`event.isDataRequest` / `/__data.json`),
+  // where `url.pathname` is normalized to `/` but the response is JSON, and verify `text/html` on both put and hit!
+  const isDataReq = Boolean(event.isDataRequest) || request.url.includes('__data.json');
   const canEdgeCacheHome =
     request.method === 'GET' &&
+    !isDataReq &&
     url.pathname === '/' &&
     !url.search &&
     Boolean(db) &&
     !isPreviewHost;
-  const homeCacheKey = canEdgeCacheHome ? edgeKey(`/__ssr_home__/${event.locals.lang}`) : null;
+  const homeCacheKey = canEdgeCacheHome ? edgeKey(`/__ssr_home_html_v2__/${event.locals.lang}`) : null;
   const edge = canEdgeCacheHome ? getEdgeCache() : null;
   if (edge && homeCacheKey) {
     try {
       const hit = await edge.match(homeCacheKey);
-      if (hit) {
+      if (hit && (hit.headers.get('content-type') || '').toLowerCase().includes('text/html')) {
         const headers = new Headers(hit.headers);
         headers.set('X-Cache', 'EDGE-HIT');
         return decorateResponse(new Response(hit.body, { status: hit.status, headers }), isPreviewHost, backendTag);
@@ -236,7 +240,8 @@ export const handle: Handle = async ({ event, resolve }) => {
     transformPageChunk: ({ html }) => html.replace('%sveltekit.lang%', event.locals.lang),
   });
 
-  if (edge && homeCacheKey && response.status === 200) {
+  const isHtmlResponse = (response.headers.get('content-type') || '').toLowerCase().includes('text/html');
+  if (edge && homeCacheKey && response.status === 200 && isHtmlResponse) {
     const htmlBody = await response.text();
     const outHeaders = new Headers(response.headers);
     outHeaders.set('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
