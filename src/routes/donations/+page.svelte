@@ -45,6 +45,7 @@
 
   const activeSpec = $derived(DONATION_CURRENCY_MAP[currency]);
   const uiCopy = $derived(getDonationUiCopy(appState.lang));
+  const customCheckoutEnabled = $derived(Boolean(data.customCheckoutEnabled));
   const showThanks = $derived(Boolean(data.thanks) || page.url.searchParams.get('thanks') === '1');
 
   function applyAutoCurrency(next: DonationCurrency): void {
@@ -213,72 +214,94 @@
     <section class="lab-panel donations-card">
       <p class="donations-infra-note">{t(appState.dict, 'donationsFactInfra')}</p>
 
-      <form class="donations-form" onsubmit={handleCheckout} novalidate>
-        <div class="donations-currency-bar" role="radiogroup" aria-label={uiCopy.currencyLabel}>
-          {#each DONATION_CURRENCIES as item (item.code)}
-            <button
-              type="button"
-              role="radio"
-              aria-checked={currency === item.code}
-              class={currency === item.code ? 'donations-currency-pill active' : 'donations-currency-pill'}
-              disabled={submitting}
-              onclick={() => selectCurrency(item.code)}
-            >
-              <span>{item.label}</span>
-              <span class="donations-currency-sym">{item.symbol}</span>
-            </button>
-          {/each}
-        </div>
-
-        <div class="donations-submit-row">
-          <label class={errorMsg ? 'donations-amount-field invalid' : 'donations-amount-field'}>
-            <span class="donations-sr-only">{uiCopy.amountLabel}</span>
-            <span class="donations-amount-prefix" aria-hidden="true">{activeSpec.symbol}</span>
-            <input
-              bind:this={amountInputEl}
-              id="donations-amount-input"
-              class="donations-amount-input"
-              type="text"
-              inputmode={activeSpec.zeroDecimal ? 'numeric' : 'decimal'}
-              autocomplete="off"
-              spellcheck="false"
-              placeholder={uiCopy.amountPlaceholder}
-              value={amountInput}
-              disabled={submitting}
-              aria-label={uiCopy.amountLabel}
-              aria-invalid={Boolean(errorMsg)}
-              oninput={handleAmountInput}
-            />
-          </label>
-
-          <div class="donations-actions">
-            <button id="donations-stripe-cta" type="submit" class="btn-primary donations-primary-btn" disabled={submitting}>
-              {#if submitting}
-                <Icon name="loader-2" size={15} class="donations-spinner" />
-                <span>{uiCopy.processing}</span>
-              {:else}
-                <Icon name="coffee" size={15} />
-                <span>{uiCopy.ctaLabel}</span>
-                <Icon name="arrow-up-right" size={15} />
-              {/if}
-            </button>
-            <a class="btn-ghost" href="https://github.com/evan1liu/sinosphere-sans" target="_blank" rel="noopener noreferrer">
-              <Icon name="github" size={14} />
-              <span>{t(appState.dict, 'viewOnGitHub')}</span>
-              <Icon name="arrow-up-right" size={14} />
-            </a>
+      {#if customCheckoutEnabled}
+        <form class="donations-form" onsubmit={handleCheckout} novalidate>
+          <div class="donations-currency-bar" role="radiogroup" aria-label={uiCopy.currencyLabel}>
+            {#each DONATION_CURRENCIES as item (item.code)}
+              <button
+                type="button"
+                role="radio"
+                aria-checked={currency === item.code}
+                class={currency === item.code ? 'donations-currency-pill active' : 'donations-currency-pill'}
+                disabled={submitting}
+                onclick={() => selectCurrency(item.code)}
+              >
+                <span>{item.label}</span>
+                <span class="donations-currency-sym">{item.symbol}</span>
+              </button>
+            {/each}
           </div>
-        </div>
 
-        {#if errorMsg}
-          <p class="donations-error" id="donations-amount-error" role="alert">
-            <span>{errorMsg}</span>
-            {#if fallbackHref}
-              <a href={fallbackHref} class="donations-fallback-link" target="_blank" rel="noopener noreferrer">{uiCopy.fallbackLinkLabel}</a>
-            {/if}
-          </p>
-        {/if}
-      </form>
+          <div class="donations-submit-row">
+            <label class={errorMsg ? 'donations-amount-field invalid' : 'donations-amount-field'}>
+              <span class="donations-sr-only">{uiCopy.amountLabel}</span>
+              <span class="donations-amount-prefix" aria-hidden="true">{activeSpec.symbol}</span>
+              <input
+                bind:this={amountInputEl}
+                id="donations-amount-input"
+                class="donations-amount-input"
+                type="text"
+                inputmode={activeSpec.zeroDecimal ? 'numeric' : 'decimal'}
+                autocomplete="off"
+                spellcheck="false"
+                placeholder={uiCopy.amountPlaceholder}
+                value={amountInput}
+                disabled={submitting}
+                aria-label={uiCopy.amountLabel}
+                aria-invalid={Boolean(errorMsg)}
+                oninput={handleAmountInput}
+              />
+            </label>
+
+            <div class="donations-actions">
+              <button id="donations-stripe-cta" type="submit" class="btn-primary donations-primary-btn" disabled={submitting}>
+                {#if submitting}
+                  <Icon name="loader-2" size={15} class="donations-spinner" />
+                  <span>{uiCopy.processing}</span>
+                {:else}
+                  <Icon name="coffee" size={15} />
+                  <span>{uiCopy.ctaLabel}</span>
+                  <Icon name="arrow-up-right" size={15} />
+                {/if}
+              </button>
+              <a class="btn-ghost" href="https://github.com/evan1liu/sinosphere-sans" target="_blank" rel="noopener noreferrer">
+                <Icon name="github" size={14} />
+                <span>{t(appState.dict, 'viewOnGitHub')}</span>
+                <Icon name="arrow-up-right" size={14} />
+              </a>
+            </div>
+          </div>
+
+          {#if errorMsg}
+            <p class="donations-error" id="donations-amount-error" role="alert">
+              <span>{errorMsg}</span>
+              {#if fallbackHref}
+                <a href={fallbackHref} class="donations-fallback-link" target="_blank" rel="noopener noreferrer">{uiCopy.fallbackLinkLabel}</a>
+              {/if}
+            </p>
+          {/if}
+        </form>
+      {:else}
+        <div class="donations-actions">
+          <a
+            id="donations-stripe-cta"
+            href={stripeUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="btn-primary donations-primary-btn"
+            onclick={() => trackEvent('donate_click', { dim: 'donations_page', lang: appState.lang })}
+          >
+            <Icon name="coffee" size={15} />
+            <span>{uiCopy.ctaLabel}</span>
+            <Icon name="arrow-up-right" size={15} />
+          </a>
+          <a class="btn-ghost" href="https://github.com/evan1liu/sinosphere-sans" target="_blank" rel="noopener noreferrer">
+            <Icon name="github" size={14} />
+            <span>{t(appState.dict, 'viewOnGitHub')}</span>
+            <Icon name="arrow-up-right" size={14} />
+          </a>
+        </div>
+      {/if}
 
       <p class="donations-checkout-note">{uiCopy.checkoutNote}</p>
 

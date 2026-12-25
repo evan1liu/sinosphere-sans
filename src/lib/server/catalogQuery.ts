@@ -103,7 +103,6 @@ const HISTORICAL_SEARCH_ALIASES: ReadonlyArray<readonly [HistoricalScriptId, Reg
   ['nushu', /nushu|nüshu|女書|女书|여서/i],
   ['hentaigana', /hentaigana|kana|假名|仮名|가나/i],
   ['old_hangul', /hangul|jamo|古韓|古韩|옛한글|ハングル/i],
-  ['radicals', /radical|stroke|bopomofo|kanbun|suzhou|rod|部首|筆畫|笔画|算籌|算筹|부수/i],
 ];
 
 const HEX_ID_PARSE_RE = /^U\+([0-9A-F]{4,6})$/;

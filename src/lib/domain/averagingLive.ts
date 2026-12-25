@@ -136,13 +136,41 @@ export function applyDrawingToGlyph(
   const { key: newDomKey, strokes: meanStrokes } = extractMeanStrokes(groups);
   const newDrawingCount = (state.drawingCount || 0) + 1;
   const domStrokeCount = meanStrokes.length;
-  const orderKey = orderKeyFromArray(recordedOrder);
-  const contributed = Boolean(matchedGroupKey && matchedGroupKey === newDomKey && recordedOrder.length === domStrokeCount);
-  const recordOrder = Boolean(
+  const isScribble = isScribbleGeometry(check.geom, strokeCount);
+  const contributed = Boolean(matchedGroupKey && matchedGroupKey === newDomKey && strokeCount === domStrokeCount);
+
+  // Separate mean-outline purity (strict groups/meanStrokes above) from stroke-order tallying:
+  // tally ALL non-scribble drawings matching domStrokeCount that pass basic shape similarity & non-extreme alignment
+  // against the dominant mean so valid human hands (e.g. 13-stroke 愛, 2-stroke ㅂ) aren't dropped from order tallies.
+  let recordOrder = false;
+  if (strokeCount === domStrokeCount && newDomKey && groups[newDomKey]) {
+    if (contributed && (!best || best.key === newDomKey)) {
+      recordOrder = recordedOrder.length === domStrokeCount;
+    } else {
+      const domMean = meanOfGroup(groups[newDomKey]);
+      const domMatch = best && best.key === newDomKey ? best.match : lineUpWithOrder(resampled, domMean, false, true);
+      if (contributed) {
+        recordedOrder = domMatch.drawnOrderOfCanonical;
+        recordOrder = recordedOrder.length === domStrokeCount;
+      } else if (
+        !isScribble &&
+        shapeSimilarity(normalized, domMean) >= MIN_SHAPE_SIM_LIVE &&
+        domMatch.costDist <= OUTLIER_SKIP_FAR &&
+        domMatch.maxStrokeCost <= OUTLIER_SKIP_MAX_STROKE_FAR
+      ) {
+        recordedOrder = domMatch.drawnOrderOfCanonical;
+        recordOrder = recordedOrder.length === domStrokeCount;
+      }
+    }
+  } else if (
     matchedGroupKey &&
-      recordedOrder.length === linesOf(matchedGroupKey) &&
-      (matchedGroupKey === newDomKey || linesOf(matchedGroupKey) !== domStrokeCount)
-  );
+    linesOf(matchedGroupKey) !== domStrokeCount &&
+    recordedOrder.length === linesOf(matchedGroupKey)
+  ) {
+    recordOrder = true;
+  }
+
+  const orderKey = orderKeyFromArray(recordedOrder);
 
   const { prunedVariants, consensusOrder, dominantKey, dominantShare, orderSwitched } = advanceOrderState(
     orderVariants,

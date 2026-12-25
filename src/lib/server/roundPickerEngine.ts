@@ -293,7 +293,7 @@ export function pickCrossRegionRound(originId = 'other', optsOrRng: PickRoundOpt
 }
 
 /**
- * Opt-in Historical Scripts round sampler (`'all' | 'seal' | 'tangut' | 'jurchen' | 'khitan' | 'nushu' | 'hentaigana' | 'old_hangul' | 'radicals'`).
+ * Opt-in Historical Scripts round sampler (`'all' | 'seal' | 'tangut' | 'jurchen' | 'khitan' | 'nushu' | 'hentaigana' | 'old_hangul'`).
  * Produces 10 unique rising-floor characters in <10ms with zero-tofu `renderCheck` filtering.
  * Everyday CN/JP/KR/TW/HK rounds (`pickCrossRegionRound`) NEVER invoke this or emit Tier-4 Historical glyphs.
  */
@@ -328,9 +328,9 @@ export function pickHistoricalRound(
   };
 
   if (norm === 'all') {
-    // Showcase breadth across all 8 historical scripts before filling remaining slots from the combined archive
+    // Showcase breadth across all 7 historical scripts before filling remaining slots from the combined archive
     const orderedScripts = shuffleArray(HISTORICAL_SCRIPT_ORDER, rng);
-    const slotScripts: HistoricalScriptId[] = [...orderedScripts, 'seal', 'tangut'];
+    const slotScripts: HistoricalScriptId[] = [...orderedScripts, 'seal', 'tangut', 'all'];
     for (let i = 0; i < ROUND_SIZE && picked.length < ROUND_SIZE; i++) {
       const target = slotScripts[i] || 'all';
       const g = pickOneFrom(target, false) || pickOneFrom('all', false) || pickOneFrom(target, true) || pickOneFrom('all', true);

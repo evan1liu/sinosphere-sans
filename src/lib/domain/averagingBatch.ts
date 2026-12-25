@@ -12,9 +12,10 @@ import {
 } from './averagingMedoid';
 import {
   ALGO_VERSION, BATCH_OUTLIER_DIST_FLOOR, BATCH_OUTLIER_MAX_STROKE, MAX_GROUP_WEIGHT,
-  MIN_SHAPE_SIM_BATCH, MIN_SHAPE_SIM_LIVE, MIN_STROKE_TANGENT_COS, PULL,
-  SMALL_RECOVERY_HIGH_COS, SMALL_RECOVERY_MAX_SCRIBBLE, SMALL_RECOVERY_MAX_SHARE_DIFF,
-  SMALL_RECOVERY_MIN_COS, SMALL_RECOVERY_SIM, VALID_ORDER_REGIONS, huberWeight, tenth,
+  MIN_SHAPE_SIM_BATCH, MIN_SHAPE_SIM_LIVE, MIN_STROKE_TANGENT_COS, OUTLIER_SKIP_FAR,
+  OUTLIER_SKIP_MAX_STROKE_FAR, PULL, SMALL_RECOVERY_HIGH_COS, SMALL_RECOVERY_MAX_SCRIBBLE,
+  SMALL_RECOVERY_MAX_SHARE_DIFF, SMALL_RECOVERY_MIN_COS, SMALL_RECOVERY_SIM,
+  VALID_ORDER_REGIONS, huberWeight, tenth,
   type OrderTimelineRecord, type OrderVariantRecord, type RawDrawingRecord,
   type RecomputedGlyphState, type StrokeGroup,
 } from './averagingTypes';
@@ -163,29 +164,21 @@ export function recomputeGlyphFromDrawings(
   }
 
   const domKey = String(winningStrokeCount);
-  const runningSum: Stroke[] = Array.from({ length: winningStrokeCount }, () => Array.from({ length: POINTS }, (): Point => [0, 0]));
-  let runningN = 0;
-  let orderVariants: Record<string, OrderVariantRecord> = {};
-  const orderTimeline: OrderTimelineRecord[] = [];
-  let lastOrderSummary = { prunedVariants: {} as Record<string, OrderVariantRecord>, consensusOrder: canonicalPerm.map((_, i) => i), dominantShare: 100 };
-
-  const timelineMax = hasExplicitCount ? preservedCount : valid.length;
-  for (let i = 0; i < canonicalInliers.length; i++) {
-    const entry = canonicalInliers[i], w = entry.weight;
-    for (let s = 0; s < winningStrokeCount; s++) for (let p = 0; p < POINTS; p++) { runningSum[s][p][0] += entry.aligned[s][p][0] * w; runningSum[s][p][1] += entry.aligned[s][p][1] * w; }
-    runningN = Math.round((runningN + w) * 10000) / 10000;
-    const isLast = i === canonicalInliers.length - 1;
-    const stepCount = isLast ? timelineMax : Math.max(i + 1, Math.round(((i + 1) / canonicalInliers.length) * timelineMax));
-    lastOrderSummary = advanceOrderState(orderVariants, orderTimeline, {
-      domStrokeCount: winningStrokeCount, orderKey: orderKeyFromArray(entry.drawnOrderOfCanonical), contributed: true,
-      region: entry.item.region, nowIso: entry.item.createdAt || fallbackNow, pull, drawingCount: stepCount,
-      strokes: () => simplifySumToStrokes(runningSum, runningN), forceSnapshot: isLast,
-    });
-    orderVariants = lastOrderSummary.prunedVariants;
+  const finalSum: Stroke[] = Array.from({ length: winningStrokeCount }, () => Array.from({ length: POINTS }, (): Point => [0, 0]));
+  let finalN = 0;
+  for (const entry of canonicalInliers) {
+    const w = entry.weight;
+    for (let s = 0; s < winningStrokeCount; s++) {
+      for (let p = 0; p < POINTS; p++) {
+        finalSum[s][p][0] += entry.aligned[s][p][0] * w;
+        finalSum[s][p][1] += entry.aligned[s][p][1] * w;
+      }
+    }
+    finalN = Math.round((finalN + w) * 10000) / 10000;
   }
 
-  let storedN = runningN;
-  let storedSum: Stroke[] = runningSum.map((line) => line.map(([x, y]): Point => [tenth(x), tenth(y)]));
+  let storedN = finalN;
+  let storedSum: Stroke[] = finalSum.map((line) => line.map(([x, y]): Point => [tenth(x), tenth(y)]));
   if (storedN > MAX_GROUP_WEIGHT) {
     const scale = MAX_GROUP_WEIGHT / storedN;
     storedSum = storedSum.map((line) => line.map(([x, y]): Point => [tenth(x * scale), tenth(y * scale)]));
@@ -197,13 +190,69 @@ export function recomputeGlyphFromDrawings(
   const meanGrid = buildInkGridUnit(fitBox(meanStrokes));
   const meanCoherence = canonicalInliers.reduce((acc, e) => acc + gridDot(e.item.grid, meanGrid), 0) / canonicalInliers.length;
 
+  // Separate mean-outline purity (strict canonicalInliers above) from stroke-order tallying:
+  // replay ALL non-scribble drawings matching winningStrokeCount that pass basic shape similarity
+  // and non-extreme stroke alignment so valid human hands aren't dropped from order tallies.
+  const inlierByItem = new Map(canonicalInliers.map((e) => [e.item, e]));
+  const orderEntries = alignedEntries
+    .filter(
+      (e) =>
+        inlierByItem.has(e.item) ||
+        (!e.item.isScribble &&
+          e.sim >= MIN_SHAPE_SIM_LIVE &&
+          e.dist <= OUTLIER_SKIP_FAR &&
+          e.maxStrokeDist <= OUTLIER_SKIP_MAX_STROKE_FAR)
+    )
+    .map((e) => ({
+      inlier: inlierByItem.get(e.item) ?? null,
+      item: e.item,
+      drawnOrderOfCanonical: e.drawnOrderOfCanonical.map((oldIdx) => invPerm[oldIdx]),
+    }));
+
+  const runningSum: Stroke[] = Array.from({ length: winningStrokeCount }, () => Array.from({ length: POINTS }, (): Point => [0, 0]));
+  let runningN = 0;
+  let orderVariants: Record<string, OrderVariantRecord> = {};
+  const orderTimeline: OrderTimelineRecord[] = [];
+  let lastOrderSummary = { prunedVariants: {} as Record<string, OrderVariantRecord>, consensusOrder: canonicalPerm.map((_, i) => i), dominantShare: 100 };
+
+  const timelineMax = hasExplicitCount ? preservedCount : valid.length;
+  for (let i = 0; i < orderEntries.length; i++) {
+    const entry = orderEntries[i];
+    if (entry.inlier) {
+      const w = entry.inlier.weight;
+      for (let s = 0; s < winningStrokeCount; s++) {
+        for (let p = 0; p < POINTS; p++) {
+          runningSum[s][p][0] += entry.inlier.aligned[s][p][0] * w;
+          runningSum[s][p][1] += entry.inlier.aligned[s][p][1] * w;
+        }
+      }
+      runningN = Math.round((runningN + w) * 10000) / 10000;
+    }
+    const isLast = i === orderEntries.length - 1;
+    const stepCount = isLast ? timelineMax : Math.max(i + 1, Math.round(((i + 1) / orderEntries.length) * timelineMax));
+    lastOrderSummary = advanceOrderState(orderVariants, orderTimeline, {
+      domStrokeCount: winningStrokeCount,
+      orderKey: orderKeyFromArray(entry.drawnOrderOfCanonical),
+      contributed: Boolean(entry.inlier),
+      recordOrder: true,
+      region: entry.item.region,
+      nowIso: entry.item.createdAt || fallbackNow,
+      pull,
+      drawingCount: stepCount,
+      strokes: () => (runningN > 0 ? simplifySumToStrokes(runningSum, runningN) : meanStrokes),
+      forceSnapshot: isLast,
+    });
+    orderVariants = lastOrderSummary.prunedVariants;
+  }
+
   return {
     glyphId, char, drawingCount: preservedCount, strokeCount: winningStrokeCount, dominantGroupKey: domKey,
     groups, meanStrokes, consensusOrder: lastOrderSummary.consensusOrder, dominantShare: lastOrderSummary.dominantShare,
     orderVariants, orderTimeline, algoVersion: ALGO_VERSION, updatedAt: fallbackNow,
     recomputeStats: {
       totalRaw: rawList.length, validCount: valid.length, duplicatesRemoved, winningStrokeCount, bucketSize: m,
-      inlierCount: canonicalInliers.length, outliersRemoved: valid.length - canonicalInliers.length,
+      inlierCount: canonicalInliers.length, orderTalliedCount: orderEntries.length,
+      outliersRemoved: valid.length - canonicalInliers.length,
       bucketOutliersRemoved: m - canonicalInliers.length, otherStrokeCountDropped: valid.length - m,
       medianDist: Math.round(medianDist * 10) / 10, mad: Math.round(mad * 10) / 10,
       meanCoherence: Math.round(meanCoherence * 1000) / 1000, medoidIndex: medoidIdx,

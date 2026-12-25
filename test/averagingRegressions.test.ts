@@ -103,18 +103,27 @@ describe('averaging V7 real D1 regressions (헦, 䑞, 쒈, 又) & modal copy par
     expect(outBad.recomputeStats.inlierCount).toBe(1);
   });
 
-  it('enforces modal copy fixes: zero 筆/畫 collision, explicit Order labels, static single card, and flat timeline hidden', () => {
+  it('enforces modal copy fixes: zero middle-dots ([R316]), zero 筆/畫 collision, localized reconciliation, explicit Order labels, static single card, and flat timeline hidden', () => {
     expect(STRINGS['zh-TW'].strokeProgress).toBe('第 {cur} / {total} 畫');
     expect(STRINGS['zh-CN'].strokeProgress).toBe('第 {cur} / {total} 画');
 
+    for (const code of ['en', 'zh-TW', 'zh-CN', 'ja', 'ko'] as const) {
+      for (const key of ['orderScopeMatched', 'orderScopeMatchedOneStroke', 'orderScopeAll', 'orderScopeAllOneStroke', 'unalignedDrawingsLabel']) {
+        expect(STRINGS[code][key], `${code}.${key}`).toBeTruthy();
+        expect(STRINGS[code][key], `${code}.${key} must have no middle-dot`).not.toContain('·');
+      }
+    }
+
     const variantsSrc = fs.readFileSync(new URL('../src/lib/components/StrokeOrderVariants.svelte', import.meta.url), 'utf8');
-    expect(variantsSrc).toContain('份 · ${strokes} 畫');
-    expect(variantsSrc).toContain('份 · ${strokes} 画');
-    expect(variantsSrc).not.toContain('筆 · ${strokes} 畫');
-    expect(variantsSrc).not.toContain('笔 · ${strokes} 画');
+    const detailSrc = fs.readFileSync(new URL('../src/lib/components/CharDetailPanel.svelte', import.meta.url), 'utf8');
+    expect(variantsSrc).not.toContain('·');
+    expect(detailSrc).not.toContain('·');
+    expect(variantsSrc).toContain('orderScopeMatched');
+    expect(variantsSrc).toContain('unalignedDrawingsLabel');
+    expect(variantsSrc).toContain('OVERFLOW_ORDER_KEY');
     expect(variantsSrc).toContain('orderPrefix');
     expect(variantsSrc).toContain('variant-row-static');
     expect(variantsSrc).toContain('showTimelineChart');
-    expect(variantsSrc).toContain('sortedVariants.length >= 2');
+    expect(variantsSrc).toContain('clickableVariants.length >= 2');
   });
 });

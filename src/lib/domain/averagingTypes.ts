@@ -33,7 +33,8 @@ export const BATCH_OUTLIER_MAX_STROKE = 175;
 export const MERGE_DIST = 65;
 export const MERGE_MAX_STROKE = 135;
 export const MAX_TIMELINE_POINTS = 36;
-export const MAX_ORDER_VARIANTS = 16;
+export const MAX_ORDER_VARIANTS = 24;
+export const OVERFLOW_ORDER_KEY = '__other';
 export const VALID_ORDER_REGIONS = new Set<string>(['cn', 'jp', 'kr', 'tw', 'hk', 'tw_hk', 'other']);
 export const SCRIBBLE_TIE_GAP = 40;
 export const MEDOID_FULL_MAX = 25;
@@ -102,6 +103,8 @@ export interface OrderVariantRecord extends OrderVariantEntry {
   regions: Record<string, number>;
   firstSeenAt?: string;
   lastSeenAt?: string;
+  key?: string;
+  strokeCount?: number;
 }
 
 export interface OrderTimelineRecord extends TimelinePoint {
@@ -133,6 +136,7 @@ export interface RecomputeStats {
   winningStrokeCount: number;
   bucketSize: number;
   inlierCount: number;
+  orderTalliedCount?: number;
   outliersRemoved: number;
   bucketOutliersRemoved: number;
   otherStrokeCountDropped: number;

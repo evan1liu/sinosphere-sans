@@ -1,11 +1,18 @@
 import type { LayoutServerLoad } from './$types';
 import { getDictionary } from '$lib/server/i18n';
-import { getRequestBootstrap, fetchAtlasBatch } from '$lib/server/upstream';
+import { EMPTY_BOOTSTRAP, getRequestBootstrap, fetchAtlasBatch } from '$lib/server/upstream';
 import { LOGO_CHARS } from '$lib/constants';
-import type { AtlasEntry } from '$lib/types';
+import type { AtlasEntry, BootstrapPayload } from '$lib/types';
 
 export const load: LayoutServerLoad = async ({ locals }) => {
-  const bootstrap = await getRequestBootstrap(locals);
+  let bootstrap: BootstrapPayload = EMPTY_BOOTSTRAP;
+  try {
+    const resolved = await getRequestBootstrap(locals);
+    if (resolved?.stats) bootstrap = resolved;
+  } catch (err) {
+    console.error('Layout bootstrap load failed; degrading gracefully:', (err as Error)?.message || err);
+  }
+
   const logoAtlas: Record<string, AtlasEntry> = {};
   const missingLogoIds: string[] = [];
 
@@ -19,9 +26,13 @@ export const load: LayoutServerLoad = async ({ locals }) => {
   }
 
   if (missingLogoIds.length > 0) {
-    const fetched = await fetchAtlasBatch(locals.upstreamOrigin, missingLogoIds, locals.db, locals.ctx);
-    for (const [id, entry] of Object.entries(fetched)) {
-      if (entry?.s?.length) logoAtlas[id] = entry;
+    try {
+      const fetched = await fetchAtlasBatch(locals.upstreamOrigin, missingLogoIds, locals.db, locals.ctx);
+      for (const [id, entry] of Object.entries(fetched || {})) {
+        if (entry?.s?.length) logoAtlas[id] = entry;
+      }
+    } catch (err) {
+      console.error('Layout logo atlas load failed; degrading gracefully:', (err as Error)?.message || err);
     }
   }
 

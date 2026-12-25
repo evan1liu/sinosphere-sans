@@ -7,7 +7,7 @@ import { lineUpWithOrder } from './averagingAlign';
 import {
   CONSISTENT_CURSIVE_MAX_SHARP, CONSISTENT_CURSIVE_MIN_TIGHT,
   MAX_GROUP_WEIGHT, MAX_ORDER_VARIANTS, MAX_TIMELINE_POINTS, MIN_STROKE_TANGENT_COS,
-  PULL, SCRIBBLE_TIE_GAP, SPLIT_SHARE, VALID_ORDER_REGIONS, linesOf, mergeDistFor,
+  OVERFLOW_ORDER_KEY, PULL, SCRIBBLE_TIE_GAP, SPLIT_SHARE, VALID_ORDER_REGIONS, linesOf, mergeDistFor,
   mergeMaxStrokeFor, tenth, type OrderTimelineRecord, type OrderVariantRecord, type StrokeGroup,
 } from './averagingTypes';
 
@@ -128,7 +128,103 @@ export function extractMeanStrokes(groups: Record<string, StrokeGroup> | null | 
 export function orderKeyFromArray(order: ReadonlyArray<number>): string { return order.join('-'); }
 
 export function parseOrderKey(key: string): number[] {
+  if (!key || key === OVERFLOW_ORDER_KEY) return [];
   return String(key).split('-').map((v) => Number.parseInt(v, 10)).filter((v) => Number.isFinite(v));
+}
+
+function mergeRegionCounts(target: Record<string, number>, source: Record<string, number> | undefined): void {
+  if (!source) return;
+  for (const [rKey, rCnt] of Object.entries(source)) {
+    const n = Number(rCnt) || 0;
+    if (n > 0) target[rKey] = (target[rKey] || 0) + n;
+  }
+}
+
+export function summarizeDominantOrderVariants(
+  orderVariants: Record<string, OrderVariantRecord> | null | undefined,
+  domStrokeCount: number
+): { consensusOrder: number[]; dominantShare: number; totalCount: number } | null {
+  if (!orderVariants || domStrokeCount <= 0) return null;
+  const domEntries = Object.entries(orderVariants)
+    .filter(([k, v]) => k !== OVERFLOW_ORDER_KEY && parseOrderKey(k).length === domStrokeCount && (v?.count || 0) > 0)
+    .sort((a, b) => (b[1].count - a[1].count) || ((b[1].weight || 0) - (a[1].weight || 0)));
+  if (domEntries.length === 0) return null;
+  const ov = orderVariants[OVERFLOW_ORDER_KEY];
+  const overflowCount =
+    ov && (ov.count || 0) > 0 && (!ov.strokeCount || ov.strokeCount === domStrokeCount)
+      ? Number(ov.count) || 0
+      : 0;
+  const totalCount = domEntries.reduce((s, [, v]) => s + (Number(v.count) || 0), 0) + overflowCount;
+  if (totalCount <= 0) return null;
+  const top = domEntries[0];
+  return {
+    consensusOrder: parseOrderKey(top[0]),
+    dominantShare: Math.round(((Number(top[1].count) || 0) / totalCount) * 100),
+    totalCount,
+  };
+}
+
+export function remapOrderVariantsAndTimeline(
+  orderVariants: Record<string, OrderVariantRecord> | null | undefined,
+  orderTimeline: ReadonlyArray<OrderTimelineRecord> | null | undefined,
+  oldToNew: ReadonlyArray<number>,
+  strokeCount: number
+): {
+  orderVariants: Record<string, OrderVariantRecord>;
+  orderTimeline: OrderTimelineRecord[];
+  summary: { consensusOrder: number[]; dominantShare: number; totalCount: number } | null;
+} {
+  const remapKey = (key: string): string => {
+    const arr = parseOrderKey(key);
+    if (arr.length !== strokeCount) return key;
+    if (arr.some((idx) => idx < 0 || idx >= oldToNew.length)) return key;
+    return orderKeyFromArray(arr.map((oldIdx) => oldToNew[oldIdx]));
+  };
+
+  const remappedVariants: Record<string, OrderVariantRecord> = {};
+  for (const [k, v] of Object.entries(orderVariants || {})) {
+    if (!v) continue;
+    if (k === OVERFLOW_ORDER_KEY) {
+      remappedVariants[OVERFLOW_ORDER_KEY] = {
+        ...v,
+        key: OVERFLOW_ORDER_KEY,
+        regions: { ...(v.regions || {}) },
+      };
+      continue;
+    }
+    const nextKey = remapKey(k);
+    const existing = remappedVariants[nextKey];
+    if (!existing) {
+      remappedVariants[nextKey] = { ...v, regions: { ...(v.regions || {}) } };
+    } else {
+      existing.count = (Number(existing.count) || 0) + (Number(v.count) || 0);
+      existing.weight = Math.round(((Number(existing.weight) || 0) + (Number(v.weight) || 0)) * 1000) / 1000;
+      mergeRegionCounts(existing.regions, v.regions);
+      if (v.firstSeenAt && (!existing.firstSeenAt || v.firstSeenAt < existing.firstSeenAt)) {
+        existing.firstSeenAt = v.firstSeenAt;
+      }
+      if (v.lastSeenAt && (!existing.lastSeenAt || v.lastSeenAt > existing.lastSeenAt)) {
+        existing.lastSeenAt = v.lastSeenAt;
+      }
+    }
+  }
+
+  const remappedTimeline: OrderTimelineRecord[] = (Array.isArray(orderTimeline) ? orderTimeline : []).map((pt) => {
+    const topOrders = pt.topOrders;
+    return {
+      ...pt,
+      dominantOrder: remapKey(pt.dominantOrder),
+      ...(Array.isArray(topOrders)
+        ? { topOrders: topOrders.map((o: { key: string; count: number; share: number }) => ({ ...o, key: remapKey(o.key) })) }
+        : {}),
+    };
+  });
+
+  return {
+    orderVariants: remappedVariants,
+    orderTimeline: remappedTimeline,
+    summary: summarizeDominantOrderVariants(remappedVariants, strokeCount),
+  };
 }
 
 export function advanceOrderState(
@@ -142,14 +238,31 @@ export function advanceOrderState(
 ) {
   const { domStrokeCount, recordedStrokeCount = domStrokeCount, orderKey, contributed, recordOrder = contributed, region, nowIso, pull, drawingCount, strokes, forceSnapshot = false } = opts;
   const allVariants: Record<string, OrderVariantRecord> = {};
+  let overflowRecord: OrderVariantRecord | null = null;
+
   for (const [k, v] of Object.entries(orderVariants)) {
+    if (!v) continue;
+    if (k === OVERFLOW_ORDER_KEY) {
+      if ((v.count || 0) > 0 && (!v.strokeCount || v.strokeCount === domStrokeCount)) {
+        overflowRecord = {
+          key: OVERFLOW_ORDER_KEY,
+          strokeCount: domStrokeCount,
+          count: Number(v.count) || 0,
+          weight: 0,
+          regions: { ...(v.regions || {}) },
+          ...(v.firstSeenAt ? { firstSeenAt: v.firstSeenAt } : {}),
+          ...(v.lastSeenAt ? { lastSeenAt: v.lastSeenAt } : {}),
+        };
+      }
+      continue;
+    }
     const kLen = parseOrderKey(k).length;
     if (kLen <= 0) continue;
     allVariants[k] = recordOrder && kLen === recordedStrokeCount
       ? { ...v, weight: Math.round((v.weight || v.count || 1) * (1 - pull * 0.5) * 1000) / 1000 }
       : { ...v };
   }
-  if (recordOrder && orderKey) {
+  if (recordOrder && orderKey && orderKey !== OVERFLOW_ORDER_KEY) {
     const existing: OrderVariantRecord = allVariants[orderKey] || {
       count: 0, weight: 0, regions: { cn: 0, jp: 0, kr: 0, tw: 0, hk: 0, other: 0 }, firstSeenAt: nowIso, lastSeenAt: nowIso,
     };
@@ -161,14 +274,51 @@ export function advanceOrderState(
     allVariants[orderKey] = existing;
   }
 
-  const domEntries = Object.entries(allVariants).filter(([k]) => parseOrderKey(k).length === domStrokeCount).sort((a, b) => b[1].weight - a[1].weight || b[1].count - a[1].count).slice(0, MAX_ORDER_VARIANTS);
-  const sideEntries = Object.entries(allVariants).filter(([k]) => parseOrderKey(k).length !== domStrokeCount).sort((a, b) => b[1].count - a[1].count || b[1].weight - a[1].weight).slice(0, 6);
+  const allDomEntries = Object.entries(allVariants)
+    .filter(([k]) => parseOrderKey(k).length === domStrokeCount)
+    .sort((a, b) => (b[1].count - a[1].count) || (b[1].weight - a[1].weight));
+  const domEntries = allDomEntries.slice(0, MAX_ORDER_VARIANTS);
+  const droppedDomEntries = allDomEntries.slice(MAX_ORDER_VARIANTS);
+
+  if (droppedDomEntries.length > 0) {
+    if (!overflowRecord) {
+      overflowRecord = {
+        key: OVERFLOW_ORDER_KEY,
+        strokeCount: domStrokeCount,
+        count: 0,
+        weight: 0,
+        regions: { cn: 0, jp: 0, kr: 0, tw: 0, hk: 0, other: 0 },
+        firstSeenAt: nowIso,
+        lastSeenAt: nowIso,
+      };
+    }
+    for (const [, dropped] of droppedDomEntries) {
+      overflowRecord.count += Number(dropped.count) || 0;
+      mergeRegionCounts(overflowRecord.regions, dropped.regions);
+      if (dropped.firstSeenAt && (!overflowRecord.firstSeenAt || dropped.firstSeenAt < overflowRecord.firstSeenAt)) {
+        overflowRecord.firstSeenAt = dropped.firstSeenAt;
+      }
+      if (dropped.lastSeenAt && (!overflowRecord.lastSeenAt || dropped.lastSeenAt > overflowRecord.lastSeenAt)) {
+        overflowRecord.lastSeenAt = dropped.lastSeenAt;
+      }
+    }
+  }
+
+  const sideEntries = Object.entries(allVariants)
+    .filter(([k]) => parseOrderKey(k).length !== domStrokeCount)
+    .sort((a, b) => (b[1].count - a[1].count) || (b[1].weight - a[1].weight))
+    .slice(0, 6);
   const prunedVariants: Record<string, OrderVariantRecord> = Object.fromEntries([...domEntries, ...sideEntries]);
-  const totalCount = domEntries.reduce((s, [, v]) => s + v.count, 0) || 1;
+  if (overflowRecord && overflowRecord.count > 0) {
+    prunedVariants[OVERFLOW_ORDER_KEY] = overflowRecord;
+  }
+
+  const overflowCount = overflowRecord?.count || 0;
+  const totalCount = domEntries.reduce((s, [, v]) => s + v.count, 0) + overflowCount || 1;
   const top = domEntries[0];
   const consensusOrder = top ? parseOrderKey(top[0]) : Array.from({ length: domStrokeCount }, (_, idx) => idx);
   const dominantShare = top ? Math.round((top[1].count / totalCount) * 100) : 100;
-  const topOrders = domEntries.slice(0, 4).map(([k, v]) => ({ key: k, count: v.count, share: Math.round((v.count / totalCount) * 100) }));
+  const topOrders = domEntries.slice(0, 5).map(([k, v]) => ({ key: k, count: v.count, share: Math.round((v.count / totalCount) * 100) }));
 
   const lastSnap = orderTimeline[orderTimeline.length - 1];
   const dominantKey = orderKeyFromArray(consensusOrder);

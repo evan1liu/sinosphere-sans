@@ -72,7 +72,9 @@ function getCachedBootstrapPayload(): BootstrapPayload | null {
 }
 
 export const isoCache = new Map<string, IsoEntry>();
-export const inFlight = new Map<string, Promise<unknown>>();
+const DEFAULT_REFRESH_LEASE_TTL_MS = 15_000;
+const REFRESH_LEASES_MAX = 256;
+const refreshLeases = new Map<string, number>();
 const atlasEntryCache = new Map<string, CachedAtlasItem>();
 const anonHitsByIp = new Map<string, number[]>();
 export let liveStatsCache: { stats: StatsSummary; expiresAt: number } | null = null;
@@ -99,16 +101,56 @@ export function seedLiveStatsFromBootstrap(stats: Partial<StatsSummary> | null |
   };
 }
 
-export function singleFlight<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  const existing = inFlight.get(key) as Promise<T> | undefined;
-  if (existing) return existing;
-  const pending = Promise.resolve()
-    .then(fn)
-    .finally(() => {
-      if (inFlight.get(key) === pending) inFlight.delete(key);
-    });
-  inFlight.set(key, pending);
-  return pending;
+/**
+ * Returns true iff a non-expired background refresh lease is currently held for `key`.
+ * Lazily purges expired leases so canceled Worker requests can never wedge a key.
+ */
+export function isRefreshActive(key: string, now = Date.now()): boolean {
+  const expiresAt = refreshLeases.get(key);
+  if (expiresAt === undefined) return false;
+  if (now >= expiresAt) {
+    refreshLeases.delete(key);
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Runs `fn()` inside the caller's own Cloudflare Workers IoContext while recording
+ * a bounded timestamp lease in `refreshLeases` to deduplicate background SWR scheduling.
+ * NEVER stores or returns a `Promise` across requests.
+ */
+export async function runWithRefreshLease<T>(
+  key: string,
+  fn: () => Promise<T>,
+  ttlMs = DEFAULT_REFRESH_LEASE_TTL_MS
+): Promise<T> {
+  const now = Date.now();
+  if (refreshLeases.size >= REFRESH_LEASES_MAX && !refreshLeases.has(key)) {
+    for (const [k, exp] of refreshLeases.entries()) {
+      if (now >= exp) refreshLeases.delete(k);
+    }
+    if (refreshLeases.size >= REFRESH_LEASES_MAX) {
+      const oldest = refreshLeases.keys().next().value;
+      if (oldest !== undefined) refreshLeases.delete(oldest);
+    }
+  }
+  const expiresAt = now + Math.max(0, ttlMs);
+  refreshLeases.delete(key);
+  refreshLeases.set(key, expiresAt);
+  try {
+    return await fn();
+  } finally {
+    if (refreshLeases.get(key) === expiresAt) refreshLeases.delete(key);
+  }
+}
+
+/**
+ * Request-isolated compatibility wrapper around `runWithRefreshLease`.
+ * Always executes `fn()` in the caller's own IoContext — never shares a `Promise` across requests.
+ */
+export function singleFlight<T>(key: string, fn: () => Promise<T>, ttlMs = DEFAULT_REFRESH_LEASE_TTL_MS): Promise<T> {
+  return runWithRefreshLease(key, fn, ttlMs);
 }
 
 export function getCachedAtlasEntry(id: string, allowStale = false): AtlasEntry | null {
@@ -258,8 +300,9 @@ export async function cachedJson(
   if (isoHit && now < isoHit.expiresAt) return rawJson(isoHit.body, 200, { 'Cache-Control': cc, 'X-Cache': 'ISO-HIT' });
   const edge = getEdgeCache();
   const key = edgeKey(path);
+  const leaseKey = `cj:${path}`;
   const runRefresh = () =>
-    singleFlight<{ body: string; cacheable: boolean }>(`cj:${path}`, async () => {
+    runWithRefreshLease<{ body: string; cacheable: boolean }>(leaseKey, async () => {
       const value = await computeFn();
       const cacheable = shouldCache ? Boolean(shouldCache(value)) : true;
       const body = JSON.stringify(value);
@@ -275,12 +318,12 @@ export async function cachedJson(
     });
 
   if (isoHit && now < isoHit.staleUntil) {
-    if (ctx?.waitUntil && !inFlight.has(`cj:${path}`)) {
+    if (ctx?.waitUntil && !isRefreshActive(leaseKey, now)) {
       ctx.waitUntil(runRefresh().catch(() => {}));
     }
     return rawJson(isoHit.body, 200, { 'Cache-Control': cc, 'X-Cache': 'ISO-STALE' });
   }
-  if (edge && !inFlight.has(`cj:${path}`)) {
+  if (edge) {
     try {
       const hit = await edge.match(key);
       if (hit) {
@@ -424,7 +467,7 @@ export async function computeBootstrapViaR2(
 
 export function resetWorkerCachesForTest(): void {
   isoCache.clear();
-  inFlight.clear();
+  refreshLeases.clear();
   atlasEntryCache.clear();
   anonHitsByIp.clear();
   pendingSiteMetrics.clear();

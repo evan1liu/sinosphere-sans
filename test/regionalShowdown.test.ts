@@ -77,13 +77,17 @@ describe('regionalShowdown', () => {
     expect(shapeSimilarity(jp.meanStrokes, YOU_JP_STYLE)).toBeGreaterThan(0.9);
   });
 
-  it('orders 6 regions by population, handles strokes_json/tw_hk, and caps topOrders at 3', () => {
+  it('orders 6 regions by population, handles strokes_json/tw_hk, sorts count DESC, and caps topOrders at 5', () => {
     const make = (region: string, order: number[], count: number, startHr: number, asJson = false) =>
       Array.from({ length: count }, (_, i) => {
         const strokes = jitter(reorder(BI_BASE, order), (i % 3) * 3, -(i % 2) * 3);
+        const totalHr = startHr + i;
+        const day = 20 + Math.floor(totalHr / 24);
+        const hr = totalHr % 24;
+        const ts = `2026-12-${String(day).padStart(2, '0')}T${String(hr).padStart(2, '0')}:00:00Z`;
         return asJson
-          ? { strokes_json: JSON.stringify(strokes), region, created_at: `2026-12-20T${String(startHr + i).padStart(2, '0')}:00:00Z` }
-          : { strokes, region, createdAt: `2026-12-20T${String(startHr + i).padStart(2, '0')}:00:00Z` };
+          ? { strokes_json: JSON.stringify(strokes), region, created_at: ts }
+          : { strokes, region, createdAt: ts };
       });
 
     const showdown = computeRegionalShowdown({ id: 'U+5FC5', char: '必' }, [
@@ -91,12 +95,14 @@ describe('regionalShowdown', () => {
       ...make('tw_hk', [3, 1, 0, 2, 4], 1, 2),
       ...make('tw', [3, 1, 0, 2, 4], 2, 3),
       ...make('kr', [0, 1, 2, 3, 4], 2, 5),
-      ...make('jp', [0, 2, 1, 3, 4], 4, 7),
-      ...make('jp', [1, 0, 2, 3, 4], 2, 11),
-      ...make('jp', [2, 0, 1, 3, 4], 1, 13),
-      ...make('jp', [3, 1, 0, 2, 4], 1, 14),
-      ...make('cn', [0, 1, 2, 3, 4], 3, 15),
-      ...make('unknown_loc', [0, 1, 2, 3, 4], 1, 18),
+      ...make('jp', [0, 2, 1, 3, 4], 6, 7),
+      ...make('jp', [1, 0, 2, 3, 4], 4, 13),
+      ...make('jp', [2, 0, 1, 3, 4], 3, 17),
+      ...make('jp', [3, 1, 0, 2, 4], 2, 20),
+      ...make('jp', [4, 0, 1, 2, 3], 1, 22),
+      ...make('jp', [0, 1, 3, 2, 4], 1, 23),
+      ...make('cn', [0, 1, 2, 3, 4], 3, 24),
+      ...make('unknown_loc', [0, 1, 2, 3, 4], 1, 27),
     ]);
 
     expect(showdown.regions.map((r) => r.region)).toEqual(REGION_ORDER);
@@ -104,8 +110,9 @@ describe('regionalShowdown', () => {
     expect(showdown.splitRegions).toEqual(['cn', 'jp']);
     const jp = getRegionalEntry(showdown, 'jp')!;
     expect(jp.consensusOrder).toEqual([0, 2, 1, 3, 4]);
-    expect(jp.dominantShare).toBe(50);
-    expect(jp.topOrders.length).toBe(3);
+    expect(jp.dominantShare).toBe(Math.round((6 / 17) * 100));
+    expect(jp.topOrders.length).toBe(5);
+    expect(jp.topOrders.map((o) => o.count)).toEqual([6, 4, 3, 2, 1]);
     expect(getRegionalEntry(showdown, 'tw')!.drawingCount).toBe(3);
     expect(pickComparisonPair(showdown, null)?.map((r) => r.region)).toEqual(['cn', 'jp']);
     expect(pickComparisonPair(showdown, 'tw')?.map((r) => r.region)).toEqual(['cn', 'tw']);
@@ -159,5 +166,61 @@ describe('regionalShowdown', () => {
     expect(getRegionalEntry(sd, 'cn')!.strokeCount).toBe(13);
     expect(getRegionalEntry(sd, 'tw')!.strokeCount).toBe(13);
     expect(getRegionalEntry(sd, 'jp')!.orderTimeline.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('preserves all-time regionalTotals past LIMIT 200 (never erasing HK or truncating CN) and hydrates lifetime topOrders', () => {
+    const recentSample = [
+      ...Array.from({ length: 4 }, (_, i) => ({
+        strokes: jitter(reorder(YOU_BASE, [0, 1, 2]), i * 3, 0),
+        region: 'jp',
+        createdAt: `2026-12-24T10:0${i}:00Z`,
+      })),
+      ...Array.from({ length: 2 }, (_, i) => ({
+        strokes: jitter(reorder(YOU_BASE, [1, 0, 2]), i * 3, 0),
+        region: 'cn',
+        createdAt: `2026-12-24T11:0${i}:00Z`,
+      })),
+    ];
+
+    const showdown = computeRegionalShowdown(
+      {
+        id: 'U+53F3',
+        char: '右',
+        meanStrokes: YOU_BASE,
+        strokeCount: 3,
+        drawingCount: 1578,
+        consensusOrder: [0, 1, 2],
+        dominantShare: 80,
+        orderVariants: {
+          '0-1-2': { count: 945, weight: 10, regions: { jp: 550, kr: 300, cn: 42, tw: 30, hk: 17 } },
+          '1-0-2': { count: 140, weight: 4, regions: { jp: 90, kr: 35, cn: 10, tw: 3, hk: 2 } },
+          __other: { count: 30, weight: 0, strokeCount: 3, regions: { jp: 15, kr: 10, cn: 3, tw: 1, hk: 1 } },
+        },
+      },
+      recentSample,
+      { regionTotals: { jp: 702, kr: 534, cn: 60, tw: 36, hk: 21 } }
+    );
+
+    expect(showdown.totalDrawings).toBe(702 + 534 + 60 + 36 + 21);
+    expect(showdown.regions.map((r) => [r.region, r.drawingCount])).toEqual([
+      ['cn', 60],
+      ['jp', 702],
+      ['kr', 534],
+      ['tw', 36],
+      ['hk', 21],
+    ]);
+    // HK & KR & TW were completely absent from recentSample yet are preserved with hydrated lifetime topOrders
+    const hk = getRegionalEntry(showdown, 'hk')!;
+    expect(hk.drawingCount).toBe(21);
+    expect(hk.inlierCount).toBe(20); // 17 + 2 + 1 (__other)
+    expect(hk.outliersRemoved).toBe(1);
+    expect(hk.topOrders.map((o) => o.count)).toEqual([17, 2]);
+    expect(hk.topOrders[0].share).toBe(Math.round((17 / 20) * 100));
+
+    // CN only had 2 rows in recentSample, yet shows true all-time 60 drawings & 55 matched (42 + 10 + 3 __other)
+    const cn = getRegionalEntry(showdown, 'cn')!;
+    expect(cn.drawingCount).toBe(60);
+    expect(cn.inlierCount).toBe(55);
+    expect(cn.topOrders.map((o) => o.count)).toEqual([42, 10]);
   });
 });

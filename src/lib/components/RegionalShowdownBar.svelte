@@ -37,12 +37,12 @@
           type="button"
           class={isActive ? 'rs-pill is-active' : 'rs-pill'}
           aria-pressed={isActive}
-          aria-label={`${regionLabel} (${entry.drawingCount})`}
-          title={`${regionLabel} (${entry.drawingCount})`}
+          aria-label={`${regionLabel} (${entry.drawingCount.toLocaleString()})`}
+          title={`${regionLabel} (${entry.drawingCount.toLocaleString()})`}
           onclick={() => onSelectRegion(entry.region)}
         >
           <span class="rs-pill-flag" aria-hidden="true">{flag}</span>
-          <span class="rs-pill-count">{entry.drawingCount}</span>
+          <span class="rs-pill-count">{entry.drawingCount.toLocaleString()}</span>
         </button>
       {/each}
     </div>

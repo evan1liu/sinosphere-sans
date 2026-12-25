@@ -6,6 +6,7 @@ import type { AtlasEntry, GlyphDetail, GlyphMeta, Stroke } from '$lib/types';
 import { readDb, type D1Database, type D1GlyphRow, type D1LetterRow, type D1PreparedStatement, type ExecutionCtx, type WorkerEnv } from './d1Types';
 import {
   applyDrawingWithCas,
+  applyHealToGlyphState,
   buildGlyphCasWriteStmt,
   compactAtlasEntry,
   deserializeGlyphRow,
@@ -25,17 +26,18 @@ import {
   checkAnonRateLimit,
   edgeKey,
   getEdgeCache,
+  isRefreshActive,
   isoCache,
   jsonRes,
   liveStatsCache,
   makeShortId,
   normRegionBucket,
   resolveAnonId,
+  runWithRefreshLease,
   seedLiveStatsFromBootstrap,
   setCachedAtlasEntry,
   setIsoCacheEntry,
   setLiveStatsCache,
-  singleFlight,
   uidCookie,
 } from './routerCache';
 
@@ -52,9 +54,10 @@ export async function queryGlyphDetailFromDb(
   const meta = lookupGlyphById(glyphId);
   if (!meta) return null;
   const rdb = readDb(db);
-  const [glyphRes, rawRes] = await rdb.batch([
+  const [glyphRes, rawRes, regTotalsRes] = await rdb.batch([
     rdb.prepare('SELECT * FROM glyphs WHERE glyph_id = ?').bind(meta.id),
     rdb.prepare(`SELECT owner_id, session_id, region, strokes_json, created_at FROM drawings WHERE glyph_id = ? AND owner_id != 'migrated' ORDER BY created_at DESC LIMIT 200`).bind(meta.id),
+    rdb.prepare(`SELECT region, COUNT(*) AS cnt FROM drawings WHERE glyph_id = ? AND owner_id != 'migrated' GROUP BY region`).bind(meta.id),
   ]);
   const row = glyphRes.results?.[0] as unknown as D1GlyphRow | undefined;
   let state = row ? deserializeGlyphRow(row, meta) : emptyGlyphState(meta, null);
@@ -68,14 +71,31 @@ export async function queryGlyphDetailFromDb(
   ) {
     const healed = recomputeGlyphFromDrawings(meta, [...rawRows].reverse(), { drawingCount: state.drawingCount });
     if (healed.strokeCount > 0 && healed.meanStrokes.length > 0) {
-      state = healed;
-      const persist = singleFlight(`heal:${meta.id}`, () => persistHealedGlyph(db, healed, row.version)).catch(() => {});
-      if (ctx?.waitUntil) ctx.waitUntil(persist);
-      else await persist;
+      const isCompleteHistory = rawRows.length < 200 && rawRows.length >= state.drawingCount;
+      state = applyHealToGlyphState(state, healed, isCompleteHistory);
+      const toPersist = state;
+      const healKey = `heal:${meta.id}`;
+      if (ctx?.waitUntil) {
+        if (!isRefreshActive(healKey)) {
+          ctx.waitUntil(runWithRefreshLease(healKey, () => persistHealedGlyph(db, toPersist, row.version)).catch(() => {}));
+        }
+      } else {
+        await runWithRefreshLease(healKey, () => persistHealedGlyph(db, toPersist, row.version)).catch(() => {});
+      }
+    }
+  }
+  const regionTotals: Record<string, number> = {};
+  for (const r of (regTotalsRes?.results || []) as Array<{ region?: string; cnt?: number }>) {
+    const cnt = Number(r.cnt) || 0;
+    if (cnt > 0) {
+      const key = String(r.region || 'other');
+      regionTotals[key] = (regionTotals[key] || 0) + cnt;
     }
   }
   const pub = toPublicGlyph(state);
-  if (rawRows.length > 0) pub.regionalShowdown = computeRegionalShowdown(state, rawRows) ?? undefined;
+  if (rawRows.length > 0 || Object.keys(regionTotals).length > 0) {
+    pub.regionalShowdown = computeRegionalShowdown(state, rawRows, { regionTotals }) ?? undefined;
+  }
   return pub;
 }
 
@@ -142,7 +162,7 @@ async function resolvePostDrawingStats(
     return undefined;
   }
   // Synchronous fallback ONLY when ctx is null (e.g. unit tests)
-  const fresh = await singleFlight('__stats_summary__', () => queryStatsSummary(db));
+  const fresh = await runWithRefreshLease('__stats_summary__', () => queryStatsSummary(db));
   setLiveStatsCache({ stats: fresh, expiresAt: Date.now() + LIVE_STATS_TTL_MS });
   return {
     totalDrawings: Math.max(fresh.totalDrawings, minGlyphCount),

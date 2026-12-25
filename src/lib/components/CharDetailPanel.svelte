@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ORDER_PALETTE, parseOrderKey } from '$lib/constants';
+  import { OVERFLOW_ORDER_KEY } from '$lib/domain/averagingTypes';
   import { getRegionalEntry } from '$lib/domain/regionalShowdown';
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
   import { ensureExtFontLoaded } from '$lib/domain/tofuGuard';
@@ -69,22 +70,42 @@
   );
   const strokeCount = $derived(crowdStrokes.length);
 
+  const overflowOrderCount = $derived.by((): number => {
+    if (activeRegionEntry) return 0;
+    const ov = glyphDetail?.orderVariants?.[OVERFLOW_ORDER_KEY] as { count?: number; strokeCount?: number } | undefined;
+    if (!ov || !ov.count) return 0;
+    if (strokeCount && ov.strokeCount && ov.strokeCount !== strokeCount) return 0;
+    return Number(ov.count) || 0;
+  });
+
   const sortedVariants = $derived.by((): VariantRow[] => {
     if (activeRegionEntry?.topOrders?.length) {
-      return activeRegionEntry.topOrders.map((o, idx) => ({
-        key: o.orderKey, count: o.count, share: o.share,
+      const ordered = [...activeRegionEntry.topOrders].sort((a, b) => b.count - a.count);
+      const denom =
+        Math.max(
+          activeRegionEntry.inlierCount ?? 0,
+          ordered.reduce((s, o) => s + o.count, 0)
+        ) || 1;
+      return ordered.map((o, idx) => ({
+        key: o.orderKey,
+        count: o.count,
+        share: Math.round((o.count / denom) * 100),
         regions: { [activeRegionEntry.region]: o.count },
         color: ORDER_PALETTE[idx % ORDER_PALETTE.length],
       }));
     }
     const entries = Object.entries(glyphDetail?.orderVariants || {})
-      .filter(([key]) => !strokeCount || parseOrderKey(key).length === strokeCount)
+      .filter(([key]) => key !== OVERFLOW_ORDER_KEY && (!strokeCount || parseOrderKey(key).length === strokeCount))
       .map(([key, v]) => ({ key, count: v.count || 0, weight: v.weight || 0, regions: v.regions || {} }))
-      .sort((a, b) => (b.weight || b.count) - (a.weight || a.count));
-    const total = entries.reduce((s, e) => s + e.count, 0) || 1;
+      .filter((e) => e.count > 0)
+      .sort((a, b) => (b.count - a.count) || (b.weight - a.weight));
+    const total = entries.reduce((s, e) => s + e.count, 0) + overflowOrderCount || 1;
     return entries.map((e, idx) => ({
-      key: e.key, count: e.count, share: Math.round((e.count / total) * 100),
-      regions: e.regions, color: ORDER_PALETTE[idx % ORDER_PALETTE.length],
+      key: e.key,
+      count: e.count,
+      share: Math.round((e.count / total) * 100),
+      regions: e.regions,
+      color: ORDER_PALETTE[idx % ORDER_PALETTE.length],
     }));
   });
 
@@ -259,9 +280,9 @@
           </div>
 
           {#if strokeCount > 0}
-            <div style="font-size:12px;font-family:var(--font-mono);color:var(--ink-muted);">
-              {t(dict, 'strokeProgress', { cur: Math.min(shownVisibleCount, strokeCount), total: strokeCount })} ·
-              {totalDrawings.toLocaleString()} {totalDrawings === 1 ? t(dict, 'drawingSingular') : t(dict, 'drawings')}
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:12px;font-family:var(--font-mono);color:var(--ink-muted);">
+              <span>{t(dict, 'strokeProgress', { cur: Math.min(shownVisibleCount, strokeCount), total: strokeCount })}</span>
+              <span>{totalDrawings.toLocaleString()} {totalDrawings === 1 ? t(dict, 'drawingSingular') : t(dict, 'drawings')}</span>
             </div>
           {/if}
         </div>
@@ -282,6 +303,7 @@
     <StrokeOrderVariants
       {lang} {dict} char={glyphMeta.char} {loading} {strokeCount} {totalDrawings}
       inlierCount={activeRegionEntry?.inlierCount ?? null}
+      overflowCount={overflowOrderCount}
       {sortedVariants} {selectedOrderKey} {timeline}
       onSelectOrder={(key) => { selectedOrderKey = key; playStep = 1; playing = true; }}
     />

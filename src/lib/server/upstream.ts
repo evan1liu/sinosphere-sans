@@ -22,13 +22,13 @@ import {
   edgeKey,
   getCachedAtlasEntry,
   getEdgeCache,
-  inFlight,
+  isRefreshActive,
   isoCache,
   rawJson,
+  runWithRefreshLease,
   seedLiveStatsFromBootstrap,
   setCachedAtlasEntries,
   setIsoCacheEntry,
-  singleFlight,
 } from '$lib/server/api/routerCache';
 
 export const DEFAULT_UPSTREAM = 'https://sinosphere-sans.com';
@@ -74,7 +74,7 @@ function projectGlyphDetail(raw: GlyphDetail | null): GlyphDetail | null {
   };
 }
 
-const EMPTY_BOOTSTRAP: BootstrapPayload = {
+export const EMPTY_BOOTSTRAP: BootstrapPayload = {
   ok: true,
   stats: {
     totalDrawings: 0, totalContributors: 0, uniqueDrawn: 0, coreDrawn: 0, extDrawn: 0, onlineNow: 0,
@@ -142,7 +142,7 @@ export async function fetchBootstrapCached(
     if (isoHit && parsedIso && now < isoHit.expiresAt) return parsedIso;
 
     const refresh = () =>
-      singleFlight<BootstrapPayload>('__bootstrap__', async () => {
+      runWithRefreshLease<BootstrapPayload>('__bootstrap__', async () => {
         try {
           const data = await computeBootstrapViaR2(db, ctx, bucket);
           if (data?.ok) {
@@ -161,14 +161,14 @@ export async function fetchBootstrapCached(
       });
 
     if (isoHit && parsedIso && now < isoHit.staleUntil) {
-      if (ctx?.waitUntil && !inFlight.has('__bootstrap__')) {
+      if (ctx?.waitUntil && !isRefreshActive('__bootstrap__', now)) {
         ctx.waitUntil(refresh().catch(() => {}));
       }
       return parsedIso;
     }
 
     const edge = getEdgeCache();
-    if (edge && !inFlight.has('__bootstrap__')) {
+    if (edge) {
       try {
         const edgeHit = await edge.match(edgeKey('/api/bootstrap'));
         if (edgeHit) {
@@ -190,8 +190,9 @@ export async function fetchBootstrapCached(
   // Upstream proxy mode (local dev without local D1)
   const hit = bootstrapProxyCache.get(origin);
   if (hit && now < hit.expiresAt) return hit.data;
+  const proxyLeaseKey = `__boot_proxy__:${origin}`;
   const refreshProxy = () =>
-    singleFlight<BootstrapPayload>(`__boot_proxy__:${origin}`, async () => {
+    runWithRefreshLease<BootstrapPayload>(proxyLeaseKey, async () => {
       try {
         const data = (await upstreamFetchJson<BootstrapPayload>(origin, '/api/bootstrap', { timeoutMs: 7000 })).data;
         if (data?.ok) {
@@ -205,7 +206,9 @@ export async function fetchBootstrapCached(
       }
     });
   if (hit && now < hit.staleUntil && ctx?.waitUntil) {
-    ctx.waitUntil(refreshProxy().catch(() => {}));
+    if (!isRefreshActive(proxyLeaseKey, now)) {
+      ctx.waitUntil(refreshProxy().catch(() => {}));
+    }
     return hit.data;
   }
   return refreshProxy();
@@ -232,7 +235,7 @@ export async function fetchAtlasBatch(
 
     const batchKey = `/api/atlas?ids=${[...missing].sort().join(',')}`;
     const edge = getEdgeCache();
-    if (edge && !inFlight.has(`atlas:${batchKey}`)) {
+    if (edge) {
       try {
         const edgeHit = await edge.match(edgeKey(batchKey));
         if (edgeHit) {
@@ -249,7 +252,7 @@ export async function fetchAtlasBatch(
       } catch { /* ignore edge read failure */ }
     }
 
-    const fetched = await singleFlight<Record<string, AtlasEntry>>(`atlas:${batchKey}`, async () => {
+    const fetched = await runWithRefreshLease<Record<string, AtlasEntry>>(`atlas:${batchKey}`, async () => {
       try {
         const res = await runWithD1Retry(() => queryAtlasBatch(db, missing), 2, 140);
         const atlas = res.atlas || {};
@@ -323,7 +326,7 @@ export async function fetchGlyphDetail(
     }
 
     const edge = getEdgeCache();
-    if (edge && !inFlight.has(`glyph:${apiPath}`)) {
+    if (edge) {
       try {
         const edgeHit = await edge.match(edgeKey(apiPath));
         if (edgeHit) {
@@ -337,7 +340,7 @@ export async function fetchGlyphDetail(
       } catch { /* ignore edge read failure */ }
     }
 
-    return singleFlight(`glyph:${apiPath}`, async () => {
+    return runWithRefreshLease(`glyph:${apiPath}`, async () => {
       let raw: GlyphDetail | null = null;
       try {
         raw = await runWithD1Retry(() => queryGlyphDetailFromDb(db, glyphId, ctx ?? null), 2, 140);
@@ -402,8 +405,9 @@ export async function fetchHistoryPage(
       if (isoHit && cached && now < isoHit.expiresAt) return cached;
 
       const edge = getEdgeCache();
+      const leaseKey = `ssr:${path}`;
       const refresh = () =>
-        singleFlight<HistoryPayload>(`ssr:${path}`, async () => {
+        runWithRefreshLease<HistoryPayload>(leaseKey, async () => {
           try {
             const fresh = await runWithD1Retry(() => queryHistoryPayload(db, { cursor: null }), 2, 140);
             const body = JSON.stringify(fresh);
@@ -418,10 +422,10 @@ export async function fetchHistoryPage(
         });
 
       if (isoHit && cached && now < isoHit.staleUntil) {
-        if (ctx?.waitUntil && !inFlight.has(`ssr:${path}`)) ctx.waitUntil(refresh().catch(() => {}));
+        if (ctx?.waitUntil && !isRefreshActive(leaseKey, now)) ctx.waitUntil(refresh().catch(() => {}));
         return cached;
       }
-      if (edge && !inFlight.has(`ssr:${path}`)) {
+      if (edge) {
         try {
           const edgeHit = await edge.match(edgeKey(path));
           if (edgeHit) {
@@ -468,8 +472,9 @@ export async function fetchContributorsPage(
       if (isoHit && cached && now < isoHit.expiresAt) return cached;
 
       const edge = getEdgeCache();
+      const leaseKey = `ssr:${path}`;
       const refresh = () =>
-        singleFlight<ContributorsPayload>(`ssr:${path}`, async () => {
+        runWithRefreshLease<ContributorsPayload>(leaseKey, async () => {
           try {
             const fresh = await runWithD1Retry(() => queryTopContributors(db, { cursor: null, limit: 50 }), 2, 140);
             const body = JSON.stringify(fresh);
@@ -484,10 +489,10 @@ export async function fetchContributorsPage(
         });
 
       if (isoHit && cached && now < isoHit.staleUntil) {
-        if (ctx?.waitUntil && !inFlight.has(`ssr:${path}`)) ctx.waitUntil(refresh().catch(() => {}));
+        if (ctx?.waitUntil && !isRefreshActive(leaseKey, now)) ctx.waitUntil(refresh().catch(() => {}));
         return cached;
       }
-      if (edge && !inFlight.has(`ssr:${path}`)) {
+      if (edge) {
         try {
           const edgeHit = await edge.match(edgeKey(path));
           if (edgeHit) {

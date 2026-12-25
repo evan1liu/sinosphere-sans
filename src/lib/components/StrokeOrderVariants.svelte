@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ORDER_PALETTE, REGION_FLAG_MAP } from '$lib/constants';
+  import { OVERFLOW_ORDER_KEY } from '$lib/domain/averagingTypes';
   import { t, type Dict } from '$lib/i18n';
   import type { LangCode, TimelinePoint } from '$lib/types';
 
@@ -19,6 +20,7 @@
     strokeCount: number;
     totalDrawings: number;
     inlierCount?: number | null;
+    overflowCount?: number;
     sortedVariants: VariantRow[];
     selectedOrderKey: string | null;
     timeline: TimelinePoint[];
@@ -33,47 +35,66 @@
     strokeCount,
     totalDrawings,
     inlierCount = null,
+    overflowCount = 0,
     sortedVariants,
     selectedOrderKey,
     timeline,
     onSelectOrder,
   }: Props = $props();
 
-  function formatVariantScope(l: LangCode, matched: number, total: number, strokes: number): string {
-    switch (l) {
-      case 'zh-TW':
-        return `${matched.toLocaleString()} / ${total.toLocaleString()} 份 · ${strokes} 畫`;
-      case 'zh-CN':
-        return `${matched.toLocaleString()} / ${total.toLocaleString()} 份 · ${strokes} 画`;
-      case 'ja':
-        return `${matched.toLocaleString()} / ${total.toLocaleString()} 件 · ${strokes} 画`;
-      case 'ko':
-        return `${matched.toLocaleString()} / ${total.toLocaleString()}건 · ${strokes}획`;
-      default:
-        return `${matched.toLocaleString()} of ${total.toLocaleString()} drawings · ${strokes} ${strokes === 1 ? 'stroke' : 'strokes'}`;
-    }
-  }
-
-  const rawVariantSum = $derived(sortedVariants.reduce((sum, v) => sum + v.count, 0));
+  const clickableVariants = $derived(
+    sortedVariants
+      .filter((v) => v.key !== OVERFLOW_ORDER_KEY && v.count > 0)
+      .slice()
+      .sort((a, b) => b.count - a.count)
+  );
+  const inlineOverflow = $derived(
+    sortedVariants
+      .filter((v) => v.key === OVERFLOW_ORDER_KEY)
+      .reduce((sum, v) => sum + (Number(v.count) || 0), 0)
+  );
+  const rawVariantSum = $derived(
+    clickableVariants.reduce((sum, v) => sum + v.count, 0) + Math.max(0, overflowCount) + inlineOverflow
+  );
   const variantTotal = $derived(
     typeof inlierCount === 'number' && inlierCount >= rawVariantSum ? inlierCount : rawVariantSum
   );
-  const topFive = $derived(sortedVariants.slice(0, 5));
+  const topFive = $derived(clickableVariants.slice(0, 5));
   const otherSummary = $derived.by(() => {
     const topCount = topFive.reduce((s, v) => s + v.count, 0);
     const otherCount = Math.max(0, variantTotal - topCount);
     if (otherCount <= 0 || variantTotal <= 0) return null;
     return { count: otherCount, share: Math.max(1, Math.round((otherCount / variantTotal) * 100)) };
   });
+  const unalignedCount = $derived(
+    variantTotal > 0 && totalDrawings > variantTotal ? totalDrawings - variantTotal : 0
+  );
+  const scopeLabel = $derived.by(() => {
+    void lang;
+    const totalFmt = totalDrawings.toLocaleString();
+    const matchedFmt = variantTotal.toLocaleString();
+    const drawingLabel = totalDrawings === 1 ? t(dict, 'drawingSingular') : t(dict, 'drawings');
+    if (variantTotal > 0 && variantTotal < totalDrawings && strokeCount > 0) {
+      return strokeCount === 1
+        ? t(dict, 'orderScopeMatchedOneStroke', { matched: matchedFmt, total: totalFmt, n: strokeCount })
+        : t(dict, 'orderScopeMatched', { matched: matchedFmt, total: totalFmt, n: strokeCount });
+    }
+    if (strokeCount > 0 && totalDrawings > 0) {
+      return strokeCount === 1
+        ? t(dict, 'orderScopeAllOneStroke', { total: totalFmt, drawingLabel, n: strokeCount })
+        : t(dict, 'orderScopeAll', { total: totalFmt, drawingLabel, n: strokeCount });
+    }
+    return `${totalFmt} ${drawingLabel}`;
+  });
   const isSingleVariant = $derived(topFive.length === 1 && !otherSummary);
   const showTimelineChart = $derived(
     timeline.length >= 2 &&
-      (sortedVariants.length >= 2 || timeline.some((pt) => (pt.dominantShare || 0) < 100))
+      (clickableVariants.length >= 2 || Boolean(otherSummary) || timeline.some((pt) => (pt.dominantShare || 0) < 100))
   );
   const orderPrefix = $derived(t(dict, 'orderPrefix') || 'Order');
 
   const orderColorMap = $derived(
-    Object.fromEntries(sortedVariants.map((v, idx) => [v.key, ORDER_PALETTE[idx % ORDER_PALETTE.length]]))
+    Object.fromEntries(clickableVariants.map((v, idx) => [v.key, ORDER_PALETTE[idx % ORDER_PALETTE.length]]))
   );
 </script>
 
@@ -106,11 +127,7 @@
   <div style="margin-bottom:12px;">
     <div style="font-size:14px;font-weight:600;">{t(dict, 'strokeOrderTitle')}</div>
     <div style="font-size:12px;color:var(--ink-muted);font-family:var(--font-mono);">
-      {#if variantTotal > 0 && variantTotal < totalDrawings && strokeCount > 0}
-        {formatVariantScope(lang, variantTotal, totalDrawings, strokeCount)}
-      {:else}
-        {totalDrawings.toLocaleString()} {totalDrawings === 1 ? t(dict, 'drawingSingular') : t(dict, 'drawings')}
-      {/if}
+      {scopeLabel}
     </div>
   </div>
 
@@ -163,6 +180,18 @@
             <div class="progress-track">
               <div class="progress-fill" style="width:{Math.max(4, otherSummary.share)}%;background:var(--ink-ghost);"></div>
             </div>
+          </div>
+        {/if}
+
+        {#if unalignedCount > 0}
+          <div
+            class="variant-reconciliation-row"
+            style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px 2px;font-size:11.5px;color:var(--ink-muted);"
+          >
+            <span>{t(dict, 'unalignedDrawingsLabel')}</span>
+            <span style="font-family:var(--font-mono);font-variant-numeric:tabular-nums;flex-shrink:0;">
+              {unalignedCount.toLocaleString()}
+            </span>
           </div>
         {/if}
       </div>

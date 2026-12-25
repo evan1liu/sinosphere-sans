@@ -1,11 +1,12 @@
 /**
  * Single declarative source of truth (`[R268]`) for all Unicode 18.0.0 extended
- * Sinosphere ranges (total standardized ceiling: 134,755 drawable characters).
- * Zero unassigned holes, zero duplicates, excludes blank Khitan U+18CFF placeholder.
+ * Sinosphere ranges (dynamically summed into `EXT_CATALOG_COUNT` / `TOTAL_CATALOG_COUNT`).
+ * Zero unassigned holes, zero duplicates, excludes blank Khitan U+18CFF placeholder,
+ * IDC dashed-box layout operators, technical/postal symbols, and combining marks.
  */
 
 export const HISTORICAL_SCRIPT_IDS = [
-  'all', 'seal', 'tangut', 'jurchen', 'khitan', 'nushu', 'hentaigana', 'old_hangul', 'radicals',
+  'all', 'seal', 'tangut', 'jurchen', 'khitan', 'nushu', 'hentaigana', 'old_hangul',
 ] as const;
 
 export type HistoricalScriptId = (typeof HISTORICAL_SCRIPT_IDS)[number];
@@ -76,26 +77,25 @@ const BLOCK_SPECS: ReadonlyArray<BlockSpec> = [
   ['compat_unified', 'CJK Unified (Compat Block)', 3, 'hanzi_shared', 'extended_modern', undefined, ALL_G, ALL_F, 'Unicode CJK Unified Ideograph', 'regular',
     [[0xfa0e, 0xfa0f], [0xfa11, 0xfa11], [0xfa13, 0xfa14], [0xfa1f, 0xfa1f], [0xfa21, 0xfa21], [0xfa23, 0xfa24], [0xfa27, 0xfa29]]],
 
-  // Japanese Historical & Extended Kana (+354; lead with Hentaigana U+1B000.. for clean browsing)
+  // Japanese Historical & Extended Kana (+352; lead with Hentaigana U+1B000.. for clean browsing)
   ['hentaigana', 'Hentaigana', 3, 'hentaigana', 'extended_modern', 'hentaigana', JP_G, '🇯🇵', 'Japan (Historical Hentaigana)', 'historical', [[0x1b000, 0x1b0ff], [0x1b100, 0x1b128]]],
   ['small_kana_ext', 'Small Kana Extension', 3, 'hentaigana', 'extended_modern', 'hentaigana', JP_G, '🇯🇵', 'Japan (Small Kana Extension)', 'historical', [[0x1b132, 0x1b132], [0x1b150, 0x1b152], [0x1b155, 0x1b155], [0x1b164, 0x1b168]]],
   ['kana_ext_b', 'Kana Extended-B', 3, 'hentaigana', 'extended_modern', 'hentaigana', JP_TW_G, '🇯🇵🇹🇼', 'Taiwanese Kana (Kana Extended-B)', 'historical', [[0x1aff0, 0x1aff3], [0x1aff5, 0x1affb], [0x1affd, 0x1affe]]],
-  ['hiragana_ext', 'Extended Hiragana', 3, 'hiragana', 'extended_modern', 'hentaigana', JP_G, '🇯🇵', 'Japan (Extended Hiragana)', 'regular', [[0x3094, 0x3096], [0x3099, 0x309f]]],
+  ['hiragana_ext', 'Extended Hiragana', 3, 'hiragana', 'extended_modern', 'hentaigana', JP_G, '🇯🇵', 'Japan (Extended Hiragana)', 'regular', [[0x3094, 0x3096], [0x309b, 0x309f]]],
   ['katakana_ext', 'Extended Katakana', 3, 'katakana', 'extended_modern', 'hentaigana', JP_G, '🇯🇵', 'Japan (Extended & Phonetic Katakana)', 'regular', [[0x30a0, 0x30a0], [0x30f7, 0x30fa], [0x30fd, 0x30ff], [0x31f0, 0x31ff]]],
 
   // Old Hangul / Archaic Jamo (+397)
   ['old_hangul', 'Old Hangul Jamo', 3, 'old_hangul', 'extended_modern', 'old_hangul', KR_G, '🇰🇷', 'Korea (Old Hangul & Archaic Jamo)', 'regular',
     [[0x1100, 0x115e], [0x1161, 0x11ff], [0x3165, 0x318e], [0xa960, 0xa97c], [0xd7b0, 0xd7c6], [0xd7cb, 0xd7fb]]],
 
-  // CJK Radicals, Strokes, Bopomofo, Kanbun, Suzhou, IDC, Counting Rods (+310)
-  ['cjk_radicals_supp', 'CJK Radicals Supplement', 3, 'cjk_radical', 'extended_modern', 'radicals', ALL_G, ALL_F, 'Unicode CJK Radicals Supplement', 'regular', [[0x2e80, 0x2e99], [0x2e9b, 0x2ef3]]],
-  ['idc', 'Ideographic Description', 3, 'cjk_symbol', 'extended_modern', 'radicals', ALL_G, ALL_F, 'Unicode Ideographic Description Characters', 'regular', [[0x2ff0, 0x2fff]]],
-  ['cjk_symbols_ext', 'CJK Symbols & Suzhou', 3, 'cjk_symbol', 'extended_modern', 'radicals', ALL_G, ALL_F, 'Unicode CJK Symbols & Suzhou Numerals', 'regular', [[0x3003, 0x3004], [0x3007, 0x3007], [0x3012, 0x303f]]],
-  ['bopomofo_ext', 'Extended Bopomofo', 3, 'bopomofo', 'extended_modern', 'radicals', CN_TW_G, '🇨🇳🇹🇼', 'Archaic & Extended Bopomofo', 'regular', [[0x312a, 0x312f], [0x31a0, 0x31bf]]],
-  ['kanbun', 'Kanbun', 3, 'cjk_symbol', 'extended_modern', 'radicals', JP_G, '🇯🇵', 'Japan (Kanbun Kaeriten Marks)', 'regular', [[0x3190, 0x319f]]],
-  ['cjk_strokes', 'CJK Strokes', 3, 'cjk_stroke', 'extended_modern', 'radicals', ALL_G, ALL_F, 'Unicode CJK Strokes', 'regular', [[0x31c0, 0x31e5], [0x31ef, 0x31ef]]],
-  ['ideog_sym_punct', 'Ideographic Symbols', 3, 'cjk_symbol', 'extended_modern', 'radicals', ALL_G, ALL_F, 'Unicode Ideographic Symbols & Punctuation', 'historical', [[0x16fe0, 0x16fe4], [0x16ff0, 0x16ff6]]],
-  ['counting_rods', 'Counting Rods', 3, 'cjk_symbol', 'extended_modern', 'radicals', ALL_G, ALL_F, 'Counting Rod Numerals (算籌)', 'historical', [[0x1d360, 0x1d378]]],
+  // Modern Extended CJK Radicals, Strokes, Bopomofo, Kanbun, Suzhou Numerals & Counting Rods (non-Historical)
+  ['cjk_radicals_supp', 'CJK Radicals Supplement', 3, 'cjk_radical', 'extended_modern', undefined, ALL_G, ALL_F, 'Unicode CJK Radicals Supplement', 'regular', [[0x2e80, 0x2e99], [0x2e9b, 0x2ef3]]],
+  ['cjk_symbols_ext', 'Suzhou Numerals & Zero', 3, 'cjk_symbol', 'extended_modern', undefined, ALL_G, ALL_F, 'Ideographic Zero & Suzhou Numerals', 'regular', [[0x3007, 0x3007], [0x3021, 0x3029], [0x3038, 0x303a]]],
+  ['bopomofo_ext', 'Extended Bopomofo', 3, 'bopomofo', 'extended_modern', undefined, CN_TW_G, '🇨🇳🇹🇼', 'Archaic & Extended Bopomofo', 'regular', [[0x312a, 0x312f], [0x31a0, 0x31bf]]],
+  ['kanbun', 'Kanbun', 3, 'cjk_symbol', 'extended_modern', undefined, JP_G, '🇯🇵', 'Japan (Kanbun Kaeriten Marks)', 'regular', [[0x3190, 0x319f]]],
+  ['cjk_strokes', 'CJK Strokes', 3, 'cjk_stroke', 'extended_modern', undefined, ALL_G, ALL_F, 'Unicode CJK Strokes', 'regular', [[0x31c0, 0x31e5]]],
+  ['ideog_sym_punct', 'Ideographic Symbols', 3, 'cjk_symbol', 'extended_modern', undefined, ALL_G, ALL_F, 'Unicode Ideographic Symbols & Punctuation', 'historical', [[0x16fe0, 0x16fe3], [0x16ff2, 0x16ff6]]],
+  ['counting_rods', 'Counting Rods', 3, 'cjk_symbol', 'extended_modern', undefined, ALL_G, ALL_F, 'Counting Rod Numerals (算籌)', 'historical', [[0x1d360, 0x1d378]]],
 
   // Historical Sinosphere Scripts (Tier 4: +20,224 drawable)
   ['tangut', 'Tangut', 4, 'tangut', 'historical', 'tangut', HIST_G, HIST_F, 'Western Xia Tangut Script (Unicode 18.0)', 'historical',
@@ -145,8 +145,8 @@ export function countExtendedPool(materializedOverlap = MATERIALIZED_EXT_OVERLAP
   return TOTAL_EXT_SPAN - materializedOverlap;
 }
 
-export const EXT_CATALOG_COUNT = countExtendedPool(); // 93,803
-export const TOTAL_CATALOG_COUNT = CORE_CATALOG_COUNT + EXT_CATALOG_COUNT; // 134,755
+export const EXT_CATALOG_COUNT = countExtendedPool();
+export const TOTAL_CATALOG_COUNT = CORE_CATALOG_COUNT + EXT_CATALOG_COUNT;
 
 const toSliceSlug = (cp: number): string => ((cp & ~0xff) >>> 0).toString(16).padStart(5, '0');
 
@@ -186,7 +186,7 @@ export function isDrawableUnicode18(cp: number): boolean {
 }
 
 export const HISTORICAL_SCRIPT_ORDER: ReadonlyArray<SpecificHistoricalScriptId> = [
-  'seal', 'tangut', 'jurchen', 'khitan', 'nushu', 'hentaigana', 'old_hangul', 'radicals',
+  'seal', 'tangut', 'jurchen', 'khitan', 'nushu', 'hentaigana', 'old_hangul',
 ];
 
 export interface HistoricalScriptIndex {

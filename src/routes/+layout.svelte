@@ -1,13 +1,15 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import type { Snippet } from 'svelte';
-  import { afterNavigate } from '$app/navigation';
+  import { afterNavigate, beforeNavigate } from '$app/navigation';
+  import { updated } from '$app/state';
   import type { LayoutData } from './$types';
   import '$lib/styles/index.css';
   import '$lib/styles/historical.css';
   import { AppState, setAppState } from '$lib/state/appState.svelte';
   import { getStripeDonationUrl } from '$lib/domain/donations';
   import { classifyArrivalKind, classifyReferrerBucket } from '$lib/domain/arrivalMetrics';
+  import { isStaleChunkError, recoverFromStaleChunk } from '$lib/utils/chunkRecovery';
   import { hydrateAnonId } from '$lib/utils/identity';
   import { formatFontSizeMb } from '$lib/utils/fontDownload';
   import { initTelemetryListeners, trackEvent } from '$lib/utils/telemetry';
@@ -47,13 +49,27 @@
   // Lazy-load DrawingSessionModal ONLY when opened
   $effect(() => {
     if ((appState.sessionOpen || appState.sharedReplay) && !SessionModalComp) {
-      import('$lib/components/DrawingSessionModal.svelte').then((m) => {
-        SessionModalComp = m.default;
-      });
+      import('$lib/components/DrawingSessionModal.svelte')
+        .then((m) => {
+          SessionModalComp = m.default;
+        })
+        .catch((err) => {
+          if (isStaleChunkError(err)) recoverFromStaleChunk(window.location.href);
+        });
+    }
+  });
+
+  let pendingNavHref = '';
+
+  beforeNavigate(({ willUnload, to }) => {
+    pendingNavHref = to?.url?.href || '';
+    if (updated.current && !willUnload && to?.url) {
+      window.location.href = to.url.href;
     }
   });
 
   afterNavigate(({ from, to }) => {
+    pendingNavHref = '';
     const p = to?.url.pathname || '/';
     if (!from || from.url.pathname === p) return;
     const view = p === '/' ? 'matrix'
@@ -67,6 +83,18 @@
   });
 
   onMount(() => {
+    const onPreloadError = (e: Event) => {
+      e.preventDefault();
+      recoverFromStaleChunk(pendingNavHref || window.location.href);
+    };
+    const onUnhandledRejection = (e: PromiseRejectionEvent) => {
+      if (isStaleChunkError(e.reason)) {
+        recoverFromStaleChunk(pendingNavHref || window.location.href);
+      }
+    };
+    window.addEventListener('vite:preloadError', onPreloadError);
+    window.addEventListener('unhandledrejection', onUnhandledRejection);
+
     initTelemetryListeners();
     void hydrateAnonId();
     try {
@@ -91,6 +119,11 @@
     } catch {
       // ignore storage restrictions
     }
+
+    return () => {
+      window.removeEventListener('vite:preloadError', onPreloadError);
+      window.removeEventListener('unhandledrejection', onUnhandledRejection);
+    };
   });
 </script>
 

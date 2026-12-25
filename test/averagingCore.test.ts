@@ -12,8 +12,9 @@ import {
   validateStrokes,
 } from '$lib/domain/averaging';
 import { pointsToSmoothPath } from '$lib/domain/strokePath';
+import { advanceOrderState, remapOrderVariantsAndTimeline } from '$lib/domain/averagingGroups';
 import { hasStrongInterHumanConsistency, selectWinningBucket, type EvaluatedBucket } from '$lib/domain/averagingMedoid';
-import type { GlyphState } from '$lib/domain/averagingTypes';
+import { MAX_ORDER_VARIANTS, OVERFLOW_ORDER_KEY, type GlyphState, type OrderTimelineRecord, type OrderVariantRecord } from '$lib/domain/averagingTypes';
 import type { Point, Stroke } from '$lib/types';
 
 const CLEAN_HON_6: Stroke[] = [
@@ -492,5 +493,181 @@ describe('averaging core: Hungarian, order consensus, outlier rejection, Bezier,
       expect(recomputed.recomputeStats.meanCoherence).toBeGreaterThanOrEqual(0.85);
       expect(batchMs).toBeLessThan(60);
     }
+  });
+
+  it('sorts orderVariants strictly by count DESC, folds pruned tail losslessly into __other, remaps keys cleanly, and separates mean purity from order tallying', () => {
+    // 1. Monotonic count DESC sorting: older count=5 (decayed weight) MUST outrank newer count=2 (higher recency weight)
+    let variants: Record<string, OrderVariantRecord> = {};
+    const timeline: OrderTimelineRecord[] = [];
+    const dummyStrokes: Stroke[] = [[[200, 200], [800, 200]], [[500, 200], [500, 800]], [[200, 800], [800, 800]]];
+    let step = 0;
+    const pushOrder = (orderKey: string, region: string) => {
+      step++;
+      const res = advanceOrderState(variants, timeline, {
+        domStrokeCount: 3,
+        orderKey,
+        contributed: true,
+        recordOrder: true,
+        region,
+        nowIso: `2026-12-25T06:${String(Math.floor(step / 60)).padStart(2, '0')}:${String(step % 60).padStart(2, '0')}Z`,
+        pull: 0.2,
+        drawingCount: step,
+        strokes: dummyStrokes,
+      });
+      variants = res.prunedVariants;
+      return res;
+    };
+
+    for (let i = 0; i < 10; i++) pushOrder('0-1-2', 'jp');
+    for (let i = 0; i < 5; i++) pushOrder('1-0-2', 'kr');
+    // Push many unrelated orders so '1-0-2' weight decays far below a fresh count=2 order
+    for (let i = 0; i < 20; i++) pushOrder('0-1-2', 'jp');
+    pushOrder('2-1-0', 'cn');
+    const afterRecent = pushOrder('2-1-0', 'cn');
+
+    const ranked = Object.entries(variants).filter(([k]) => k !== OVERFLOW_ORDER_KEY);
+    expect(ranked.map(([k, v]) => [k, v.count])).toEqual([
+      ['0-1-2', 30],
+      ['1-0-2', 5],
+      ['2-1-0', 2],
+    ]);
+    // Verify weight alone WOULD have inverted them (2-1-0 has higher weight than 1-0-2)
+    expect(variants['2-1-0'].weight).toBeGreaterThan(variants['1-0-2'].weight);
+    expect(afterRecent.dominantKey).toBe('0-1-2');
+    expect(afterRecent.dominantShare).toBe(Math.round((30 / 37) * 100));
+
+    // 2. Lossless __other overflow when > MAX_ORDER_VARIANTS (24) distinct 5-stroke orders are observed
+    let bigVariants: Record<string, OrderVariantRecord> = {};
+    const bigTimeline: OrderTimelineRecord[] = [];
+    const strokes5: Stroke[] = Array.from({ length: 5 }, (_, i): Stroke => [[200, 180 + i * 150], [800, 180 + i * 150]]);
+    const perms5: string[] = [];
+    const buildPerms = (arr: number[], l = 0) => {
+      if (perms5.length >= 30) return;
+      if (l === arr.length - 1) { perms5.push(arr.join('-')); return; }
+      for (let i = l; i < arr.length && perms5.length < 30; i++) {
+        [arr[l], arr[i]] = [arr[i], arr[l]];
+        buildPerms(arr, l + 1);
+        [arr[l], arr[i]] = [arr[i], arr[l]];
+      }
+    };
+    buildPerms([0, 1, 2, 3, 4]);
+    expect(perms5.length).toBe(30);
+
+    let totalPushed = 0;
+    let lastBig = { dominantShare: 100 };
+    for (let idx = 0; idx < perms5.length; idx++) {
+      // Give earlier orders higher counts (idx=0 gets 40, idx=1..23 get 2, idx=24..29 get 1)
+      const reps = idx === 0 ? 40 : idx < MAX_ORDER_VARIANTS ? 2 : 1;
+      for (let r = 0; r < reps; r++) {
+        totalPushed++;
+        const out = advanceOrderState(bigVariants, bigTimeline, {
+          domStrokeCount: 5,
+          orderKey: perms5[idx],
+          contributed: true,
+          recordOrder: true,
+          region: idx % 2 === 0 ? 'jp' : 'tw',
+          nowIso: `2026-12-25T07:00:${String(totalPushed % 60).padStart(2, '0')}Z`,
+          pull: 0.2,
+          drawingCount: totalPushed,
+          strokes: strokes5,
+        });
+        bigVariants = out.prunedVariants;
+        lastBig = out;
+      }
+    }
+    const namedDom = Object.entries(bigVariants).filter(([k]) => k !== OVERFLOW_ORDER_KEY);
+    expect(namedDom.length).toBe(MAX_ORDER_VARIANTS);
+    expect(bigVariants[OVERFLOW_ORDER_KEY]).toBeDefined();
+    expect(bigVariants[OVERFLOW_ORDER_KEY].strokeCount).toBe(5);
+    expect(bigVariants[OVERFLOW_ORDER_KEY].count).toBe(6);
+    const totalAccounted = namedDom.reduce((s, [, v]) => s + v.count, 0) + bigVariants[OVERFLOW_ORDER_KEY].count;
+    expect(totalAccounted).toBe(totalPushed);
+    expect(lastBig.dominantShare).toBe(Math.round((40 / totalPushed) * 100));
+    const overflowRegSum = Object.values(bigVariants[OVERFLOW_ORDER_KEY].regions).reduce((a, b) => a + b, 0);
+    expect(overflowRegSum).toBe(6);
+
+    // 3. Remap orderVariants & orderTimeline across canonical stroke-index permutation with zero count loss
+    const remapped = remapOrderVariantsAndTimeline(
+      {
+        '0-1-2': { count: 90, weight: 8, regions: { jp: 90 } },
+        '2-0-1': { count: 10, weight: 2, regions: { cn: 10 } },
+        [OVERFLOW_ORDER_KEY]: { key: OVERFLOW_ORDER_KEY, strokeCount: 3, count: 5, weight: 0, regions: { kr: 5 } },
+      },
+      [{ drawingCount: 105, dominantOrder: '0-1-2', dominantShare: 86, topOrders: [{ key: '0-1-2', count: 90, share: 86 }] }],
+      [2, 0, 1],
+      3
+    );
+    expect(remapped.orderVariants['2-0-1'].count).toBe(90);
+    expect(remapped.orderVariants['1-2-0'].count).toBe(10);
+    expect(remapped.orderVariants[OVERFLOW_ORDER_KEY].count).toBe(5);
+    expect(remapped.orderTimeline[0].dominantOrder).toBe('2-0-1');
+    expect(remapped.summary?.consensusOrder).toEqual([2, 0, 1]);
+    expect(remapped.summary?.dominantShare).toBe(Math.round((90 / 105) * 100));
+
+    // 4. Separate mean-outline purity from stroke-order tallying (both live & batch) on a 13-stroke glyph (愛-like)
+    const make13 = (): Stroke[] => [
+      [[420, 140], [640, 115]],
+      [[260, 210], [320, 290]],
+      [[470, 200], [510, 285]],
+      [[720, 185], [650, 280]],
+      [[190, 320], [170, 420]],
+      [[190, 330], [810, 315], [760, 405]],
+      [[290, 440], [250, 560]],
+      [[380, 430], [430, 560], [650, 560], [690, 510]],
+      [[500, 395], [555, 465]],
+      [[700, 415], [775, 495]],
+      [[440, 610], [270, 790]],
+      [[420, 650], [680, 650], [310, 860]],
+      [[370, 710], [770, 865]],
+    ];
+    const base13 = make13();
+    // Valid 13-stroke hand with loose proportions (costDist ~99 > FAR_DIST=95) that fails strict mean-purity
+    // (tightInliers / alike) while preserving recognizable 愛 shape (sim ~0.70 >= 0.42) & clean stroke alignment
+    const looseValid13: Stroke[] = base13.map((s, idx) => {
+      if (idx === 10) return [[260, 670], [490, 730]];
+      const dx = idx % 2 === 0 ? 75 : -75;
+      const dy = idx % 3 === 0 ? 55 : -45;
+      return s.map(([x, y]): Point => [x + dx, y + dy]);
+    });
+    const reorderedLoose13 = [looseValid13[1], looseValid13[0], ...looseValid13.slice(2)];
+
+    let aiState = emptyState('U+611B', '愛');
+    for (let i = 0; i < 6; i++) {
+      aiState = applyDrawingToGlyph(aiState, jitter(base13, (i - 2) * 3, (i % 2) * 3), { region: 'jp' }).state;
+    }
+    const cleanMean13 = structuredClone(aiState.meanStrokes);
+    // Fill MAX_FORMS slots so loose hand hits form-cap overflow (outlierSkippedFromMean = true)
+    for (let k = 1; k <= 3; k++) {
+      aiState.groups[`13.${k}`] = {
+        n: 1,
+        count: 1,
+        sum: aiState.groups['13'].sum.map((l) => l.map(([x, y]): Point => [x / aiState.groups['13'].n, y / aiState.groups['13'].n])),
+      };
+    }
+    const looseLive = applyDrawingToGlyph(aiState, reorderedLoose13, { region: 'tw' });
+    expect(looseLive.accepted).toBe(true);
+    if (looseLive.accepted) {
+      // Mean outline purity preserved (strictly untouched!)
+      expect(looseLive.summary.outlierSkippedFromMean).toBe(true);
+      expect(looseLive.state.meanStrokes).toEqual(cleanMean13);
+      // Stroke-order tally STILL records this valid 13-stroke hand under its exact reordered key!
+      const altKey = '1-0-2-3-4-5-6-7-8-9-10-11-12';
+      expect(looseLive.state.orderVariants[altKey]?.count).toBe(1);
+      expect(looseLive.state.orderVariants['0-1-2-3-4-5-6-7-8-9-10-11-12']?.count).toBe(6);
+    }
+
+    // Batch recompute parity: tightInliers stays 6 (crisp mean), while orderTalliedCount includes the valid loose 13-stroke hand (7)
+    const batch13 = recomputeGlyphFromDrawings({ id: 'U+611B', char: '愛' }, [
+      ...Array.from({ length: 6 }, (_, i) => ({
+        strokes: jitter(base13, (i - 2) * 3, (i % 2) * 3),
+        region: 'jp',
+        createdAt: `2026-12-25T08:0${i}:00Z`,
+      })),
+      { strokes: reorderedLoose13, region: 'tw', createdAt: '2026-12-25T08:10:00Z' },
+    ]);
+    expect(batch13.recomputeStats.inlierCount).toBe(6);
+    expect(batch13.recomputeStats.orderTalliedCount).toBe(7);
+    expect(batch13.orderVariants['0-1-2-3-4-5-6-7-8-9-10-11-12']?.count).toBe(6);
+    expect(batch13.orderVariants['1-0-2-3-4-5-6-7-8-9-10-11-12']?.count).toBe(1);
   });
 });

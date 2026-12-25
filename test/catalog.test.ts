@@ -23,19 +23,30 @@ import {
   TOTAL_CATALOG_COUNT as CONSTANTS_TOTAL_COUNT,
   isLegacyCompatGlyphId,
 } from '$lib/constants';
-import { HISTORICAL_SCRIPT_IDS, NON_DECOMPOSING_COMPAT_CODEPOINTS, countBlockCodepoints } from '$lib/domain/catalogRanges';
+import {
+  HISTORICAL_SCRIPT_IDS,
+  HISTORICAL_SCRIPT_ORDER,
+  NON_DECOMPOSING_COMPAT_CODEPOINTS,
+  countBlockCodepoints,
+  countExtendedPool,
+  matchesHistoricalScript,
+  normalizeHistoricalScript,
+} from '$lib/domain/catalogRanges';
 import { isKnownMissingV2Glyph } from '$lib/domain/tofuGuard';
 import { queryCatalogPage } from '$lib/server/catalogQuery';
 import fs from 'node:fs';
 import { getRegionalReadings } from '$lib/server/regionalReadings';
 import { LANGUAGES, STRINGS } from '$lib/server/i18n';
 
-describe('134,755 Unicode 18.0 catalog & 61,604 Unihan regionalReadings', () => {
-  it('covers 40.95k materialized core + 93.8k Unicode 18.0 extended/historical glyphs with zero duplicates and zero ASCII', () => {
-    expect(TOTAL_CATALOG_COUNT).toBe(134755);
-    expect(CONSTANTS_TOTAL_COUNT).toBe(134755);
+describe('Unicode 18.0 Sinosphere catalog & 61,604 Unihan regionalReadings', () => {
+  it('covers 40.95k materialized core + Unicode 18.0 extended/historical glyphs dynamically with zero duplicates and zero ASCII', () => {
+    const expectedExt = countExtendedPool();
+    const expectedTotal = CORE_CATALOG_COUNT + expectedExt;
+    expect(EXT_CATALOG_COUNT).toBe(expectedExt);
+    expect(TOTAL_CATALOG_COUNT).toBe(expectedTotal);
+    expect(CONSTANTS_TOTAL_COUNT).toBe(expectedTotal);
     expect(CATALOG.length).toBe(CORE_CATALOG_COUNT);
-    expect(CORE_CATALOG_COUNT + EXT_CATALOG_COUNT).toBe(134755);
+    expect(CORE_CATALOG_COUNT + EXT_CATALOG_COUNT).toBe(TOTAL_CATALOG_COUNT);
     expect(new Set(CATALOG.map((g) => g.char)).size).toBe(CATALOG.length);
     expect(new Set(CATALOG.map((g) => g.id)).size).toBe(CATALOG.length);
 
@@ -144,7 +155,7 @@ describe('134,755 Unicode 18.0 catalog & 61,604 Unihan regionalReadings', () => 
     expect(getRegionalReadings(CATALOG_BY_ID['U+20FBC'])).toEqual([]);
   });
 
-  it('covers 100% URO + Ext A, resolves all 134,755 Unicode 18.0 chars in O(1) with zero overlaps/holes, and keeps 6+4 i18n copy', () => {
+  it('covers 100% URO + Ext A, resolves all Unicode 18.0 chars in O(1) with zero overlaps/holes, and keeps 6+4 i18n copy', () => {
     const materializedIds = new Set(CATALOG.map((g) => g.id));
     for (let cp = 0x4e00; cp <= 0x9fff; cp++) expect(materializedIds.has('U+' + cp.toString(16).toUpperCase().padStart(4, '0'))).toBe(true);
     for (let cp = 0x3400; cp <= 0x4dbf; cp++) expect(materializedIds.has('U+' + cp.toString(16).toUpperCase().padStart(4, '0'))).toBe(true);
@@ -232,7 +243,46 @@ describe('134,755 Unicode 18.0 catalog & 61,604 Unihan regionalReadings', () => 
     }
   });
 
-  it('paginates Historical tab & all 9 script sub-pills in <5ms without sorting 135k entries', async () => {
+  it('excludes IDC dashed boxes, technical/postal symbols & combining marks while keeping 〇/Suzhou and genuine Historical scripts (#2771)', () => {
+    // 1. All 16 IDC structural layout operators (U+2FF0..U+2FFF) + U+31EF IDC Subtraction MUST be excluded
+    for (let cp = 0x2ff0; cp <= 0x2fff; cp++) {
+      expect(isDrawableUnicode18(cp)).toBe(false);
+      expect(lookupExtendedRange(cp)).toBeNull();
+    }
+    expect(isDrawableUnicode18(0x2ff0)).toBe(false);
+    expect(isDrawableUnicode18(0x2ff3)).toBe(false);
+    expect(isDrawableUnicode18(0x2fff)).toBe(false);
+    expect(isDrawableUnicode18(0x31ef)).toBe(false);
+    expect(lookupGlyphById('U+2FF0')).toBeUndefined();
+    expect(lookupGlyphById('U+31EF')).toBeUndefined();
+
+    // 2. Technical/postal/logo/bracket/combining symbols in U+3003..U+303F, U+3099..309A & U+16FE4/16FF0..16FF1 MUST be excluded
+    for (const badCp of [0x3003, 0x3004, 0x3012, 0x3013, 0x3014, 0x3018, 0x301b, 0x301f, 0x3020, 0x302a, 0x302f, 0x3030, 0x3036, 0x3037, 0x303b, 0x303c, 0x303e, 0x303f, 0x3099, 0x309a, 0x16fe4, 0x16ff0, 0x16ff1]) {
+      expect(isDrawableUnicode18(badCp), `U+${badCp.toString(16).toUpperCase()} should be excluded`).toBe(false);
+      expect(lookupExtendedRange(badCp)).toBeNull();
+    }
+
+    // 3. Genuine handwritten Ideographic Zero (〇) & Suzhou Numerals MUST remain drawable & resolvable
+    for (const goodCp of [0x3007, 0x3021, 0x3025, 0x3029, 0x3038, 0x3039, 0x303a]) {
+      expect(isDrawableUnicode18(goodCp)).toBe(true);
+      expect(lookupGlyphById('U+' + goodCp.toString(16).toUpperCase().padStart(4, '0'))?.char).toBe(String.fromCodePoint(goodCp));
+    }
+
+    // 4. Historical tab ONLY lists genuine historical scripts (NO 'radicals' pill or radical/stroke/symbol blocks!)
+    expect(HISTORICAL_SCRIPT_IDS).toEqual(['all', 'seal', 'tangut', 'jurchen', 'khitan', 'nushu', 'hentaigana', 'old_hangul']);
+    expect(HISTORICAL_SCRIPT_ORDER).toEqual(['seal', 'tangut', 'jurchen', 'khitan', 'nushu', 'hentaigana', 'old_hangul']);
+    expect((HISTORICAL_SCRIPT_IDS as ReadonlyArray<string>).includes('radicals')).toBe(false);
+    expect(normalizeHistoricalScript('radicals')).toBe('all');
+
+    // Modern extended blocks remain searchable/drawable under extended_modern, NOT classified as Historical
+    for (const modernCp of [0x2e80, 0x3007, 0x3021, 0x3190, 0x31a0, 0x31c0, 0x16fe0, 0x1d360]) {
+      expect(isDrawableUnicode18(modernCp)).toBe(true);
+      expect(matchesHistoricalScript(modernCp, 'all')).toBe(false);
+      expect(lookupExtendedRange(modernCp)?.historicalScript).toBeUndefined();
+    }
+  });
+
+  it('paginates Historical tab & all 8 script sub-pills in <5ms without sorting 135k entries', async () => {
     const stroke = [[[100, 100], [900, 900]]] as [[number, number][]];
     const fakeBoot = {
       ok: true as const,

@@ -4,20 +4,22 @@ import {
   PULL,
   applyDrawingToGlyph,
   fitBox,
+  lineUpWithOrder,
   parseOrderKey,
   recomputeGlyphFromDrawings,
   resample,
   simplify,
 } from '$lib/domain/averaging';
-import type { GlyphState, StrokeGroup } from '$lib/domain/averagingTypes';
+import { remapOrderVariantsAndTimeline, summarizeDominantOrderVariants } from '$lib/domain/averagingGroups';
+import { OVERFLOW_ORDER_KEY, type GlyphState, type StrokeGroup } from '$lib/domain/averagingTypes';
 import type { ApplyDrawingSummary } from '$lib/domain/averagingLive';
 import type { AtlasEntry, GlyphDetail, GlyphMeta, Point, Stroke } from '$lib/types';
 import type { D1Database, D1GlyphRow, ExecutionCtx } from './d1Types';
 
 export const VALID_REGIONS = new Set(['cn', 'jp', 'kr', 'tw', 'hk', 'tw_hk', 'other']);
 const MAX_CAS_ATTEMPTS = 8;
-const SELF_HEAL_MILESTONES = new Set([4, 8, 12, 16, 24, 36, 50]);
-export const shouldSelfHeal = (n: number): boolean => SELF_HEAL_MILESTONES.has(n) || (n > 50 && n % 25 === 0);
+const SELF_HEAL_MILESTONES = new Set([4, 8, 12, 16, 24, 36, 50, 100, 180]);
+export const shouldSelfHeal = (n: number): boolean => SELF_HEAL_MILESTONES.has(n);
 
 export function isRetryableD1Error(err: unknown): boolean {
   const msg = String((err as Error)?.message || err || '');
@@ -69,7 +71,9 @@ export function toAtlasEntry(state: GlyphState): StoredAtlasEntry {
     s.map(([x, y]): Point => [Math.round(x), Math.round(y)])
   );
   const sc = state.strokeCount || compactStrokes.length;
-  const vc = Object.keys(state.orderVariants || {}).filter((k) => !sc || parseOrderKey(k).length === sc).length;
+  const vc = Object.keys(state.orderVariants || {}).filter(
+    (k) => k !== OVERFLOW_ORDER_KEY && (!sc || parseOrderKey(k).length === sc)
+  ).length;
   const v = Number(state.algoVersion) || 0;
   return {
     n: state.drawingCount, s: compactStrokes, o: state.consensusOrder, sh: state.dominantShare, vc,
@@ -90,7 +94,12 @@ export function toPublicGlyph(state: GlyphState): GlyphDetail {
   const { groups: _g, algoVersion: _v, orderVariants = {}, dominantGroupKey, ...rest } = state;
   const sc = state.strokeCount || (state.meanStrokes || []).length;
   const filtered = Object.fromEntries(
-    Object.entries(orderVariants).filter(([k]) => !sc || parseOrderKey(k).length === sc)
+    Object.entries(orderVariants).filter(([k, v]) => {
+      if (k === OVERFLOW_ORDER_KEY) {
+        return (v?.count || 0) > 0 && (!sc || !v?.strokeCount || v.strokeCount === sc);
+      }
+      return !sc || parseOrderKey(k).length === sc;
+    })
   );
   return { ...rest, dominantGroupKey: dominantGroupKey ?? undefined, orderVariants: filtered };
 }
@@ -182,6 +191,57 @@ export async function persistHealedGlyph(db: D1Database, state: GlyphState, expe
   return (writeRes?.meta?.changes || 0) === 1;
 }
 
+/**
+ * Merges a self-heal recompute into existing glyph state.
+ * Only replaces lifetime orderVariants/orderTimeline when rawRows covered the complete history;
+ * on partial windows (>= 200 or < drawingCount), performs a geometry-only heal and preserves
+ * lifetime orderVariants/orderTimeline (remapping canonical stroke indices via Hungarian match
+ * when strokeCount is unchanged so zero lifetime counts are ever wiped).
+ */
+export function applyHealToGlyphState(
+  prevState: GlyphState,
+  healed: GlyphState,
+  isCompleteHistory: boolean
+): GlyphState {
+  if (healed.strokeCount <= 0 || healed.meanStrokes.length === 0) return prevState;
+  if (isCompleteHistory) return healed;
+
+  const hasExistingVariants = Object.keys(prevState.orderVariants || {}).length > 0;
+  if (!hasExistingVariants) return healed;
+
+  const drawingCount = Math.max(prevState.drawingCount || 0, healed.drawingCount || 0);
+  const oldMean = prevState.meanStrokes || [];
+  if (healed.strokeCount === prevState.strokeCount && oldMean.length === healed.strokeCount && oldMean.length > 0) {
+    const oldResampled = fitBox(oldMean).map((s) => resample(s, POINTS));
+    const newResampled = fitBox(healed.meanStrokes).map((s) => resample(s, POINTS));
+    const match = lineUpWithOrder(oldResampled, newResampled, false, true);
+    const remapped = remapOrderVariantsAndTimeline(
+      prevState.orderVariants,
+      prevState.orderTimeline,
+      match.drawnOrderOfCanonical,
+      healed.strokeCount
+    );
+    return {
+      ...healed,
+      drawingCount,
+      orderVariants: remapped.orderVariants,
+      orderTimeline: remapped.orderTimeline,
+      consensusOrder: remapped.summary?.consensusOrder ?? healed.consensusOrder,
+      dominantShare: remapped.summary?.dominantShare ?? healed.dominantShare,
+    };
+  }
+
+  const existingSummary = summarizeDominantOrderVariants(prevState.orderVariants, healed.strokeCount);
+  return {
+    ...healed,
+    drawingCount,
+    orderVariants: prevState.orderVariants,
+    orderTimeline: prevState.orderTimeline,
+    consensusOrder: existingSummary?.consensusOrder ?? healed.consensusOrder,
+    dominantShare: existingSummary?.dominantShare ?? healed.dominantShare,
+  };
+}
+
 const activeHeals = new Set<string>();
 
 /**
@@ -210,7 +270,9 @@ export function scheduleDeferredGlyphHeal(
       if (rawRows.length >= 3 && rawRows.length >= Math.min(20, Math.ceil(state.drawingCount * 0.5))) {
         const healed = recomputeGlyphFromDrawings(meta, [...rawRows].reverse(), { drawingCount: state.drawingCount });
         if (healed.strokeCount > 0 && healed.meanStrokes.length > 0) {
-          await persistHealedGlyph(db, healed, row.version);
+          const isCompleteHistory = rawRows.length < 200 && rawRows.length >= state.drawingCount;
+          const merged = applyHealToGlyphState(state, healed, isCompleteHistory);
+          await persistHealedGlyph(db, merged, row.version);
         }
       }
     } catch { /* non-fatal background self-heal */ } finally {
@@ -261,7 +323,10 @@ export async function applyDrawingWithCas(
       if (combinedCount >= 3 && combinedCount >= Math.min(20, Math.ceil(nextState.drawingCount * 0.5))) {
         const combined = [...rawRows.reverse(), { ownerId, sessionId, region, strokes: applied.summary.drawnNormalized, createdAt: nowIso }];
         const healed = recomputeGlyphFromDrawings(meta, combined, { drawingCount: nextState.drawingCount });
-        if (healed.strokeCount > 0 && healed.meanStrokes.length > 0) nextState = healed;
+        if (healed.strokeCount > 0 && healed.meanStrokes.length > 0) {
+          const isCompleteHistory = rawRows.length < 200 && combined.length >= nextState.drawingCount;
+          nextState = applyHealToGlyphState(nextState, healed, isCompleteHistory);
+        }
       }
     }
     const atlasEntry = toAtlasEntry(nextState);

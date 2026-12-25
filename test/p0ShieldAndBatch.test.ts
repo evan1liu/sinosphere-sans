@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { BOOTSTRAP_R2_KEY } from '$lib/server/api/routerCache';
 import { handleApiRequest, resetWorkerCachesForTest } from '$lib/server/api/router';
+import { shouldSelfHeal, toPublicGlyph } from '$lib/server/api/storeCore';
 import { queryAtlasBatch, queryBootstrapPayload, queryFontPack } from '$lib/server/api/storeQueries';
+import { OVERFLOW_ORDER_KEY } from '$lib/domain/averagingTypes';
 import { fetchAtlasBatch, fetchContributorsPage, fetchHistoryPage } from '$lib/server/upstream';
 import { GET as catalogPageGet } from '../src/routes/api/catalog-page/+server';
 import type { AnalyticsEngineDataPoint, D1Database, D1PreparedStatement, ExecutionCtx, R2Bucket, R2ObjectBody, WorkerEnv } from '$lib/server/api/d1Types';
@@ -306,5 +308,119 @@ describe('P0 D1 overload shield, R2 bootstrap snapshot, batch drawing writes & c
     await flush();
     const taitoBody = (await taitoBatch.json()) as { ok: boolean; savedCount: number; results: Array<{ ok: boolean }> };
     expect(taitoBody.ok && taitoBody.savedCount === 2 && taitoBody.results.every((r) => r.ok)).toBe(true);
+  });
+
+  it('caps shouldSelfHeal to finite early milestones, preserves lifetime orderVariants & __other on partial-window heal, and returns true all-time regional totals past LIMIT 200', async () => {
+    // 1. Finite self-heal milestones: NEVER fires every 25 drawings past 200!
+    for (const m of [4, 8, 12, 16, 24, 36, 50, 100, 180]) expect(shouldSelfHeal(m)).toBe(true);
+    for (const n of [1, 3, 25, 75, 125, 150, 200, 225, 250, 500, 1575, 1578]) expect(shouldSelfHeal(n)).toBe(false);
+
+    resetWorkerCachesForTest();
+    const db = createInstrumentedD1();
+    const env: WorkerEnv = { DB: db };
+
+    // 2. Seed U+611B (愛) with drawing_count=1578, stale algoVersion=2, rich lifetime orderVariants + __other,
+    // and 220 drawings in D1 where 21 HK + 15 CN drawings are OLDER than the latest 200 rows (so LIMIT 200 sees 0 HK & only 2 CN!).
+    const ai3 = SHAN;
+    const lifetimeVariants = {
+      '0-1-2': { count: 945, weight: 12, regions: { jp: 450, kr: 380, cn: 50, tw: 30, hk: 18, other: 17 } },
+      '1-0-2': { count: 180, weight: 4, regions: { jp: 120, kr: 40, cn: 8, tw: 5, hk: 2, other: 5 } },
+      [OVERFLOW_ORDER_KEY]: { key: OVERFLOW_ORDER_KEY, strokeCount: 3, count: 75, weight: 0, regions: { jp: 40, kr: 25, cn: 2, tw: 1, hk: 1, other: 6 } },
+    };
+    const lifetimeTimeline = [
+      { at: '2026-12-01T00:00:00Z', drawingCount: 1, dominantOrder: '0-1-2', dominantShare: 100 },
+      { at: '2026-12-24T00:00:00Z', drawingCount: 1578, dominantOrder: '0-1-2', dominantShare: 79 },
+    ];
+    const staleAtlas = JSON.stringify({ n: 1578, s: ai3, o: [0, 1, 2], sh: 79, vc: 2, v: 2, u: '2026-12-24T00:00:00Z' });
+    db.sqlite
+      .prepare(
+        `INSERT INTO glyphs (glyph_id, char, drawing_count, stroke_count, dominant_group_key, mean_strokes_json, groups_json, consensus_order_json, dominant_share, order_variants_json, order_timeline_json, atlas_json, version, updated_at)
+         VALUES ('U+611B', '愛', 1578, 3, '3', ?, '{}', '[0,1,2]', 79, ?, ?, ?, 10, '2026-12-24T00:00:00Z')`
+      )
+      .run(JSON.stringify(ai3), JSON.stringify(lifetimeVariants), JSON.stringify(lifetimeTimeline), staleAtlas);
+
+    const insertDrawing = db.sqlite.prepare(
+      `INSERT INTO drawings (id, owner_id, session_id, contributor_name, glyph_id, char, region, strokes_json, matched_order, created_at)
+       VALUES (?, ?, ?, 'User', 'U+611B', '愛', ?, ?, '0-1-2', ?)`
+    );
+    let seq = 0;
+    const addRows = (region: string, count: number, day: string, altOrder = false) => {
+      const strokes = altOrder ? [ai3[1], ai3[0], ai3[2]] : ai3;
+      for (let i = 0; i < count; i++) {
+        seq++;
+        const ts = `2026-12-${day}T${String(Math.floor(seq / 60)).padStart(2, '0')}:${String(seq % 60).padStart(2, '0')}:00Z`;
+        insertDrawing.run(`d_${seq}`, `anon_u${seq}`, `s_${seq}`, region, JSON.stringify(shift(strokes, (i % 5) - 2)), ts);
+      }
+    };
+    // Older rows (fall OUTSIDE the latest LIMIT 200 window!)
+    addRows('hk', 21, '10');
+    addRows('cn', 15, '11');
+    // Latest 200 rows
+    addRows('jp', 120, '20');
+    addRows('kr', 70, '21');
+    addRows('tw', 8, '22');
+    addRows('cn', 2, '23'); // only 2 CN rows in latest 200; total CN = 17, total HK = 21!
+
+    // Call GET /api/glyphs/U+611B -> triggers stale algoVersion lazy heal on partial 200-row window
+    const res = await handleApiRequest(new Request('https://sinosphere-sans.com/api/glyphs/U%2B611B'), env);
+    expect(res.status).toBe(200);
+    const payload = (await res.json()) as {
+      ok: boolean;
+      glyph: {
+        drawingCount: number;
+        dominantShare: number;
+        orderVariants: Record<string, { count: number; regions?: Record<string, number> }>;
+        orderTimeline: Array<{ drawingCount: number }>;
+        regionalShowdown?: {
+          totalDrawings: number;
+          regions: Array<{ region: string; drawingCount: number; inlierCount?: number; topOrders: Array<{ count: number }> }>;
+        };
+      };
+    };
+    expect(payload.ok).toBe(true);
+    expect(payload.glyph.drawingCount).toBe(1578);
+
+    // Partial-window heal MUST be geometry-only: lifetime orderVariants (945 + 180 + 75 = 1,200) & __other MUST NOT be wiped to 200!
+    const totalTrackedVariants =
+      Object.entries(payload.glyph.orderVariants)
+        .filter(([k]) => k !== OVERFLOW_ORDER_KEY)
+        .reduce((s, [, v]) => s + v.count, 0) + (payload.glyph.orderVariants[OVERFLOW_ORDER_KEY]?.count || 0);
+    expect(totalTrackedVariants).toBe(1200);
+    expect(payload.glyph.orderVariants[OVERFLOW_ORDER_KEY]?.count).toBe(75);
+    expect(payload.glyph.dominantShare).toBe(Math.round((945 / 1200) * 100));
+    expect(payload.glyph.orderTimeline[payload.glyph.orderTimeline.length - 1]?.drawingCount).toBe(1578);
+
+    // Verify D1 row was upgraded to current ALGO_VERSION while keeping lifetime orderVariants
+    const persisted = db.sqlite.prepare('SELECT atlas_json, order_variants_json FROM glyphs WHERE glyph_id = ?').get('U+611B') as {
+      atlas_json: string;
+      order_variants_json: string;
+    };
+    expect(JSON.parse(persisted.atlas_json).v).toBeGreaterThanOrEqual(7);
+    expect(JSON.parse(persisted.order_variants_json)[OVERFLOW_ORDER_KEY].count).toBe(75);
+
+    // RegionalShowdown MUST report TRUE all-time regional totals (HK = 21 NOT erased, CN = 17 NOT truncated to 2!)
+    const sd = payload.glyph.regionalShowdown!;
+    expect(sd).toBeDefined();
+    expect(sd.totalDrawings).toBe(236); // 21 + 15 + 120 + 70 + 8 + 2
+    const byReg = Object.fromEntries(sd.regions.map((r) => [r.region, r]));
+    expect(byReg.hk?.drawingCount).toBe(21);
+    expect(byReg.hk?.topOrders[0]?.count).toBe(18);
+    expect(byReg.cn?.drawingCount).toBe(17);
+    expect(byReg.cn?.topOrders[0]?.count).toBe(50); // hydrated from lifetime orderVariants!
+    expect(byReg.jp?.drawingCount).toBe(120);
+    expect(byReg.kr?.drawingCount).toBe(70);
+    expect(byReg.tw?.drawingCount).toBe(8);
+
+    // Verify toPublicGlyph always keeps __other overflow for matching strokeCount and hides mismatched strokeCount
+    const pubKeep = toPublicGlyph({
+      glyphId: 'U+611B', char: '愛', drawingCount: 100, strokeCount: 3, dominantGroupKey: '3',
+      groups: {}, meanStrokes: ai3, consensusOrder: [0, 1, 2], dominantShare: 80,
+      orderVariants: {
+        '0-1-2': { count: 80, weight: 5, regions: {} },
+        [OVERFLOW_ORDER_KEY]: { key: OVERFLOW_ORDER_KEY, strokeCount: 3, count: 20, weight: 0, regions: {} },
+      },
+      orderTimeline: [], algoVersion: 7, updatedAt: null,
+    });
+    expect(pubKeep.orderVariants[OVERFLOW_ORDER_KEY]?.count).toBe(20);
   });
 });
