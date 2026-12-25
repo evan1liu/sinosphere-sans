@@ -4,24 +4,38 @@ import {
   CATALOG,
   CATALOG_BY_CHAR,
   CATALOG_BY_ID,
+  EXTENDED_CATALOG_BLOCKS,
   EXTENDED_CJK_BLOCKS,
   GROUPS,
   TOTAL_CATALOG_COUNT,
   getCatalogByGroup,
   getGroupCounts,
+  isDrawableUnicode18,
+  lookupExtendedRange,
   lookupGlyphByChar,
   lookupGlyphById,
   rankCatalogForView,
   sortFlagsByPopulation,
 } from '$lib/server/catalog';
+import {
+  CORE_CATALOG_COUNT,
+  EXT_CATALOG_COUNT,
+  TOTAL_CATALOG_COUNT as CONSTANTS_TOTAL_COUNT,
+  isLegacyCompatGlyphId,
+} from '$lib/constants';
+import { HISTORICAL_SCRIPT_IDS, NON_DECOMPOSING_COMPAT_CODEPOINTS, countBlockCodepoints } from '$lib/domain/catalogRanges';
+import { isKnownMissingV2Glyph } from '$lib/domain/tofuGuard';
+import { queryCatalogPage } from '$lib/server/catalogQuery';
+import fs from 'node:fs';
 import { getRegionalReadings } from '$lib/server/regionalReadings';
 import { LANGUAGES, STRINGS } from '$lib/server/i18n';
 
-describe('109k Unicode 16.0 catalog & 61,604 Unihan regionalReadings', () => {
-  it('covers 40.9k+ materialized BMP/Hangul/Kana/Bopomofo/HK glyphs with zero duplicates and zero ASCII', () => {
-    expect(TOTAL_CATALOG_COUNT).toBe(109141);
-    expect(CATALOG.length).toBeGreaterThanOrEqual(40900);
-    expect(CATALOG.length).toBeLessThanOrEqual(42000);
+describe('134,755 Unicode 18.0 catalog & 61,604 Unihan regionalReadings', () => {
+  it('covers 40.95k materialized core + 93.8k Unicode 18.0 extended/historical glyphs with zero duplicates and zero ASCII', () => {
+    expect(TOTAL_CATALOG_COUNT).toBe(134755);
+    expect(CONSTANTS_TOTAL_COUNT).toBe(134755);
+    expect(CATALOG.length).toBe(CORE_CATALOG_COUNT);
+    expect(CORE_CATALOG_COUNT + EXT_CATALOG_COUNT).toBe(134755);
     expect(new Set(CATALOG.map((g) => g.char)).size).toBe(CATALOG.length);
     expect(new Set(CATALOG.map((g) => g.id)).size).toBe(CATALOG.length);
 
@@ -44,7 +58,7 @@ describe('109k Unicode 16.0 catalog & 61,604 Unihan regionalReadings', () => {
     expect(counts.tw).toBeGreaterThanOrEqual(13000);
     expect(counts.hk).toBeGreaterThanOrEqual(16000);
 
-    expect(GROUPS.map((g) => g.id)).toEqual(['all', 'cn', 'jp', 'kr', 'tw', 'hk']);
+    expect(GROUPS.map((g) => g.id)).toEqual(['all', 'cn', 'jp', 'kr', 'tw', 'hk', 'historical']);
     expect(CATALOG_BY_CHAR['愛']?.flags).toBe('🇯🇵🇹🇼🇭🇰');
     expect(CATALOG_BY_CHAR['必']?.flags).toBe('🇨🇳🇯🇵🇰🇷🇹🇼🇭🇰');
     expect(CATALOG_BY_CHAR['爱']?.flags).toBe('🇨🇳');
@@ -130,38 +144,134 @@ describe('109k Unicode 16.0 catalog & 61,604 Unihan regionalReadings', () => {
     expect(getRegionalReadings(CATALOG_BY_ID['U+20FBC'])).toEqual([]);
   });
 
-  it('covers 100% URO + Ext A, resolves 70,084 Ext B–I in O(1), excludes U+F900..U+FAFF from CATALOG, and keeps 6+4 i18n copy', () => {
+  it('covers 100% URO + Ext A, resolves all 134,755 Unicode 18.0 chars in O(1) with zero overlaps/holes, and keeps 6+4 i18n copy', () => {
     const materializedIds = new Set(CATALOG.map((g) => g.id));
     for (let cp = 0x4e00; cp <= 0x9fff; cp++) expect(materializedIds.has('U+' + cp.toString(16).toUpperCase().padStart(4, '0'))).toBe(true);
     for (let cp = 0x3400; cp <= 0x4dbf; cp++) expect(materializedIds.has('U+' + cp.toString(16).toUpperCase().padStart(4, '0'))).toBe(true);
 
+    // Zero decomposing legacy compat in CATALOG; all 12 non-decomposing unified ideographs resolve and are NOT legacy compat!
     for (const g of CATALOG) {
-      const cp = g.char.codePointAt(0)!;
-      expect(cp >= 0xf900 && cp <= 0xfaff).toBe(false);
+      expect(isLegacyCompatGlyphId(g.id)).toBe(false);
     }
+    for (const cp of NON_DECOMPOSING_COMPAT_CODEPOINTS) {
+      const id = 'U+' + cp.toString(16).toUpperCase().padStart(4, '0');
+      expect(isLegacyCompatGlyphId(id)).toBe(false);
+      expect(lookupGlyphById(id)?.char).toBe(String.fromCodePoint(cp));
+      expect(isDrawableUnicode18(cp)).toBe(true);
+    }
+    expect(lookupGlyphById('U+FA11')?.char).toBe('﨑');
     expect(CATALOG_BY_ID['U+F905']?.char).toBe('串');
     expect(lookupGlyphById('U+F92D')?.char).toBe('來');
+    expect(isLegacyCompatGlyphId('U+F905')).toBe(true);
 
+    // Zero overlapping subranges across all EXTENDED_CATALOG_BLOCKS & exact Ext B-J count (74,401)
+    const seenExtCps = new Set<number>();
+    for (const b of EXTENDED_CATALOG_BLOCKS) {
+      for (const [a, e] of b.subranges) {
+        expect(a).toBeLessThanOrEqual(e);
+        for (let cp = a; cp <= e; cp++) {
+          expect(seenExtCps.has(cp)).toBe(false);
+          seenExtCps.add(cp);
+        }
+      }
+      expect(countBlockCodepoints(b)).toBeGreaterThan(0);
+    }
     const extBlockTotal = EXTENDED_CJK_BLOCKS.reduce((s, b) => s + (b.end - b.start + 1), 0);
-    expect(extBlockTotal).toBe(70084);
+    expect(extBlockTotal).toBe(74401); // 70,084 + 19 (Ext C/D/E tails) + 4,298 (Ext J)
 
+    // Verify Ext C/D/E tails, Ext J, Historical scripts (Tangut, Khitan, Nushu, Jurchen, Small Seal), Hentaigana, Old Hangul
     const t0 = performance.now();
-    for (const [id, ch] of [['U+20000', '𠀀'], ['U+30EDE', '𰻞'], ['U+31350', '𱍐'], ['U+2EE5D', String.fromCodePoint(0x2ee5d)]] as const) {
+    const checks: ReadonlyArray<readonly [string, number, number, string]> = [
+      ['U+20000', 0x20000, 3, 'hanzi_shared'],
+      ['U+2B73F', 0x2b73f, 3, 'hanzi_shared'], // Ext C U17 tail
+      ['U+2B81E', 0x2b81e, 3, 'hanzi_shared'], // Ext D U18 tail
+      ['U+2CEAD', 0x2cead, 3, 'hanzi_shared'], // Ext E U17 tail
+      ['U+30EDE', 0x30ede, 3, 'hanzi_shared'],
+      ['U+323B0', 0x323b0, 3, 'hanzi_shared'], // Ext J
+      ['U+33479', 0x33479, 3, 'hanzi_shared'], // Ext J end
+      ['U+1B000', 0x1b000, 3, 'hentaigana'],
+      ['U+1100', 0x1100, 3, 'old_hangul'],
+      ['U+17000', 0x17000, 4, 'tangut'],
+      ['U+18B00', 0x18b00, 4, 'khitan'],
+      ['U+1B170', 0x1b170, 4, 'nushu'],
+      ['U+18E00', 0x18e00, 4, 'jurchen'],
+      ['U+191D2', 0x191d2, 4, 'jurchen'],
+      ['U+3D000', 0x3d000, 4, 'seal'],
+      ['U+3FC3F', 0x3fc3f, 4, 'seal'],
+    ];
+    for (const [id, cp, tier, scriptType] of checks) {
+      const ch = String.fromCodePoint(cp);
       const byId = CATALOG_BY_ID[id]!;
       const byChar = CATALOG_BY_CHAR[ch]!;
       expect(byId).toBe(byChar);
-      expect(byId.tier).toBe(3);
+      expect(byId.tier).toBe(tier);
+      expect(byId.scriptType).toBe(scriptType);
       expect(lookupGlyphById(id)).toBe(byId);
       expect(lookupGlyphByChar(ch)).toBe(byId);
+      expect(lookupExtendedRange(cp)).not.toBeNull();
     }
-    expect(performance.now() - t0).toBeLessThan(10);
+    expect(performance.now() - t0).toBeLessThan(15);
 
-    for (const badId of ['U+2FFFF', 'U+0041', 'INVALID', 'toString', 'constructor', 'U+056CF']) {
+    // Blank Khitan U+18CFF, unassigned holes (3097, 16FE5, 115F, 3347A), ASCII, and invalid IDs MUST be excluded!
+    expect(isDrawableUnicode18(0x18cff)).toBe(false);
+    expect(lookupGlyphById('U+18CFF')).toBeUndefined();
+    for (const badId of ['U+18CFF', 'U+3097', 'U+16FE5', 'U+115F', 'U+3347A', 'U+2FFFF', 'U+0041', 'INVALID', 'toString', 'constructor', 'U+056CF']) {
       expect(lookupGlyphById(badId)).toBeUndefined();
     }
     for (const { code } of LANGUAGES) {
       const sub = STRINGS[code]?.gameSubtitle || '';
       expect(sub.includes('6') && sub.includes('4')).toBe(true);
+      for (const k of [
+        'historicalTab', 'drawHistoricalTen', 'smallSealAncestor', 'modernHanziCognate', 'aboutExtFontCreditPrefix',
+        ...HISTORICAL_SCRIPT_IDS.map((sid) => `histScript_${sid}`),
+      ]) {
+        const val = STRINGS[code]?.[k] || '';
+        expect(val.length).toBeGreaterThan(0);
+        expect(val).not.toContain('·');
+      }
     }
+  });
+
+  it('paginates Historical tab & all 9 script sub-pills in <5ms without sorting 135k entries', async () => {
+    const stroke = [[[100, 100], [900, 900]]] as [[number, number][]];
+    const fakeBoot = {
+      ok: true as const,
+      stats: { totalDrawings: 10, totalContributors: 2, uniqueDrawn: 3 },
+      counts: { 'U+3D002': 7, 'U+18E01': 5, 'U+17000': 3 },
+      atlas: {
+        'U+3D002': { n: 7, s: stroke },
+        'U+18E01': { n: 5, s: stroke },
+        'U+17000': { n: 3, s: stroke },
+      },
+      recentFeed: [],
+    };
+    for (const sid of HISTORICAL_SCRIPT_IDS) {
+      const t0 = performance.now();
+      const page = await queryCatalogPage('https://sinosphere-sans.com', {
+        group: 'historical', script: sid, offset: 0, limit: 24, bootstrapInput: fakeBoot,
+      });
+      expect(performance.now() - t0).toBeLessThan(5);
+      expect(page.items.length).toBe(24);
+      expect(page.total).toBeGreaterThan(24);
+      for (const item of page.items) {
+        expect(isKnownMissingV2Glyph(item.char.codePointAt(0)!)).toBe(false);
+      }
+      if (sid === 'seal') expect(page.items[0].id).toBe('U+3D002');
+      if (sid === 'jurchen') expect(page.items[0].id).toBe('U+18E01');
+      if (sid === 'tangut') expect(page.items[0].id).toBe('U+17000');
+      if (sid === 'hentaigana') expect(page.items[0].id).toBe('U+1B000');
+    }
+
+    // Zero overlap across paginated pages & zero known-missing glyphs in Small Seal
+    const sealP1 = await queryCatalogPage('https://sinosphere-sans.com', { group: 'historical', script: 'seal', offset: 0, limit: 30, bootstrapInput: fakeBoot });
+    const sealP2 = await queryCatalogPage('https://sinosphere-sans.com', { group: 'historical', script: 'seal', offset: 30, limit: 30, bootstrapInput: fakeBoot });
+    const p1Ids = new Set(sealP1.items.map((g) => g.id));
+    expect(sealP2.items.every((g) => !p1Ids.has(g.id))).toBe(true);
+    expect([...sealP1.items, ...sealP2.items].every((g) => !isKnownMissingV2Glyph(g.char.codePointAt(0)!))).toBe(true);
+
+    // Mobile tablist horizontal-scroll safety (prevents Historical tab clipping on 390px/360px)
+    const css = fs.readFileSync(new URL('../src/lib/styles/index.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/\.ex-tab-list\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-width:\s*0;[^}]*overflow-x:\s*auto;[^}]*-webkit-overflow-scrolling:\s*touch;/);
+    expect(css).toMatch(/\.ex-tab\s*\{[^}]*white-space:\s*nowrap;[^}]*flex-shrink:\s*0;/);
   });
 });

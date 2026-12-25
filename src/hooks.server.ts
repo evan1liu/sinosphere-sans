@@ -12,8 +12,11 @@ const LOCAL_API_PATHS = new Set([
   '/api/glyph-meta',
   '/api/i18n',
   '/api/font.ttf',
+  '/api/font.zip',
+  '/api/font.css',
   '/api/font-manifest',
   '/api/admin/rebuild-font',
+  '/api/donate/checkout',
 ]);
 
 const LEGACY_REDIRECT_HOSTS = new Set(['www.sinosphere-sans.com', 'sinosphere-sans.pages.dev']);
@@ -138,11 +141,13 @@ export const handle: Handle = async ({ event, resolve }) => {
   event.locals.ctx = platform?.context ?? null;
   event.locals.lang = detectRequestLanguage(cookies.get('ss_lang'), request.headers.get('accept-language'));
 
-  // 1. Handle /api/* (except SvelteKit-local catalog/round/glyph-meta/i18n/ext-font endpoints)
+  // 1. Handle /api/* (except SvelteKit-local catalog/round/glyph-meta/i18n/font/ext-font/meta endpoints)
   if (
     url.pathname.startsWith('/api/') &&
     !LOCAL_API_PATHS.has(url.pathname) &&
-    !url.pathname.startsWith('/api/ext-font/')
+    !url.pathname.startsWith('/api/font/') &&
+    !url.pathname.startsWith('/api/ext-font/') &&
+    !url.pathname.startsWith('/api/meta/')
   ) {
     if (db || (url.pathname === '/api/telemetry' && platform?.env?.AE)) {
       const res = await handleApiRequest(request, platform?.env || {}, platform?.context ?? null);

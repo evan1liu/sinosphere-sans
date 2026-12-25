@@ -4,7 +4,8 @@
 
 <script lang="ts">
   import { strokeLength } from '$lib/domain/strokeGeometry';
-  import { orderStepColor, pointsToSmoothPath, STROKE_WIDTH } from '$lib/domain/strokePath';
+  import { adaptiveStrokeWidth, orderStepColor, pointsToSmoothPath, STROKE_WIDTH } from '$lib/domain/strokePath';
+  import { ensureExtFontLoaded } from '$lib/domain/tofuGuard';
   import type { Stroke } from '$lib/types';
 
   interface Props {
@@ -13,6 +14,7 @@
     size?: string | number;
     viewBox?: string;
     strokeWidth?: number;
+    expectedStrokeCount?: number | null;
     color?: string;
     activeColor?: string;
     colorByOrder?: boolean;
@@ -35,6 +37,7 @@
     size = '100%',
     viewBox = '0 0 1000 1000',
     strokeWidth = STROKE_WIDTH.STANDARD,
+    expectedStrokeCount = null,
     color = '#161614',
     activeColor = '#b8372c',
     colorByOrder = false,
@@ -84,7 +87,31 @@
     return out;
   });
 
+  const densityStrokeCount = $derived(
+    Math.max(
+      orderedStrokes.length,
+      typeof expectedStrokeCount === 'number' && Number.isFinite(expectedStrokeCount) && expectedStrokeCount > 0
+        ? expectedStrokeCount
+        : 0
+    )
+  );
+  const effectiveStrokeWidth = $derived(adaptiveStrokeWidth(strokeWidth, densityStrokeCount));
+  const badgeScale = $derived(strokeWidth > 0 ? Math.min(1, Math.max(0.62, effectiveStrokeWidth / strokeWidth)) : 1);
   const maxVisible = $derived(visibleCount === null ? orderedStrokes.length : visibleCount);
+  const isExtGhost = $derived(Boolean(ghostChar && (ghostChar.codePointAt(0) ?? 0) > 0xffff));
+  let extGhostRev = $state(0);
+
+  $effect(() => {
+    const ch = ghostChar;
+    if (!ch || (ch.codePointAt(0) ?? 0) <= 0xffff) return;
+    let cancelled = false;
+    void ensureExtFontLoaded(ch).then((ok) => {
+      if (ok && !cancelled) extGhostRev += 1;
+    });
+    return () => {
+      cancelled = true;
+    };
+  });
 </script>
 
 <svg
@@ -108,7 +135,14 @@
   {/if}
 
   {#if ghostChar}
-    <text x="500" y="515" class="canvas-ghost-char">{ghostChar}</text>
+    {#key `${ghostChar}-${extGhostRev}`}
+      <text
+        x="500"
+        y="515"
+        class="canvas-ghost-char"
+        style={isExtGhost ? "font-family: 'SinosphereExt', var(--font-cjk);" : undefined}
+      >{ghostChar}</text>
+    {/key}
   {/if}
 
   {#each orderedStrokes as s (s.canonicalIdx)}
@@ -118,7 +152,7 @@
           d={s.d}
           fill="none"
           stroke="#ddd7cb"
-          stroke-width={strokeWidth * 0.72}
+          stroke-width={effectiveStrokeWidth * 0.72}
           stroke-linecap="round"
           stroke-linejoin="round"
         />
@@ -140,7 +174,7 @@
           d={s.d}
           fill="none"
           stroke={strokeColor}
-          stroke-width={isActive ? strokeWidth * 1.18 : strokeWidth}
+          stroke-width={isActive ? effectiveStrokeWidth * 1.18 : effectiveStrokeWidth}
           stroke-linecap="round"
           stroke-linejoin="round"
           class={animateWave || isActive ? 'animated-stroke-path' : undefined}
@@ -149,10 +183,10 @@
         {#if showNumbers && s.pts[0]}
           <g transform={`translate(${s.pts[0][0]}, ${s.pts[0][1]})`}>
             <circle
-              r={isActive ? 34 : 26}
+              r={(isActive ? 34 : 26) * badgeScale}
               fill={isActive ? '#b8372c' : '#ffffff'}
               stroke={isActive ? '#b8372c' : strokeColor}
-              stroke-width="6"
+              stroke-width={6 * badgeScale}
             />
             <text
               x="0"
@@ -160,7 +194,7 @@
               text-anchor="middle"
               dominant-baseline="central"
               fill={isActive ? '#ffffff' : strokeColor}
-              font-size={isActive ? '34' : '28'}
+              font-size={Math.round((isActive ? 34 : 28) * badgeScale)}
               font-weight="700"
               font-family="JetBrains Mono, monospace"
             >

@@ -125,7 +125,6 @@
             {glyphMeta.char}
           </span>
           <span style="font-size:15px;letter-spacing:1px;">{glyphMeta.flags}</span>
-          <span class="modal-header-code">{glyphMeta.id}</span>
         </a>
       </div>
 

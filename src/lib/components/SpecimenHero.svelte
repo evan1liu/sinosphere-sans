@@ -1,5 +1,6 @@
 <script lang="ts">
   import { GROUPS, REGION_FLAG_MAP, SHORT_TAB_EN } from '$lib/constants';
+  import { HISTORICAL_SCRIPT_IDS, type HistoricalScriptId } from '$lib/domain/catalogRanges';
   import { t, type Dict } from '$lib/i18n';
   import type { GroupId, LangCode, RecentFeedItem, SiteStats } from '$lib/types';
   import Icon from './Icon.svelte';
@@ -10,10 +11,13 @@
     stats: SiteStats;
     recentFeed: RecentFeedItem[];
     activeGroup: GroupId;
+    activeScript?: HistoricalScriptId;
     searchQuery: string;
     onSelectGroup: (group: GroupId) => void;
+    onSelectScript?: (script: HistoricalScriptId) => void;
     onSearchChange: (q: string) => void;
     onStartDrawing: () => void;
+    onStartHistoricalDrawing?: () => void;
     onOpenChar?: (char: string, glyphId: string) => void;
   }
 
@@ -23,10 +27,13 @@
     stats,
     recentFeed,
     activeGroup,
+    activeScript = 'all',
     searchQuery,
     onSelectGroup,
+    onSelectScript,
     onSearchChange,
     onStartDrawing,
+    onStartHistoricalDrawing,
     onOpenChar,
   }: Props = $props();
 
@@ -164,6 +171,8 @@
         >
           {#if g.id === 'all'}
             <span>{t(dict, 'allGroups')}</span>
+          {:else if g.id === 'historical'}
+            <span>{t(dict, 'historicalTab')}</span>
           {:else}
             <span class="ex-tab-flag">{g.flags}</span>
             <span>{lang === 'en' ? SHORT_TAB_EN[g.id] || g.id : t(dict, `region_${g.id}`)}</span>
@@ -210,3 +219,35 @@
     </div>
   </div>
 </div>
+
+{#if activeGroup === 'historical'}
+  <div class="historical-subbar" id="historical-script-bar">
+    <div class="ex-container historical-subbar-inner">
+      <div class="historical-pill-rail" role="tablist" aria-label={t(dict, 'historicalTab')}>
+        {#each HISTORICAL_SCRIPT_IDS as sid (sid)}
+          <button
+            type="button"
+            role="tab"
+            id={`hist-script-pill-${sid}`}
+            aria-selected={activeScript === sid}
+            class="hist-pill {activeScript === sid ? 'active' : ''}"
+            onclick={() => onSelectScript?.(sid)}
+          >
+            {t(dict, `histScript_${sid}`)}
+          </button>
+        {/each}
+      </div>
+      {#if onStartHistoricalDrawing}
+        <button
+          type="button"
+          class="hist-draw-btn"
+          id="draw-historical-cta"
+          onclick={onStartHistoricalDrawing}
+        >
+          <Icon name="pen-tool" size={13} />
+          <span>{t(dict, 'drawHistoricalTen')}</span>
+        </button>
+      {/if}
+    </div>
+  </div>
+{/if}

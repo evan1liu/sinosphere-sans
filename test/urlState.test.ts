@@ -23,6 +23,11 @@ describe('urlState real paths & legacy compatibility', () => {
     expect(parseUrlState('/char/U+611B').glyph?.char).toBe('愛');
     expect(parseUrlState('/char/U%2B611B', '?region=tw', '').region).toBe('tw');
     expect(parseUrlState('/char/u+30ede').glyph?.char).toBe('𰻞');
+    expect(parseUrlState('/char/U+3D000').glyph?.id).toBe('U+3D000');
+    expect(parseUrlState('/char/U+18E00').glyph?.id).toBe('U+18E00');
+    expect(parseUrlState('/char/U+FA11').glyph?.char).toBe('﨑');
+    expect(parseUrlState('/?group=historical').tab).toBe('historical');
+    expect(parseUrlState('/char/U+18CFF').glyph).toBeNull();
 
     expect(parseUrlState('/letter').view).toBe('letter');
     expect(parseUrlState('/letter').legacyHashView).toBeNull();

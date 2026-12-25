@@ -4,6 +4,7 @@
  * uploads Parts 2..N as fixed 5 MiB chunks, and uploads Part 1 last once finalized.
  * Falls back cleanly to a single atomic `bucket.put()` when total size <= partSize.
  */
+import { crc32Bytes, crc32Combine, crc32Update } from '../domain/crc32';
 import type { R2Bucket, R2MultipartUpload, R2PutOptions, R2UploadedPart } from './api/d1Types';
 
 export const R2_MULTIPART_PART_SIZE = 5 * 1024 * 1024;
@@ -24,6 +25,8 @@ export class MultipartSfntStream {
   private readonly uploadedParts: R2UploadedPart[] = [];
   private nextPartNumber = 2;
   private totalBytes = SFNT_HEADER_SIZE;
+  private tailCrc = 0;
+  private tailLen = 0;
   private aborted = false;
 
   constructor(bucket: R2Bucket, key: string, putOpts: R2PutOptions, partSize = R2_MULTIPART_PART_SIZE) {
@@ -58,7 +61,10 @@ export class MultipartSfntStream {
       } else {
         const space = this.partSize - this.curPos;
         const take = Math.min(space, data.length - offset);
-        this.cur!.set(data.subarray(offset, offset + take), this.curPos);
+        const slice = data.subarray(offset, offset + take);
+        this.cur!.set(slice, this.curPos);
+        this.tailCrc = crc32Update(this.tailCrc, slice);
+        this.tailLen += take;
         this.curPos += take;
         this.totalBytes += take;
         offset += take;
@@ -84,10 +90,13 @@ export class MultipartSfntStream {
     this.part1.set(headerBytes, 0);
   }
 
-  async complete(): Promise<{ sizeBytes: number; etag?: string }> {
+  async complete(): Promise<{ sizeBytes: number; etag?: string; crc32: number }> {
+    const part1Slice = this.part1.subarray(0, this.part1Pos);
+    const part1Crc = crc32Bytes(part1Slice);
+    const fullCrc = this.tailLen > 0 ? crc32Combine(part1Crc, this.tailCrc, this.tailLen) : part1Crc;
     if (this.upload === null) {
-      const obj = await this.bucket.put(this.key, this.part1.subarray(0, this.part1Pos), this.putOpts);
-      return { sizeBytes: this.part1Pos, etag: obj?.httpEtag || obj?.etag };
+      const obj = await this.bucket.put(this.key, part1Slice, this.putOpts);
+      return { sizeBytes: this.part1Pos, etag: obj?.httpEtag || obj?.etag, crc32: fullCrc };
     }
     if (this.curPos > 0) {
       const tail = await this.upload.uploadPart(this.nextPartNumber++, this.cur!.subarray(0, this.curPos));
@@ -98,7 +107,7 @@ export class MultipartSfntStream {
     this.uploadedParts.push(first);
     this.uploadedParts.sort((a, b) => a.partNumber - b.partNumber);
     const obj = await this.upload.complete(this.uploadedParts);
-    return { sizeBytes: this.totalBytes, etag: obj?.httpEtag || obj?.etag };
+    return { sizeBytes: this.totalBytes, etag: obj?.httpEtag || obj?.etag, crc32: fullCrc };
   }
 
   async abort(): Promise<void> {

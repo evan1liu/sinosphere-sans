@@ -1,4 +1,5 @@
 import type { GlyphMeta } from '$lib/types';
+import { NON_DECOMPOSING_COMPAT_SET } from '$lib/domain/catalogRanges';
 import {
   EXTRA_HANZI_CHUNKS, EXTRA_READING_VOCAB, EXTRA_TOP_READINGS,
   KS_X_1001_HANGUL_BITSET_B64, TOP_HANGUL_SYLLABLES,
@@ -58,7 +59,7 @@ export function decodeHanziExtras(existingChars: Set<string>, startPriority: num
       const maskChar = chunk[i++];
       const rawIdx = seqIdx++;
       if (!char || existingChars.has(char)) continue;
-      if (cp >= 0xf900 && cp <= 0xfaff) continue;
+      if (cp >= 0xf900 && cp <= 0xfaff && !NON_DECOMPOSING_COMPAT_SET.has(cp)) continue;
       const rawMask = B64_MASK_INV[maskChar];
       if (rawMask === undefined) continue;
       const flagMask = rawMask & 31;

@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { fitBox } from '$lib/domain/strokeGeometry';
   import { ensureExtGlyphRenderable } from '$lib/domain/tofuGuard';
+  import type { HistoricalScriptId } from '$lib/domain/catalogRanges';
   import { ORIGIN_CHOICES, ORIGIN_BY_ID } from '$lib/constants';
   import { t, type Dict } from '$lib/i18n';
   import { getAnonIdSync } from '$lib/utils/identity';
@@ -18,13 +19,15 @@
   interface Props {
     dict: Dict;
     initialReplay?: ReplayPayload | null;
+    initialScript?: HistoricalScriptId | null;
     onClose: () => void;
     onDrawingSaved?: (glyphId: string, atlasEntry: AtlasEntry) => void;
   }
 
-  let { dict, initialReplay = null, onClose, onDrawingSaved }: Props = $props();
+  let { dict, initialReplay = null, initialScript = null, onClose, onDrawingSaved }: Props = $props();
 
   const initReplay = untrack(() => initialReplay);
+  const activeScript = untrack(() => initialScript);
   let phase = $state<'origin' | 'draw' | 'results' | 'replay'>(initReplay ? 'replay' : 'origin');
   let originId = $state<RegionId>(initReplay?.originId || appState.selectedOriginId || 'cn');
   let nickname = $state<string>(initReplay?.nickname || appState.contributorName || '');
@@ -201,7 +204,7 @@
     try {
       const res = (await fetch('/api/round', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ origin: chosen.id, seenIds }),
+        body: JSON.stringify({ origin: chosen.id, seenIds, ...(activeScript ? { script: activeScript } : {}) }),
       }).then((r) => r.json())) as { ok?: boolean; glyphs?: GlyphMeta[]; backups?: GlyphMeta[] };
       const glyphs = res.glyphs || [];
       const backups = [...(res.backups || [])];
@@ -265,7 +268,9 @@
   <div class="modal-sheet {phase === 'origin' || phase === 'draw' ? 'modal-sheet-compact' : ''}" onclick={(e) => e.stopPropagation()}>
     {#if phase === 'origin'}
       <div class="modal-header">
-        <strong style="font-size:16px;">{t(dict, 'whereAreYouFrom')}</strong>
+        <strong style="font-size:16px;">
+          {activeScript ? `${t(dict, `histScript_${activeScript}`)} — ${t(dict, 'whereAreYouFrom')}` : t(dict, 'whereAreYouFrom')}
+        </strong>
         <button type="button" class="menu-trigger" onclick={onClose} aria-label={t(dict, 'close')}><Icon name="x" size={20} /></button>
       </div>
       <div class="modal-body" style="padding:18px 20px 22px;">

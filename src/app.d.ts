@@ -24,11 +24,17 @@ declare global {
         AE?: AnalyticsEngineDataset;
         FONT_BUCKET?: R2Bucket;
         ADMIN_IMPORT_TOKEN?: string;
+        STRIPE_SECRET_KEY?: string;
         UPSTREAM_API?: string;
         CANONICAL_ORIGIN?: string;
+        STRIPE_RESTRICTED_KEY?: string;
       };
       context?: {
         waitUntil(promise: Promise<unknown>): void;
+      };
+      cf?: {
+        country?: string;
+        [key: string]: unknown;
       };
     }
   }

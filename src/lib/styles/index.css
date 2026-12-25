@@ -495,18 +495,24 @@ a {
   -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid var(--hairline);
 }
 .ex-tabs-inner { height: 46px; display: flex; align-items: stretch; justify-content: space-between; gap: 10px; }
-.ex-tab-list { display: flex; align-items: stretch; gap: 14px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.ex-tab-list { display: flex; align-items: stretch; gap: 14px; flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
 .ex-tab-list::-webkit-scrollbar { display: none; }
 @media (min-width: 768px) { .ex-tab-list { gap: 24px; } }
 .ex-tab {
   position: relative; background: none; border: none; padding: 0 2px;
   font-size: 13px; font-weight: 500; color: var(--ink-muted);
-  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; flex-shrink: 0;
 }
 .ex-tab:hover { color: var(--ink); }
 .ex-tab.active { color: var(--ink); font-weight: 600; }
 .ex-tab.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--ink); }
 .ex-tab-flag { font-size: 12.5px; line-height: 1; }
+@media (max-width: 560px) {
+  .ex-tabs-inner { gap: 6px; }
+  .ex-tab-list { gap: 8px; padding-right: 6px; }
+  .ex-tab { font-size: 12px; gap: 3px; padding: 0 1px; }
+  .ex-tab-flag { font-size: 11.5px; }
+}
 
 .ex-search-slot { display: flex; align-items: center; flex-shrink: 0; }
 .ex-search-inline {
@@ -1277,17 +1283,10 @@ a {
   font-weight: 600;
 }
 
-.char-page-code {
-  font-family: var(--font-mono);
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--ink-muted);
-}
-
 .char-page-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
   font-size: 13px;
   color: var(--ink-soft);
@@ -1386,16 +1385,6 @@ a {
   min-width: 0;
   text-decoration: none;
   color: inherit;
-}
-
-.modal-header-char-link:hover .modal-header-code {
-  color: var(--ink);
-}
-
-.modal-header-code {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--ink-muted);
 }
 
 .sr-only {

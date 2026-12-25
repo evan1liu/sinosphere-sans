@@ -1,0 +1,134 @@
+/* Compact Historical Scripts sub-pill bar & UCD 18.0 / Small Seal ancestor links */
+.historical-subbar {
+  background: var(--paper);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.historical-subbar-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.historical-pill-rail {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.historical-pill-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.hist-pill {
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface);
+  color: var(--ink-soft);
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.hist-pill:hover {
+  border-color: var(--ink-muted);
+  color: var(--ink);
+}
+
+.hist-pill.active {
+  background: var(--ink);
+  color: #fff;
+  border-color: var(--ink);
+}
+
+.hist-draw-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--ink);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.hist-draw-btn:hover {
+  background: var(--ink);
+  color: #fff;
+}
+
+.char-ucd-meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-bottom: 14px;
+}
+
+.char-ucd-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  background: var(--paper);
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.char-ucd-mono {
+  font-family: var(--font-mono);
+}
+
+.char-ucd-muted {
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.seal-ancestor-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  background: var(--surface);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 999px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  text-decoration: none;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.seal-ancestor-link:hover {
+  border-color: var(--seal);
+  color: var(--ink);
+  background: var(--paper);
+}
+
+.seal-ancestor-glyph {
+  font-family: var(--font-cjk);
+  font-size: 16px;
+  line-height: 1;
+  color: var(--ink);
+}
+
+.m-card.is-historical .cell-ghost-char {
+  color: #8f877b;
+  font-weight: 400;
+}

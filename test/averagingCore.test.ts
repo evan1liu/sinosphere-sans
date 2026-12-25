@@ -437,4 +437,60 @@ describe('averaging core: Hungarian, order consensus, outlier rejection, Bezier,
     expect(loop[0][1]).toBeLessThan(690);
     expect(Math.hypot(loop[0][0] - loop[loop.length - 1][0], loop[0][1] - loop[loop.length - 1][1])).toBeLessThan(0.5);
   });
+
+  it('averages 54/58-stroke 𰻞 (Biáng) and 84-stroke 𱁬 (Taito) cleanly and fast in live & batch paths', () => {
+    const makeDenseGlyph = (count: number): Stroke[] => {
+      const cols = Math.ceil(Math.sqrt(count));
+      const rows = Math.ceil(count / cols);
+      const cellW = 740 / cols;
+      const cellH = 740 / rows;
+      return Array.from({ length: count }, (_, idx): Stroke => {
+        const c = idx % cols, r = Math.floor(idx / cols);
+        const x0 = 130 + c * cellW + 5, y0 = 130 + r * cellH + 5;
+        const w = Math.max(26, cellW - 10), h = Math.max(26, cellH - 10);
+        if (idx % 12 === 11) {
+          // Include closed small box enclosures (口/田/日) to exercise closedReadings cache
+          return [[x0, y0], [x0 + w, y0], [x0 + w, y0 + h], [x0, y0 + h], [x0, y0]];
+        }
+        if (idx % 3 === 0) return [[x0, y0 + h * 0.5], [x0 + w, y0 + h * 0.5]];
+        if (idx % 3 === 1) return [[x0 + w * 0.5, y0], [x0 + w * 0.5, y0 + h]];
+        return [[x0, y0], [x0 + w, y0], [x0 + w, y0 + h]];
+      });
+    };
+
+    for (const { id, char, count } of [
+      { id: 'U+30EDE', char: '𰻞', count: 54 },
+      { id: 'U+30EDE', char: '𰻞', count: 58 },
+      { id: 'U+3106C', char: '𱁬', count: 84 },
+    ]) {
+      const base = makeDenseGlyph(count);
+      expect(validateStrokes(base).ok).toBe(true);
+
+      let state = emptyState(id, char);
+      const r1 = applyDrawingToGlyph(state, base, { region: 'jp', nowIso: '2026-12-25T05:00:00Z' });
+      expect(r1.accepted).toBe(true);
+      state = r1.state;
+
+      const t0 = performance.now();
+      const r2 = applyDrawingToGlyph(state, jitter(base, 4, -3), { region: 'cn', nowIso: '2026-12-25T05:01:00Z' });
+      const liveMs = performance.now() - t0;
+      expect(r2.accepted).toBe(true);
+      expect(r2.state.strokeCount).toBe(count);
+      expect(r2.state.drawingCount).toBe(2);
+      expect(r2.state.meanStrokes.length).toBe(count);
+      expect(liveMs).toBeLessThan(20);
+
+      const batchT0 = performance.now();
+      const recomputed = recomputeGlyphFromDrawings({ id, char }, [
+        { strokes: base, region: 'jp', createdAt: '2026-12-25T05:00:00Z' },
+        { strokes: jitter(base, 4, -3), region: 'cn', createdAt: '2026-12-25T05:01:00Z' },
+        { strokes: jitter(base, -3, 4), region: 'tw', createdAt: '2026-12-25T05:02:00Z' },
+      ]);
+      const batchMs = performance.now() - batchT0;
+      expect(recomputed.strokeCount).toBe(count);
+      expect(recomputed.recomputeStats.inlierCount).toBe(3);
+      expect(recomputed.recomputeStats.meanCoherence).toBeGreaterThanOrEqual(0.85);
+      expect(batchMs).toBeLessThan(60);
+    }
+  });
 });

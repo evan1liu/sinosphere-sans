@@ -129,10 +129,12 @@ export function lineUpWithOrder(
 ): LineUpResult {
   const k = lines.length;
   const closedLines = !asDrawn ? lines.map((l) => isClosed(l)) : null;
+  const closedReadings = closedLines ? lines.map((l, i) => (closedLines[i] ? readings(l, true) : null)) : null;
   const best = to.map((target) => {
     const closedT = !asDrawn && isClosed(target);
     return lines.map((line, li) => {
-      if (!(closedT && closedLines?.[li])) {
+      const candReadings = closedT ? closedReadings?.[li] : null;
+      if (!candReadings) {
         const fwd = pointGap(line, target);
         const rev = pointGapReversed(line, target);
         const revCost = rev * REV_OPEN_MULT + REV_OPEN_BIAS * line.length;
@@ -140,7 +142,7 @@ export function lineUpWithOrder(
         return { line, cost: fwd, reversed: false };
       }
       let pick = line, least = Infinity, reversed = false;
-      for (const r of readings(line, true)) {
+      for (const r of candReadings) {
         const g = pointGap(r.line, target);
         if (g < least) { least = g; pick = r.line; reversed = r.reversed; }
       }

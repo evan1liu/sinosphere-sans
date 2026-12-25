@@ -7,7 +7,9 @@ import {
   FONT_UNITS_PER_EM,
   buildFontBundle,
   buildTrueTypeFont,
+  classifyFontPart,
   expandStrokesToContours,
+  recordUnicodeRange,
 } from '$lib/domain/fontBuilder';
 import { STROKE_WIDTH } from '$lib/domain/strokePath';
 import type { Point, Stroke } from '$lib/types';
@@ -122,29 +124,131 @@ describe('fontBuilder CC0 .ttf export, CJK compat aliasing & multi-TTF splitting
     expect(cmap.lookup4(0xf905)).toBe(cmap.lookup4('串'.codePointAt(0)!));
     expect(cmap.lookup4(0xf92d)).toBe(cmap.lookup4('來'.codePointAt(0)!));
 
-    // Multi-TTF bundle split
+    // Deterministic 4-part semantic bundle split (Regular, ExtA, ExtB, Historical)
     const splitEntries = [
       ...Array.from({ length: 10 }, (_, i) => ({ codepoint: 0x56c8 + i, strokes: sample })),
-      { codepoint: 0x20000, strokes: sample }, { codepoint: 0x2a700, strokes: sample },
-      { codepoint: 0x2b740, strokes: sample }, { codepoint: 0x2b820, strokes: sample },
-      { codepoint: 0x2ceb0, strokes: sample }, { codepoint: 0x2ee5d, strokes: sample },
-      { codepoint: 0x30ede, strokes: sample }, { codepoint: 0x31350, strokes: sample },
+      { codepoint: 0xfa11, strokes: sample }, // Non-decomposing BMP unified ideograph 﨑
+      { codepoint: 0x20000, strokes: sample }, // Ext B -> ext-a
+      { codepoint: 0x2f800, strokes: sample }, // Compat Supp -> ext-a
+      { codepoint: 0x2a700, strokes: sample }, { codepoint: 0x2b740, strokes: sample },
+      { codepoint: 0x2b820, strokes: sample }, { codepoint: 0x2ceb0, strokes: sample },
+      { codepoint: 0x2ee5d, strokes: sample }, { codepoint: 0x30ede, strokes: sample },
+      { codepoint: 0x31350, strokes: sample }, { codepoint: 0x323b0, strokes: sample }, // Ext C-J -> ext-b
+      { codepoint: 0x17000, strokes: sample }, // Tangut -> historical
+      { codepoint: 0x18e00, strokes: sample }, // Jurchen -> historical
+      { codepoint: 0x3d000, strokes: sample }, // Small Seal -> historical
     ];
-    const bundle = buildFontBundle(splitEntries, { familyName: 'Sinosphere Sans', maxGlyphsPerFont: 12, timestamp: 1735689600000 });
-    expect(bundle.length).toBe(2);
-    expect(bundle[0].filename).toBe('SinosphereSans-Regular.ttf');
-    expect(bundle[1].filename).toBe('SinosphereSans-Ext.ttf');
-    expect(readChecksum(bundle[0].bytes)).toBe(0xb1b0afba);
-    expect(readChecksum(bundle[1].bytes)).toBe(0xb1b0afba);
-    const cmap1 = parseCmap(parseSfnt(bundle[1].bytes).tables.cmap.data);
-    expect(cmap1.lookup12(0x30ede)).toBeGreaterThan(1);
-    expect(cmap1.lookup4(0x56cf)).toBe(0);
+    const bundle = buildFontBundle(splitEntries, { familyName: 'Sinosphere Sans', timestamp: 1735689600000 });
+    expect(bundle.map((p) => p.id)).toEqual(['regular', 'ext-a', 'ext-b', 'historical']);
+    expect(bundle.map((p) => p.filename)).toEqual([
+      'SinosphereSans-Regular.ttf',
+      'SinosphereSans-ExtA.ttf',
+      'SinosphereSans-ExtB.ttf',
+      'SinosphereSans-Historical.ttf',
+    ]);
+    expect(bundle.map((p) => p.familyName)).toEqual([
+      'Sinosphere Sans',
+      'Sinosphere Sans Ext A',
+      'Sinosphere Sans Ext B',
+      'Sinosphere Sans Historical',
+    ]);
+    for (const part of bundle) expect(readChecksum(part.bytes)).toBe(0xb1b0afba);
+    const cmapReg = parseCmap(parseSfnt(bundle[0].bytes).tables.cmap.data);
+    const cmapExtA = parseCmap(parseSfnt(bundle[1].bytes).tables.cmap.data);
+    const cmapExtB = parseCmap(parseSfnt(bundle[2].bytes).tables.cmap.data);
+    const cmapHist = parseCmap(parseSfnt(bundle[3].bytes).tables.cmap.data);
+    expect(cmapReg.lookup4(0xfa11)).toBeGreaterThan(1);
+    expect(cmapReg.lookup12(0x20000)).toBe(0);
+    expect(cmapExtA.lookup12(0x20000)).toBeGreaterThan(1);
+    expect(cmapExtA.lookup12(0x2f800)).toBeGreaterThan(1);
+    expect(cmapExtA.lookup12(0x30ede)).toBe(0);
+    expect(cmapExtB.lookup12(0x30ede)).toBeGreaterThan(1);
+    expect(cmapExtB.lookup12(0x323b0)).toBeGreaterThan(1);
+    expect(cmapExtB.lookup4(0x56cf)).toBe(0);
+    expect(cmapHist.lookup12(0x17000)).toBeGreaterThan(1);
+    expect(cmapHist.lookup12(0x18e00)).toBeGreaterThan(1);
+    expect(cmapHist.lookup12(0x3d000)).toBeGreaterThan(1);
+    expect(cmapHist.lookup12(0x323b0)).toBe(0);
+
+    // Non-empty only: BMP-only input emits only Regular
+    const bmpOnly = buildFontBundle([{ codepoint: 0x4e00, strokes: sample }], { timestamp: 1735689600000 });
+    expect(bmpOnly.map((p) => p.id)).toEqual(['regular']);
 
     // 2,000-glyph speed benchmark
     const t0 = performance.now();
     const ttf2k = buildTrueTypeFont(Array.from({ length: 2000 }, (_, i) => ({ codepoint: 0x4e00 + i, strokes: sample })));
     expect(performance.now() - t0).toBeLessThan(800);
     expect(readChecksum(ttf2k)).toBe(0xb1b0afba);
+  });
+
+  it('routes all Sinosphere Unicode 18.0 scripts deterministically with classifyFontPart and sets OS/2 ulUnicodeRange bits', () => {
+    // Core BMP -> regular
+    for (const cp of [0x0020, 0x2e80, 0x2ff0, 0x3042, 0x3190, 0x31c0, 0x3400, 0x4e00, 0x9fff, 0xa960, 0xac00, 0xd7b0, 0xfa0e, 0xfa11, 0xfa29, 0xffff]) {
+      expect(classifyFontPart(cp)).toBe('regular');
+    }
+    // Ext B + Compat Supp -> ext-a
+    for (const cp of [0x20000, 0x25000, 0x2a6df, 0x2f800, 0x2fa1d]) {
+      expect(classifyFontPart(cp)).toBe('ext-a');
+    }
+    // Ext C-J + Ext K headroom -> ext-b
+    for (const cp of [0x2a700, 0x2b73f, 0x2b740, 0x2b81e, 0x2b820, 0x2cead, 0x2ceb0, 0x2ee5d, 0x30000, 0x31350, 0x323b0, 0x33479, 0x39fff]) {
+      expect(classifyFontPart(cp)).toBe('ext-b');
+    }
+    // Tangut, Khitan, Jurchen, Hentaigana/Ext Kana, Nushu, Small Seal, Counting Rods, Ideog Sym -> historical
+    for (const cp of [0x16fe0, 0x16ff6, 0x17000, 0x187ff, 0x18800, 0x18aff, 0x18b00, 0x18cff, 0x18d00, 0x18df2, 0x18e00, 0x191df, 0x1aff0, 0x1b000, 0x1b16f, 0x1b170, 0x1b2fb, 0x1d360, 0x1d378, 0x3d000, 0x3fc3f]) {
+      expect(classifyFontPart(cp)).toBe('historical');
+    }
+
+    // Verify exact ceiling counts across all standardized Sinosphere blocks stay safely < 65,535 per part
+    const ceilingCounts: Record<string, number> = { regular: 0, 'ext-a': 0, 'ext-b': 0, historical: 0 };
+    const ranges: ReadonlyArray<readonly [number, number]> = [
+      [0x1100, 0x11ff], [0x2e80, 0x2eff], [0x2ff0, 0x2fff], [0x3000, 0x31ff], [0x3400, 0x4dbf], [0x4e00, 0x9fff],
+      [0xa960, 0xa97c], [0xac00, 0xd7a3], [0xd7b0, 0xd7fb], [0xfa0e, 0xfa29],
+      [0x20000, 0x2a6df], [0x2f800, 0x2fa1d],
+      [0x2a700, 0x2b73f], [0x2b740, 0x2b81e], [0x2b820, 0x2cead], [0x2ceb0, 0x2ebe0], [0x2ebf0, 0x2ee5d],
+      [0x30000, 0x3134a], [0x31350, 0x323af], [0x323b0, 0x33479],
+      [0x16fe0, 0x16ff6], [0x17000, 0x18aff], [0x18b00, 0x18cff], [0x18d00, 0x18df2], [0x18e00, 0x191df],
+      [0x1aff0, 0x1b16f], [0x1b170, 0x1b2fb], [0x1d360, 0x1d378], [0x3d000, 0x3fc3f],
+    ];
+    for (const [lo, hi] of ranges) {
+      ceilingCounts[classifyFontPart(lo)] += hi - lo + 1;
+      expect(classifyFontPart(lo)).toBe(classifyFontPart(hi));
+    }
+    for (const [part, count] of Object.entries(ceilingCounts)) {
+      expect(count, `part ${part} exceeds 65,535 OpenType ceiling`).toBeLessThan(50000);
+    }
+
+    // Verify OS/2 ulUnicodeRange bits via recordUnicodeRange
+    const hasBit = (ur: number[], bit: number) => Boolean((ur[bit >>> 5] >>> (bit & 31)) & 1);
+    const checkBits = (cp: number, expectedBits: number[], expectedCp1Mask = 0) => {
+      const ur = [0, 0, 0, 0];
+      const st = { cp1: 1 };
+      recordUnicodeRange(cp, ur, st);
+      for (const b of expectedBits) expect(hasBit(ur, b), `U+${cp.toString(16)} missing bit ${b}`).toBe(true);
+      if (expectedCp1Mask) expect(st.cp1 & expectedCp1Mask).toBe(expectedCp1Mask);
+    };
+
+    checkBits(0x323b0, [57, 59]); // Ext J start
+    checkBits(0x33479, [57, 59]); // Ext J end
+    checkBits(0x3d000, [57, 59]); // Small Seal start
+    checkBits(0x3fc3f, [57, 59]); // Small Seal end
+    checkBits(0xa960, [28], 1 << 19); // Old Hangul Ext-A
+    checkBits(0xd7b0, [28], 1 << 19); // Old Hangul Ext-B
+    checkBits(0x17000, [57]); // Tangut
+    checkBits(0x18b00, [57]); // Khitan Small
+    checkBits(0x18e00, [57]); // Jurchen
+    checkBits(0x1b170, [57]); // Nushu
+    checkBits(0x1b000, [57, 49], 1 << 17); // Hentaigana
+    checkBits(0x1aff0, [57, 49], 1 << 17); // Kana Ext-B
+    checkBits(0x1d360, [57, 111]); // Counting Rods
+    checkBits(0x16fe0, [57, 48]); // Ideographic Symbols & Punctuation
+    checkBits(0x2e80, [59]); // CJK Radicals Supplement
+    checkBits(0x2f00, [59]); // Kangxi Radicals
+    checkBits(0x2ff0, [59]); // IDC
+    checkBits(0x3190, [59]); // Kanbun
+    checkBits(0x31c0, [59]); // CJK Strokes
+    checkBits(0x31f0, [50], 1 << 17); // Katakana Phonetic Extensions
+    checkBits(0x2f800, [57, 61]); // CJK Compat Supp
   });
 
   it('applies tight optical ink-bounded spacing with hmtx.lsb === glyf.xMin and balanced thin/narrow glyphs', () => {

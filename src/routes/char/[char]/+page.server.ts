@@ -45,7 +45,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
   }
 
   const seo = buildCharSeo(origin, meta, detailRes.glyph, regionalReadings);
-  const scriptLabel = SCRIPT_LABELS[resolved.scriptType]?.en || '';
+  const scriptLabel = SCRIPT_LABELS[resolved.scriptType]?.[locals.lang] || SCRIPT_LABELS[resolved.scriptType]?.en || '';
 
   return {
     meta,

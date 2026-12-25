@@ -1,6 +1,6 @@
 export type LangCode = 'en' | 'zh-CN' | 'ja' | 'ko' | 'zh-TW';
 export type RegionId = 'cn' | 'jp' | 'kr' | 'tw' | 'hk' | 'other';
-export type GroupId = 'all' | 'cn' | 'jp' | 'kr' | 'tw' | 'hk';
+export type GroupId = 'all' | 'cn' | 'jp' | 'kr' | 'tw' | 'hk' | 'historical';
 
 export type Point = [number, number];
 export type Stroke = Point[];
@@ -20,6 +20,7 @@ export interface GlyphMeta {
   tier?: number;
   isCrossRegion?: boolean;
   crossGroup?: string;
+  expectedStrokeCount?: number;
 }
 
 export interface AtlasEntry {

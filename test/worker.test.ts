@@ -6,7 +6,9 @@ import { ALGO_VERSION } from '$lib/domain/averaging';
 import { handleApiRequest, resetWorkerCachesForTest } from '$lib/server/api/router';
 import { queryBootstrapPayload, queryStatsSummary } from '$lib/server/api/storeQueries';
 import { paginateDrawingsIntoRuns } from '$lib/server/api/storeFeeds';
-import type { D1Database, D1DrawingRow, D1PreparedStatement, WorkerEnv } from '$lib/server/api/d1Types';
+import type { D1Database, D1DrawingRow, D1PreparedStatement, R2Bucket, R2ObjectBody, WorkerEnv } from '$lib/server/api/d1Types';
+import { GET as extFontV2Get } from '../src/routes/api/ext-font/v2/[file]/+server';
+import { GET as metaV1Get } from '../src/routes/api/meta/v1/[file]/+server';
 import type { Point, Stroke } from '$lib/types';
 
 function createMockD1() {
@@ -188,8 +190,11 @@ describe('Native TypeScript D1 API router & feeds', () => {
 
   it('excludes legacy U+F900..U+FAFF Compat rows from uniqueDrawn while keeping totalDrawings and coreDrawn + extDrawn split', async () => {
     expect(CORE_CATALOG_COUNT + EXT_CATALOG_COUNT).toBe(TOTAL_CATALOG_COUNT);
+    expect(TOTAL_CATALOG_COUNT).toBe(134755);
     expect(isLegacyCompatGlyphId('U+F900')).toBe(true);
     expect(isLegacyCompatGlyphId('U+FAFF')).toBe(true);
+    expect(isLegacyCompatGlyphId('U+FA11')).toBe(false); // Non-decomposing unified ideograph 﨑
+    expect(isLegacyCompatGlyphId('U+FA1F')).toBe(false);
     expect(isLegacyCompatGlyphId('U+F8FF')).toBe(false);
     expect(isLegacyCompatGlyphId('U+FB00')).toBe(false);
     expect(isLegacyCompatGlyphId('U+2F825')).toBe(false);
@@ -221,5 +226,75 @@ describe('Native TypeScript D1 API router & feeds', () => {
     const boot = await queryBootstrapPayload(db);
     expect(boot.stats).toMatchObject({ totalDrawings: 4, coreDrawn: 1, extDrawn: 1, uniqueDrawn: 2 });
     expect(boot.counts['U+F905']).toBe(1);
+
+    // Accept drawings cleanly for Unicode 18.0 unified compat (U+FA11), Ext J (U+323B0), Tangut, Khitan, Nushu, Jurchen, Small Seal; reject U+18CFF
+    const u18Ids = ['U+FA11', 'U+323B0', 'U+17000', 'U+18B00', 'U+1B170', 'U+18E00', 'U+3D000'];
+    const u18Batch = await handleApiRequest(new Request('https://sinosphere-sans.com/api/drawings/batch', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        items: u18Ids.map((glyphId) => ({ glyphId, strokes: SHAN })),
+        region: 'tw', anonId: 'u18_user', sessionId: 'u18_sess',
+      }),
+    }), env);
+    expect(u18Batch.status).toBe(201);
+    const u18Data = (await u18Batch.json()) as { savedCount: number; stats: { uniqueDrawn: number; extDrawn: number } };
+    expect(u18Data.savedCount).toBe(u18Ids.length);
+    expect(u18Data.stats.extDrawn).toBe(1 + u18Ids.length);
+    expect(u18Data.stats.uniqueDrawn).toBe(2 + u18Ids.length);
+
+    const blankKhitan = await handleApiRequest(new Request('https://sinosphere-sans.com/api/drawings', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ glyphId: 'U+18CFF', strokes: SHAN, region: 'other', anonId: 'u18_user', sessionId: 'u18_bad' }),
+    }), env);
+    expect(blankKhitan.status).toBe(400);
+
+    // Verify /api/ext-font/v2/[file] & /api/meta/v1/[file] immutable Edge headers + graceful 404/{} fallbacks
+    const r2Store = new Map<string, Uint8Array>([
+      ['ext-font/v2/3d000.woff2', new Uint8Array([0x77, 0x4f, 0x46, 0x32, 0x00, 0x01])],
+      ['ext-font/v2/OFL.txt', new TextEncoder().encode('SIL OPEN FONT LICENSE 1.1')],
+      ['meta/v1/3d000.json', new TextEncoder().encode('{"U+3D000":{"script":"Small Seal","modernHanzi":"一"}}')],
+      ['meta/v1/hanzi-to-seal.json', new TextEncoder().encode('{"U+4E00":"U+3D000"}')],
+    ]);
+    const mockR2: R2Bucket = {
+      async head(k) { const v = r2Store.get(k); return v ? { key: k, size: v.byteLength, etag: 'e1', httpEtag: '"e1"', uploaded: new Date() } : null; },
+      async get(k) {
+        const v = r2Store.get(k);
+        if (!v) return null;
+        return {
+          key: k, size: v.byteLength, etag: 'e1', httpEtag: '"e1"', uploaded: new Date(),
+          body: new ReadableStream(),
+          async arrayBuffer() { return v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength); },
+          async text() { return new TextDecoder().decode(v); },
+          async json<T>() { return JSON.parse(new TextDecoder().decode(v)) as T; },
+        } as R2ObjectBody;
+      },
+      async put() { throw new Error('unused'); },
+      async createMultipartUpload() { throw new Error('unused'); },
+    };
+    const mkEvt = (path: string, file: string, bucket: R2Bucket | null) =>
+      ({ request: new Request(`https://sinosphere-sans.com${path}`), params: { file }, locals: { bucket } as App.Locals, platform: bucket ? { env: { FONT_BUCKET: bucket } } : undefined }) as never;
+
+    const v2Hit = await extFontV2Get(mkEvt('/api/ext-font/v2/3d000.woff2', '3d000.woff2', mockR2));
+    expect(v2Hit.status).toBe(200);
+    expect(v2Hit.headers.get('content-type')).toBe('font/woff2');
+    expect(v2Hit.headers.get('cache-control')).toContain('immutable');
+    expect((await extFontV2Get(mkEvt('/api/ext-font/v2/bad.exe', 'bad.exe', mockR2))).status).toBe(404);
+    expect((await extFontV2Get(mkEvt('/api/ext-font/v2/99900.woff2', '99900.woff2', mockR2))).status).toBe(404);
+
+    const metaHit = await metaV1Get(mkEvt('/api/meta/v1/3d000.json', '3d000.json', mockR2));
+    expect(metaHit.status).toBe(200);
+    expect(metaHit.headers.get('cache-control')).toContain('immutable');
+    expect((await metaHit.json() as Record<string, { modernHanzi?: string }>)['U+3D000']?.modernHanzi).toBe('一');
+
+    const h2sHit = await metaV1Get(mkEvt('/api/meta/v1/hanzi-to-seal.json', 'hanzi-to-seal.json', mockR2));
+    expect((await h2sHit.json() as Record<string, string>)['U+4E00']).toBe('U+3D000');
+
+    // Missing R2 meta chunk gracefully returns {} (no-store); invalid path returns 404 {}
+    const metaMissing = await metaV1Get(mkEvt('/api/meta/v1/99900.json', '99900.json', mockR2));
+    expect(await metaMissing.json()).toEqual({});
+    expect(metaMissing.headers.get('cache-control')).toBe('no-store');
+    const metaBad = await metaV1Get(mkEvt('/api/meta/v1/../secret.json', '../secret.json', mockR2));
+    expect(metaBad.status).toBe(404);
+    expect(await metaBad.json()).toEqual({});
   });
 });

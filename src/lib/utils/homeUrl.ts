@@ -1,10 +1,16 @@
 import { goto } from '$app/navigation';
 import { decodeReplayPayloadBasic } from '$lib/utils/replayCodec';
+import type { HistoricalScriptId } from '$lib/domain/catalogRanges';
 import type { GlyphMeta, GroupId, ReplayPayload } from '$lib/types';
 
-export function buildHomeQueryUrl(tab: GroupId, q: string): string {
+export function buildHomeQueryUrl(tab: GroupId, q: string, script: HistoricalScriptId = 'all'): string {
   const sp = new URLSearchParams();
-  if (tab && tab !== 'all') sp.set('tab', tab);
+  if (tab === 'historical') {
+    sp.set('group', 'historical');
+    if (script && script !== 'all') sp.set('script', script);
+  } else if (tab && tab !== 'all') {
+    sp.set('tab', tab);
+  }
   if (q.trim()) sp.set('q', q.trim());
   const qs = sp.toString();
   return qs ? `/?${qs}` : '/';

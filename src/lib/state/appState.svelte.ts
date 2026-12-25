@@ -1,5 +1,6 @@
 import { getContext, setContext, untrack } from 'svelte';
 import type { AtlasEntry, LangCode, RegionId, ReplayPayload, SiteStats } from '$lib/types';
+import type { HistoricalScriptId } from '$lib/domain/catalogRanges';
 import type { Dict } from '$lib/i18n';
 import { loadStoredNickname } from '$lib/utils/identity';
 import { downloadCommunityFont, fetchFontManifest, type FontManifestSummary } from '$lib/utils/fontDownload';
@@ -30,6 +31,7 @@ export class AppState {
   fontDownloadToast = $state<boolean>(false);
   fontManifest = $state<FontManifestSummary | null>(null);
   sessionOpen = $state<boolean>(false);
+  sessionScript = $state<HistoricalScriptId | null>(null);
   sharedReplay = $state<ReplayPayload | null>(null);
   drawingNonce = $state<number>(0);
 
@@ -77,19 +79,22 @@ export class AppState {
     }
   }
 
-  openSession(source = 'cta'): void {
+  openSession(source = 'cta', script: HistoricalScriptId | null = null): void {
     this.sharedReplay = null;
+    this.sessionScript = script;
     this.sessionOpen = true;
-    trackEvent('start_drawing', { dim: source, lang: this.lang });
+    trackEvent('start_drawing', { dim: script ? `${source}:${script}` : source, lang: this.lang });
   }
 
   openReplay(payload: ReplayPayload): void {
     this.sharedReplay = payload;
+    this.sessionScript = null;
     this.sessionOpen = false;
   }
 
   closeSession(): void {
     this.sessionOpen = false;
+    this.sessionScript = null;
     if (this.sharedReplay) {
       this.sharedReplay = null;
       if (typeof window !== 'undefined' && window.location.hash.startsWith('#replay=')) {

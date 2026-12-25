@@ -97,7 +97,15 @@
     onpointercancel={handlePointerUp}
     oncontextmenu={(e) => e.preventDefault()}
   >
-    <GlyphSvg strokes={previewStrokes} strokeWidth={STROKE_WIDTH.STANDARD} colorByOrder showGrid="tian" ghostChar={glyph.char} class="canvas-ink-svg" />
+    <GlyphSvg
+      strokes={previewStrokes}
+      expectedStrokeCount={glyph.expectedStrokeCount ?? null}
+      strokeWidth={STROKE_WIDTH.STANDARD}
+      colorByOrder
+      showGrid="tian"
+      ghostChar={glyph.char}
+      class="canvas-ink-svg"
+    />
   </div>
 
   <div style="display:flex;gap:8px;width:min(360px, 100%);">

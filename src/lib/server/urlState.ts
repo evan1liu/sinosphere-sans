@@ -1,7 +1,7 @@
 import { lookupGlyphByChar, lookupGlyphById } from './catalog';
 import type { GlyphMeta } from '$lib/types';
 
-export const VALID_TABS = new Set<string>(['all', 'cn', 'jp', 'kr', 'tw', 'hk']);
+export const VALID_TABS = new Set<string>(['all', 'cn', 'jp', 'kr', 'tw', 'hk', 'historical']);
 export const VALID_SHOWDOWN_REGIONS = new Set<string>(['cn', 'jp', 'kr', 'tw', 'hk', 'tw_hk', 'other']);
 const VALID_CONTRIBUTOR = /^[a-zA-Z0-9_-]{3,64}$/;
 
@@ -113,7 +113,7 @@ export function parseUrlState(
   const p = new URLSearchParams(search);
   const glyph = resolveGlyphToken(extractCharTokenFromPath(np)) || resolveGlyphToken(p.get('char') ?? p.get('g') ?? '');
   const region = String(p.get('region') || '').trim().toLowerCase();
-  const tab = String(p.get('tab') || '').trim().toLowerCase();
+  const tab = String(p.get('group') ?? p.get('tab') ?? '').trim().toLowerCase();
   const cid = String(p.get('contributor') || '').trim();
   const letterId = parseLetterIdFromPath(np);
   let view: ViewId = 'matrix';

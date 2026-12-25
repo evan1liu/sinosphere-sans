@@ -1,5 +1,5 @@
 import { BOX_SIZE } from '$lib/domain/strokeGeometry';
-import { orderStepColor, traceSmoothStroke, STROKE_WIDTH } from '$lib/domain/strokePath';
+import { adaptiveStrokeWidth, orderStepColor, traceSmoothStroke, STROKE_WIDTH } from '$lib/domain/strokePath';
 import type { Stroke } from '$lib/types';
 
 export function paintDrawingPad(
@@ -7,7 +7,8 @@ export function paintDrawingPad(
   cssSize: number,
   ghostChar: string,
   committed: Stroke[],
-  live: Stroke | null
+  live: Stroke | null,
+  expectedStrokeCount = 0
 ): void {
   const ctx = canvas?.getContext('2d');
   if (!canvas || !ctx) return;
@@ -51,7 +52,11 @@ export function paintDrawingPad(
   }
 
   const all = live ? [...committed, live] : committed;
-  const lw = Math.max(5, map(STROKE_WIDTH.STANDARD));
+  const densityCount = Math.max(
+    all.length,
+    Number.isFinite(expectedStrokeCount) && expectedStrokeCount > 0 ? expectedStrokeCount : 0
+  );
+  const lw = Math.max(2.5, map(adaptiveStrokeWidth(STROKE_WIDTH.STANDARD, densityCount)));
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.lineWidth = lw;

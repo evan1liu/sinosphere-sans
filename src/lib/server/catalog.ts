@@ -1,9 +1,25 @@
 import type { AtlasEntry, GlyphMeta } from '$lib/types';
+import {
+  EXTENDED_CATALOG_BLOCKS,
+  HISTORICAL_SCRIPT_IDS,
+  countBlockCodepoints,
+  countExtendedPool,
+  isDrawableUnicode18,
+  lookupExtendedRange,
+} from '$lib/domain/catalogRanges';
 import curatedRaw from './data/catalogCuratedData.json';
 import {
-  BMP_EXT_FLAGS, BMP_EXT_GROUPS, EMPTY_COGNATES, LEGACY_COMPAT_FLAGS, LEGACY_COMPAT_GROUPS,
+  EMPTY_COGNATES, LEGACY_COMPAT_FLAGS, LEGACY_COMPAT_GROUPS,
   buildAllHangulSyllables, buildRemainingBmpCjk, decodeHanziExtras,
 } from './catalogBuilders';
+
+export {
+  EXTENDED_CATALOG_BLOCKS,
+  HISTORICAL_SCRIPT_IDS,
+  countExtendedPool,
+  isDrawableUnicode18,
+  lookupExtendedRange,
+};
 
 export const FLAG_POPULATION_ORDER = ['🇨🇳', '🇯🇵', '🇰🇷', '🇹🇼', '🇭🇰'] as const;
 const FLAG_RANK: Record<string, number> = Object.fromEntries(FLAG_POPULATION_ORDER.map((f, i) => [f, i]));
@@ -30,6 +46,7 @@ export const GROUPS = [
   { id: 'kr', label: { en: 'Korea', 'zh-TW': '韓國', 'zh-CN': '韩国', ja: '韓国', ko: '한국' }, flags: '🇰🇷', shortLabel: 'KR', nativeLabel: '한글 · 한자' },
   { id: 'tw', label: { en: 'Taiwan', 'zh-TW': '臺灣', 'zh-CN': '台湾', ja: '台湾', ko: '대만' }, flags: '🇹🇼', shortLabel: 'TW', nativeLabel: '繁體 · 注音' },
   { id: 'hk', label: { en: 'Hong Kong', 'zh-TW': '香港', 'zh-CN': '香港', ja: '香港', ko: '홍콩' }, flags: '🇭🇰', shortLabel: 'HK', nativeLabel: '繁體漢字' },
+  { id: 'historical', label: { en: 'Historical', 'zh-TW': '歷史古字', 'zh-CN': '历史古字', ja: '古文字', ko: '고문자' }, flags: '🏛️', shortLabel: 'Historical', nativeLabel: '歷史古字' },
 ] as const;
 
 export const REGION_OPTIONS = [
@@ -49,6 +66,16 @@ export const SCRIPT_LABELS: Record<string, Record<string, string>> = {
   hangul_jamo: { en: 'Hangul Jamo', 'zh-TW': '韓文字母', 'zh-CN': '韩文字母', ja: 'ハングル字母', ko: '한글 자모' },
   hangul_syllable: { en: 'Hangul Syllable', 'zh-TW': '韓文音節', 'zh-CN': '韩文音节', ja: 'ハングル音節', ko: '한글 음절' },
   punctuation: { en: 'East Asian Punctuation', 'zh-TW': '東亞標點', 'zh-CN': '东亚标点', ja: '東アジア約物', ko: '동아시아 문장부호' },
+  seal: { en: 'Small Seal Script', 'zh-TW': '小篆', 'zh-CN': '小篆', ja: '小篆', ko: '소전' },
+  tangut: { en: 'Tangut Script', 'zh-TW': '西夏文', 'zh-CN': '西夏文', ja: '西夏文字', ko: '서하문자' },
+  jurchen: { en: 'Jurchen Script', 'zh-TW': '女真文', 'zh-CN': '女真文', ja: '女真文字', ko: '여진문자' },
+  khitan: { en: 'Khitan Small Script', 'zh-TW': '契丹小字', 'zh-CN': '契丹小字', ja: '契丹小字', ko: '거란소자' },
+  nushu: { en: 'Nüshu Script', 'zh-TW': '女書', 'zh-CN': '女书', ja: '女書', ko: '여서' },
+  hentaigana: { en: 'Historical Kana', 'zh-TW': '變體假名', 'zh-CN': '变体假名', ja: '変体仮名', ko: '변체가나' },
+  old_hangul: { en: 'Old Hangul Jamo', 'zh-TW': '古韓文字母', 'zh-CN': '古韩文字母', ja: '古ハングル字母', ko: '옛한글 자모' },
+  cjk_radical: { en: 'CJK Radical', 'zh-TW': '漢字部首', 'zh-CN': '汉字部首', ja: '漢字部首', ko: '한자 부수' },
+  cjk_stroke: { en: 'CJK Stroke', 'zh-TW': '漢字筆畫', 'zh-CN': '汉字笔画', ja: '漢字の画', ko: '한자 획' },
+  cjk_symbol: { en: 'East Asian Symbol', 'zh-TW': '漢字圈符號', 'zh-CN': '汉字圈符号', ja: '漢字圏記号', ko: '한자권 기호' },
 };
 
 export const charToGlyphId = (ch: string): string => `U+${(ch.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}`;
@@ -96,18 +123,12 @@ const bmpCjkExtra = buildRemainingBmpCjk(SEEN_CHAR_SET, tier2Priority);
 
 export const CATALOG: GlyphMeta[] = [...BASE_CATALOG, ...HK_GLYPHS, ...hanziExtra.tier1, ...hangulExtra.tier1, ...hanziExtra.tier2, ...hangulExtra.tier2, ...bmpCjkExtra];
 
-export const EXTENDED_CJK_BLOCKS: ReadonlyArray<{ name: string; start: number; end: number }> = [
-  { name: 'Ext B', start: 0x20000, end: 0x2a6df }, { name: 'Ext C', start: 0x2a700, end: 0x2b739 },
-  { name: 'Ext D', start: 0x2b740, end: 0x2b81d }, { name: 'Ext E', start: 0x2b820, end: 0x2cea1 },
-  { name: 'Ext F', start: 0x2ceb0, end: 0x2ebe0 }, { name: 'Ext I', start: 0x2ebf0, end: 0x2ee5d },
-  { name: 'Ext G', start: 0x30000, end: 0x3134a }, { name: 'Ext H', start: 0x31350, end: 0x323af },
-];
-
-function findExtendedCjkBlock(cp: number) {
-  if (cp < 0x20000 || cp > 0x323af) return null;
-  for (let i = 0; i < EXTENDED_CJK_BLOCKS.length; i++) { const b = EXTENDED_CJK_BLOCKS[i]; if (cp >= b.start && cp <= b.end) return b; }
-  return null;
-}
+export const EXTENDED_CJK_BLOCKS: ReadonlyArray<{ name: string; start: number; end: number }> =
+  EXTENDED_CATALOG_BLOCKS.filter((b) => b.pool === 'ext_cjk').map((b) => ({
+    name: b.name,
+    start: b.subranges[0][0],
+    end: b.subranges[0][1],
+  }));
 
 const RAW_CATALOG_BY_ID: Record<string, GlyphMeta> = Object.create(null);
 const RAW_CATALOG_BY_CHAR: Record<string, GlyphMeta> = Object.create(null);
@@ -115,10 +136,9 @@ let materializedInExtBlocks = 0;
 for (let i = 0; i < CATALOG.length; i++) {
   const g = CATALOG[i]; RAW_CATALOG_BY_ID[g.id] = g; RAW_CATALOG_BY_CHAR[g.char] = g;
   const cp = g.char.codePointAt(0) ?? 0;
-  if (cp >= 0x20000 && findExtendedCjkBlock(cp)) materializedInExtBlocks++;
+  if (lookupExtendedRange(cp) !== null) materializedInExtBlocks++;
 }
-let totalExtBlockCodepoints = 0;
-for (let i = 0; i < EXTENDED_CJK_BLOCKS.length; i++) totalExtBlockCodepoints += EXTENDED_CJK_BLOCKS[i].end - EXTENDED_CJK_BLOCKS[i].start + 1;
+const totalExtBlockCodepoints = EXTENDED_CATALOG_BLOCKS.reduce((s, b) => s + countBlockCodepoints(b), 0);
 
 export const TOTAL_CATALOG_COUNT = CATALOG.length + (totalExtBlockCodepoints - materializedInExtBlocks);
 
@@ -129,12 +149,38 @@ const GLYPH_ID_RE = /^U\+([0-9A-F]{4,6})$/;
 function synthesizeLazyGlyph(cp: number): GlyphMeta | undefined {
   const cached = LAZY_GLYPH_BY_CP.get(cp);
   if (cached) { LAZY_GLYPH_BY_CP.delete(cp); LAZY_GLYPH_BY_CP.set(cp, cached); return cached; }
-  const block = findExtendedCjkBlock(cp);
+  const block = lookupExtendedRange(cp);
   let glyph: GlyphMeta | null = null;
   if (block) {
-    glyph = { id: 'U+' + cp.toString(16).toUpperCase().padStart(4, '0'), char: String.fromCodePoint(cp), flags: BMP_EXT_FLAGS, groups: BMP_EXT_GROUPS, scriptType: 'hanzi_shared', originNote: `Unicode CJK Unified Ideographs ${block.name}`, reading: '', meaning: '', cognates: EMPTY_COGNATES, strokeOrderNote: '', priority: 100000 + cp, tier: 3 };
+    glyph = {
+      id: 'U+' + cp.toString(16).toUpperCase().padStart(4, '0'),
+      char: String.fromCodePoint(cp),
+      flags: block.flags,
+      groups: [...block.groups],
+      scriptType: block.scriptType,
+      originNote: block.originNote,
+      reading: '',
+      meaning: '',
+      cognates: EMPTY_COGNATES,
+      strokeOrderNote: '',
+      priority: (block.tier === 4 ? 500000 : 100000) + cp,
+      tier: block.tier,
+    };
   } else if (cp >= 0xf900 && cp <= 0xfaff) {
-    glyph = { id: 'U+' + cp.toString(16).toUpperCase().padStart(4, '0'), char: String.fromCodePoint(cp), flags: LEGACY_COMPAT_FLAGS, groups: LEGACY_COMPAT_GROUPS, scriptType: 'hanzi_shared', originNote: 'Unicode CJK Compatibility Ideograph (legacy alias)', reading: '', meaning: '', cognates: EMPTY_COGNATES, strokeOrderNote: '', priority: 100000 + cp, tier: 2 };
+    glyph = {
+      id: 'U+' + cp.toString(16).toUpperCase().padStart(4, '0'),
+      char: String.fromCodePoint(cp),
+      flags: LEGACY_COMPAT_FLAGS,
+      groups: LEGACY_COMPAT_GROUPS,
+      scriptType: 'hanzi_shared',
+      originNote: 'Unicode CJK Compatibility Ideograph (legacy alias)',
+      reading: '',
+      meaning: '',
+      cognates: EMPTY_COGNATES,
+      strokeOrderNote: '',
+      priority: 100000 + cp,
+      tier: 2,
+    };
   }
   if (!glyph) return undefined;
   if (LAZY_GLYPH_BY_CP.size >= LAZY_CACHE_LIMIT) { const first = LAZY_GLYPH_BY_CP.keys().next().value; if (first !== undefined) LAZY_GLYPH_BY_CP.delete(first); }
@@ -152,7 +198,7 @@ export function isExtCatalogGlyphId(id: string): boolean {
   if (!m) return false;
   const cp = Number.parseInt(m[1], 16);
   if ('U+' + cp.toString(16).toUpperCase().padStart(4, '0') !== id) return false;
-  return findExtendedCjkBlock(cp) !== null;
+  return lookupExtendedRange(cp) !== null;
 }
 
 export function lookupGlyphById(id: string): GlyphMeta | undefined {

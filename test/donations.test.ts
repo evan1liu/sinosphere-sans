@@ -1,11 +1,27 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as donationsMod from '$lib/domain/donations';
 import { LANGUAGES, STRINGS, t } from '$lib/server/i18n';
+import { resetWorkerCachesForTest } from '$lib/server/api/routerCache';
+import { POST as donateCheckoutPost } from '../src/routes/api/donate/checkout/+server';
 
-const { getStripeDonationUrl, isInAppBrowser, isValidDonationUrl } = donationsMod;
+const {
+  DONATION_UI_COPY,
+  STRIPE_DONATION_PRODUCT_NAME,
+  currencyForLangSwitch,
+  defaultCurrencyForLang,
+  detectDonationCurrency,
+  formatDonationAmount,
+  getStripeDonationUrl,
+  isInAppBrowser,
+  isValidDonationUrl,
+  isValidStripeCheckoutUrl,
+  toStripeLocale,
+  toStripeMinorUnits,
+  validateDonationAmount,
+} = donationsMod;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 describe('donations & 5-language copy parity (531eeae)', () => {
@@ -126,13 +142,16 @@ describe('donations & 5-language copy parity (531eeae)', () => {
     expect(read('src/routes/contributors/+page.server.ts')).not.toContain('searchParams');
     expect(read('src/routes/history/+page.server.ts')).toContain("redirect(302, '/contributors?tab=recent')");
 
-    // Task #2709: Prominent GitHub + Download Font in About & Method + preserved SIL OFL credit
+    // Task #2709 + #2728: Prominent GitHub + Download Font in About & Method + preserved SIL OFL v2 credit
     const aboutSrc = read('src/routes/about/+page.svelte');
     expect(aboutSrc).toContain('id="about-github-cta"');
     expect(aboutSrc).toContain('https://github.com/evan1liu/sinosphere-sans');
     expect(aboutSrc).toContain('id="about-download-font-btn"');
     expect(aboutSrc).toContain("appState.notifyFontDownload('about')");
-    expect(aboutSrc).toContain('/api/ext-font/v1/OFL.txt');
+    expect(aboutSrc).toContain('/api/ext-font/v2/OFL.txt');
+    // Task #2736: No visible raw U+XXXX codepoint badges in character modal or /char/[char] header
+    expect(read('src/lib/components/DrawStudioModal.svelte')).not.toContain('modal-header-code');
+    expect(read('src/routes/char/[char]/+page.svelte')).not.toContain('char-page-code');
 
     // Task #2696: Post-round donation CTA routes cleanly to /donations without raw WebView hint
     const resultsSrc = read('src/lib/components/SessionResultsView.svelte');
@@ -206,5 +225,205 @@ describe('donations & 5-language copy parity (531eeae)', () => {
     expect('react' in allDeps).toBe(false);
     expect('react-dom' in allDeps).toBe(false);
     expect('@vitejs/plugin-react' in allDeps).toBe(false);
+  });
+});
+
+describe('Stripe native-currency custom-amount checkout', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    resetWorkerCachesForTest();
+  });
+
+  function makeEvent(body: unknown, env: Record<string, string | undefined> = {}, origin = 'https://sinosphere-sans.com') {
+    return {
+      request: new Request(`${origin}/api/donate/checkout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: typeof body === 'string' ? body : JSON.stringify(body),
+      }),
+      url: new URL(`${origin}/api/donate/checkout`),
+      platform: { env },
+      locals: { isProductionHost: origin === 'https://sinosphere-sans.com', canonicalOrigin: origin, lang: 'en' },
+    } as unknown as Parameters<typeof donateCheckoutPost>[0];
+  }
+
+  it('converts zero-decimal and two-decimal minor units, validates bounds, defaults currency, and keeps 5-lang copy calm', () => {
+    expect(toStripeMinorUnits(5000, 'krw')).toBe(5000);
+    expect(toStripeMinorUnits(500, 'jpy')).toBe(500);
+    expect(toStripeMinorUnits(7.5, 'usd')).toBe(750);
+    expect(toStripeMinorUnits(19.99, 'usd')).toBe(1999);
+    expect(toStripeMinorUnits(150, 'twd')).toBe(15000);
+    expect(toStripeMinorUnits(40.25, 'hkd')).toBe(4025);
+    expect(toStripeMinorUnits(30.5, 'cny')).toBe(3050);
+    expect(Number.isNaN(toStripeMinorUnits(Number.NaN, 'usd'))).toBe(true);
+
+    const bounds: Array<[donationsMod.DonationCurrency, number, number, number, number]> = [
+      ['krw', 1000, 1_000_000, 999, 1_000_001],
+      ['jpy', 100, 100_000, 99, 100_001],
+      ['twd', 30, 15_000, 29.99, 15_000.01],
+      ['hkd', 10, 4_000, 9.99, 4_000.01],
+      ['cny', 10, 3_500, 9.99, 3_500.01],
+      ['usd', 1, 500, 0.99, 500.01],
+    ];
+    for (const [cur, min, max, below, above] of bounds) {
+      expect(validateDonationAmount(min, cur)).toMatchObject({ ok: true, unitAmount: toStripeMinorUnits(min, cur) });
+      expect(validateDonationAmount(max, cur)).toMatchObject({ ok: true, unitAmount: toStripeMinorUnits(max, cur) });
+      expect(validateDonationAmount(below, cur)).toMatchObject({ ok: false, error: 'amount_too_low' });
+      expect(validateDonationAmount(above, cur)).toMatchObject({ ok: false, error: 'amount_too_high' });
+    }
+
+    expect(validateDonationAmount('5,000', 'KRW')).toMatchObject({ ok: true, currency: 'krw', unitAmount: 5000 });
+    expect(validateDonationAmount('7.50', ' USD ')).toMatchObject({ ok: true, currency: 'usd', unitAmount: 750 });
+    expect(validateDonationAmount(10, 'eur')).toEqual({ ok: false, error: 'invalid_currency' });
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, 'abc', '', null]) {
+      expect(validateDonationAmount(bad, 'usd')).toMatchObject({ ok: false, error: 'invalid_amount' });
+    }
+
+    expect([defaultCurrencyForLang('ko'), defaultCurrencyForLang('ja'), defaultCurrencyForLang('zh-TW'), defaultCurrencyForLang('zh-CN'), defaultCurrencyForLang('en')])
+      .toEqual(['krw', 'jpy', 'twd', 'cny', 'usd']);
+    expect(Object.fromEntries(donationsMod.DONATION_CURRENCIES.map((c) => [c.code, c.defaultAmount]))).toEqual({
+      krw: 3000, jpy: 300, twd: 90, hkd: 25, cny: 20, usd: 3,
+    });
+    expect([
+      detectDonationCurrency('KR', 'en'),
+      detectDonationCurrency('JP', 'en'),
+      detectDonationCurrency('TW', 'en'),
+      detectDonationCurrency('HK', 'zh-TW'),
+      detectDonationCurrency('CN', 'zh-CN'),
+      detectDonationCurrency('US', 'ko'),
+      detectDonationCurrency('', 'ko'),
+      detectDonationCurrency('US', 'en', 'kr'),
+      detectDonationCurrency('US', 'en', 'jp'),
+      detectDonationCurrency('US', 'en', 'tw'),
+      detectDonationCurrency('US', 'en', 'hk'),
+      detectDonationCurrency('US', 'en', 'cn'),
+      detectDonationCurrency('JP', 'en', 'other'),
+      currencyForLangSwitch('ko', 'US'),
+      currencyForLangSwitch('ja', 'US'),
+      currencyForLangSwitch('zh-TW', 'US'),
+      currencyForLangSwitch('zh-CN', 'US'),
+      currencyForLangSwitch('en', 'KR'),
+      currencyForLangSwitch('en', 'US'),
+      currencyForLangSwitch('en', ''),
+    ]).toEqual([
+      'krw', 'jpy', 'twd', 'hkd', 'cny', 'usd', 'krw',
+      'krw', 'jpy', 'twd', 'hkd', 'cny', 'jpy',
+      'krw', 'jpy', 'twd', 'cny', 'krw', 'usd', 'usd',
+    ]);
+    expect([toStripeLocale('ko'), toStripeLocale('ja'), toStripeLocale('zh-TW'), toStripeLocale('zh-CN'), toStripeLocale('en'), toStripeLocale('fr')])
+      .toEqual(['ko', 'ja', 'zh-TW', 'zh', 'en', 'auto']);
+    expect([formatDonationAmount(5000, 'krw'), formatDonationAmount(7.5, 'usd'), formatDonationAmount(30, 'twd')])
+      .toEqual(['₩5,000', '$7.50', 'NT$30']);
+    expect(isValidStripeCheckoutUrl('https://checkout.stripe.com/c/pay/cs_live_123')).toBe(true);
+    expect(isValidStripeCheckoutUrl('https://checkout.stripe.com.evil.com/c/pay/cs_live_123')).toBe(false);
+    expect(isValidStripeCheckoutUrl('http://checkout.stripe.com/c/pay/cs_live_123')).toBe(false);
+
+    const bannedCopyRe = /!|！|·|Cloudflare|Kakao ?Pay|Naver ?Pay|Samsung ?Pay|카카오페이|네이버페이|삼성페이/i;
+    for (const { code } of LANGUAGES) {
+      const copy = DONATION_UI_COPY[code];
+      expect(copy).toBeTruthy();
+      for (const val of Object.values(copy)) {
+        expect(val.length).toBeGreaterThan(0);
+        expect(bannedCopyRe.test(val)).toBe(false);
+      }
+    }
+
+    const donationsSrc = fs.readFileSync(path.join(ROOT, 'src/routes/donations/+page.svelte'), 'utf8');
+    for (const tok of ['/api/donate/checkout', 'id="donations-amount-input"', 'id="donations-thanks-banner"', 'role="radiogroup"']) {
+      expect(donationsSrc).toContain(tok);
+    }
+    expect(donationsSrc).not.toContain('<select');
+    expect(donationsSrc).not.toContain('background: var(--seal)');
+    expect(fs.readFileSync(path.join(ROOT, 'src/hooks.server.ts'), 'utf8')).toContain("'/api/donate/checkout'");
+  });
+
+  it('POST /api/donate/checkout builds exact form-urlencoded Stripe payloads for KRW & USD without payment_method_types', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ url: 'https://checkout.stripe.com/c/pay/cs_krw' }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ url: 'https://checkout.stripe.com/c/pay/cs_usd' }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const krwRes = await donateCheckoutPost(
+      makeEvent({ amount: 5000, currency: 'krw', lang: 'ko' }, { STRIPE_SECRET_KEY: 'sk_test_krw' })
+    );
+    expect(krwRes.status).toBe(200);
+    expect(krwRes.headers.get('cache-control')).toBe('no-store');
+    expect(await krwRes.json()).toEqual({ ok: true, url: 'https://checkout.stripe.com/c/pay/cs_krw', fallback: false });
+
+    const [endpoint, krwInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(endpoint).toBe('https://api.stripe.com/v1/checkout/sessions');
+    expect(krwInit.method).toBe('POST');
+    expect(krwInit.headers).toEqual({
+      Authorization: 'Bearer sk_test_krw',
+      'Content-Type': 'application/x-www-form-urlencoded',
+    });
+    const krwParams = new URLSearchParams(String(krwInit.body));
+    expect(krwParams.get('mode')).toBe('payment');
+    expect(krwParams.get('submit_type')).toBe('donate');
+    expect(krwParams.get('line_items[0][quantity]')).toBe('1');
+    expect(krwParams.get('line_items[0][price_data][currency]')).toBe('krw');
+    expect(krwParams.get('line_items[0][price_data][unit_amount]')).toBe('5000');
+    expect(krwParams.get('line_items[0][price_data][product_data][name]')).toBe(STRIPE_DONATION_PRODUCT_NAME);
+    expect(krwParams.get('success_url')).toBe('https://sinosphere-sans.com/donations?thanks=1');
+    expect(krwParams.get('cancel_url')).toBe('https://sinosphere-sans.com/donations');
+    expect(krwParams.get('locale')).toBe('ko');
+    expect(String(krwInit.body)).not.toContain('payment_method_types');
+
+    const usdRes = await donateCheckoutPost(
+      makeEvent({ amount: 7.5, currency: 'usd', lang: 'zh-CN' }, { STRIPE_RESTRICTED_KEY: 'rk_test_usd' })
+    );
+    expect(usdRes.status).toBe(200);
+    expect(await usdRes.json()).toEqual({ ok: true, url: 'https://checkout.stripe.com/c/pay/cs_usd', fallback: false });
+    const [, usdInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(usdInit.headers).toEqual({
+      Authorization: 'Bearer rk_test_usd',
+      'Content-Type': 'application/x-www-form-urlencoded',
+    });
+    const usdParams = new URLSearchParams(String(usdInit.body));
+    expect(usdParams.get('line_items[0][price_data][currency]')).toBe('usd');
+    expect(usdParams.get('line_items[0][price_data][unit_amount]')).toBe('750');
+    expect(usdParams.get('locale')).toBe('zh');
+    expect(String(usdInit.body)).not.toContain('payment_method_types');
+  });
+
+  it('returns 400 on invalid inputs, falls back when STRIPE_SECRET_KEY is absent, and returns 502 safely on Stripe failures', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const badCases: Array<[unknown, string]> = [
+      [{ amount: 500, currency: 'krw' }, 'amount_too_low'],
+      [{ amount: 1_500_000, currency: 'krw' }, 'amount_too_high'],
+      [{ amount: 0.5, currency: 'usd' }, 'amount_too_low'],
+      [{ amount: 600, currency: 'usd' }, 'amount_too_high'],
+      [{ amount: 10, currency: 'eur' }, 'invalid_currency'],
+      [{ amount: 'bad', currency: 'usd' }, 'invalid_amount'],
+      ['{invalid', 'invalid_amount'],
+    ];
+    for (const [body, error] of badCases) {
+      const res = await donateCheckoutPost(makeEvent(body, { STRIPE_SECRET_KEY: 'sk_test' }));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ ok: false, error });
+    }
+
+    const fallbackRes = await donateCheckoutPost(makeEvent({ amount: 5000, currency: 'krw', lang: 'ko' }, {}));
+    expect(fallbackRes.status).toBe(200);
+    expect(await fallbackRes.json()).toEqual({ ok: true, url: getStripeDonationUrl(), fallback: true });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const secret = 'sk_live_never_log_this';
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchMock
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: 'api_error' } }), { status: 500 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ url: 'https://evil.example/pay' }), { status: 200 }))
+      .mockRejectedValueOnce(new Error('network down'));
+
+    for (let i = 0; i < 3; i++) {
+      const res = await donateCheckoutPost(makeEvent({ amount: 5, currency: 'usd' }, { STRIPE_SECRET_KEY: secret }));
+      expect(res.status).toBe(502);
+      expect(await res.json()).toEqual({ ok: false, error: 'stripe_error', fallbackUrl: getStripeDonationUrl() });
+    }
+    expect(errSpy.mock.calls.flat().join(' ')).not.toContain(secret);
   });
 });

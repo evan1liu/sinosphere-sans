@@ -6,6 +6,10 @@ import type { Point, Stroke } from '$lib/types';
 export const BOX_SIZE = 1000;
 export const POINTS = 48;
 export const DOT_LEN = 26;
+export const MAX_STROKES = 96;
+export const MAX_STROKE_POINTS = 600;
+export const MAX_TOTAL_POINTS = 6000;
+export const MAX_TOTAL_INK = 36000;
 const CLOSED_RATIO = 0.16, MIN_TANGENT_LEN = 95, SHORT_STROKE_TANGENT_MAX_LEN = 225, GRID_SIZE = 16, GRID_MIN = 110, GRID_SPAN = 780;
 const GEOM_STEP = 24, SHARP_TURN_RAD = 1.75;
 const SCRIBBLE_MAX_SHARP = 5, SCRIBBLE_COMBO_DEG = 1150, SCRIBBLE_COMBO_SHARP = 3, SCRIBBLE_MAX_DEG = 1450;
@@ -87,13 +91,15 @@ export function analyzeStrokeGeometry(strokes: ReadonlyArray<Stroke> | null | un
 }
 
 export function validateAndNormalizeStrokes(strokes: unknown): ValidationResult {
-  if (!Array.isArray(strokes) || strokes.length < 1 || strokes.length > 32) return { ok: false, reason: 'Draw between 1 and 32 strokes.' };
+  if (!Array.isArray(strokes) || strokes.length < 1 || strokes.length > MAX_STROKES) {
+    return { ok: false, reason: `Draw between 1 and ${MAX_STROKES} strokes.` };
+  }
   let totalPoints = 0, totalInk = 0;
   const typed: Stroke[] = [];
   for (const s of strokes) {
-    if (!Array.isArray(s) || s.length < 1 || s.length > 600) return { ok: false, reason: 'Invalid stroke geometry.' };
+    if (!Array.isArray(s) || s.length < 1 || s.length > MAX_STROKE_POINTS) return { ok: false, reason: 'Invalid stroke geometry.' };
     totalPoints += s.length;
-    if (totalPoints > 3000) return { ok: false, reason: 'Too many stroke points.' };
+    if (totalPoints > MAX_TOTAL_POINTS) return { ok: false, reason: 'Too many stroke points.' };
     const pts: Stroke = [];
     for (const pt of s) {
       if (!Array.isArray(pt) || pt.length < 2 || !Number.isFinite(pt[0]) || !Number.isFinite(pt[1]) ||
@@ -106,7 +112,7 @@ export function validateAndNormalizeStrokes(strokes: unknown): ValidationResult 
     totalInk += Math.max(DOT_LEN * 0.5, strokeLength(pts));
   }
   if (totalInk < 35) return { ok: false, reason: 'Drawing is too small — draw clearly inside the square.' };
-  if (totalInk > 16000) return { ok: false, reason: 'Too much ink — please draw just the requested character.' };
+  if (totalInk > MAX_TOTAL_INK) return { ok: false, reason: 'Too much ink — please draw just the requested character.' };
 
   const normalized = fitBox(typed), geom = analyzeNormalizedGeometry(normalized);
   return { ok: true, normalized, geom };

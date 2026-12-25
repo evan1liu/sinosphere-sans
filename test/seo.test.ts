@@ -63,7 +63,7 @@ describe('SEO builders, sitemaps, llms.txt & hooks.server.ts 301/noindex rules',
     expect(SITEMAP_PAGE_SIZE).toBe(10000);
     expect((buildSitemapIndexXml(ORIGIN, 36504).match(/<sitemap>/g) || []).length).toBe(5);
     expect((buildSitemapIndexXml(ORIGIN, 0).match(/<sitemap>/g) || []).length).toBe(1);
-    expect((buildSitemapIndexXml(ORIGIN, TOTAL_CATALOG_COUNT).match(/<sitemap>/g) || []).length).toBe(12);
+    expect((buildSitemapIndexXml(ORIGIN, TOTAL_CATALOG_COUNT).match(/<sitemap>/g) || []).length).toBe(15);
 
     const core = buildCoreSitemapXml(ORIGIN);
     expect((core.match(/<url>/g) || []).length).toBe(6);

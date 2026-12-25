@@ -4,6 +4,7 @@
   import { page } from '$app/state';
   import type { PageData } from './$types';
   import { SITE_NAME } from '$lib/constants';
+  import type { HistoricalScriptId } from '$lib/domain/catalogRanges';
   import { getAppState } from '$lib/state/appState.svelte';
   import { handleLegacyHomeHashes, buildHomeQueryUrl } from '$lib/utils/homeUrl';
   import { trackEvent } from '$lib/utils/telemetry';
@@ -17,6 +18,7 @@
 
   const init = untrack(() => data);
   let activeGroup = $state<GroupId>(init.activeGroup);
+  let activeScript = $state<HistoricalScriptId>(init.activeScript);
   let searchQuery = $state<string>(init.searchQuery);
   let items = $state<GlyphMeta[]>(init.items);
   let atlas = $state<Record<string, AtlasEntry>>({ ...init.atlas });
@@ -93,11 +95,18 @@
     }
   }
 
-  async function fetchCatalogSlice(group: GroupId, q: string, offset: number, append: boolean): Promise<void> {
+  async function fetchCatalogSlice(
+    group: GroupId,
+    q: string,
+    offset: number,
+    append: boolean,
+    script: HistoricalScriptId = activeScript
+  ): Promise<void> {
     const v = ++queryVersion;
     loadingMore = true;
     try {
       const qs = new URLSearchParams({ group, q, offset: String(offset), limit: append ? '96' : '72' });
+      if (group === 'historical') qs.set('script', script);
       const res = (await fetch(`/api/catalog-page?${qs}`).then((r) => r.json())) as {
         ok?: boolean; items?: GlyphMeta[]; atlas?: Record<string, AtlasEntry>; hasMore?: boolean;
       };
@@ -125,16 +134,24 @@
   function handleSelectGroup(next: GroupId): void {
     if (next === activeGroup) return;
     activeGroup = next;
-    replaceState(buildHomeQueryUrl(next, searchQuery), {});
-    void fetchCatalogSlice(next, searchQuery, 0, false);
+    replaceState(buildHomeQueryUrl(next, searchQuery, activeScript), {});
+    void fetchCatalogSlice(next, searchQuery, 0, false, activeScript);
+  }
+
+  function handleSelectScript(nextScript: HistoricalScriptId): void {
+    if (nextScript === activeScript && activeGroup === 'historical') return;
+    activeGroup = 'historical';
+    activeScript = nextScript;
+    replaceState(buildHomeQueryUrl('historical', searchQuery, nextScript), {});
+    void fetchCatalogSlice('historical', searchQuery, 0, false, nextScript);
   }
 
   function handleSearchChange(nextQ: string): void {
     searchQuery = nextQ;
-    replaceState(buildHomeQueryUrl(activeGroup, nextQ), {});
+    replaceState(buildHomeQueryUrl(activeGroup, nextQ, activeScript), {});
     if (searchTimer) clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
-      void fetchCatalogSlice(activeGroup, nextQ, 0, false);
+      void fetchCatalogSlice(activeGroup, nextQ, 0, false, activeScript);
     }, 180);
   }
 
@@ -144,7 +161,7 @@
     studioDetail = null;
     studioReadings = [];
     initialModalRegion = null;
-    const homeUrl = buildHomeQueryUrl(activeGroup, searchQuery);
+    const homeUrl = buildHomeQueryUrl(activeGroup, searchQuery, activeScript);
     pushState(`/char/${encodeURIComponent(plainMeta.char)}`, { modalGlyph: plainMeta, modalRegion: null, homeUrl });
   }
 
@@ -174,7 +191,7 @@
     if (page.state.modalGlyph) {
       window.history.back();
     } else {
-      replaceState(buildHomeQueryUrl(activeGroup, searchQuery), { modalGlyph: null, modalRegion: null });
+      replaceState(buildHomeQueryUrl(activeGroup, searchQuery, activeScript), { modalGlyph: null, modalRegion: null });
     }
   }
 
@@ -257,15 +274,18 @@
 <main style="flex:1;">
   <h1 class="sr-only">{data.seo.title}</h1>
   <SpecimenHero
-    lang={appState.lang} dict={appState.dict} stats={appState.stats} {recentFeed} {activeGroup} {searchQuery}
-    onSelectGroup={handleSelectGroup} onSearchChange={handleSearchChange}
-    onStartDrawing={() => appState.openSession('matrix')} onOpenChar={handleOpenCharById}
+    lang={appState.lang} dict={appState.dict} stats={appState.stats} {recentFeed} {activeGroup} {activeScript} {searchQuery}
+    onSelectGroup={handleSelectGroup} onSelectScript={handleSelectScript} onSearchChange={handleSearchChange}
+    onStartDrawing={() => appState.openSession('matrix', activeGroup === 'historical' ? activeScript : null)}
+    onStartHistoricalDrawing={() => appState.openSession('historical', activeScript)}
+    onOpenChar={handleOpenCharById}
   />
 
   <MatrixGrid
-    {items} {atlas} {liveUpdateNonce} {activeGroup} {hasMore} {loadingMore} dict={appState.dict}
+    {items} {atlas} {liveUpdateNonce} activeGroup={activeGroup === 'historical' ? (`historical:${activeScript}` as GroupId) : activeGroup}
+    {hasMore} {loadingMore} dict={appState.dict}
     onOpenGlyph={handleOpenGlyph}
-    onLoadMore={() => { if (!loadingMore && hasMore) void fetchCatalogSlice(activeGroup, searchQuery, items.length, true); }}
+    onLoadMore={() => { if (!loadingMore && hasMore) void fetchCatalogSlice(activeGroup, searchQuery, items.length, true, activeScript); }}
     onEnsureStrokes={(ids) => void recoverMissingStrokes(ids)}
   />
 

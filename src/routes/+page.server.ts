@@ -4,11 +4,13 @@ import { compactMeta, normalizeGroup, queryCatalogPage, resolveGlyphParam } from
 import { getRegionalReadings } from '$lib/server/regionalReadings';
 import { buildCharSeo, buildHomeSeo } from '$lib/server/seo';
 import { CANONICAL_ORIGIN, VALID_SHOWDOWN_REGIONS } from '$lib/constants';
+import { normalizeHistoricalScript } from '$lib/domain/catalogRanges';
 import type { GlyphDetail, GlyphMeta, RegionalReading } from '$lib/types';
 
 export const load: PageServerLoad = async ({ url, locals }) => {
   const origin = locals.isProductionHost ? CANONICAL_ORIGIN : url.origin;
-  const activeGroup = normalizeGroup(url.searchParams.get('tab'));
+  const activeGroup = normalizeGroup(url.searchParams.get('group') ?? url.searchParams.get('tab'));
+  const activeScript = normalizeHistoricalScript(url.searchParams.get('script'));
   const searchQuery = String(url.searchParams.get('q') || '').trim().slice(0, 64);
   const rawChar = (url.searchParams.get('char') || url.searchParams.get('g') || '').trim();
   const rawRegion = String(url.searchParams.get('region') || '').trim().toLowerCase();
@@ -16,6 +18,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
   const bootstrap = await getRequestBootstrap(locals);
   const initialPage = await queryCatalogPage(locals.upstreamOrigin, {
     group: activeGroup,
+    script: activeScript,
     q: searchQuery,
     offset: 0,
     limit: 60,
@@ -49,6 +52,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 
   return {
     activeGroup,
+    activeScript,
     searchQuery,
     items: initialPage.items,
     atlas: initialPage.atlas,

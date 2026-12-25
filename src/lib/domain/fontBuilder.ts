@@ -6,17 +6,39 @@ import {
   FONT_UNITS_PER_EM, FONT_ASCENDER, FONT_DESCENDER, DEFAULT_HALF_WIDTH,
   smoothStrokePoints, expandStrokesToContours,
 } from './strokeOutline';
+import { adaptiveStrokeWidth } from './strokePath';
 import {
   ByteWriter, calcTableChecksum, buildCmapTable, buildNameTable, buildMetricTables, packSfnt,
   type FontNameOptions, type MappedGlyph,
 } from './sfntTables';
 
+import {
+  FONT_PARTS, FONT_PART_BY_ID, FONT_PART_BY_FILENAME,
+  buildFontFaceCss, classifyFontPart, getFontPartSpec,
+  type FontPartId, type FontPartSpec,
+} from './fontParts';
+
 export {
   FONT_UNITS_PER_EM, FONT_ASCENDER, FONT_DESCENDER, DEFAULT_HALF_WIDTH,
   smoothStrokePoints, expandStrokesToContours, calcTableChecksum,
+  FONT_PARTS, FONT_PART_BY_ID, FONT_PART_BY_FILENAME,
+  buildFontFaceCss, classifyFontPart, getFontPartSpec,
 };
+export type { FontPartId, FontPartSpec };
 
-export const OPTICAL_METRICS_VERSION = 'tight-v1';
+export const OPTICAL_METRICS_VERSION = 'tight-v2';
+
+export function expandGlyphStrokes(
+  strokes: ReadonlyArray<Stroke> | null | undefined,
+  baseHalfWidth = DEFAULT_HALF_WIDTH,
+  opts: { ascender?: number } = {}
+): Stroke[] {
+  if (!Array.isArray(strokes) || strokes.length === 0) return [];
+  let strokeCount = 0;
+  for (let i = 0; i < strokes.length; i++) if (strokes[i]?.length) strokeCount++;
+  if (strokeCount === 0) return [];
+  return expandStrokesToContours(strokes, adaptiveStrokeWidth(baseHalfWidth, strokeCount), opts);
+}
 
 export interface FontGlyphEntry {
   char?: string;
@@ -33,9 +55,18 @@ export interface FontBuildOptions extends FontNameOptions {
   halfWidth?: number;
   timestamp?: Date | number;
   maxGlyphsPerFont?: number;
+  partId?: FontPartId;
 }
 
-export interface FontBundlePart { filename: string; familyName: string; bytes: Uint8Array; }
+export interface FontBundlePart {
+  id: FontPartId;
+  key: string;
+  filename: string;
+  familyName: string;
+  unicodeRangeCss: string;
+  glyphCount: number;
+  bytes: Uint8Array;
+}
 
 export interface OpticalMetricsPolicy {
   sideBearing: number;
@@ -261,35 +292,61 @@ export function encodeSimpleGlyph(glyf: ByteWriter, contours: ReadonlyArray<Stro
 
 export function recordUnicodeRange(cp: number, ur: number[], state: { cp1: number }): void {
   const set = (bit: number) => { ur[bit >>> 5] = (ur[bit >>> 5] | (1 << (bit & 31))) >>> 0; };
+  if (cp > 0xffff) set(57);
   if (cp <= 0x007f) set(0);
-  else if (cp >= 0x1100 && cp <= 0x11ff) { set(28); state.cp1 |= 1 << 19; }
+  else if (cp <= 0x00ff) set(1);
+  else if ((cp >= 0x1100 && cp <= 0x11ff) || (cp >= 0xa960 && cp <= 0xa97f) || (cp >= 0xd7b0 && cp <= 0xd7ff)) {
+    set(28); state.cp1 |= 1 << 19;
+  }
+  else if (cp >= 0x2000 && cp <= 0x206f) set(31);
   else if (cp >= 0x3000 && cp <= 0x303f) set(48);
   else if (cp >= 0x3040 && cp <= 0x309f) { set(49); state.cp1 |= 1 << 17; }
-  else if (cp >= 0x30a0 && cp <= 0x30ff) { set(50); state.cp1 |= 1 << 17; }
+  else if ((cp >= 0x30a0 && cp <= 0x30ff) || (cp >= 0x31f0 && cp <= 0x31ff)) { set(50); state.cp1 |= 1 << 17; }
   else if ((cp >= 0x3100 && cp <= 0x312f) || (cp >= 0x31a0 && cp <= 0x31bf)) { set(51); state.cp1 |= 1 << 20; }
   else if (cp >= 0x3130 && cp <= 0x318f) { set(52); state.cp1 |= 1 << 19; }
   else if (cp >= 0xac00 && cp <= 0xd7af) { set(56); state.cp1 |= 1 << 19; }
-  else if ((cp >= 0x4e00 && cp <= 0x9fff) || (cp >= 0x3400 && cp <= 0x4dbf) || (cp >= 0x20000 && cp <= 0x2ee5d) || (cp >= 0x30000 && cp <= 0x323af)) {
-    set(59); if (cp > 0xffff) set(57); state.cp1 |= (1 << 17) | (1 << 18) | (1 << 20);
+  else if (
+    (cp >= 0x2e80 && cp <= 0x2eff) || (cp >= 0x2f00 && cp <= 0x2fdf) || (cp >= 0x2ff0 && cp <= 0x2fff) ||
+    (cp >= 0x3190 && cp <= 0x319f) || (cp >= 0x31c0 && cp <= 0x31ef) ||
+    (cp >= 0x3400 && cp <= 0x4dbf) || (cp >= 0x4e00 && cp <= 0x9fff) ||
+    (cp >= 0x20000 && cp <= 0x2f7ff) || (cp >= 0x30000 && cp <= 0x39fff) ||
+    (cp >= 0x3d000 && cp <= 0x3fc3f)
+  ) {
+    set(59); state.cp1 |= (1 << 17) | (1 << 18) | (1 << 20);
   }
-  else if (cp >= 0xf900 && cp <= 0xfaff) set(61);
+  else if ((cp >= 0xf900 && cp <= 0xfaff) || (cp >= 0x2f800 && cp <= 0x2fa1f)) {
+    set(61); state.cp1 |= (1 << 17) | (1 << 18) | (1 << 20);
+  }
   else if (cp >= 0xff00 && cp <= 0xffef) set(68);
-  else if (cp > 0xffff) set(57);
+  else if ((cp >= 0x4dc0 && cp <= 0x4dff) || (cp >= 0x1d300 && cp <= 0x1d35f)) set(98);
+  else if (cp >= 0x1d360 && cp <= 0x1d37f) set(111);
+  else if (cp >= 0x16fe0 && cp <= 0x16fff) set(48);
+  else if (cp >= 0x1aff0 && cp <= 0x1b16f) { set(49); state.cp1 |= 1 << 17; }
 }
 
 export function addCjkCompatAliases(
   mappedGlyphs: MappedGlyph[],
   unicodeRange: number[],
-  cpState: { cp1: number }
+  cpState: { cp1: number },
+  partId?: FontPartId
 ): void {
+  const ranges: ReadonlyArray<readonly [number, number]> =
+    partId === 'regular' || partId === undefined
+      ? [[0xf900, 0xfad9]]
+      : partId === 'ext-a'
+        ? [[0x2f800, 0x2fa1d]]
+        : [];
+  if (ranges.length === 0) return;
   const gidByCp = new Map(mappedGlyphs.map((m) => [m.cp, m.gid]));
-  for (let cp = 0xf900; cp <= 0xfad9; cp++) {
-    if (gidByCp.has(cp)) continue;
-    const canon = String.fromCodePoint(cp).normalize('NFC').codePointAt(0);
-    const canonGid = canon && canon !== cp ? gidByCp.get(canon) : undefined;
-    if (canonGid) {
-      mappedGlyphs.push({ cp, gid: canonGid });
-      recordUnicodeRange(cp, unicodeRange, cpState);
+  for (const [start, end] of ranges) {
+    for (let cp = start; cp <= end; cp++) {
+      if (gidByCp.has(cp)) continue;
+      const canon = String.fromCodePoint(cp).normalize('NFC').codePointAt(0);
+      const canonGid = canon && canon !== cp ? gidByCp.get(canon) : undefined;
+      if (canonGid) {
+        mappedGlyphs.push({ cp, gid: canonGid });
+        recordUnicodeRange(cp, unicodeRange, cpState);
+      }
     }
   }
   mappedGlyphs.sort((a, b) => a.cp - b.cp);
@@ -358,7 +415,7 @@ export function buildTrueTypeFont(glyphEntries: Iterable<FontGlyphEntry> = [], o
     const cp = sortedCodepoints[i], entry = byCodepoint.get(cp)!;
     mappedGlyphs[i] = { cp, gid: i + 1 };
     recordUnicodeRange(cp, unicodeRange, cpState);
-    const rawContours = Array.isArray(entry.contours) ? entry.contours : expandStrokesToContours(entry.strokes, halfWidth, expandOpts);
+    const rawContours = Array.isArray(entry.contours) ? entry.contours : expandGlyphStrokes(entry.strokes, halfWidth, expandOpts);
     const hasExplicitAdv = typeof entry.advanceWidth === 'number' && Number.isFinite(entry.advanceWidth) && entry.advanceWidth >= 0;
     if (hasExplicitAdv) {
       emitGlyph(rawContours, entry.advanceWidth!);
@@ -367,7 +424,7 @@ export function buildTrueTypeFont(glyphEntries: Iterable<FontGlyphEntry> = [], o
       emitGlyph(fitted.contours, fitted.advanceWidth);
     }
   }
-  addCjkCompatAliases(mappedGlyphs, unicodeRange, cpState);
+  addCjkCompatAliases(mappedGlyphs, unicodeRange, cpState, opts.partId);
   loca.u32(glyf.len);
   if (!anyNonEmpty) { xMin = yMin = xMax = yMax = minLSB = minRSB = xMaxExtent = 0; }
 
@@ -389,33 +446,50 @@ export function buildTrueTypeFont(glyphEntries: Iterable<FontGlyphEntry> = [], o
   ]);
 }
 
-const DEFAULT_MAX_GLYPHS_PER_FONT = 65000;
-
 export function buildFontBundle(glyphEntries: Iterable<FontGlyphEntry> = [], opts: FontBuildOptions = {}): FontBundlePart[] {
-  const { maxGlyphsPerFont: rawMax, ...fontOpts } = opts || {};
-  const maxGlyphsPerFont = typeof rawMax === 'number' && Number.isInteger(rawMax) ? Math.max(1, Math.min(65533, rawMax)) : DEFAULT_MAX_GLYPHS_PER_FONT;
+  const { maxGlyphsPerFont: _unusedMax, ...fontOpts } = opts || {};
   const baseFamily = String(fontOpts.familyName || 'Sinosphere Sans');
-  const filePrefix = baseFamily.replace(/[^A-Za-z0-9]/g, '') || 'SinosphereSans';
+  const buckets: Record<FontPartId, Map<number, FontGlyphEntry>> = {
+    regular: new Map(),
+    'ext-a': new Map(),
+    'ext-b': new Map(),
+    historical: new Map(),
+  };
 
-  const uniqueByCp = new Map<number, FontGlyphEntry>();
   if (glyphEntries && typeof glyphEntries[Symbol.iterator] === 'function') {
     for (const entry of glyphEntries) {
       const cp = extractValidCodepoint(entry);
-      if (cp >= 0) uniqueByCp.set(cp, entry);
+      if (cp >= 0) buckets[classifyFontPart(cp)].set(cp, entry);
     }
   }
-  if (uniqueByCp.size <= maxGlyphsPerFont) {
-    return [{ filename: `${filePrefix}-Regular.ttf`, familyName: baseFamily, bytes: buildTrueTypeFont(Array.from(uniqueByCp.values()), { ...fontOpts, familyName: baseFamily }) }];
-  }
-  const bmpEntries: FontGlyphEntry[] = [], extEntries: FontGlyphEntry[] = [];
-  for (const [cp, entry] of uniqueByCp.entries()) { if (cp <= 0xffff) bmpEntries.push(entry); else extEntries.push(entry); }
-  const ordered = [...bmpEntries, ...extEntries];
+
   const bundle: FontBundlePart[] = [];
-  for (let start = 0, partIdx = 0; start < ordered.length; start += maxGlyphsPerFont, partIdx++) {
-    const chunk = ordered.slice(start, start + maxGlyphsPerFont);
-    const filename = partIdx === 0 ? `${filePrefix}-Regular.ttf` : partIdx === 1 ? `${filePrefix}-Ext.ttf` : `${filePrefix}-Ext${partIdx}.ttf`;
-    const familyName = partIdx === 0 ? baseFamily : partIdx === 1 ? `${baseFamily} Ext` : `${baseFamily} Ext ${partIdx}`;
-    bundle.push({ filename, familyName, bytes: buildTrueTypeFont(chunk, { ...fontOpts, familyName }) });
+  for (const part of FONT_PARTS) {
+    const map = buckets[part.id];
+    if (map.size === 0) continue;
+    const spec = getFontPartSpec(part.id, baseFamily);
+    bundle.push({
+      id: spec.id,
+      key: spec.key,
+      filename: spec.filename,
+      familyName: spec.familyName,
+      unicodeRangeCss: spec.unicodeRangeCss,
+      glyphCount: map.size,
+      bytes: buildTrueTypeFont(Array.from(map.values()), { ...fontOpts, familyName: spec.familyName, partId: spec.id }),
+    });
+  }
+
+  if (bundle.length === 0) {
+    const spec = getFontPartSpec('regular', baseFamily);
+    bundle.push({
+      id: spec.id,
+      key: spec.key,
+      filename: spec.filename,
+      familyName: spec.familyName,
+      unicodeRangeCss: spec.unicodeRangeCss,
+      glyphCount: 0,
+      bytes: buildTrueTypeFont([], { ...fontOpts, familyName: spec.familyName, partId: 'regular' }),
+    });
   }
   return bundle;
 }

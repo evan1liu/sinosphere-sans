@@ -250,7 +250,7 @@
         href={`/char/${encodeURIComponent(g.char)}`}
         data-glyph-id={g.id}
         data-grid-idx={idx}
-        class="m-card {count > 0 ? 'is-drawn' : ''} {g.id === 'U+611B' ? 'pinned-love' : ''} {liveTick > 0 ? 'is-live-updated' : ''}"
+        class="m-card {count > 0 ? 'is-drawn' : ''} {g.id === 'U+611B' ? 'pinned-love' : ''} {g.tier === 4 || String(activeGroup).startsWith('historical') ? 'is-historical' : ''} {liveTick > 0 ? 'is-live-updated' : ''}"
         title={`${g.char} ${g.flags}`}
         onclick={(e) => handleCardClick(e, g)}
       >

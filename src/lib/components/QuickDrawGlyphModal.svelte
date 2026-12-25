@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { BOX_SIZE, validateStrokes } from '$lib/domain/strokeGeometry';
-  import { ensureExtFontLoaded } from '$lib/domain/tofuGuard';
+  import { ensureExtFontLoaded, extFontSliceSlug } from '$lib/domain/tofuGuard';
   import { ORIGIN_CHOICES, ORIGIN_BY_ID } from '$lib/constants';
   import { t, type Dict } from '$lib/i18n';
   import { paintDrawingPad } from '$lib/utils/padPainter';
@@ -14,6 +14,7 @@
     lang: LangCode;
     dict: Dict;
     glyphMeta: GlyphMeta;
+    expectedStrokeCount?: number | null;
     initialRegion?: RegionId | null;
     submitLabelKey?: string;
     onSelectRegion?: (rid: RegionId) => void;
@@ -22,7 +23,7 @@
   }
 
   let {
-    lang, dict, glyphMeta, initialRegion = null, submitLabelKey = 'addToLetterAndTypeface',
+    lang, dict, glyphMeta, expectedStrokeCount = null, initialRegion = null, submitLabelKey = 'addToLetterAndTypeface',
     onSelectRegion, onSubmitDrawing, onClose,
   }: Props = $props();
 
@@ -49,13 +50,14 @@
   let canvasEl = $state<HTMLCanvasElement | null>(null);
 
   let cssSize = 340, activeStroke: Stroke | null = null, activePtrId: number | null = null, insideSheet = false, reportedPtr = false;
-  const redraw = () => paintDrawingPad(canvasEl, cssSize, glyphMeta.char, strokes, activeStroke);
+  const redraw = () =>
+    paintDrawingPad(canvasEl, cssSize, glyphMeta.char, strokes, activeStroke, expectedStrokeCount ?? 0);
 
-  $effect(() => { void strokes; void glyphMeta.char; redraw(); });
+  $effect(() => { void strokes; void glyphMeta.char; void expectedStrokeCount; redraw(); });
 
   $effect(() => {
     const ch = glyphMeta.char;
-    if ((ch.codePointAt(0) ?? 0) > 0xffff) {
+    if (extFontSliceSlug(ch.codePointAt(0) ?? 0)) {
       let cancelled = false;
       void ensureExtFontLoaded(ch).then((ok) => {
         if (ok && !cancelled) redraw();

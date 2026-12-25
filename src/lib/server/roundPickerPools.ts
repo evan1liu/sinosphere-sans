@@ -1,4 +1,10 @@
 import { CATALOG, EXTENDED_CJK_BLOCKS, lookupGlyphById } from './catalog';
+import {
+  HISTORICAL_SCRIPT_ORDER,
+  getHistoricalCodepointAt,
+  getHistoricalScriptIndex,
+  type HistoricalScriptId,
+} from '$lib/domain/catalogRanges';
 import { canRenderGlyph } from '$lib/domain/tofuGuard';
 import type { AtlasEntry, GlyphMeta } from '$lib/types';
 
@@ -84,15 +90,98 @@ export function computeSlotPlan(input: SlotPlanInput): SlotPlan {
   return { ownBmpSlots, neighborSlots, extSlots, bmpOwnFrontier, neighborFrontier, neighborLead };
 }
 
-const EXT_BLOCK_ORDER = ['Ext B', 'Ext C', 'Ext D', 'Ext E', 'Ext F', 'Ext G', 'Ext H', 'Ext I'] as const;
+const EXT_BLOCK_ORDER = ['Ext B', 'Ext C', 'Ext D', 'Ext E', 'Ext F', 'Ext G', 'Ext H', 'Ext I', 'Ext J'] as const;
 export const EXT_PROGRESSION_BLOCKS: ReadonlyArray<{ name: string; start: number; end: number }> =
   EXT_BLOCK_ORDER.map((name) => EXTENDED_CJK_BLOCKS.find((b) => b.name === name)).filter((b): b is { name: string; start: number; end: number } => Boolean(b));
+
+export const EXT_CJK_LAZY_COUNT: number = (() => {
+  let materialized = 0;
+  for (let i = 0; i < CATALOG.length; i++) {
+    const cp = CATALOG[i].char.codePointAt(0) ?? 0;
+    if (cp >= 0x20000 && EXT_PROGRESSION_BLOCKS.some((b) => cp >= b.start && cp <= b.end)) materialized++;
+  }
+  return EXT_PROGRESSION_BLOCKS.reduce((s, b) => s + (b.end - b.start + 1), 0) - materialized;
+})();
 
 const readAtlasCount = (atlas: Record<string, number | AtlasEntry | undefined> | null | undefined, id: string): number => {
   if (!atlas) return 0;
   const raw = atlas[id];
   return raw ? (typeof raw === 'number' ? raw : raw.n || 0) : 0;
 };
+
+export function sampleHistoricalScriptGlyph(
+  scriptId: HistoricalScriptId | string,
+  {
+    rng = Math.random,
+    atlas = null,
+    excludeIds = null,
+    maxAttempts = 80,
+    maxExistingN = 1,
+    renderCheck = canRenderGlyph,
+  }: {
+    rng?: () => number;
+    atlas?: Record<string, number | AtlasEntry | undefined> | null;
+    excludeIds?: Set<string> | null;
+    maxAttempts?: number;
+    maxExistingN?: number;
+    renderCheck?: ((ch: string) => boolean) | null;
+  } = {}
+): GlyphMeta | null {
+  const idx = getHistoricalScriptIndex(scriptId);
+  const span = idx.total;
+  if (span <= 0) return null;
+  const probes = Math.min(Math.max(1, maxAttempts), span);
+  for (let attempt = 0; attempt < probes; attempt++) {
+    const cp = getHistoricalCodepointAt(idx.id, Math.floor(rng() * span));
+    if (cp === null) continue;
+    const id = 'U+' + cp.toString(16).toUpperCase().padStart(4, '0');
+    if (excludeIds?.has(id) || readAtlasCount(atlas, id) >= maxExistingN) continue;
+    const meta = lookupGlyphById(id);
+    if (meta && (!renderCheck || renderCheck(meta.char))) return meta;
+  }
+  const startOffset = Math.floor(rng() * span);
+  const scanLimit = Math.min(span, 2048);
+  let renderRejects = 0;
+  for (let step = 0; step < scanLimit; step++) {
+    const cp = getHistoricalCodepointAt(idx.id, (startOffset + step) % span);
+    if (cp === null) continue;
+    const id = 'U+' + cp.toString(16).toUpperCase().padStart(4, '0');
+    if (excludeIds?.has(id) || readAtlasCount(atlas, id) >= maxExistingN) continue;
+    const meta = lookupGlyphById(id);
+    if (!meta) continue;
+    if (renderCheck && !renderCheck(meta.char)) {
+      if (++renderRejects >= 64) break;
+      continue;
+    }
+    return meta;
+  }
+  return null;
+}
+
+export function findMinHistoricalN(
+  scriptId: HistoricalScriptId | string,
+  atlas: Record<string, number | AtlasEntry | undefined> | null | undefined,
+  excludeIds?: Set<string> | null
+): number {
+  if (!atlas) return 0;
+  const idx = getHistoricalScriptIndex(scriptId);
+  let minN = Infinity;
+  for (let ri = 0; ri < idx.subranges.length; ri++) {
+    const [start, end] = idx.subranges[ri];
+    for (let cp = start; cp <= end; cp++) {
+      const id = 'U+' + cp.toString(16).toUpperCase().padStart(4, '0');
+      if (excludeIds?.has(id)) continue;
+      const n = readAtlasCount(atlas, id);
+      if (n < minN) {
+        minN = n;
+        if (minN === 0) return 0;
+      }
+    }
+  }
+  return minN;
+}
+
+export { HISTORICAL_SCRIPT_ORDER };
 
 export function sampleExtendedCjkGlyph({
   rng = Math.random, atlas = null, excludeIds = null, maxAttempts = 64, maxExistingN = 1, renderCheck = canRenderGlyph,

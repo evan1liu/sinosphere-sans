@@ -79,7 +79,7 @@
       <p>{t(appState.dict, 'aboutP4')}</p>
       <p class="about-ext-font-credit">
         {t(appState.dict, 'aboutExtFontCreditPrefix')}{' '}
-        <a href="/api/ext-font/v1/OFL.txt" target="_blank" rel="noreferrer">SIL OFL 1.1</a>{t(appState.dict, 'aboutExtFontCreditSuffix')}
+        <a href="/api/ext-font/v2/OFL.txt" target="_blank" rel="noreferrer">SIL OFL 1.1</a>{t(appState.dict, 'aboutExtFontCreditSuffix')}
       </p>
 
       <div class="about-secondary-actions">

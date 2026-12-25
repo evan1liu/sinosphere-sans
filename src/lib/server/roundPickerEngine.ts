@@ -1,13 +1,14 @@
 import { CATALOG } from './catalog';
-import { EXT_CATALOG_COUNT, ORIGIN_BY_ID, ORIGIN_CHOICES } from '$lib/constants';
+import { ORIGIN_BY_ID, ORIGIN_CHOICES } from '$lib/constants';
+import { normalizeHistoricalScript, type HistoricalScriptId } from '$lib/domain/catalogRanges';
 import { canRenderGlyph } from '$lib/domain/tofuGuard';
 import type { AtlasEntry, GlyphMeta } from '$lib/types';
 import {
-  ALL_REGION_GROUPS, CATALOG_IDS, CATALOG_POOL, EXT_FRONTIER_MIN_N, FREQ_WEIGHTS,
-  FRONTIER_TARGET_N, GLYPH_IDX_BY_ID, HARD_SATURATION_N, MAX_HIGH_SAT_PER_ROUND,
-  MAX_SATURATED_PER_ROUND, OWN_POOL_BY_GROUP, RANK_EXP, RANK_OFFSET, SATURATION_HARD_CAP,
+  ALL_REGION_GROUPS, CATALOG_IDS, CATALOG_POOL, EXT_CJK_LAZY_COUNT, EXT_FRONTIER_MIN_N, FREQ_WEIGHTS,
+  FRONTIER_TARGET_N, GLYPH_IDX_BY_ID, HARD_SATURATION_N, HISTORICAL_SCRIPT_ORDER, MAX_HIGH_SAT_PER_ROUND,
+  MAX_SATURATED_PER_ROUND, OWN_POOL_BY_GROUP, RANK_EXP, RANK_OFFSET, ROUND_SIZE, SATURATION_HARD_CAP,
   SATURATION_N, SATURATION_SOFT_CAP, computeSlotPlan, everydayCountWeight, findMinExtN,
-  getBonusPool, sampleExtendedCjkGlyph, shuffleArray,
+  findMinHistoricalN, getBonusPool, sampleExtendedCjkGlyph, sampleHistoricalScriptGlyph, shuffleArray,
   type IndexedPool, type SlotPlan, type SlotPlanInput,
 } from './roundPickerPools';
 
@@ -244,7 +245,7 @@ export function pickCrossRegionRound(originId = 'other', optsOrRng: PickRoundOpt
     let risingTargetN: number | null = null;
     for (let i = 0; i < maxSlots; i++) {
       let g = sampleExtendedCjkGlyph({ rng, atlas, excludeIds, maxAttempts: 64, maxExistingN: risingTargetN ?? 1, renderCheck });
-      if (!g && risingTargetN === null && ownMinN >= 2 && atlas && getAtlasKeyCount() + excludeIds.size >= EXT_CATALOG_COUNT) {
+      if (!g && risingTargetN === null && ownMinN >= 2 && atlas && getAtlasKeyCount() + excludeIds.size >= EXT_CJK_LAZY_COUNT) {
         const minExtN = findMinExtN(atlas, excludeIds), maxAllowedN = ownMinN >= FRONTIER_TARGET_N ? FRONTIER_TARGET_N : ownMinN;
         if (minExtN > 0 && minExtN < maxAllowedN) {
           risingTargetN = minExtN + 1;
@@ -289,4 +290,64 @@ export function pickCrossRegionRound(originId = 'other', optsOrRng: PickRoundOpt
   const bmpOwnChars = pickBalancedWeighted(ownPool, ownBmpCount, plan.bmpOwnFrontier).map((g) => ({ ...g, isCrossRegion: false }));
   const neighborChars = pickNeighborChars(neighborEntries, neighborCount, plan.neighborFrontier);
   return shuffleArray([...bmpOwnChars, ...extChars, ...neighborChars], rng);
+}
+
+/**
+ * Opt-in Historical Scripts round sampler (`'all' | 'seal' | 'tangut' | 'jurchen' | 'khitan' | 'nushu' | 'hentaigana' | 'old_hangul' | 'radicals'`).
+ * Produces 10 unique rising-floor characters in <10ms with zero-tofu `renderCheck` filtering.
+ * Everyday CN/JP/KR/TW/HK rounds (`pickCrossRegionRound`) NEVER invoke this or emit Tier-4 Historical glyphs.
+ */
+export function pickHistoricalRound(
+  scriptId: HistoricalScriptId | string = 'all',
+  optsOrRng: PickRoundOptions | (() => number) = {}
+): GlyphMeta[] {
+  const opts: PickRoundOptions = typeof optsOrRng === 'function' ? { rng: optsOrRng } : optsOrRng || {};
+  const rng = opts.rng || Math.random;
+  const atlas = opts.atlas || null;
+  const seenIds = Array.isArray(opts.seenIds) && opts.seenIds.length > 0 ? opts.seenIds : [];
+  const renderCheck = typeof opts.canRenderGlyph === 'function' ? opts.canRenderGlyph : canRenderGlyph;
+  const norm = normalizeHistoricalScript(scriptId);
+
+  const excludeIds = new Set<string>(seenIds);
+  const pickedIds = new Set<string>();
+  const picked: GlyphMeta[] = [];
+
+  const pickOneFrom = (targetScript: HistoricalScriptId, relaxedSeen: boolean): GlyphMeta | null => {
+    const activeExclude = relaxedSeen ? pickedIds : excludeIds;
+    let g = sampleHistoricalScriptGlyph(targetScript, { rng, atlas, excludeIds: activeExclude, maxExistingN: 1, renderCheck });
+    if (!g && atlas) {
+      const minN = findMinHistoricalN(targetScript, atlas, activeExclude);
+      if (Number.isFinite(minN)) {
+        g = sampleHistoricalScriptGlyph(targetScript, { rng, atlas, excludeIds: activeExclude, maxExistingN: minN + 1, renderCheck });
+      }
+    }
+    if (!g) {
+      g = sampleHistoricalScriptGlyph(targetScript, { rng, atlas, excludeIds: activeExclude, maxExistingN: Infinity, renderCheck });
+    }
+    return g;
+  };
+
+  if (norm === 'all') {
+    // Showcase breadth across all 8 historical scripts before filling remaining slots from the combined archive
+    const orderedScripts = shuffleArray(HISTORICAL_SCRIPT_ORDER, rng);
+    const slotScripts: HistoricalScriptId[] = [...orderedScripts, 'seal', 'tangut'];
+    for (let i = 0; i < ROUND_SIZE && picked.length < ROUND_SIZE; i++) {
+      const target = slotScripts[i] || 'all';
+      const g = pickOneFrom(target, false) || pickOneFrom('all', false) || pickOneFrom(target, true) || pickOneFrom('all', true);
+      if (!g) break;
+      excludeIds.add(g.id);
+      pickedIds.add(g.id);
+      picked.push({ ...g, isCrossRegion: false });
+    }
+    return shuffleArray(picked, rng);
+  }
+
+  for (let i = 0; i < ROUND_SIZE; i++) {
+    const g = pickOneFrom(norm, false) || pickOneFrom(norm, true);
+    if (!g) break;
+    excludeIds.add(g.id);
+    pickedIds.add(g.id);
+    picked.push({ ...g, isCrossRegion: false });
+  }
+  return shuffleArray(picked, rng);
 }

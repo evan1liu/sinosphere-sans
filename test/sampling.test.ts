@@ -9,8 +9,10 @@ import {
   computeSlotPlan,
   everydayCountWeight,
   pickCrossRegionRound,
+  pickHistoricalRound,
   sampleExtendedCjkGlyph,
 } from '$lib/server/roundPickerEngine';
+import { HISTORICAL_SCRIPT_IDS, matchesHistoricalScript } from '$lib/domain/catalogRanges';
 import {
   ALL_REGION_GROUPS,
   HARD_SATURATION_N,
@@ -329,11 +331,11 @@ describe('roundPickerEngine sampling (country-agnostic dynamic redistribution, s
     }
     expect(sampleExtendedCjkGlyph({ rng, atlas: extBFullExceptOne, renderCheck: () => true })?.id).toBe('U+20123');
 
-    // Once 100% of Ext B is drawn -> advances cleanly to Ext C (U+2A700..U+2B739)
+    // Once 100% of Ext B is drawn -> advances cleanly to Ext C (U+2A700..U+2B73F)
     extBFullExceptOne['U+20123'] = 1;
     const firstExtC = sampleExtendedCjkGlyph({ rng, atlas: extBFullExceptOne, renderCheck: () => true });
     const extCCp = firstExtC!.char.codePointAt(0)!;
-    expect(extCCp >= 0x2a700 && extCCp <= 0x2b739).toBe(true);
+    expect(extCCp >= 0x2a700 && extCCp <= 0x2b73f).toBe(true);
 
     // Offline/tofu fallback drops Tier-3 cleanly, restores 10 unique BMP glyphs, and stays <20ms
     const phase2aAtlas = buildSymmetricRegionAtlas('cn', 3, 3, 15);
@@ -396,6 +398,44 @@ describe('roundPickerEngine sampling (country-agnostic dynamic redistribution, s
       (globalThis as { FontFace?: unknown }).FontFace = origFontFace;
       resetTofuGuardForTest();
     }
+  });
+
+  it('protects everyday rounds from Tier-4 Historical glyphs and samples 10 unique glyphs per Historical script in <15ms', () => {
+    const rng = makeSeededRng(20261226);
+    const fullAtlas: Record<string, number> = Object.fromEntries(CATALOG.map((g) => [g.id, 6]));
+    for (const origin of ['cn', 'jp', 'kr', 'tw', 'hk', 'other']) {
+      for (let r = 0; r < 15; r++) {
+        const round = pickCrossRegionRound(origin, { atlas: fullAtlas, rng, canRenderGlyph: () => true });
+        expect(round.length).toBe(10);
+        expect(round.every((g) => g.tier !== 4)).toBe(true);
+      }
+    }
+
+    for (const scriptId of HISTORICAL_SCRIPT_IDS) {
+      const t0 = performance.now();
+      const round = pickHistoricalRound(scriptId, { rng });
+      expect(performance.now() - t0).toBeLessThan(15);
+      expect(round.length).toBe(10);
+      expect(new Set(round.map((g) => g.id)).size).toBe(10);
+      for (const g of round) {
+        const cp = g.char.codePointAt(0)!;
+        expect(matchesHistoricalScript(cp, scriptId)).toBe(true);
+        expect(canRenderGlyph(g.char)).toBe(true); // zero tofu / excludes 358 known missing
+        expect(cp).not.toBe(0x18cff);
+      }
+    }
+
+    // Verify v2 slice slugs for new Unicode 18.0 blocks (BMP + SMP + TIP)
+    expect(extFontSliceSlug(0x323b0)).toBe('32300');
+    expect(extFontSliceSlug(0x17000)).toBe('17000');
+    expect(extFontSliceSlug(0x18e00)).toBe('18e00');
+    expect(extFontSliceSlug(0x3d000)).toBe('3d000');
+    expect(extFontSliceSlug(0x1b000)).toBe('1b000');
+    expect(extFontSliceSlug(0x1100)).toBe('01100');
+    expect(extFontSliceSlug(0xfa11)).toBe('0fa00');
+    expect(extFontSliceSlug(0x18cff)).toBeNull();
+    expect(canRenderGlyph(String.fromCodePoint(0x18cd6))).toBe(false);
+    expect(canRenderGlyph(String.fromCodePoint(0x3d007))).toBe(false);
   });
 
   it('prevents routerCache /api/bootstrap from regressing to older snapshots and caps isolate stale window (#2717)', async () => {

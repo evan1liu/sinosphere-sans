@@ -74,14 +74,12 @@
     <div class="char-page-title-row">
       <h1 class="char-page-h1">
         <span class="char-page-h1-glyph">{data.meta.char}</span>
-        <span class="char-page-code">({data.meta.id})</span>
       </h1>
       <span style="font-size:18px;letter-spacing:1.5px;">{data.meta.flags}</span>
     </div>
     {#if data.scriptLabel || data.meta.meaning}
       <div class="char-page-meta">
         {#if data.scriptLabel}<span>{data.scriptLabel}</span>{/if}
-        {#if data.scriptLabel && data.meta.meaning}<span>·</span>{/if}
         {#if data.meta.meaning}<span>{data.meta.meaning}</span>{/if}
       </div>
     {/if}

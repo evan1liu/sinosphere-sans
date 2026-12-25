@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   ALGO_VERSION,
+  MAX_STROKES,
+  MAX_TOTAL_INK,
+  MAX_TOTAL_POINTS,
   analyzeStrokeGeometry,
   applyDrawingToGlyph,
   dominantGroupKey,
@@ -195,5 +198,51 @@ describe('scribble detection & clean-stroke preference', () => {
     ]);
     expect(r6.strokeCount).toBe(14);
     expect(r6.recomputeStats.duplicatesRemoved).toBe(1);
+  });
+
+  it('accepts high-stroke Sinosphere glyphs (54/58-stroke 𰻞 Biáng & 84-stroke 𱁬 Taito) without false scribble flags while keeping DoS caps', () => {
+    expect(MAX_STROKES).toBe(96);
+    expect(MAX_TOTAL_POINTS).toBe(6000);
+    expect(MAX_TOTAL_INK).toBe(36000);
+
+    const makeComplexHanzi = (count: number, ptsPerStroke = 8): Stroke[] => {
+      const cols = Math.ceil(Math.sqrt(count));
+      const rows = Math.ceil(count / cols);
+      const cellW = 740 / cols;
+      const cellH = 740 / rows;
+      return Array.from({ length: count }, (_, idx): Stroke => {
+        const c = idx % cols, r = Math.floor(idx / cols);
+        const x0 = 130 + c * cellW + 4, y0 = 130 + r * cellH + 4;
+        const w = Math.max(24, cellW - 8), h = Math.max(24, cellH - 8);
+        const kind = idx % 4;
+        if (kind === 0) {
+          return Array.from({ length: ptsPerStroke }, (_, p): Point => [x0 + (w * p) / (ptsPerStroke - 1), y0 + h * 0.5]);
+        }
+        if (kind === 1) {
+          return Array.from({ length: ptsPerStroke }, (_, p): Point => [x0 + w * 0.5, y0 + (h * p) / (ptsPerStroke - 1)]);
+        }
+        if (kind === 2) {
+          return [[x0, y0], [x0 + w, y0], [x0 + w, y0 + h]];
+        }
+        return [[x0 + w * 0.1, y0 + h * 0.1], [x0 + w * 0.9, y0 + h * 0.9]];
+      });
+    };
+
+    for (const k of [54, 58, 84]) {
+      const glyph = makeComplexHanzi(k, k === 84 ? 60 : 20);
+      expect(validateStrokes(glyph)).toEqual({ ok: true });
+      expect(checkIsScribble(glyph)).toBe(false);
+    }
+
+    // DoS caps remain enforced cleanly above 96 strokes / 6000 points / 36000 ink
+    expect(validateStrokes(makeComplexHanzi(97, 2))).toEqual({ ok: false, reason: 'Draw between 1 and 96 strokes.' });
+    const tooManyPoints: Stroke[] = Array.from({ length: 11 }, (_, i): Stroke =>
+      Array.from({ length: 550 }, (_, p): Point => [150 + p, 150 + i * 50])
+    );
+    expect(validateStrokes(tooManyPoints)).toEqual({ ok: false, reason: 'Too many stroke points.' });
+    const tooMuchInk: Stroke[] = Array.from({ length: 60 }, (_, i): Stroke => [
+      [100, 100 + (i % 20) * 40], [900, 100 + (i % 20) * 40],
+    ]);
+    expect(validateStrokes(tooMuchInk)).toEqual({ ok: false, reason: 'Too much ink — please draw just the requested character.' });
   });
 });

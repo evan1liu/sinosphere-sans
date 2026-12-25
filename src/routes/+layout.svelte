@@ -4,6 +4,7 @@
   import { afterNavigate } from '$app/navigation';
   import type { LayoutData } from './$types';
   import '$lib/styles/index.css';
+  import '$lib/styles/historical.css';
   import { AppState, setAppState } from '$lib/state/appState.svelte';
   import { getStripeDonationUrl } from '$lib/domain/donations';
   import { classifyArrivalKind, classifyReferrerBucket } from '$lib/domain/arrivalMetrics';
@@ -126,6 +127,7 @@
     <SessionModalComp
       dict={appState.dict}
       initialReplay={appState.sharedReplay}
+      initialScript={appState.sessionScript}
       onClose={() => appState.closeSession()}
     />
   {/if}

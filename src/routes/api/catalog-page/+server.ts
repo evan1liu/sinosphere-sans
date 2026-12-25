@@ -1,11 +1,13 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { normalizeGroup, queryCatalogPage } from '$lib/server/catalogQuery';
+import { normalizeHistoricalScript } from '$lib/domain/catalogRanges';
 import { getRequestBootstrap } from '$lib/server/upstream';
 import { cachedJson } from '$lib/server/api/routerCache';
 
 export const GET: RequestHandler = async ({ url, locals }) => {
   const group = normalizeGroup(url.searchParams.get('group') ?? url.searchParams.get('tab'));
+  const script = normalizeHistoricalScript(url.searchParams.get('script'));
   const q = String(url.searchParams.get('q') || '').trim().slice(0, 64);
   const rawOffset = Number.parseInt(url.searchParams.get('offset') || '0', 10);
   const rawLimit = Number.parseInt(url.searchParams.get('limit') || '72', 10);
@@ -15,13 +17,14 @@ export const GET: RequestHandler = async ({ url, locals }) => {
   const compute = async () => {
     const bootstrap = await getRequestBootstrap(locals);
     const page = await queryCatalogPage(locals.upstreamOrigin, {
-      group, q, offset, limit, bootstrapInput: bootstrap, db: locals.db, ctx: locals.ctx, bucket: locals.bucket,
+      group, script, q, offset, limit, bootstrapInput: bootstrap, db: locals.db, ctx: locals.ctx, bucket: locals.bucket,
     });
     return { ok: true, ...page };
   };
 
   if (locals.db) {
-    const cachePath = `/api/catalog-page?group=${group}&q=${encodeURIComponent(q)}&offset=${offset}&limit=${limit}`;
+    const scriptPart = group === 'historical' ? `&script=${script}` : '';
+    const cachePath = `/api/catalog-page?group=${group}${scriptPart}&q=${encodeURIComponent(q)}&offset=${offset}&limit=${limit}`;
     return await cachedJson(
       cachePath,
       {

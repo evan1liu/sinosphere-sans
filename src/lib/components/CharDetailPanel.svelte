@@ -3,9 +3,17 @@
   import { ORDER_PALETTE, parseOrderKey } from '$lib/constants';
   import { getRegionalEntry } from '$lib/domain/regionalShowdown';
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
+  import { ensureExtFontLoaded } from '$lib/domain/tofuGuard';
   import { t, type Dict } from '$lib/i18n';
   import { submitDrawingApi } from '$lib/utils/drawApi';
   import { trackEvent } from '$lib/utils/telemetry';
+  import {
+    cleanVisibleUcdText,
+    fetchSmallSealAncestor,
+    fetchUcdGlyphMeta,
+    type SmallSealAncestor,
+    type UcdGlyphMeta,
+  } from '$lib/utils/ucdMeta';
   import { getAppState } from '$lib/state/appState.svelte';
   import type {
     AtlasEntry, GlyphDetail, GlyphMeta, LangCode, RegionalReading, SubmitDrawingParams, SubmitDrawingResult,
@@ -46,6 +54,8 @@
   let playStep = $state(1);
   let internalQuickDraw = $state(false);
   let QuickDrawComp = $state<typeof import('./QuickDrawGlyphModal.svelte').default | null>(null);
+  let ucdMeta = $state<UcdGlyphMeta | null>(null);
+  let sealAncestor = $state<SmallSealAncestor | null>(null);
 
   const quickDrawOpen = $derived(externalQuickDrawOpen || internalQuickDraw);
   const activeRegion = $derived(onSelectRegion ? (selectedRegion ?? null) : internalRegion);
@@ -106,6 +116,26 @@
   });
 
   $effect(() => {
+    const id = glyphMeta.id;
+    const ch = glyphMeta.char;
+    const scriptType = glyphMeta.scriptType;
+    ucdMeta = null;
+    sealAncestor = null;
+    if (typeof window === 'undefined') return;
+    let cancelled = false;
+    void fetchUcdGlyphMeta(id, ch).then((meta) => {
+      if (!cancelled && meta) ucdMeta = meta;
+    });
+    void fetchSmallSealAncestor(id, scriptType).then((anc) => {
+      if (!cancelled && anc) {
+        sealAncestor = anc;
+        void ensureExtFontLoaded(anc.sealChar);
+      }
+    });
+    return () => { cancelled = true; };
+  });
+
+  $effect(() => {
     if (!mounted || !playing || strokeCount === 0 || quickDrawOpen) return;
     const timer = setInterval(() => { playStep = playStep >= strokeCount ? 1 : playStep + 1; }, 620);
     return () => clearInterval(timer);
@@ -154,6 +184,45 @@
         <span class="regional-reading-text">{item.reading}</span>
       </span>
     {/each}
+  </div>
+{/if}
+
+{#if ucdMeta || sealAncestor}
+  <div class="char-ucd-meta-strip" id="char-ucd-meta-strip">
+    {#if ucdMeta?.script}
+      <span class="char-ucd-chip">{ucdMeta.script}</span>
+    {/if}
+    {#if ucdMeta?.reading}
+      <span class="char-ucd-chip char-ucd-mono">{cleanVisibleUcdText(ucdMeta.reading)}</span>
+    {/if}
+    {#if ucdMeta?.meaning}
+      <span class="char-ucd-chip">{cleanVisibleUcdText(ucdMeta.meaning)}</span>
+    {/if}
+    {#if ucdMeta?.sourceRef}
+      <span class="char-ucd-chip char-ucd-muted">{cleanVisibleUcdText(ucdMeta.sourceRef)}</span>
+    {/if}
+    {#if ucdMeta?.modernHanzi}
+      <a
+        href={`/char/${encodeURIComponent(ucdMeta.modernHanzi)}`}
+        class="seal-ancestor-link"
+        id="modern-hanzi-cognate-link"
+      >
+        <span>{t(dict, 'modernHanziCognate')}:</span>
+        <span class="seal-ancestor-glyph">{ucdMeta.modernHanzi}</span>
+        <span aria-hidden="true">→</span>
+      </a>
+    {/if}
+    {#if sealAncestor}
+      <a
+        href={`/char/${encodeURIComponent(sealAncestor.sealChar)}`}
+        class="seal-ancestor-link"
+        id="seal-ancestor-link"
+      >
+        <span>{t(dict, 'smallSealAncestor')}:</span>
+        <span class="seal-ancestor-glyph">{sealAncestor.sealChar}</span>
+        <span aria-hidden="true">→</span>
+      </a>
+    {/if}
   </div>
 {/if}
 
@@ -221,7 +290,8 @@
 
 {#if quickDrawOpen && QuickDrawComp}
   <QuickDrawComp
-    {lang} {dict} {glyphMeta} initialRegion={appState.selectedOriginId} submitLabelKey="addToTypeface"
+    {lang} {dict} {glyphMeta} expectedStrokeCount={strokeCount > 0 ? strokeCount : null}
+    initialRegion={appState.selectedOriginId} submitLabelKey="addToTypeface"
     onSelectRegion={(rid) => (appState.selectedOriginId = rid)}
     onSubmitDrawing={handleQuickSubmit}
     onClose={(res) => {

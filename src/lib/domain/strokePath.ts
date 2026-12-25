@@ -14,6 +14,26 @@ export const STROKE_WIDTH = Object.freeze({
   SMALL: 51, // Write a Letter Latin glyphs & RunCard history thumbnails
 });
 
+/**
+ * Optical density-adaptive stroke width matching professional CJK typeface design:
+ * - Anchor at 10 strokes = 1.00x `baseWidth`.
+ * - Low density (1–9 strokes, e.g. 一, 人, 口, ㄴ, し, の): gently thicker up to 1.18x
+ *   so sparse glyphs carry balanced optical weight next to denser characters.
+ * - High density (> 10 strokes, e.g. 愛 13, 鬱 29, 龘 48, 𰻞 58, 𪚥 64, 𱁬 84, Tangut/Small Seal):
+ *   thins smoothly along `(10 / strokeCount)^0.42` down to a `0.42x` floor so strokes
+ *   retain crisp internal counters instead of colliding into a solid blob.
+ */
+export function adaptiveStrokeWidth(baseWidth: number, strokeCount: number): number {
+  if (!Number.isFinite(baseWidth) || baseWidth <= 0) return baseWidth;
+  if (!Number.isFinite(strokeCount) || strokeCount <= 0) return baseWidth;
+  if (strokeCount < 10) {
+    const k = Math.max(1, strokeCount);
+    return baseWidth * (1 + 0.18 * Math.pow((10 - k) / 9, 1.15));
+  }
+  if (strokeCount === 10) return baseWidth;
+  return baseWidth * Math.max(0.42, Math.pow(10 / strokeCount, 0.42));
+}
+
 export function isSmoothTurn(prev: Point, cur: Point, next: Point): boolean {
   const ax = cur[0] - prev[0];
   const ay = cur[1] - prev[1];

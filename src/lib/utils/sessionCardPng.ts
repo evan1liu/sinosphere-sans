@@ -1,5 +1,5 @@
 import { fitBox } from '$lib/domain/strokeGeometry';
-import { traceSmoothStroke } from '$lib/domain/strokePath';
+import { adaptiveStrokeWidth, traceSmoothStroke } from '$lib/domain/strokePath';
 import { ORIGIN_BY_ID } from '$lib/constants';
 import { t, type Dict } from '$lib/i18n';
 import type { RegionId, ReplayItem } from '$lib/types';
@@ -110,17 +110,18 @@ export async function renderSessionCardBlob({
       ctx.stroke();
       ctx.restore();
 
+      const lw = adaptiveStrokeWidth(9.8, strokes.length);
       strokes.forEach((pts, sIdx) => {
         if (!pts?.length) return;
         const col = strokeColor(sIdx, strokes.length);
         ctx.strokeStyle = col;
         ctx.fillStyle = col;
-        ctx.lineWidth = 9.8;
+        ctx.lineWidth = lw;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         if (pts.length === 1) {
           ctx.beginPath();
-          ctx.arc(gx + (pts[0][0] / 1000) * gSize, gy + (pts[0][1] / 1000) * gSize, 4.9, 0, Math.PI * 2);
+          ctx.arc(gx + (pts[0][0] / 1000) * gSize, gy + (pts[0][1] / 1000) * gSize, lw / 2, 0, Math.PI * 2);
           ctx.fill();
         } else {
           traceSmoothStroke(ctx, pts, (px) => gx + (px / 1000) * gSize, (py) => gy + (py / 1000) * gSize);

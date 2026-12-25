@@ -47,7 +47,7 @@ export function buildLlmsTxt(origin = DEFAULT_ORIGIN, stats?: SiteStats | null):
     '## Live Aggregate Statistics',
     `- Total drawings: ${fmtNum(stats?.totalDrawings ?? 0)}`,
     `- Total contributors: ${fmtNum(stats?.totalContributors ?? 0)}`,
-    `- Unique characters drawn: ${fmtNum(stats?.uniqueDrawn ?? 0)} / ${fmtNum(TOTAL_CATALOG_COUNT)} Sinosphere characters (Unicode 16.0)`, '',
+    `- Unique characters drawn: ${fmtNum(stats?.uniqueDrawn ?? 0)} / ${fmtNum(TOTAL_CATALOG_COUNT)} Sinosphere characters (Unicode 18.0)`, '',
     '## Licensing',
     `- Code: MIT License (${REPO_URL})`,
     `- Dataset, stroke-order consensus & .ttf typeface: CC0 1.0 Public Domain (${CC0_URL})`, '',

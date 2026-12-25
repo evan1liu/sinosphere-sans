@@ -1,8 +1,12 @@
 import type { GroupId, LangCode, OriginChoice, RegionId } from './types';
+import {
+  CORE_CATALOG_COUNT,
+  EXT_CATALOG_COUNT,
+  NON_DECOMPOSING_COMPAT_SET,
+  TOTAL_CATALOG_COUNT,
+} from './domain/catalogRanges';
 
-export const CORE_CATALOG_COUNT = 40951;
-export const EXT_CATALOG_COUNT = 68190;
-export const TOTAL_CATALOG_COUNT = 109141;
+export { CORE_CATALOG_COUNT, EXT_CATALOG_COUNT, TOTAL_CATALOG_COUNT };
 export const SITE_NAME = 'Sinosphere Sans · 漢字圈共書';
 export const CANONICAL_ORIGIN = 'https://sinosphere-sans.com';
 
@@ -12,7 +16,7 @@ export function isLegacyCompatGlyphId(id: string): boolean {
   const m = GLYPH_HEX_ID_RE.exec(String(id || ''));
   if (!m) return false;
   const cp = Number.parseInt(m[1], 16);
-  return cp >= 0xf900 && cp <= 0xfaff;
+  return cp >= 0xf900 && cp <= 0xfaff && !NON_DECOMPOSING_COMPAT_SET.has(cp);
 }
 
 export const LANGUAGES: ReadonlyArray<{ code: LangCode; label: string }> = [
@@ -50,6 +54,7 @@ export const GROUPS: ReadonlyArray<{
   { id: 'kr', flags: '🇰🇷', shortLabel: 'KR', nativeLabel: '한글 · 한자' },
   { id: 'tw', flags: '🇹🇼', shortLabel: 'TW', nativeLabel: '繁體 · 注音' },
   { id: 'hk', flags: '🇭🇰', shortLabel: 'HK', nativeLabel: '繁體漢字' },
+  { id: 'historical', flags: '🏛️', shortLabel: 'Historical', nativeLabel: '歷史古字' },
 ];
 
 export const VALID_GROUPS = new Set<string>(GROUPS.map((g) => g.id));

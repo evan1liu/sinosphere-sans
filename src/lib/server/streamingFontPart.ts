@@ -5,8 +5,8 @@ import type { Stroke } from '../types';
 import {
   DEFAULT_HALF_WIDTH, FONT_ASCENDER, FONT_DESCENDER, FONT_UNITS_PER_EM, OPTICAL_METRICS_VERSION,
   addCjkCompatAliases, applyOpticalMetrics, createGlyphScratch, defaultAdvanceWidth,
-  encodeSimpleGlyph, expandStrokesToContours, makeNotdefContours, recordUnicodeRange,
-  type GlyphScratch,
+  encodeSimpleGlyph, expandGlyphStrokes, makeNotdefContours, recordUnicodeRange,
+  type FontPartId, type GlyphScratch,
 } from '../domain/fontBuilder';
 import {
   ByteWriter, buildCmapTable, buildMetricTables, buildNameTable, buildSfntDirectoryHeader,
@@ -16,27 +16,37 @@ import type { R2Bucket } from './api/d1Types';
 import { MultipartSfntStream, SFNT_HEADER_SIZE } from './r2MultipartStream';
 
 export interface FontManifestFile {
+  id: FontPartId;
   key: string;
   filename: string;
   familyName: string;
   glyphCount: number;
   sizeBytes: number;
+  unicodeRangeCss: string;
   etag?: string;
 }
 
+export interface FinalizedFontPart extends FontManifestFile {
+  crc32: number;
+}
+
 export interface StreamingPartOpts {
+  id: FontPartId;
   key: string;
   filename: string;
   familyName: string;
+  unicodeRangeCss: string;
   version: string;
   timestampMs: number;
   partSize: number;
 }
 
 export class StreamingFontPartBuilder {
+  readonly id: FontPartId;
   readonly key: string;
   readonly filename: string;
   readonly familyName: string;
+  readonly unicodeRangeCss: string;
   private readonly stream: MultipartSfntStream;
   private readonly timestampMs: number;
   private readonly version: string;
@@ -47,7 +57,7 @@ export class StreamingFontPartBuilder {
   private readonly mapped: MappedGlyph[] = [];
   private readonly unicodeRange = [0, 0, 0, 0];
   private readonly cpState = { cp1: 1 };
-  private glyfLen = 0; private glyfChecksum = 0; private numGlyphs = 0;
+  private glyfLen = 0; private glyfChecksum = 0; private numGlyphs = 0; private drawnCount = 0;
   private maxPoints = 0; private maxContours = 0; private anyNonEmpty = false;
   private xMin = 32767; private yMin = 32767; private xMax = -32768; private yMax = -32768;
   private advanceWidthMax = 0; private minLSB = 32767; private minRSB = 32767;
@@ -55,9 +65,11 @@ export class StreamingFontPartBuilder {
   private hasSpace = false; private initialized = false;
 
   constructor(bucket: R2Bucket, opts: StreamingPartOpts) {
+    this.id = opts.id;
     this.key = opts.key;
     this.filename = opts.filename;
     this.familyName = opts.familyName;
+    this.unicodeRangeCss = opts.unicodeRangeCss;
     this.timestampMs = opts.timestampMs;
     this.version = opts.version;
     this.stream = new MultipartSfntStream(bucket, opts.key, {
@@ -66,11 +78,12 @@ export class StreamingFontPartBuilder {
         contentDisposition: `attachment; filename="${opts.filename}"`,
         cacheControl: 'public, max-age=300, s-maxage=3600',
       },
-      customMetadata: { metricsVersion: OPTICAL_METRICS_VERSION, version: opts.version },
+      customMetadata: { metricsVersion: OPTICAL_METRICS_VERSION, version: opts.version, partId: opts.id },
     }, opts.partSize);
   }
 
   get mappedCount(): number { return this.mapped.length; }
+  get glyphCount(): number { return this.drawnCount; }
 
   private async ensureNotdef(): Promise<void> {
     if (this.initialized) return;
@@ -118,19 +131,23 @@ export class StreamingFontPartBuilder {
   async addGlyph(cp: number, strokes: ReadonlyArray<Stroke>): Promise<void> {
     await this.ensureNotdef();
     if (!this.hasSpace && cp > 0x0020) await this.addSpaceIfMissing();
+    if (this.numGlyphs >= 65534) {
+      throw new RangeError(`SFNT part ${this.id} exceeded maxp.numGlyphs ceiling (65,535)`);
+    }
     if (cp === 0x0020) this.hasSpace = true;
     this.mapped.push({ cp, gid: this.numGlyphs });
     recordUnicodeRange(cp, this.unicodeRange, this.cpState);
-    const raw = expandStrokesToContours(strokes, DEFAULT_HALF_WIDTH, { ascender: FONT_ASCENDER });
+    const raw = expandGlyphStrokes(strokes, DEFAULT_HALF_WIDTH, { ascender: FONT_ASCENDER });
     const fitted = applyOpticalMetrics(raw, cp);
     await this.emitGlyph(fitted.contours, fitted.advanceWidth);
+    this.drawnCount++;
   }
 
-  async finalize(): Promise<FontManifestFile> {
+  async finalize(): Promise<FinalizedFontPart> {
     await this.ensureNotdef();
     if (!this.hasSpace) await this.addSpaceIfMissing();
     this.loca.u32(this.glyfLen);
-    addCjkCompatAliases(this.mapped, this.unicodeRange, this.cpState);
+    addCjkCompatAliases(this.mapped, this.unicodeRange, this.cpState, this.id);
 
     const verMatch = String(this.version || '1.000').match(/(\d+(?:\.\d+)?)/);
     const fontRevision = verMatch && Number(verMatch[1]) > 0 ? Math.round(Number(verMatch[1]) * 65536) : 0x00010000;
@@ -167,9 +184,15 @@ export class StreamingFontPartBuilder {
     for (const [, data] of tailTables) await this.stream.writePadded4(data);
     const completed = await this.stream.complete();
     return {
-      key: this.key, filename: this.filename, familyName: this.familyName,
-      glyphCount: this.numGlyphs, sizeBytes: completed.sizeBytes,
+      id: this.id,
+      key: this.key,
+      filename: this.filename,
+      familyName: this.familyName,
+      glyphCount: this.drawnCount,
+      sizeBytes: completed.sizeBytes,
+      unicodeRangeCss: this.unicodeRangeCss,
       ...(completed.etag ? { etag: completed.etag } : {}),
+      crc32: completed.crc32,
     };
   }
 

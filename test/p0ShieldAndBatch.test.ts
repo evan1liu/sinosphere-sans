@@ -277,5 +277,34 @@ describe('P0 D1 overload shield, R2 bootstrap snapshot, batch drawing writes & c
     ) as Stroke[];
     expect(bieupAfter).toEqual(bieupBefore);
     expect(shanAfter).toEqual(shanBefore);
+
+    // 3. High-stroke Ext-G glyphs: 54-stroke 𰻞 (Biáng, U+30EDE) via POST /api/drawings & 84-stroke 𱁬 (Taito, U+3106C) via POST /api/drawings/batch
+    const makeDense = (n: number): Stroke[] => {
+      const cols = Math.ceil(Math.sqrt(n)), rows = Math.ceil(n / cols);
+      const cw = 740 / cols, ch = 740 / rows;
+      return Array.from({ length: n }, (_, i): Stroke => {
+        const x = 130 + (i % cols) * cw + 4, y = 130 + Math.floor(i / cols) * ch + 4;
+        return i % 2 === 0 ? [[x, y + ch * 0.4], [x + cw - 8, y + ch * 0.4]] : [[x + cw * 0.4, y], [x + cw * 0.4, y + ch - 8]];
+      });
+    };
+    const biangRes = await handleApiRequest(new Request('https://sinosphere-sans.com/api/drawings', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ glyphId: 'U+30EDE', strokes: makeDense(54), region: 'jp', anonId: 'biang_jp', sessionId: 'sess_biang' }),
+    }), env, ctx);
+    expect(biangRes.status).toBe(201);
+    const biangBody = (await biangRes.json()) as { ok: boolean; glyph: { strokeCount: number; drawingCount: number } };
+    expect(biangBody.ok && biangBody.glyph.strokeCount === 54 && biangBody.glyph.drawingCount === 1).toBe(true);
+
+    const taitoBatch = await handleApiRequest(new Request('https://sinosphere-sans.com/api/drawings/batch', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        items: [{ glyphId: 'U+30EDE', strokes: makeDense(58) }, { glyphId: 'U+3106C', strokes: makeDense(84) }],
+        region: 'jp', anonId: 'taito_jp', sessionId: 'sess_taito',
+      }),
+    }), env, ctx);
+    expect(taitoBatch.status).toBe(201);
+    await flush();
+    const taitoBody = (await taitoBatch.json()) as { ok: boolean; savedCount: number; results: Array<{ ok: boolean }> };
+    expect(taitoBody.ok && taitoBody.savedCount === 2 && taitoBody.results.every((r) => r.ok)).toBe(true);
   });
 });
