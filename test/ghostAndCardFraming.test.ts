@@ -200,17 +200,50 @@ describe('ghostOpticalFit & card framing', () => {
     expect(svgSrc).toContain('ghostFit?.estimatedStrokeCount');
 
     const matrixSrc = fs.readFileSync(path.join(root, 'src/lib/components/MatrixGrid.svelte'), 'utf8');
+    const matrixCompiled = compile(matrixSrc, { filename: 'MatrixGrid.svelte', generate: 'server' });
+    expect(matrixCompiled.warnings).toEqual([]);
     const cssSrc = fs.readFileSync(path.join(root, 'src/lib/styles/index.css'), 'utf8');
     expect(matrixSrc).toContain('autoFit');
-    expect(matrixSrc).toContain('cardH = vw >= 768 ? 146 : 126');
+
+    // Mobile (< 560px) 4-column grid synced between MatrixGrid virtualizer and index.css
+    const mobileBranch = matrixSrc.match(/if \(vw < 560\)\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(mobileBranch).toContain('cols = 4');
+    expect(mobileBranch).toContain('gap = 8');
+    expect(mobileBranch).toContain('cardH = 112');
+    expect(matrixSrc).toContain('cardH = 126');
+    expect(matrixSrc).toContain('cardH = 146');
+
+    const museumGridRule = cssSrc.match(/^\.museum-grid\s*\{[^}]*\}/m)?.[0] ?? '';
+    expect(museumGridRule).toContain('repeat(4, minmax(0, 1fr))');
+    expect(museumGridRule).toContain('gap: 8px');
+
+    const mCardRule = cssSrc.match(/^\.m-card\s*\{[^}]*\}/m)?.[0] ?? '';
+    expect(mCardRule).toContain('height: 112px');
+    expect(mCardRule).toContain('padding: 6px 4px 6px');
+
+    const cellFlagsRule = cssSrc.match(/^\.cell-flags\s*\{[^}]*\}/m)?.[0] ?? '';
+    expect(cellFlagsRule).toContain('font-size: 9px');
+    expect(cellFlagsRule).toContain('white-space: nowrap');
+    expect(cellFlagsRule).toContain('overflow: hidden');
+
+    const cellGlyphWrapRule = cssSrc.match(/^\.cell-glyph-wrap\s*\{[^}]*\}/m)?.[0] ?? '';
+    expect(cellGlyphWrapRule).toContain('width: 64px');
+    expect(cellGlyphWrapRule).toContain('height: 64px');
+
+    const cellGhostRule = cssSrc.match(/^\.cell-ghost-char\s*\{[^}]*\}/m)?.[0] ?? '';
+    expect(cellGhostRule).toContain('font-size: 46px');
+
+    // Tablet (560–767px) and desktop (>= 768px) card & glyph sizes remain intact
     expect(cssSrc).toContain('height: 126px');
     expect(cssSrc).toContain('height: 146px');
-    expect(cssSrc).toContain('width: 94px');
     expect(cssSrc).toContain('height: 78px');
+    expect(cssSrc).toContain('width: 94px');
+    expect(cssSrc).toContain('height: 94px');
 
     // Card drawing counts render in black ink (var(--ink)), never red (var(--seal))
-    const cellCountRule = cssSrc.match(/\.cell-count-bottom\s*\{[^}]*\}/)?.[0] ?? '';
+    const cellCountRule = cssSrc.match(/^\.cell-count-bottom\s*\{[^}]*\}/m)?.[0] ?? '';
     expect(cellCountRule).toContain('color: var(--ink)');
+    expect(cellCountRule).toContain('font-size: 10.5px');
     expect(cellCountRule).not.toContain('var(--seal)');
     expect(cellCountRule).not.toContain('#b8372c');
   });

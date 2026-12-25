@@ -48,11 +48,16 @@
     if (!gridEl || typeof window === 'undefined') return;
     const vw = window.innerWidth;
     const w = gridEl.clientWidth || Math.max(240, Math.min(vw, 1140) - (vw >= 768 ? 56 : 32));
-    cardH = vw >= 768 ? 146 : 126;
     if (vw < 560) {
-      cols = 3;
-      gap = 10;
+      cols = 4;
+      gap = 8;
+      cardH = 112;
+    } else if (vw < 768) {
+      cardH = 126;
+      gap = 12;
+      cols = Math.max(1, Math.floor((w + gap) / (132 + gap)));
     } else {
+      cardH = 146;
       gap = vw >= 1024 ? 14 : 12;
       const minW = vw >= 1024 ? 144 : 132;
       cols = Math.max(1, Math.floor((w + gap) / (minW + gap)));
