@@ -2,9 +2,10 @@ import { CORE_CATALOG_COUNT, isLegacyCompatGlyphId } from '$lib/constants';
 import { isCoreCatalogGlyphId, isExtCatalogGlyphId, lookupGlyphById } from '$lib/server/catalog';
 import { ALGO_VERSION, applyDrawingToGlyph, orderKeyFromArray, parseOrderKey, recomputeGlyphFromDrawings, validateStrokes } from '$lib/domain/averaging';
 import { OVERFLOW_ORDER_KEY } from '$lib/domain/averagingTypes';
+import { encodeStrokesPayload } from '$lib/domain/strokeCodec';
 import { computeRegionalShowdown } from '$lib/domain/regionalShowdown';
 import type { AtlasEntry, GlyphDetail, GlyphMeta, GlyphStrokeOrderResponse, Stroke } from '$lib/types';
-import { readDb, type D1Database, type D1GlyphRow, type D1LetterRow, type D1PreparedStatement, type ExecutionCtx, type WorkerEnv } from './d1Types';
+import { getDbBinaryWrites, readDb, type D1Database, type D1GlyphRow, type D1LetterRow, type D1PreparedStatement, type ExecutionCtx, type WorkerEnv } from './d1Types';
 import {
   applyDrawingWithCas,
   applyHealToGlyphState,
@@ -50,12 +51,15 @@ const VALID_PAPERS = new Set(['washi', 'lined', 'genko', 'sakura', 'night']);
 const VALID_INKS = new Set(['sumi', 'indigo', 'sepia', 'order']);
 const VALID_SEALS = new Set(['gong', 'ai', 'fu', 'hua']);
 const MAX_DRAWINGS_BATCH = 20;
+const STROKE_COUNT_SQL = `COALESCE(stroke_count, CASE WHEN typeof(strokes_json) = 'text' AND json_valid(strokes_json) AND json_type(strokes_json) = 'array' THEN json_array_length(strokes_json) ELSE 0 END)`;
 
 export async function queryGlyphDetailFromDb(
   db: D1Database,
   glyphId: string,
-  ctx: ExecutionCtx | null = null
+  ctx: ExecutionCtx | null = null,
+  binaryWrites?: boolean
 ): Promise<GlyphDetail | null> {
+  const useBinary = binaryWrites ?? getDbBinaryWrites(db);
   const meta = lookupGlyphById(glyphId);
   if (!meta) return null;
   const rdb = readDb(db);
@@ -64,15 +68,15 @@ export async function queryGlyphDetailFromDb(
     rdb.prepare(`SELECT owner_id, session_id, region, strokes_json, created_at FROM drawings WHERE glyph_id = ? AND owner_id != 'migrated' ORDER BY created_at DESC LIMIT 200`).bind(meta.id),
     rdb.prepare(`SELECT region, COUNT(*) AS cnt FROM drawings WHERE glyph_id = ? AND owner_id != 'migrated' GROUP BY region`).bind(meta.id),
     rdb.prepare(
-      `SELECT stroke_count, COUNT(*) AS cnt FROM (
-         SELECT CASE WHEN json_valid(strokes_json) AND json_type(strokes_json) = 'array' THEN json_array_length(strokes_json) ELSE 0 END AS stroke_count
+      `SELECT sc AS stroke_count, COUNT(*) AS cnt FROM (
+         SELECT ${STROKE_COUNT_SQL} AS sc
          FROM drawings
          WHERE glyph_id = ? AND owner_id != 'migrated'
-       ) WHERE stroke_count > 0 GROUP BY stroke_count ORDER BY cnt DESC, stroke_count DESC LIMIT 32`
+       ) WHERE sc > 0 GROUP BY sc ORDER BY cnt DESC, sc DESC LIMIT 32`
     ).bind(meta.id),
   ]);
   const row = glyphRes.results?.[0] as unknown as D1GlyphRow | undefined;
-  let state = row ? deserializeGlyphRow(row, meta) : emptyGlyphState(meta, null);
+  let state = row ? await deserializeGlyphRow(row, meta) : emptyGlyphState(meta, null);
   const rawRows = (rawRes.results || []) as Record<string, unknown>[];
   const dbStrokeCounts = ((strokeTotalsRes?.results || []) as Array<{ stroke_count?: number; cnt?: number }>)
     .map((r) => ({ strokeCount: Number(r.stroke_count) || 0, count: Number(r.cnt) || 0 }))
@@ -117,10 +121,10 @@ export async function queryGlyphDetailFromDb(
       const healKey = `heal:${meta.id}`;
       if (ctx?.waitUntil) {
         if (!isRefreshActive(healKey)) {
-          ctx.waitUntil(runWithRefreshLease(healKey, () => persistHealedGlyph(db, toPersist, row.version)).catch(() => {}));
+          ctx.waitUntil(runWithRefreshLease(healKey, () => persistHealedGlyph(db, toPersist, row.version, useBinary)).catch(() => {}));
         }
       } else {
-        await runWithRefreshLease(healKey, () => persistHealedGlyph(db, toPersist, row.version)).catch(() => {});
+        await runWithRefreshLease(healKey, () => persistHealedGlyph(db, toPersist, row.version, useBinary)).catch(() => {});
       }
     }
   }
@@ -156,16 +160,14 @@ export async function queryGlyphStrokeCountOrderDetail(
       .prepare(
         `SELECT COUNT(*) AS cnt FROM drawings
          WHERE glyph_id = ? AND owner_id != 'migrated'
-           AND json_valid(strokes_json) AND json_type(strokes_json) = 'array'
-           AND json_array_length(strokes_json) = ?`
+           AND ${STROKE_COUNT_SQL} = ?`
       )
       .bind(meta.id, targetStrokes),
     rdb
       .prepare(
         `SELECT owner_id, session_id, region, strokes_json, created_at FROM drawings
          WHERE glyph_id = ? AND owner_id != 'migrated'
-           AND json_valid(strokes_json) AND json_type(strokes_json) = 'array'
-           AND json_array_length(strokes_json) = ?
+           AND ${STROKE_COUNT_SQL} = ?
          ORDER BY created_at DESC LIMIT 200`
       )
       .bind(meta.id, targetStrokes),
@@ -251,11 +253,16 @@ export async function handleGlyphStrokeOrderGet(
   );
 }
 
-export async function handleGlyphGet(db: D1Database, glyphId: string, ctx: ExecutionCtx | null): Promise<Response> {
+export async function handleGlyphGet(
+  db: D1Database,
+  glyphId: string,
+  ctx: ExecutionCtx | null,
+  binaryWrites = false
+): Promise<Response> {
   const meta = lookupGlyphById(glyphId);
   if (!meta) return jsonRes({ ok: false, error: 'Unknown glyph.' }, 404);
   return await cachedJson(`/api/glyphs/${encodeURIComponent(meta.id)}`, { isoTtlMs: 15000, edgeTtlSec: 20, swrSec: 60 }, ctx, async () => {
-    const glyph = await queryGlyphDetailFromDb(db, meta.id, ctx);
+    const glyph = await queryGlyphDetailFromDb(db, meta.id, ctx, binaryWrites);
     return { ok: true, glyph };
   });
 }
@@ -381,7 +388,12 @@ export async function handleLetterGet(
   }, 200, { 'Cache-Control': 'no-store' });
 }
 
-export async function handleDrawingsPost(request: Request, db: D1Database, ctx: ExecutionCtx | null): Promise<Response> {
+export async function handleDrawingsPost(
+  request: Request,
+  db: D1Database,
+  ctx: ExecutionCtx | null,
+  binaryWrites = false
+): Promise<Response> {
   if (!checkAnonRateLimit(request)) return jsonRes({ ok: false, error: 'Too many drawings in a short time. Please pause a moment.' }, 429);
   const body = ((await request.json().catch(() => null)) || {}) as { glyphId?: string; strokes?: Stroke[]; region?: string; displayName?: string; anonId?: string; sessionId?: string };
   const meta = body.glyphId ? lookupGlyphById(body.glyphId) : undefined;
@@ -406,7 +418,7 @@ export async function handleDrawingsPost(request: Request, db: D1Database, ctx: 
       const existingRow = await runWithD1Retry(() =>
         db.prepare('SELECT * FROM glyphs WHERE glyph_id = ?').bind(meta.id).first<D1GlyphRow>()
       );
-      const existingState = existingRow ? deserializeGlyphRow(existingRow, meta) : emptyGlyphState(meta, nowIso);
+      const existingState = existingRow ? await deserializeGlyphRow(existingRow, meta) : emptyGlyphState(meta, nowIso);
       const statsPayload = await resolvePostDrawingStats(db, ctx, {
         addedDrawings: 0, addedCoreUnique: 0, addedExtUnique: 0, minGlyphCount: existingState.drawingCount, region: cleanRegion, nowIso,
       });
@@ -420,11 +432,13 @@ export async function handleDrawingsPost(request: Request, db: D1Database, ctx: 
   }
 
   const cas = await applyDrawingWithCas(db, meta, body.strokes as Stroke[], {
-    region: cleanRegion, nowIso, ownerId: anonKey, sessionId: cleanSessionId, ctx, deferHeal: Boolean(ctx?.waitUntil),
+    region: cleanRegion, nowIso, ownerId: anonKey, sessionId: cleanSessionId, ctx, deferHeal: Boolean(ctx?.waitUntil), binaryWrites,
   });
   if (!cas.accepted) return jsonRes({ ok: false, error: cas.reason }, 422);
 
   const drawingId = crypto.randomUUID();
+  const strokesPayload = encodeStrokesPayload(cas.summary.drawnNormalized, binaryWrites);
+  const strokeCount = cas.summary.drawnNormalized.length;
   await runWithD1Retry(() =>
     db.batch([
       db.prepare(
@@ -435,9 +449,9 @@ export async function handleDrawingsPost(request: Request, db: D1Database, ctx: 
            region = excluded.region, drawing_count = wall_credits.drawing_count + 1, updated_at = excluded.updated_at`
       ).bind(anonKey, publicName, trimmedName ? 0 : 1, cleanRegion, nowIso),
       db.prepare(
-        `INSERT INTO drawings (id, owner_id, session_id, contributor_name, glyph_id, char, region, strokes_json, matched_order, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).bind(drawingId, anonKey, cleanSessionId, publicName, meta.id, meta.char, cleanRegion, JSON.stringify(cas.summary.drawnNormalized), cas.summary.matchedOrder, nowIso),
+        `INSERT INTO drawings (id, owner_id, session_id, contributor_name, glyph_id, char, region, strokes_json, stroke_count, matched_order, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(drawingId, anonKey, cleanSessionId, publicName, meta.id, meta.char, cleanRegion, strokesPayload, strokeCount, cas.summary.matchedOrder, nowIso),
     ])
   );
 
@@ -488,7 +502,12 @@ interface BatchDrawingResultItem {
  * saves a 10-character round in ~2-3 D1 round-trips & 1 atomic write batch instead of ~50 round-trips,
  * eliminating D1 7429 write-lock contention and client retry storms.
  */
-export async function handleDrawingsBatchPost(request: Request, db: D1Database, ctx: ExecutionCtx | null): Promise<Response> {
+export async function handleDrawingsBatchPost(
+  request: Request,
+  db: D1Database,
+  ctx: ExecutionCtx | null,
+  binaryWrites = false
+): Promise<Response> {
   if (!checkAnonRateLimit(request)) {
     return jsonRes({ ok: false, error: 'Too many drawings in a short time. Please pause a moment.' }, 429);
   }
@@ -592,7 +611,7 @@ export async function handleDrawingsBatchPost(request: Request, db: D1Database, 
     const baseState = prevWrite
       ? prevWrite.nextState
       : existingRow
-        ? deserializeGlyphRow(existingRow, item.meta)
+        ? await deserializeGlyphRow(existingRow, item.meta)
         : emptyGlyphState(item.meta, null);
     const applied = applyDrawingToGlyph(baseState, item.strokes, { region: cleanRegion, nowIso });
     if (!applied.accepted) {
@@ -637,7 +656,7 @@ export async function handleDrawingsBatchPost(request: Request, db: D1Database, 
   // 4. Execute ONE atomic D1 batch for all glyph CAS updates + 1 wall_credits upsert + all drawing inserts!
   const stmts: D1PreparedStatement[] = [];
   for (const w of glyphWrites) {
-    stmts.push(buildGlyphCasWriteStmt(db, w.meta, w.existingRow, w.nextState, w.atlasEntry, nowIso));
+    stmts.push(await buildGlyphCasWriteStmt(db, w.meta, w.existingRow, w.nextState, w.atlasEntry, nowIso, binaryWrites));
   }
   stmts.push(
     db.prepare(
@@ -651,9 +670,12 @@ export async function handleDrawingsBatchPost(request: Request, db: D1Database, 
   for (const { w, it } of acceptedItems) {
     stmts.push(
       db.prepare(
-        `INSERT INTO drawings (id, owner_id, session_id, contributor_name, glyph_id, char, region, strokes_json, matched_order, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).bind(it.drawingId, anonKey, cleanSessionId, publicName, w.meta.id, w.meta.char, cleanRegion, JSON.stringify(it.drawnNormalized), it.matchedOrder, nowIso)
+        `INSERT INTO drawings (id, owner_id, session_id, contributor_name, glyph_id, char, region, strokes_json, stroke_count, matched_order, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(
+        it.drawingId, anonKey, cleanSessionId, publicName, w.meta.id, w.meta.char, cleanRegion,
+        encodeStrokesPayload(it.drawnNormalized, binaryWrites), it.drawnNormalized.length, it.matchedOrder, nowIso
+      )
     );
   }
 
@@ -675,7 +697,7 @@ export async function handleDrawingsBatchPost(request: Request, db: D1Database, 
       for (const it of w.items) {
         try {
           const retryCas = await applyDrawingWithCas(db, w.meta, it.strokes, {
-            region: cleanRegion, nowIso, ownerId: anonKey, sessionId: cleanSessionId, ctx, deferHeal: Boolean(ctx?.waitUntil),
+            region: cleanRegion, nowIso, ownerId: anonKey, sessionId: cleanSessionId, ctx, deferHeal: Boolean(ctx?.waitUntil), binaryWrites,
           });
           if (retryCas.accepted) {
             finalState = retryCas.nextState;
@@ -684,7 +706,7 @@ export async function handleDrawingsBatchPost(request: Request, db: D1Database, 
         } catch { /* drawing row & credit already saved; glyph mean will self-heal on read/next write */ }
       }
     } else if (w.needsHeal && ctx?.waitUntil) {
-      scheduleDeferredGlyphHeal(db, w.meta, ctx);
+      scheduleDeferredGlyphHeal(db, w.meta, ctx, binaryWrites);
     }
 
     if (!w.existingRow && finalState.drawingCount === w.items.length && !isLegacyCompatGlyphId(w.meta.id)) {

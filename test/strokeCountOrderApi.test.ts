@@ -15,7 +15,7 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 
 function createMockD1(): D1Database & { sqlite: DatabaseSync } {
   const sqlite = new DatabaseSync(':memory:');
-  for (const f of ['0001_init.sql', '0002_sessions.sql', '0003_owner_idx.sql', '0005_perf_indexes.sql']) {
+  for (const f of ['0001_init.sql', '0002_sessions.sql', '0003_owner_idx.sql', '0005_perf_indexes.sql', '0007_drawing_stroke_count.sql']) {
     sqlite.exec(fs.readFileSync(path.join(ROOT, 'migrations', f), 'utf8'));
   }
   const makeStmt = (sql: string, params: unknown[] = []): D1PreparedStatement & { _sql: string } => ({

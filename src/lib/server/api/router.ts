@@ -2,7 +2,7 @@ import { ARRIVAL_KIND_SET, REFERRER_BUCKETS, REFERRER_BUCKET_SET, classifyReferr
 import { resolveGlyphParam } from '$lib/server/catalogQuery';
 import { mergeAtlasMap } from '$lib/state/statsMerge';
 import type { RegionId } from '$lib/types';
-import type { ExecutionCtx, WorkerEnv } from './d1Types';
+import { isBinaryWriteEnabled, setDbBinaryWrites, type ExecutionCtx, type WorkerEnv } from './d1Types';
 import { runAdminImport } from './import';
 import { queryAtlasBatch, queryBootstrapPayload, queryFontPack } from './storeQueries';
 import {
@@ -125,6 +125,8 @@ async function routeApiRequest(
   if (pathname === '/api/telemetry' && method === 'POST') return await handleTelemetryBatch(request, env, ctx);
   const db = env.DB;
   if (!db) return jsonRes({ ok: false, error: 'Database unavailable.' }, 503);
+  const binaryWrites = isBinaryWriteEnabled(env);
+  setDbBinaryWrites(db, binaryWrites);
 
   if (pathname === '/api/bootstrap' && isRead) {
     return await cachedJson('/api/bootstrap', { isoTtlMs: 30000, edgeTtlSec: 30, swrSec: 300 }, ctx, () =>
@@ -268,7 +270,7 @@ async function routeApiRequest(
     return handleGlyphStrokeOrderGet(db, resolved.meta.id, strokes, ctx);
   }
   if (pathname.startsWith('/api/glyphs/') && isRead) {
-    return handleGlyphGet(db, decodeURIComponent(pathname.slice('/api/glyphs/'.length)), ctx);
+    return handleGlyphGet(db, decodeURIComponent(pathname.slice('/api/glyphs/'.length)), ctx, binaryWrites);
   }
   if (pathname === '/api/history' && isRead) {
     const rawCursor = url.searchParams.get('cursor'), rawLimit = url.searchParams.get('limit');
@@ -316,8 +318,8 @@ async function routeApiRequest(
     if (!data) return jsonRes({ ok: false, error: 'Contributor not found.' }, 404);
     return jsonRes(data, 200, { 'Cache-Control': 'private, no-cache' });
   }
-  if (pathname === '/api/drawings/batch' && method === 'POST') return handleDrawingsBatchPost(request, db, ctx);
-  if (pathname === '/api/drawings' && method === 'POST') return handleDrawingsPost(request, db, ctx);
+  if (pathname === '/api/drawings/batch' && method === 'POST') return handleDrawingsBatchPost(request, db, ctx, binaryWrites);
+  if (pathname === '/api/drawings' && method === 'POST') return handleDrawingsPost(request, db, ctx, binaryWrites);
   if (pathname === '/api/contributor-name' && method === 'POST') {
     if (!checkAnonRateLimit(request)) return jsonRes({ ok: false, error: 'Too many requests.' }, 429);
     const { anonId, displayName } = ((await request.json().catch(() => null)) || {}) as { anonId?: string; displayName?: string };
@@ -337,7 +339,7 @@ async function routeApiRequest(
     const auth = request.headers.get('authorization') || '';
     const supplied = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
     if (!constantTimeEqual(supplied, env.ADMIN_IMPORT_TOKEN || '')) return jsonRes({ ok: false, error: 'Unauthorized.' }, 401);
-    const result = await runAdminImport(db, await request.json().catch(() => null));
+    const result = await runAdminImport(db, await request.json().catch(() => null), binaryWrites);
     if (!result) return jsonRes({ ok: false, error: 'Unsupported import mode.' }, 400);
     isoCache.clear(); setLiveStatsCache(null);
     const edge = getEdgeCache();

@@ -1,7 +1,7 @@
 import { simplify } from '$lib/domain/averaging';
+import { decodeStrokesPayload } from '$lib/domain/strokeCodec';
 import type { DrawingRun, Point, RegionId, Stroke } from '$lib/types';
 import type { D1Database, D1DrawingRow, D1PreparedStatement } from './d1Types';
-import { safeJsonParse } from './storeCore';
 
 const SESSION_GAP_MS = 15 * 60 * 1000;
 const DRAWING_COLS = 'rowid, id, owner_id, session_id, contributor_name, glyph_id, char, region, strokes_json, matched_order, created_at';
@@ -67,7 +67,7 @@ export function buildGlyphDrawingsKeysetStmt(
   }
 ): D1PreparedStatement {
   const ord = 'ORDER BY created_at DESC, rowid ASC';
-  const nonEmptyStrokes = `strokes_json != '[]' AND length(strokes_json) > 2`;
+  const nonEmptyStrokes = `(stroke_count > 0 OR (stroke_count IS NULL AND strokes_json != '[]' AND length(strokes_json) > 3))`;
 
   if (!cursor) {
     if (!region) {
@@ -191,7 +191,7 @@ function buildRunsWithBounds(rows: D1DrawingRow[]): BoundedRun[] {
     if (d.created_at && (!run.endedAt || d.created_at > run.endedAt)) run.endedAt = d.created_at;
     if (ts > run.lastTs) run.lastTs = ts;
     if (run.items.length < 10) {
-      run.items.push({ id: d.id, glyphId: d.glyph_id, char: d.char, strokes: compactStrokesForFeed(safeJsonParse<Stroke[]>(d.strokes_json, [])), matchedOrder: d.matched_order || '', createdAt: d.created_at || null });
+      run.items.push({ id: d.id, glyphId: d.glyph_id, char: d.char, strokes: compactStrokesForFeed(decodeStrokesPayload(d.strokes_json)), matchedOrder: d.matched_order || '', createdAt: d.created_at || null });
     }
   }
   allRuns.sort((a, b) => {

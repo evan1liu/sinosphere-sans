@@ -3,6 +3,7 @@ import {
   POINTS, buildInkGridUnit, fitBox, gridDot, isClosed, isScribbleGeometry, normalizedStrokeSignature,
   resample, smoothCloseLoop, validateAndNormalizeStrokes,
 } from './strokeGeometry';
+import { decodeStrokesPayload } from './strokeCodec';
 import { warp } from './averagingAlign';
 import {
   advanceOrderState, dominantGroupKey, orderKeyFromArray, parseOrderKey, simplifySumToStrokes,
@@ -207,8 +208,9 @@ export function recomputeGlyphFromDrawings(
     const rec = rawList[idx];
     if (!rec) continue;
     let strokes: unknown = rec.strokes;
-    if (!strokes && typeof (rec.strokesJson ?? rec.strokes_json) === 'string') {
-      try { strokes = JSON.parse(rec.strokesJson ?? rec.strokes_json ?? ''); } catch { strokes = null; }
+    const rawPayload = rec.strokesJson ?? rec.strokes_json;
+    if (!strokes && rawPayload != null) {
+      strokes = decodeStrokesPayload(rawPayload);
     }
     const createdAt = rec.createdAt || rec.created_at || null;
     if (createdAt && (!latestIso || String(createdAt) > String(latestIso))) latestIso = String(createdAt);
@@ -330,8 +332,6 @@ export function recomputeGlyphFromDrawings(
       drawnOrderOfCanonical: e.drawnOrderOfCanonical.map((oldIdx) => invPerm[oldIdx]),
     }));
 
-  const runningSum: Stroke[] = Array.from({ length: winningStrokeCount }, () => Array.from({ length: POINTS }, (): Point => [0, 0]));
-  let runningN = 0;
   let orderVariants: Record<string, OrderVariantRecord> = {};
   const orderTimeline: OrderTimelineRecord[] = [];
   let lastOrderSummary = { prunedVariants: {} as Record<string, OrderVariantRecord>, consensusOrder: canonicalPerm.map((_, i) => i), dominantShare: 100 };
@@ -339,16 +339,6 @@ export function recomputeGlyphFromDrawings(
   const timelineMax = hasExplicitCount ? preservedCount : valid.length;
   for (let i = 0; i < orderEntries.length; i++) {
     const entry = orderEntries[i];
-    if (entry.inlier) {
-      const w = entry.inlier.weight;
-      for (let s = 0; s < winningStrokeCount; s++) {
-        for (let p = 0; p < POINTS; p++) {
-          runningSum[s][p][0] += entry.inlier.aligned[s][p][0] * w;
-          runningSum[s][p][1] += entry.inlier.aligned[s][p][1] * w;
-        }
-      }
-      runningN = Math.round((runningN + w) * 10000) / 10000;
-    }
     const isLast = i === orderEntries.length - 1;
     const stepCount = isLast ? timelineMax : Math.max(i + 1, Math.round(((i + 1) / orderEntries.length) * timelineMax));
     lastOrderSummary = advanceOrderState(orderVariants, orderTimeline, {
@@ -360,7 +350,6 @@ export function recomputeGlyphFromDrawings(
       nowIso: entry.item.createdAt || fallbackNow,
       pull,
       drawingCount: stepCount,
-      strokes: () => (runningN > 0 ? simplifySumToStrokes(runningSum, runningN) : meanStrokes),
       forceSnapshot: isLast,
     });
     orderVariants = lastOrderSummary.prunedVariants;

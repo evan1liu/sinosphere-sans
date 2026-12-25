@@ -1,3 +1,5 @@
+import type { BinaryOrTextPayload } from '$lib/domain/strokeCodec';
+
 export interface D1ResultMeta {
   changes?: number;
   duration?: number;
@@ -131,7 +133,18 @@ export interface WorkerEnv {
   ADMIN_IMPORT_TOKEN?: string;
   UPSTREAM_API?: string;
   CANONICAL_ORIGIN?: string;
+  D1_BINARY_WRITES?: string;
 }
+
+export const isBinaryWriteEnabled = (env?: Pick<WorkerEnv, 'D1_BINARY_WRITES'> | null): boolean =>
+  env?.D1_BINARY_WRITES === '1';
+
+const dbBinaryWriteFlags = new WeakMap<D1Database, boolean>();
+export const setDbBinaryWrites = (db: D1Database | null | undefined, enabled: boolean): void => {
+  if (db) dbBinaryWriteFlags.set(db, enabled);
+};
+export const getDbBinaryWrites = (db: D1Database | null | undefined): boolean =>
+  Boolean(db && dbBinaryWriteFlags.get(db));
 
 export interface D1GlyphRow {
   glyph_id: string;
@@ -140,7 +153,7 @@ export interface D1GlyphRow {
   stroke_count: number;
   dominant_group_key?: string | null;
   mean_strokes_json?: string | null;
-  groups_json?: string | null;
+  groups_json?: BinaryOrTextPayload;
   consensus_order_json?: string | null;
   dominant_share?: number | null;
   order_variants_json?: string | null;
@@ -159,7 +172,8 @@ export interface D1DrawingRow {
   glyph_id: string;
   char: string;
   region?: string | null;
-  strokes_json?: string | null;
+  strokes_json?: BinaryOrTextPayload;
+  stroke_count?: number | null;
   matched_order?: string | null;
   created_at?: string | null;
 }

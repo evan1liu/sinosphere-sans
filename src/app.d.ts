@@ -11,6 +11,7 @@ declare global {
       db: D1Database | null;
       bucket?: R2Bucket | null;
       ctx: ExecutionCtx | null;
+      binaryWrites?: boolean;
       bootstrapPromise?: Promise<BootstrapPayload>;
     }
     interface PageState {
@@ -32,6 +33,7 @@ declare global {
         UPSTREAM_API?: string;
         CANONICAL_ORIGIN?: string;
         STRIPE_RESTRICTED_KEY?: string;
+        D1_BINARY_WRITES?: string;
       };
       context?: {
         waitUntil(promise: Promise<unknown>): void;

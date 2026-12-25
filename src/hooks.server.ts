@@ -5,6 +5,7 @@ import { detectRequestLanguage } from '$lib/server/i18n';
 import { resolveGlyphParam } from '$lib/server/catalogQuery';
 import { resolveUpstreamOrigin, UPSTREAM_UA } from '$lib/server/upstream';
 import { handleApiRequest } from '$lib/server/api/router';
+import { isBinaryWriteEnabled, setDbBinaryWrites } from '$lib/server/api/d1Types';
 import { edgeKey, getEdgeCache } from '$lib/server/api/routerCache';
 
 const LOCAL_API_PATHS = new Set([
@@ -140,6 +141,9 @@ export const handle: Handle = async ({ event, resolve }) => {
   event.locals.db = db;
   event.locals.bucket = platform?.env?.FONT_BUCKET ?? null;
   event.locals.ctx = platform?.context ?? null;
+  const binaryWrites = isBinaryWriteEnabled(platform?.env);
+  event.locals.binaryWrites = binaryWrites;
+  setDbBinaryWrites(db, binaryWrites);
   event.locals.lang = detectRequestLanguage(cookies.get('ss_lang'), request.headers.get('accept-language'));
 
   // 1. Handle /api/* (except SvelteKit-local catalog/round/glyph-meta/i18n/font/ext-font/meta endpoints)

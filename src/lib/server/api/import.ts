@@ -1,17 +1,27 @@
 import { CATALOG_BY_ID } from '$lib/server/catalog';
 import { validateStrokes } from '$lib/domain/averaging';
 import type { GlyphState } from '$lib/domain/averagingTypes';
+import {
+  decodeStrokesPayload,
+  encodeGroupsPayload,
+  encodeStrokesPayload,
+  slimOrderTimelineForStorage,
+} from '$lib/domain/strokeCodec';
 import type { Stroke } from '$lib/types';
 import type { D1Database, D1PreparedStatement } from './d1Types';
 import {
   applyDrawingWithCas,
+  buildAtlasJsonForStorage,
   reconstructGroupsFromPublicGlyph,
-  safeJsonParse,
   sanitizeRegion,
   toAtlasEntry,
 } from './storeCore';
 
-export async function runAdminImport(db: D1Database, rawBody: unknown): Promise<Record<string, unknown> | null> {
+export async function runAdminImport(
+  db: D1Database,
+  rawBody: unknown,
+  binaryWrites = false
+): Promise<Record<string, unknown> | null> {
   const body = (rawBody && typeof rawBody === 'object' ? rawBody : {}) as Record<string, unknown>;
   const mode = String(body.mode || 'snapshot');
   const nowIso = new Date().toISOString();
@@ -52,9 +62,9 @@ export async function runAdminImport(db: D1Database, rawBody: unknown): Promise<
             version = glyphs.version + 1, updated_at = excluded.updated_at`
         ).bind(
           state.glyphId, state.char, state.drawingCount, state.strokeCount, state.dominantGroupKey,
-          JSON.stringify(state.meanStrokes), JSON.stringify(state.groups), JSON.stringify(state.consensusOrder),
-          state.dominantShare, JSON.stringify(state.orderVariants), JSON.stringify(state.orderTimeline),
-          JSON.stringify(toAtlasEntry(state)), state.updatedAt
+          JSON.stringify(state.meanStrokes), await encodeGroupsPayload(state.groups, binaryWrites), JSON.stringify(state.consensusOrder),
+          state.dominantShare, JSON.stringify(state.orderVariants), JSON.stringify(slimOrderTimelineForStorage(state.orderTimeline)),
+          buildAtlasJsonForStorage(state, toAtlasEntry(state), binaryWrites), state.updatedAt
         )
       );
       updatedGlyphIds.push(state.glyphId);
@@ -83,12 +93,12 @@ export async function runAdminImport(db: D1Database, rawBody: unknown): Promise<
       if (!act?.id || !act?.glyphId) continue;
       stmts.push(
         db.prepare(
-          `INSERT OR IGNORE INTO drawings (id, owner_id, contributor_name, glyph_id, char, region, strokes_json, matched_order, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT OR IGNORE INTO drawings (id, owner_id, contributor_name, glyph_id, char, region, strokes_json, stroke_count, matched_order, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).bind(
           String(act.id), String(act.ownerId || 'migrated'), String(act.contributorName || 'Anonymous').slice(0, 48),
           String(act.glyphId), String(act.char || CATALOG_BY_ID[act.glyphId]?.char || ''), sanitizeRegion(act.region),
-          '[]', String(act.matchedOrder || ''), act.createdAt || nowIso
+          '[]', 0, String(act.matchedOrder || ''), act.createdAt || nowIso
         )
       );
     }
@@ -115,13 +125,13 @@ export async function runAdminImport(db: D1Database, rawBody: unknown): Promise<
       const meta = item.glyphId ? CATALOG_BY_ID[item.glyphId] : undefined;
       if (!id || !meta) { rejected++; continue; }
       if (await db.prepare('SELECT 1 FROM drawings WHERE id = ?').bind(id).first()) { skipped++; continue; }
-      const strokes = typeof item.strokesJson === 'string' ? safeJsonParse<Stroke[] | null>(item.strokesJson, null) : (item.strokes ?? null);
+      const strokes = item.strokesJson != null ? decodeStrokesPayload(item.strokesJson) : (item.strokes ?? null);
       if (!strokes || !validateStrokes(strokes).ok) { rejected++; continue; }
       const region = sanitizeRegion(item.region);
       const createdAt = item.createdAt || nowIso;
       const ownerId = String(item.ownerId || `anon_mig_${id.slice(0, 12)}`);
       const contributorName = String(item.contributorName || 'Anonymous').slice(0, 48);
-      const cas = await applyDrawingWithCas(db, meta, strokes, { region, nowIso: createdAt });
+      const cas = await applyDrawingWithCas(db, meta, strokes, { region, nowIso: createdAt, binaryWrites });
       if (!cas.accepted) { rejected++; continue; }
       await db.batch([
         db.prepare(
@@ -132,9 +142,9 @@ export async function runAdminImport(db: D1Database, rawBody: unknown): Promise<
             region = excluded.region, drawing_count = wall_credits.drawing_count + 1, updated_at = MAX(wall_credits.updated_at, excluded.updated_at)`
         ).bind(ownerId, contributorName, contributorName === 'Anonymous' ? 1 : 0, region, createdAt),
         db.prepare(
-          `INSERT OR IGNORE INTO drawings (id, owner_id, contributor_name, glyph_id, char, region, strokes_json, matched_order, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        ).bind(id, ownerId, contributorName, meta.id, meta.char, region, JSON.stringify(cas.summary.drawnNormalized), cas.summary.matchedOrder, createdAt),
+          `INSERT OR IGNORE INTO drawings (id, owner_id, contributor_name, glyph_id, char, region, strokes_json, stroke_count, matched_order, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).bind(id, ownerId, contributorName, meta.id, meta.char, region, encodeStrokesPayload(cas.summary.drawnNormalized, binaryWrites), cas.summary.drawnNormalized.length, cas.summary.matchedOrder, createdAt),
       ]);
       imported++;
     }

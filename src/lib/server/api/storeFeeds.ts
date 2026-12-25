@@ -1,8 +1,8 @@
 import { normalizeRegionId } from '$lib/constants';
 import { simplify } from '$lib/domain/averaging';
+import { decodeStrokesPayload } from '$lib/domain/strokeCodec';
 import type { ContributorEntry, DrawingRun, GlyphDrawingItem, GlyphDrawingsResponse, Point, RegionId, Stroke } from '$lib/types';
 import { readDb, type D1CreditRow, type D1Database, type D1DrawingRow } from './d1Types';
-import { safeJsonParse } from './storeCore';
 import {
   buildDrawingsKeysetStmt,
   buildGlyphDrawingsKeysetStmt,
@@ -239,7 +239,7 @@ export async function queryGlyphDrawings(
   const drawings: GlyphDrawingItem[] = [];
 
   for (const row of pageRows) {
-    const strokes = compactGlyphGalleryStrokes(safeJsonParse<unknown>(row.strokes_json, null));
+    const strokes = compactGlyphGalleryStrokes(decodeStrokesPayload(row.strokes_json));
     if (strokes.length === 0) continue;
     drawings.push({
       id: row.id,

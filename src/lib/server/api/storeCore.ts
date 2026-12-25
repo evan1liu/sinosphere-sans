@@ -17,11 +17,17 @@ import {
   summarizeDominantOrderVariants,
 } from '$lib/domain/averagingGroups';
 import { OVERFLOW_ORDER_KEY, linesOf, type GlyphState, type OrderVariantRecord, type StrokeGroup } from '$lib/domain/averagingTypes';
+import {
+  decodeGroupsPayload,
+  encodeGroupsPayload,
+  slimOrderTimelineForStorage,
+} from '$lib/domain/strokeCodec';
 import type { ApplyDrawingSummary } from '$lib/domain/averagingLive';
 import type { AtlasEntry, GlyphDetail, GlyphMeta, Point, Stroke, StrokeCountStyleSummary } from '$lib/types';
 import type { D1Database, D1GlyphRow, ExecutionCtx } from './d1Types';
 
 export const VALID_REGIONS = new Set(['cn', 'jp', 'kr', 'tw', 'hk', 'tw_hk', 'other']);
+export const PINNED_ATLAS_IDS = new Set(['U+611B', 'U+6F22', 'U+5B57', 'U+5708', 'U+5171', 'U+66F8']);
 const MAX_CAS_ATTEMPTS = 8;
 const SELF_HEAL_MILESTONES = new Set([4, 8, 12, 16, 24, 36, 50, 100, 180]);
 export const shouldSelfHeal = (n: number): boolean => SELF_HEAL_MILESTONES.has(n);
@@ -199,7 +205,7 @@ export function toPublicGlyph(state: GlyphState): GlyphDetail {
   };
 }
 
-export function deserializeGlyphRow(row: D1GlyphRow, meta: Pick<GlyphMeta, 'id' | 'char'>): GlyphState {
+export async function deserializeGlyphRow(row: D1GlyphRow, meta: Pick<GlyphMeta, 'id' | 'char'>): Promise<GlyphState> {
   const meanStrokes = safeJsonParse<Stroke[]>(row.mean_strokes_json, []);
   const consensusOrder = safeJsonParse<number[]>(row.consensus_order_json, []);
   const atlas = safeJsonParse<StoredAtlasEntry | null>(row.atlas_json, null);
@@ -210,7 +216,7 @@ export function deserializeGlyphRow(row: D1GlyphRow, meta: Pick<GlyphMeta, 'id' 
     strokeCount: Number(row.stroke_count) || meanStrokes.length,
     dominantGroupKey: row.dominant_group_key || String(meanStrokes.length),
     meanStrokes,
-    groups: safeJsonParse<Record<string, StrokeGroup>>(row.groups_json, {}),
+    groups: await decodeGroupsPayload(row.groups_json),
     consensusOrder:
       Array.isArray(consensusOrder) && consensusOrder.length === meanStrokes.length
         ? consensusOrder
@@ -239,24 +245,54 @@ export function reconstructGroupsFromPublicGlyph(glyph: Partial<GlyphState>): Re
   };
 }
 
+export function buildSlimAtlasJson(state: Pick<GlyphState, 'algoVersion'>): string {
+  const v = Number(state.algoVersion) || 0;
+  return v > 0 ? JSON.stringify({ v }) : '{}';
+}
+
+export function buildAtlasJsonForStorage(
+  state: Pick<GlyphState, 'glyphId' | 'algoVersion'>,
+  atlasEntry: StoredAtlasEntry,
+  binaryWrites = false
+): string {
+  return binaryWrites || !PINNED_ATLAS_IDS.has(state.glyphId)
+    ? buildSlimAtlasJson(state)
+    : JSON.stringify(atlasEntry);
+}
+
 export function buildGlyphRowValues(state: GlyphState, atlasEntry: StoredAtlasEntry, nowIso: string): unknown[] {
   return [
     state.char, state.drawingCount, state.strokeCount, state.dominantGroupKey || String(state.strokeCount || 0),
     JSON.stringify(state.meanStrokes || []), JSON.stringify(state.groups || {}), JSON.stringify(state.consensusOrder || []),
     typeof state.dominantShare === 'number' ? state.dominantShare : 100, JSON.stringify(state.orderVariants || {}),
-    JSON.stringify(state.orderTimeline || []), JSON.stringify(atlasEntry), state.updatedAt || nowIso,
+    JSON.stringify(slimOrderTimelineForStorage(state.orderTimeline)), buildAtlasJsonForStorage(state, atlasEntry, false), state.updatedAt || nowIso,
   ];
 }
 
-export function buildGlyphCasWriteStmt(
+export async function buildGlyphRowValuesAsync(
+  state: GlyphState,
+  atlasEntry: StoredAtlasEntry,
+  nowIso: string,
+  binaryWrites = false
+): Promise<unknown[]> {
+  return [
+    state.char, state.drawingCount, state.strokeCount, state.dominantGroupKey || String(state.strokeCount || 0),
+    JSON.stringify(state.meanStrokes || []), await encodeGroupsPayload(state.groups || {}, binaryWrites), JSON.stringify(state.consensusOrder || []),
+    typeof state.dominantShare === 'number' ? state.dominantShare : 100, JSON.stringify(state.orderVariants || {}),
+    JSON.stringify(slimOrderTimelineForStorage(state.orderTimeline)), buildAtlasJsonForStorage(state, atlasEntry, binaryWrites), state.updatedAt || nowIso,
+  ];
+}
+
+export async function buildGlyphCasWriteStmt(
   db: D1Database,
   meta: Pick<GlyphMeta, 'id' | 'char'>,
   existingRow: D1GlyphRow | null | undefined,
   nextState: GlyphState,
   atlasEntry: StoredAtlasEntry,
-  nowIso: string
+  nowIso: string,
+  binaryWrites = false
 ) {
-  const vals = buildGlyphRowValues(nextState, atlasEntry, nowIso);
+  const vals = await buildGlyphRowValuesAsync(nextState, atlasEntry, nowIso, binaryWrites);
   return !existingRow
     ? db.prepare(
         `INSERT INTO glyphs (glyph_id, char, drawing_count, stroke_count, dominant_group_key,
@@ -272,9 +308,14 @@ export function buildGlyphCasWriteStmt(
       ).bind(...vals, meta.id, Number(existingRow.version) || 0);
 }
 
-export async function persistHealedGlyph(db: D1Database, state: GlyphState, expectedVersion: number | undefined): Promise<boolean> {
+export async function persistHealedGlyph(
+  db: D1Database,
+  state: GlyphState,
+  expectedVersion: number | undefined,
+  binaryWrites = false
+): Promise<boolean> {
   const nowIso = state.updatedAt || new Date().toISOString();
-  const vals = buildGlyphRowValues(state, toAtlasEntry(state), nowIso);
+  const vals = await buildGlyphRowValuesAsync(state, toAtlasEntry(state), nowIso, binaryWrites);
   const writeRes = await runWithD1Retry(() =>
     db.prepare(
       `UPDATE glyphs SET char = ?, drawing_count = MAX(drawing_count, ?), stroke_count = ?, dominant_group_key = ?,
@@ -373,7 +414,8 @@ const activeHeals = new Set<string>();
 export function scheduleDeferredGlyphHeal(
   db: D1Database,
   meta: Pick<GlyphMeta, 'id' | 'char'>,
-  ctx: ExecutionCtx | null | undefined
+  ctx: ExecutionCtx | null | undefined,
+  binaryWrites = false
 ): void {
   if (!ctx?.waitUntil || activeHeals.has(meta.id)) return;
   activeHeals.add(meta.id);
@@ -387,14 +429,14 @@ export function scheduleDeferredGlyphHeal(
       ]);
       const row = glyphRes.results?.[0] as unknown as D1GlyphRow | undefined;
       if (!row) return;
-      const state = deserializeGlyphRow(row, meta);
+      const state = await deserializeGlyphRow(row, meta);
       const rawRows = (rawRes.results || []) as Record<string, unknown>[];
       if (rawRows.length >= 3 && rawRows.length >= Math.min(20, Math.ceil(state.drawingCount * 0.5))) {
         const healed = recomputeGlyphFromDrawings(meta, [...rawRows].reverse(), { drawingCount: state.drawingCount });
         if (healed.strokeCount > 0 && healed.meanStrokes.length > 0) {
           const isCompleteHistory = rawRows.length < 200 && rawRows.length >= state.drawingCount;
           const merged = applyHealToGlyphState(state, healed, isCompleteHistory);
-          await persistHealedGlyph(db, merged, row.version);
+          await persistHealedGlyph(db, merged, row.version, binaryWrites);
         }
       }
     } catch { /* non-fatal background self-heal */ } finally {
@@ -415,6 +457,7 @@ export async function applyDrawingWithCas(
     sessionId = null,
     ctx = null,
     deferHeal = Boolean(ctx?.waitUntil),
+    binaryWrites = false,
   }: {
     region: string;
     nowIso: string;
@@ -422,13 +465,14 @@ export async function applyDrawingWithCas(
     sessionId?: string | null;
     ctx?: ExecutionCtx | null;
     deferHeal?: boolean;
+    binaryWrites?: boolean;
   }
 ): Promise<{ accepted: false; reason: string } | { accepted: true; nextState: GlyphState; atlasEntry: StoredAtlasEntry; summary: ApplyDrawingSummary }> {
   for (let attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt++) {
     const existingRow = await runWithD1Retry(() =>
       db.prepare('SELECT * FROM glyphs WHERE glyph_id = ?').bind(meta.id).first<D1GlyphRow>()
     );
-    const currentState = existingRow ? deserializeGlyphRow(existingRow, meta) : emptyGlyphState(meta, null);
+    const currentState = existingRow ? await deserializeGlyphRow(existingRow, meta) : emptyGlyphState(meta, null);
     const applied = applyDrawingToGlyph(currentState, strokes, { region, nowIso });
     if (!applied.accepted) return { accepted: false, reason: applied.reason };
 
@@ -452,11 +496,10 @@ export async function applyDrawingWithCas(
       }
     }
     const atlasEntry = toAtlasEntry(nextState);
-    const writeRes = await runWithD1Retry(() =>
-      buildGlyphCasWriteStmt(db, meta, existingRow, nextState, atlasEntry, nowIso).run()
-    );
+    const stmt = await buildGlyphCasWriteStmt(db, meta, existingRow, nextState, atlasEntry, nowIso, binaryWrites);
+    const writeRes = await runWithD1Retry(() => stmt.run());
     if ((writeRes?.meta?.changes || 0) === 1) {
-      if (needsHeal && deferHeal) scheduleDeferredGlyphHeal(db, meta, ctx);
+      if (needsHeal && deferHeal) scheduleDeferredGlyphHeal(db, meta, ctx, binaryWrites);
       return { accepted: true, nextState, atlasEntry, summary: applied.summary };
     }
     await new Promise((r) => setTimeout(r, 15 + Math.floor(Math.random() * 35)));

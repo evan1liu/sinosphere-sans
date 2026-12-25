@@ -155,8 +155,8 @@ export interface RecomputedGlyphState extends GlyphState {
 
 export interface RawDrawingRecord {
   strokes?: Stroke[];
-  strokesJson?: string;
-  strokes_json?: string;
+  strokesJson?: unknown;
+  strokes_json?: unknown;
   region?: string;
   ownerId?: string;
   owner_id?: string;

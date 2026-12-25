@@ -3,7 +3,7 @@ import { simplify } from '$lib/domain/averaging';
 import { isCoreCatalogGlyphId, isExtCatalogGlyphId } from '$lib/server/catalog';
 import type { AtlasEntry, BootstrapPayload, Point, Stroke } from '$lib/types';
 import { readDb, type D1Database } from './d1Types';
-import { compactAtlasEntry, safeJsonParse, type StoredAtlasEntry } from './storeCore';
+import { safeJsonParse } from './storeCore';
 
 export interface StatsSummary {
   totalDrawings: number;
@@ -104,11 +104,16 @@ export async function queryStatsSummary(db: D1Database): Promise<StatsSummary> {
 export async function queryBootstrapPayload(db: D1Database): Promise<BootstrapPayload & { wallCredits: never[] }> {
   const rdb = readDb(db);
   const activeSinceIso = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-  // Read `drawing_count, mean_strokes_json` (cols 3 & 6, BEFORE the ~461 MB `groups_json` col 7) for top 72 glyphs.
-  // Keep `atlas_json` ONLY for the 6 pinned logo/featured glyphs to preserve stroke order & dominance share metadata.
+  // Read `drawing_count, mean_strokes_json` (cols 3 & 6, BEFORE `groups_json` col 7) for top 72 glyphs.
+  // For the 6 pinned logo/featured glyphs, build AtlasEntry directly from mean_strokes_json,
+  // consensus_order_json, dominant_share, drawing_count (never reading slimmed `atlas_json`).
   const [countsRes, pinnedAtlasRes, topAtlasRes, regionRes, onlineRes, recentFeedRes] = await rdb.batch([
     rdb.prepare('SELECT glyph_id, drawing_count FROM glyphs WHERE drawing_count > 0'),
-    rdb.prepare(`SELECT glyph_id, atlas_json FROM glyphs WHERE glyph_id IN ('U+611B','U+6F22','U+5B57','U+5708','U+5171','U+66F8') AND drawing_count > 0`),
+    rdb.prepare(
+      `SELECT glyph_id, drawing_count, mean_strokes_json, consensus_order_json, dominant_share, updated_at
+       FROM glyphs
+       WHERE glyph_id IN ('U+611B','U+6F22','U+5B57','U+5708','U+5171','U+66F8') AND drawing_count > 0`
+    ),
     rdb.prepare('SELECT glyph_id, drawing_count, mean_strokes_json FROM glyphs WHERE drawing_count > 0 ORDER BY drawing_count DESC LIMIT 72'),
     rdb.prepare('SELECT region, COUNT(*) AS people, COALESCE(SUM(drawing_count), 0) AS drawings FROM wall_credits WHERE drawing_count > 0 GROUP BY region'),
     rdb.prepare('SELECT COUNT(*) AS online_now FROM wall_credits WHERE drawing_count > 0 AND updated_at >= ?').bind(activeSinceIso),
@@ -134,10 +139,29 @@ export async function queryBootstrapPayload(db: D1Database): Promise<BootstrapPa
   const uniqueDrawn = coreDrawn + extDrawn;
   const feedRows = (recentFeedRes?.results || []) as Array<{ id: string; glyph_id: string; char: string; region?: string; created_at?: string }>;
   const atlas: Record<string, AtlasEntry> = {};
-  for (const row of (pinnedAtlasRes.results || []) as Array<{ glyph_id: string; atlas_json: string }>) {
+  for (const row of (pinnedAtlasRes.results || []) as Array<{
+    glyph_id: string;
+    drawing_count: number;
+    mean_strokes_json: string;
+    consensus_order_json?: string | null;
+    dominant_share?: number | null;
+    updated_at?: string | null;
+  }>) {
     if (atlas[row.glyph_id]) continue;
-    const entry = compactAtlasEntry(safeJsonParse<StoredAtlasEntry | null>(row.atlas_json, null));
-    if (entry) atlas[row.glyph_id] = entry;
+    const base = compactStrokesToAtlasEntry(row.drawing_count, row.mean_strokes_json);
+    if (!base) continue;
+    const rawOrder = safeJsonParse<number[] | null>(row.consensus_order_json, null);
+    const o =
+      Array.isArray(rawOrder) && base.s && rawOrder.length === base.s.length
+        ? rawOrder
+        : base.s?.map((_, i) => i);
+    const sh = typeof row.dominant_share === 'number' && Number.isFinite(row.dominant_share) ? row.dominant_share : 100;
+    atlas[row.glyph_id] = {
+      ...base,
+      ...(o && o.length > 0 ? { o } : {}),
+      sh,
+      ...(row.updated_at ? { u: row.updated_at } : {}),
+    };
   }
   for (const row of (topAtlasRes.results || []) as Array<{ glyph_id: string; drawing_count: number; mean_strokes_json: string }>) {
     if (atlas[row.glyph_id]) continue;

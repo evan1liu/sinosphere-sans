@@ -242,12 +242,14 @@ export function remapOrderVariantsAndTimeline(
   }
 
   const remappedTimeline: OrderTimelineRecord[] = (Array.isArray(orderTimeline) ? orderTimeline : []).map((pt) => {
-    const topOrders = pt.topOrders;
+    const at = typeof pt.at === 'string' && pt.at.length >= 10 ? pt.at.slice(0, 10) : undefined;
     return {
-      ...pt,
+      ...(at ? { at } : {}),
+      drawingCount: Number(pt.drawingCount) || 0,
       dominantOrder: remapKey(pt.dominantOrder),
-      ...(Array.isArray(topOrders)
-        ? { topOrders: topOrders.map((o: { key: string; count: number; share: number }) => ({ ...o, key: remapKey(o.key) })) }
+      dominantShare: Number(pt.dominantShare) || 0,
+      ...(Array.isArray(pt.topOrders)
+        ? { topOrders: pt.topOrders.map((o: { key: string; count: number; share: number }) => ({ ...o, key: remapKey(o.key) })) }
         : {}),
     };
   });
@@ -265,10 +267,10 @@ export function advanceOrderState(
   opts: {
     domStrokeCount: number; recordedStrokeCount?: number; orderKey: string; contributed: boolean;
     recordOrder?: boolean; region: string; nowIso: string; pull: number; drawingCount: number;
-    strokes: Stroke[] | (() => Stroke[]); forceSnapshot?: boolean;
+    strokes?: Stroke[] | (() => Stroke[]); forceSnapshot?: boolean;
   }
 ) {
-  const { domStrokeCount, recordedStrokeCount = domStrokeCount, orderKey, contributed, recordOrder = contributed, region, nowIso, pull, drawingCount, strokes, forceSnapshot = false } = opts;
+  const { domStrokeCount, recordedStrokeCount = domStrokeCount, orderKey, contributed, recordOrder = contributed, region, nowIso, pull, drawingCount, forceSnapshot = false } = opts;
   const allVariants: Record<string, OrderVariantRecord> = {};
   let overflowRecord: OrderVariantRecord | null = null;
 
@@ -350,19 +352,18 @@ export function advanceOrderState(
   const top = domEntries[0];
   const consensusOrder = top ? parseOrderKey(top[0]) : Array.from({ length: domStrokeCount }, (_, idx) => idx);
   const dominantShare = top ? Math.round((top[1].count / totalCount) * 100) : 100;
-  const topOrders = domEntries.slice(0, 5).map(([k, v]) => ({ key: k, count: v.count, share: Math.round((v.count / totalCount) * 100) }));
 
   const lastSnap = orderTimeline[orderTimeline.length - 1];
   const dominantKey = orderKeyFromArray(consensusOrder);
   const orderSwitched = Boolean(lastSnap && lastSnap.dominantOrder !== dominantKey);
+  const dayKey = nowIso.slice(0, 10);
   const shouldSnap = forceSnapshot || !lastSnap || drawingCount <= 8 || orderSwitched ||
     Math.abs((lastSnap.dominantShare || 0) - dominantShare) >= 4 ||
     drawingCount - (lastSnap.drawingCount || 0) >= 3 ||
-    String(lastSnap.at || '').slice(0, 10) !== nowIso.slice(0, 10);
+    String(lastSnap.at || '').slice(0, 10) !== dayKey;
 
   if (shouldSnap) {
-    const snapStrokes = typeof strokes === 'function' ? strokes() : strokes;
-    orderTimeline.push({ at: nowIso, drawingCount, dominantOrder: dominantKey, dominantShare, topOrders, strokes: snapStrokes });
+    orderTimeline.push({ at: dayKey, drawingCount, dominantOrder: dominantKey, dominantShare });
     if (orderTimeline.length > MAX_TIMELINE_POINTS) {
       const head = orderTimeline[0], tail = orderTimeline.slice(-(MAX_TIMELINE_POINTS - 1));
       orderTimeline.length = 0;
