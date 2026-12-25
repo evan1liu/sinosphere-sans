@@ -13,12 +13,17 @@
  *      consensus stroke order evolve over time!
  */
 
+export const ALGO_VERSION = 4;
 export const BOX_SIZE = 1000;
 export const POINTS = 48;
 export const PULL = 0.2;
 const BAND = 10;
 const DOT_LEN = 26;
 const CLOSED_RATIO = 0.16;
+const REV_OPEN_MULT = 1.15;
+const REV_OPEN_BIAS = 10;
+const MIN_STROKE_TANGENT_COS = 0.25;
+const MIN_TANGENT_LEN = 95;
 const SPLIT_SHARE = 0.34;
 const MAX_FORMS = 4;
 const FAR_DIST = 95; // in 0..1000 box units
@@ -292,6 +297,48 @@ function isClosed(line) {
   );
 }
 
+/** Distribute any start/end closure gap evenly around a closed loop so cyclic seams stay C1-smooth. */
+function smoothCloseLoop(line) {
+  const n = line.length;
+  if (n < 3) return line;
+  const dx = line[0][0] - line[n - 1][0];
+  const dy = line[0][1] - line[n - 1][1];
+  const inv = 1 / (n - 1);
+  const out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const f = i * inv - 0.5;
+    out[i] = [line[i][0] + dx * f, line[i][1] + dy * f];
+  }
+  out[n - 1] = [out[0][0], out[0][1]];
+  return out;
+}
+
+function strokeDirCos(a, b) {
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 1; i < a.length; i++) {
+    const ax = a[i][0] - a[i - 1][0];
+    const ay = a[i][1] - a[i - 1][1];
+    const bx = b[i][0] - b[i - 1][0];
+    const by = b[i][1] - b[i - 1][1];
+    dot += ax * bx + ay * by;
+    na += ax * ax + ay * ay;
+    nb += bx * bx + by * by;
+  }
+  return na > 1 && nb > 1 ? dot / Math.sqrt(na * nb) : 1;
+}
+
+function minStrokeTangentCos(a, b) {
+  let worst = 1;
+  for (let i = 0; i < a.length; i++) {
+    if (Math.min(strokeLength(a[i]), strokeLength(b[i])) < MIN_TANGENT_LEN) continue;
+    const c = strokeDirCos(a[i], b[i]);
+    if (c < worst) worst = c;
+  }
+  return worst;
+}
+
 function readings(line, closed) {
   const back = [...line].reverse();
   if (!closed) {
@@ -301,13 +348,13 @@ function readings(line, closed) {
     ];
   }
   const out = [];
-  const ring = line.slice(0, -1);
+  const ring = smoothCloseLoop(line).slice(0, -1);
   const dirs = [
     { arr: ring, reversed: false },
     { arr: [...ring].reverse(), reversed: true },
   ];
   for (const { arr, reversed } of dirs) {
-    for (let s = 0; s < arr.length; s += 3) {
+    for (let s = 0; s < arr.length; s += 2) {
       const turned = [...arr.slice(s), ...arr.slice(0, s)];
       out.push({ line: [...turned, turned[0]], reversed });
     }
@@ -470,7 +517,8 @@ export function lineUpWithOrder(lines, to, asDrawn = false, skipWarp = false) {
       if (!(closedT && closedLines[li])) {
         const fwd = pointGap(line, target);
         const rev = pointGapReversed(line, target);
-        if (rev < fwd) return { line: null, cost: rev, reversed: true };
+        const revCost = rev * REV_OPEN_MULT + REV_OPEN_BIAS * line.length;
+        if (revCost < fwd) return { line: null, cost: revCost, reversed: true };
         return { line, cost: fwd, reversed: false };
       }
       let pick = line;
@@ -495,16 +543,28 @@ export function lineUpWithOrder(lines, to, asDrawn = false, skipWarp = false) {
   const drawnOrderOfCanonical = new Array(k);
   const reversedFlags = new Array(k);
   const unwarped = new Array(k);
+  let sumCost = 0;
+  let maxCost = 0;
   const aligned = canonicalToDrawn.map((drawnIdx, canonicalIdx) => {
     drawnOrderOfCanonical[drawnIdx] = canonicalIdx;
     const cell = best[canonicalIdx][drawnIdx];
     reversedFlags[canonicalIdx] = cell.reversed;
+    sumCost += cell.cost;
+    if (cell.cost > maxCost) maxCost = cell.cost;
     const matchedLine = cell.line || [...lines[drawnIdx]].reverse();
     unwarped[canonicalIdx] = matchedLine;
     return asDrawn || skipWarp ? matchedLine : warp(matchedLine, to[canonicalIdx]);
   });
 
-  return { aligned, unwarped, drawnOrderOfCanonical, canonicalToDrawn, reversedFlags };
+  return {
+    aligned,
+    unwarped,
+    drawnOrderOfCanonical,
+    canonicalToDrawn,
+    reversedFlags,
+    costDist: k > 0 ? sumCost / (k * POINTS) : 0,
+    maxStrokeCost: maxCost / POINTS,
+  };
 }
 
 const tenth = (n) => Math.round(n * 10) / 10;
@@ -595,33 +655,13 @@ export function shapeSimilarity(strokesA, strokesB) {
 
 function alignedPairMetrics(linesA, linesB) {
   const k = linesA.length;
-  if (k === 0) return { dist: 0, maxStrokeDist: 0 };
-  const closedA = linesA.map((l) => isClosed(l));
-  const costMatrix = linesB.map((target) => {
-    const closedT = isClosed(target);
-    return linesA.map((line, li) => {
-      if (!(closedT && closedA[li])) {
-        const fwd = pointGap(line, target);
-        const rev = pointGapReversed(line, target);
-        return fwd <= rev ? fwd : rev;
-      }
-      let least = Infinity;
-      for (const r of readings(line, true)) {
-        const g = pointGap(r.line, target);
-        if (g < least) least = g;
-      }
-      return least;
-    });
-  });
-  const assign = hungarianMatch(costMatrix);
-  let total = 0;
-  let worst = 0;
-  for (let r = 0; r < k; r++) {
-    const strokeCost = costMatrix[r][assign[r]];
-    total += strokeCost;
-    if (strokeCost > worst) worst = strokeCost;
-  }
-  return { dist: total / (k * POINTS), maxStrokeDist: worst / POINTS };
+  if (k === 0) return { dist: 0, maxStrokeDist: 0, minCos: 1 };
+  const match = lineUpWithOrder(linesA, linesB, false, true);
+  return {
+    dist: match.costDist,
+    maxStrokeDist: match.maxStrokeCost,
+    minCos: minStrokeTangentCos(match.unwarped, linesB),
+  };
 }
 
 function inkShareDiff(a, b) {
@@ -682,13 +722,14 @@ function mergeNearGroups(groups, key) {
     const so = groupSupport(groups[other]);
     const [big, small] = sk > so || (sk === so && groups[key].n >= groups[other].n) ? [key, other] : [other, key];
     const to = meanOfGroup(groups[big]);
-    const { aligned, unwarped } = lineUpWithOrder(meanOfGroup(groups[small]), to);
+    const match = lineUpWithOrder(meanOfGroup(groups[small]), to);
     if (
-      meanApart(unwarped, to) > mergeDist ||
-      maxStrokeApart(unwarped, to) > mergeMaxStroke ||
-      inkShareDiff(unwarped, to) > SPLIT_SHARE / 2
+      match.costDist > mergeDist ||
+      match.maxStrokeCost > mergeMaxStroke ||
+      minStrokeTangentCos(match.unwarped, to) < MIN_STROKE_TANGENT_COS ||
+      inkShareDiff(match.unwarped, to) > SPLIT_SHARE / 2
     ) continue;
-    addToGroup(groups[big], aligned, groups[small].n, groupSupport(groups[small]));
+    addToGroup(groups[big], match.aligned, groups[small].n, groupSupport(groups[small]));
     delete groups[small];
     return mergeNearGroups(groups, big);
   }
@@ -726,42 +767,59 @@ export function dominantGroupKey(groups) {
   if (keys.length === 0) return null;
   if (keys.length === 1) return keys[0];
 
-  let maxSup = -Infinity;
-  for (const k of keys) {
-    const s = groupSupport(groups[k]);
-    if (s > maxSup) maxSup = s;
+  const entries = keys.map((key) => {
+    const g = groups[key];
+    const sup = groupSupport(g);
+    const geom = Array.isArray(g.sum) && g.sum.length > 0
+      ? analyzeStrokeGeometry(meanOfGroup(g))
+      : { scribbleScore: 0, maxSharp: 0 };
+    return { key, sup, n: g.n, lines: linesOf(key), num: Number(key), scribble: geom.scribbleScore, maxSharp: geom.maxSharp };
+  });
+
+  // Prevent small-count high-scribble cursive shortcuts from hijacking a clean multi-stroke cluster
+  for (const e of entries) {
+    e.effSup = e.sup;
+    if (e.sup <= 4 && (e.maxSharp >= 3 || e.scribble > 1000 || (e.scribble > 650 && e.maxSharp >= 2))) {
+      const hasCleanHigher = entries.some(
+        (r) => r !== e && r.lines >= e.lines + 2 && r.scribble <= 420 && r.maxSharp <= 1 && r.scribble + 250 <= e.scribble
+      );
+      if (hasCleanHigher) {
+        e.effSup = e.sup * (e.maxSharp >= 3 || e.scribble > 1000 ? 0.25 : 0.45);
+      }
+    }
   }
-  const topSup = keys.filter((k) => groupSupport(groups[k]) === maxSup);
-  if (topSup.length === 1) return topSup[0];
+
+  let maxSup = -Infinity;
+  for (const e of entries) if (e.effSup > maxSup) maxSup = e.effSup;
+  const topSup = entries.filter((e) => Math.abs(e.effSup - maxSup) < 1e-6);
+  if (topSup.length === 1) return topSup[0].key;
 
   let maxN = -Infinity;
-  for (const k of topSup) {
-    if (groups[k].n > maxN) maxN = groups[k].n;
-  }
-  const tied = topSup.filter((k) => Math.abs(groups[k].n - maxN) < 1e-6);
-  if (tied.length === 1) return tied[0];
+  for (const e of topSup) if (e.n > maxN) maxN = e.n;
+  const tied = topSup.filter((e) => Math.abs(e.n - maxN) < 1e-6);
+  if (tied.length === 1) return tied[0].key;
 
-  const scored = tied.map((key) => {
-    const g = groups[key];
-    const meanCurl =
-      Array.isArray(g.sum) && g.sum.length > 0 ? analyzeStrokeGeometry(meanOfGroup(g)).scribbleScore : 0;
-    return { key, meanCurl, lines: linesOf(key), num: Number(key) };
-  });
-  const minCurl = Math.min(...scored.map((s) => s.meanCurl));
-  return scored
-    .filter((s) => s.meanCurl <= minCurl + SCRIBBLE_TIE_GAP)
+  const minCurl = Math.min(...tied.map((s) => s.scribble));
+  return tied
+    .filter((s) => s.scribble <= minCurl + SCRIBBLE_TIE_GAP)
     .sort((a, b) => b.lines - a.lines || a.num - b.num)[0].key;
 }
 
 function simplifySumToStrokes(sum, n) {
   return sum.map((line) => {
-    const mean = line.map(([x, y]) => [tenth(x / n), tenth(y / n)]);
+    let mean = line.map(([x, y]) => [tenth(x / n), tenth(y / n)]);
     if (strokeLength(mean) < DOT_LEN) {
       const [cx, cy] = mean.reduce(
         ([ax, ay], p) => [ax + p[0] / mean.length, ay + p[1] / mean.length],
         [0, 0]
       );
       return [[tenth(cx), tenth(cy)], [tenth(cx + 1.5), tenth(cy + 1.5)]];
+    }
+    if (isClosed(mean)) {
+      mean = smoothCloseLoop(mean).map(([x, y]) => [tenth(x), tenth(y)]);
+      const simp = simplify(mean, 1.8).map(([x, y]) => [tenth(x), tenth(y)]);
+      if (simp.length >= 3) simp[simp.length - 1] = [simp[0][0], simp[0][1]];
+      return simp;
     }
     return simplify(mean, 1.8).map(([x, y]) => [tenth(x), tenth(y)]);
   });
@@ -889,9 +947,13 @@ export function applyDrawingToGlyph(state, rawStrokes, { region = 'other', nowIs
     maxSameCountSupport = Math.max(maxSameCountSupport, groupSupport(group));
     const mean = meanOfGroup(group);
     const match = lineUpWithOrder(resampled, mean, false);
-    const far = meanApart(match.unwarped, mean);
-    const maxStrokeFar = maxStrokeApart(match.unwarped, mean);
-    const alike = inkShareDiff(match.unwarped, mean) <= SPLIT_SHARE && far <= farGate && maxStrokeFar <= maxStrokeGate;
+    const far = match.costDist;
+    const maxStrokeFar = match.maxStrokeCost;
+    const alike =
+      inkShareDiff(match.unwarped, mean) <= SPLIT_SHARE &&
+      far <= farGate &&
+      maxStrokeFar <= maxStrokeGate &&
+      minStrokeTangentCos(match.unwarped, mean) >= MIN_STROKE_TANGENT_COS;
     if (!best || (alike && !best.alike) || (alike === best.alike && far < best.far)) {
       best = { key, group, match, far, maxStrokeFar, alike };
     }
@@ -958,6 +1020,7 @@ export function applyDrawingToGlyph(state, rawStrokes, { region = 'other', nowIs
     dominantShare,
     orderVariants: prunedVariants,
     orderTimeline,
+    algoVersion: (state.drawingCount || 0) > 0 ? (Number(state.algoVersion) || 0) : ALGO_VERSION,
     updatedAt: nowIso,
   };
 
@@ -1011,8 +1074,8 @@ function findBucketMedoid(bucket) {
   const pairMetrics = (a, b) => {
     const key = a < b ? a * m + b : b * m + a;
     if (!cache.has(key)) {
-      const { dist, maxStrokeDist } = alignedPairMetrics(bucket[a].resampled, bucket[b].resampled);
-      cache.set(key, { dist, maxStrokeDist, sim: gridDot(bucket[a].grid, bucket[b].grid) });
+      const { dist, maxStrokeDist, minCos } = alignedPairMetrics(bucket[a].resampled, bucket[b].resampled);
+      cache.set(key, { dist, maxStrokeDist, minCos, sim: gridDot(bucket[a].grid, bucket[b].grid) });
     }
     return cache.get(key);
   };
@@ -1026,8 +1089,12 @@ function findBucketMedoid(bucket) {
     let peerCount = 0;
     for (const j of peers) {
       if (i === j) continue;
-      const { dist, maxStrokeDist, sim } = pairMetrics(i, j);
-      const isTight = dist <= farGate && maxStrokeDist <= maxStrokeGate && sim >= MIN_SHAPE_SIM_BATCH;
+      const { dist, maxStrokeDist, minCos, sim } = pairMetrics(i, j);
+      const isTight =
+        dist <= farGate &&
+        maxStrokeDist <= maxStrokeGate &&
+        minCos >= MIN_STROKE_TANGENT_COS &&
+        sim >= MIN_SHAPE_SIM_BATCH;
       const pairCost = isTight
         ? dist
         : farGate * 1.35 + Math.min(farGate, Math.max(0, dist - farGate) * 0.25 + Math.max(0, maxStrokeDist - maxStrokeGate) * 0.15);
@@ -1059,8 +1126,11 @@ function evaluateCandidateBucket(strokeCount, items) {
         item,
         unwarped: medoid.resampled,
         drawnOrderOfCanonical: medoid.resampled.map((_, k) => k),
+        canonicalToDrawn: medoid.resampled.map((_, k) => k),
+        reversedFlags: medoid.resampled.map(() => false),
         dist: 0,
         maxStrokeDist: 0,
+        minCos: 1,
         sim: 1,
       };
     }
@@ -1069,8 +1139,11 @@ function evaluateCandidateBucket(strokeCount, items) {
       item,
       unwarped: match.unwarped,
       drawnOrderOfCanonical: match.drawnOrderOfCanonical,
-      dist: meanApart(match.unwarped, medoid.resampled),
-      maxStrokeDist: maxStrokeApart(match.unwarped, medoid.resampled),
+      canonicalToDrawn: match.canonicalToDrawn,
+      reversedFlags: match.reversedFlags,
+      dist: match.costDist,
+      maxStrokeDist: match.maxStrokeCost,
+      minCos: minStrokeTangentCos(match.unwarped, medoid.resampled),
       sim: gridDot(item.grid, medoid.grid),
     };
   });
@@ -1088,7 +1161,8 @@ function evaluateCandidateBucket(strokeCount, items) {
       e.sim >= MIN_SHAPE_SIM_BATCH &&
       e.dist <= farGate &&
       e.dist <= distCutoff &&
-      e.maxStrokeDist <= maxStrokeGate
+      e.maxStrokeDist <= maxStrokeGate &&
+      e.minCos >= MIN_STROKE_TANGENT_COS
   );
   const peerDists = [];
   for (const e of tightInliers) if (e.item !== medoid) peerDists.push(e.dist);
@@ -1168,7 +1242,7 @@ export function recomputeGlyphFromDrawings(meta, rawDrawings, opts = {}) {
     return {
       glyphId, char, drawingCount: preservedCount, strokeCount: 0, dominantGroupKey: '0',
       groups: {}, meanStrokes: [], consensusOrder: [], dominantShare: 100,
-      orderVariants: {}, orderTimeline: [], updatedAt: fallbackNow,
+      orderVariants: {}, orderTimeline: [], algoVersion: ALGO_VERSION, updatedAt: fallbackNow,
       recomputeStats: {
         totalRaw: rawList.length, validCount: 0, winningStrokeCount: 0, bucketSize: 0,
         inlierCount: 0, outliersRemoved: 0, bucketOutliersRemoved: 0, otherStrokeCountDropped: 0,
@@ -1188,7 +1262,7 @@ export function recomputeGlyphFromDrawings(meta, rawDrawings, opts = {}) {
   const evaluated = [];
   let maxTightSize = 0;
   for (const [strokeCount, items] of sortedBuckets) {
-    const minNeeded = maxTightSize === 3 ? 2 : maxTightSize;
+    const minNeeded = maxTightSize <= 4 ? Math.min(2, maxTightSize) : maxTightSize;
     if (maxTightSize > 1 && items.length < minNeeded) continue;
     const cand = evaluateCandidateBucket(strokeCount, items);
     evaluated.push(cand);
@@ -1210,6 +1284,12 @@ export function recomputeGlyphFromDrawings(meta, rawDrawings, opts = {}) {
       winner = pickBestBucketFromPool(runners);
     }
   }
+  if (maxTightSize <= 4 && winner.tightScribble > 650) {
+    const cleanHigher = evaluated.filter(
+      (b) => b !== winner && b.tightSize >= 2 && b.strokeCount >= winner.strokeCount + 2 && b.tightScribble <= 420
+    );
+    if (cleanHigher.length > 0) winner = pickBestBucketFromPool(cleanHigher);
+  }
 
   const {
     m,
@@ -1227,16 +1307,21 @@ export function recomputeGlyphFromDrawings(meta, rawDrawings, opts = {}) {
   let selectedInliers = tightInliers;
   if (selectedInliers.length === 1 && m >= 4) {
     const batchKept = alignedEntries.filter(
-      (e) => e.sim >= MIN_SHAPE_SIM_BATCH && e.dist <= distCutoff && e.maxStrokeDist <= batchMaxStroke
+      (e) =>
+        e.sim >= MIN_SHAPE_SIM_BATCH &&
+        e.dist <= distCutoff &&
+        e.maxStrokeDist <= batchMaxStroke &&
+        e.minCos >= MIN_STROKE_TANGENT_COS
     );
     if (batchKept.length >= 2) selectedInliers = batchKept;
   }
+  const medoidTargets = medoid.resampled.map((line) => (isClosed(line) ? smoothCloseLoop(line) : line));
   const inliers = selectedInliers.map((e) => ({
     ...e,
     aligned:
       e.item === medoid
-        ? medoid.resampled
-        : e.unwarped.map((line, s) => warp(line, medoid.resampled[s])),
+        ? medoidTargets
+        : e.unwarped.map((line, s) => warp(line, medoidTargets[s])),
   }));
 
   // Canonicalize stroke indices to the clean inliers' majority stroke order
@@ -1252,9 +1337,69 @@ export function recomputeGlyphFromDrawings(meta, rawDrawings, opts = {}) {
   const canonicalInliers = inliers.map((e) => ({
     ...e,
     aligned: canonicalPerm.map((oldIdx) => e.aligned[oldIdx]),
+    canonicalToDrawn: canonicalPerm.map((oldIdx) => e.canonicalToDrawn[oldIdx]),
+    reversedFlags: canonicalPerm.map((oldIdx) => e.reversedFlags[oldIdx]),
     drawnOrderOfCanonical: e.drawnOrderOfCanonical.map((oldIdx) => invPerm[oldIdx]),
     weight: huberWeight(e.dist),
   }));
+
+  // Majority stroke-direction voting + closed-loop seam closure & majority start-point alignment
+  for (let s = 0; s < winningStrokeCount; s++) {
+    let fwdW = 0;
+    let revW = 0;
+    for (const e of canonicalInliers) {
+      if (e.reversedFlags[s]) revW += e.weight;
+      else fwdW += e.weight;
+    }
+    if (revW > fwdW) {
+      for (const e of canonicalInliers) {
+        e.aligned[s] = [...e.aligned[s]].reverse();
+      }
+    }
+    if (isClosed(medoid.resampled[canonicalPerm[s]])) {
+      for (const e of canonicalInliers) e.aligned[s] = smoothCloseLoop(e.aligned[s]);
+      const totalW = fwdW + revW || 1;
+      const ringLen = POINTS - 1;
+      const refLoop = Array.from({ length: ringLen }, (_, p) => {
+        let sx = 0;
+        let sy = 0;
+        for (const e of canonicalInliers) {
+          sx += e.aligned[s][p][0] * e.weight;
+          sy += e.aligned[s][p][1] * e.weight;
+        }
+        return [sx / totalW, sy / totalW];
+      });
+      let sumCos = 0;
+      let sumSin = 0;
+      for (const e of canonicalInliers) {
+        const rawStart = e.item.resampled[e.canonicalToDrawn[s]][0];
+        let bestP = 0;
+        let bestD2 = Infinity;
+        for (let p = 0; p < ringLen; p++) {
+          const dx = refLoop[p][0] - rawStart[0];
+          const dy = refLoop[p][1] - rawStart[1];
+          const d2 = dx * dx + dy * dy;
+          if (d2 < bestD2) {
+            bestD2 = d2;
+            bestP = p;
+          }
+        }
+        const angle = (2 * Math.PI * bestP) / ringLen;
+        sumCos += e.weight * Math.cos(angle);
+        sumSin += e.weight * Math.sin(angle);
+      }
+      if (Math.hypot(sumCos, sumSin) > totalW * 0.1) {
+        const shift = Math.round(((Math.atan2(sumSin, sumCos) / (2 * Math.PI) + 1) % 1) * ringLen) % ringLen;
+        if (shift > 0) {
+          for (const e of canonicalInliers) {
+            const ring = e.aligned[s].slice(0, ringLen);
+            const rot = [...ring.slice(shift), ...ring.slice(0, shift)];
+            e.aligned[s] = [...rot, rot[0]];
+          }
+        }
+      }
+    }
+  }
 
   const domKey = String(winningStrokeCount);
   const runningSum = Array.from({ length: winningStrokeCount }, () => Array.from({ length: POINTS }, () => [0, 0]));
@@ -1305,7 +1450,7 @@ export function recomputeGlyphFromDrawings(meta, rawDrawings, opts = {}) {
   return {
     glyphId, char, drawingCount: preservedCount, strokeCount: winningStrokeCount, dominantGroupKey: domKey,
     groups, meanStrokes, consensusOrder: lastOrderSummary.consensusOrder, dominantShare: lastOrderSummary.dominantShare,
-    orderVariants, orderTimeline, updatedAt: fallbackNow,
+    orderVariants, orderTimeline, algoVersion: ALGO_VERSION, updatedAt: fallbackNow,
     recomputeStats: {
       totalRaw: rawList.length, validCount: valid.length, winningStrokeCount, bucketSize: m,
       inlierCount: canonicalInliers.length, outliersRemoved: valid.length - canonicalInliers.length,

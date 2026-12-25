@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ALGO_VERSION,
   applyDrawingToGlyph,
   dominantGroupKey,
   fitBox,
@@ -575,4 +576,160 @@ test('腎 regression: incompatible high-stroke shortcuts split instead of mashin
   ]);
   assert.equal(majority11.strokeCount, 11, 'A real 10-hand tight 11-stroke consensus must beat a 2-hand 13-stroke cluster');
   assert.equal(majority11.recomputeStats.inlierCount, 10);
+});
+
+const makeArcLoop = (cx, cy, rx, ry, startDeg, sweepDeg, steps = 28) =>
+  Array.from({ length: steps + 1 }, (_, i) => {
+    const rad = ((startDeg + (sweepDeg * i) / steps) * Math.PI) / 180;
+    return [cx + rx * Math.cos(rad), cy + ry * Math.sin(rad)];
+  });
+
+test('majority stroke-direction voting & closed-loop start-point alignment beat a backwards medoid (뻥 regression)', () => {
+  // 7-stroke Hangul-like glyph: 6 open strokes (top->bottom / left->right) + 1 closed ㅇ (CCW from top)
+  const forwardBase = [
+    [[170, 150], [170, 480]],
+    [[310, 160], [310, 470], [200, 470], [320, 330]],
+    [[440, 150], [440, 480]],
+    [[580, 160], [580, 470], [470, 470], [590, 330]],
+    [[650, 315], [785, 315]],
+    [[800, 145], [800, 520]],
+    makeArcLoop(580, 745, 180, 105, -90, -340, 32), // starts at TOP (580,640), winds CCW in screen coords
+  ];
+  // Drawing 0 sits right at the spatial center (best geometric medoid!) but draws 5 open strokes BACKWARDS
+  // and draws ㅇ CLOCKWISE starting from the BOTTOM!
+  const backwardsCenter = [
+    [...forwardBase[0]].reverse(),
+    [...forwardBase[1]].reverse(),
+    [...forwardBase[2]].reverse(),
+    [...forwardBase[3]].reverse(),
+    [...forwardBase[4]].reverse(),
+    forwardBase[5],
+    makeArcLoop(580, 745, 180, 105, 90, 340, 32), // starts at BOTTOM (580,850), winds CW in screen coords
+  ];
+  const rawDrawings = [
+    { strokes: backwardsCenter, region: 'kr', createdAt: '2026-12-24T09:00:00Z' },
+    { strokes: jitter(forwardBase, -12, -8), region: 'kr', createdAt: '2026-12-24T10:00:00Z' },
+    { strokes: jitter(forwardBase, 14, 6), region: 'kr', createdAt: '2026-12-24T11:00:00Z' },
+    { strokes: jitter(forwardBase, -4, 10), region: 'kr', createdAt: '2026-12-24T12:00:00Z' },
+  ];
+
+  const out = recomputeGlyphFromDrawings({ id: 'U+BEE5', char: '뻥' }, rawDrawings);
+  assert.equal(out.algoVersion, ALGO_VERSION);
+  assert.equal(out.strokeCount, 7);
+  assert.equal(out.recomputeStats.inlierCount, 4);
+
+  // All vertical strokes (0, 2, 5) must start near TOP (y < 250) and end near BOTTOM (y > 400)
+  for (const si of [0, 2, 5]) {
+    const s = out.meanStrokes[si];
+    assert.ok(s[0][1] < 250 && s[s.length - 1][1] > 400, `Stroke ${si} must follow crowd top->bottom direction`);
+  }
+  // Horizontal bar (4) must start LEFT and end RIGHT
+  const bar = out.meanStrokes[4];
+  assert.ok(bar[0][0] < bar[bar.length - 1][0] - 80, 'Stroke 4 must follow crowd left->right direction');
+
+  // Closed ㅇ (6) must start near TOP (y < 690), close seamlessly, and wind CCW (positive signed area in y-down coords)
+  const loop = out.meanStrokes[6];
+  assert.ok(loop[0][1] < 690, `Closed ㅇ must start near crowd top, got y=${loop[0][1]}`);
+  const seamGap = Math.hypot(loop[0][0] - loop[loop.length - 1][0], loop[0][1] - loop[loop.length - 1][1]);
+  assert.ok(seamGap < 0.5, `Closed ㅇ must close cleanly with no split-seam notch, got gap=${seamGap}`);
+  let signedArea = 0;
+  for (let i = 0; i < loop.length - 1; i++) {
+    signedArea += (loop[i + 1][0] - loop[i][0]) * (loop[i + 1][1] + loop[i][1]);
+  }
+  assert.ok(signedArea > 0, `Closed ㅇ must follow crowd CCW winding, got signedArea=${signedArea}`);
+});
+
+test('closed-loop seam continuity and bimodal ㅂ allograph separation (뱃 regression)', () => {
+  // Form A (3 clean hands): U-cup + horizontal crossbar + ㅐ + ㅅ
+  const formA = [
+    [[235, 180], [235, 420], [380, 425], [405, 195]],
+    [[235, 325], [405, 315]],
+    [[585, 150], [575, 490]],
+    [[585, 340], [720, 300]],
+    [[735, 145], [725, 500]],
+    [[550, 595], [340, 845]],
+    [[510, 665], [765, 845]],
+  ];
+  // Form B (2 hands, same k=7): left vertical + right-bottom-mid J-bar + ㅐ + ㅅ
+  const formB = [
+    [[230, 195], [220, 465]],
+    [[430, 195], [420, 445], [250, 455], [425, 330]],
+    ...formA.slice(2),
+  ];
+
+  const out = recomputeGlyphFromDrawings({ id: 'U+BC43', char: '뱃' }, [
+    { strokes: jitter(formA, -6, 4), region: 'kr', createdAt: '2026-12-24T01:00:00Z' },
+    { strokes: jitter(formB, 4, -4), region: 'kr', createdAt: '2026-12-24T02:00:00Z' },
+    { strokes: jitter(formA, 5, -3), region: 'kr', createdAt: '2026-12-24T03:00:00Z' },
+    { strokes: jitter(formB, -5, 6), region: 'kr', createdAt: '2026-12-24T04:00:00Z' },
+    { strokes: jitter(formA, 0, 5), region: 'kr', createdAt: '2026-12-24T05:00:00Z' },
+  ]);
+
+  assert.equal(out.strokeCount, 7);
+  assert.equal(out.recomputeStats.inlierCount, 3, 'Incompatible Form B must be cleanly separated from Form A');
+  assert.deepEqual(out.consensusOrder, [0, 1, 2, 3, 4, 5, 6]);
+  // Crossbar (stroke 1) must stay genuinely horizontal (dx > 120, |dy| < 40), not warped by Form B vertical
+  const crossbar = out.meanStrokes[1];
+  const dx = crossbar[crossbar.length - 1][0] - crossbar[0][0];
+  const dy = Math.abs(crossbar[crossbar.length - 1][1] - crossbar[0][1]);
+  assert.ok(dx > 120 && dy < 40, `Expected crisp horizontal crossbar, got dx=${dx}, dy=${dy}`);
+
+  // Standalone closed loop with mismatched raw seam openings closes smoothly without jogs
+  const loops = [
+    { strokes: [makeArcLoop(500, 500, 220, 200, -85, -315, 28)], region: 'kr', createdAt: '2026-12-24T01:00:00Z' },
+    { strokes: [makeArcLoop(500, 500, 215, 205, -95, -325, 28)], region: 'kr', createdAt: '2026-12-24T02:00:00Z' },
+    { strokes: [makeArcLoop(500, 500, 225, 195, -90, -320, 28)], region: 'kr', createdAt: '2026-12-24T03:00:00Z' },
+  ];
+  const closedOut = recomputeGlyphFromDrawings({ id: 'U+3147', char: 'ㅇ' }, loops);
+  const ring = closedOut.meanStrokes[0];
+  assert.deepEqual(ring[0], ring[ring.length - 1], 'Averaged closed loop must join start and end identically');
+  for (let i = 1; i < ring.length; i++) {
+    const seg = Math.hypot(ring[i][0] - ring[i - 1][0], ring[i][1] - ring[i - 1][1]);
+    assert.ok(seg < 180, `Closed loop segment ${i} must not jump across a seam gap (got ${seg})`);
+  }
+});
+
+test('clean multi-stroke cluster beats small-count high-scribble cursive cluster both online and in recompute (헬 regression)', () => {
+  const cleanHel9 = [
+    [[330, 140], [335, 225]],
+    [[165, 250], [435, 235]],
+    makeArcLoop(325, 415, 95, 85, -95, -335, 24),
+    [[495, 340], [600, 335]],
+    [[600, 185], [605, 490]],
+    [[740, 150], [745, 545]],
+    [[300, 630], [735, 615], [720, 710]],
+    [[320, 755], [750, 710]],
+    [[330, 745], [360, 855], [820, 830]],
+  ];
+  const scribbleHel5 = [
+    [[380, 140], [200, 240], [450, 240], [260, 440], [430, 420], [340, 320]],
+    [[470, 360], [640, 340]],
+    [[620, 170], [625, 510]],
+    [[770, 150], [775, 535]],
+    [[330, 620], [750, 610], [340, 735], [760, 725], [350, 855], [810, 840]],
+  ];
+
+  // 1. Online applyDrawingToGlyph: 3 high-scribble 5-stroke drawings + 2 clean 9-stroke drawings -> clean 9 wins!
+  let state = { glyphId: 'U+D5EC', char: '헬', drawingCount: 0, strokeCount: 0, groups: {}, meanStrokes: [], consensusOrder: [], dominantShare: 100, orderVariants: {}, orderTimeline: [] };
+  for (let i = 0; i < 3; i++) {
+    const r = applyDrawingToGlyph(state, jitter(scribbleHel5, i * 6 - 6, i * 4 - 4), { region: 'kr', nowIso: `2026-12-24T0${i}:00:00Z` });
+    assert.equal(r.accepted, true);
+    state = r.state;
+  }
+  for (let i = 0; i < 2; i++) {
+    const r = applyDrawingToGlyph(state, jitter(cleanHel9, i * 8 - 4, i * 5 - 2), { region: 'kr', nowIso: `2026-12-24T1${i}:00:00Z` });
+    assert.equal(r.accepted, true);
+    state = r.state;
+  }
+  assert.equal(dominantGroupKey(state.groups), '9', 'dominantGroupKey must prefer clean 9-stroke over 3-hand high-scribble 5-stroke');
+  assert.equal(state.strokeCount, 9);
+
+  // 2. Batch recomputeGlyphFromDrawings: same 3 high-scribble 5-stroke + 2 clean 9-stroke -> clean 9 wins!
+  const raw = [
+    ...Array.from({ length: 3 }, (_, i) => ({ strokes: jitter(scribbleHel5, i * 6 - 6, i * 4 - 4), region: 'kr', createdAt: `2026-12-24T0${i}:00:00Z` })),
+    ...Array.from({ length: 2 }, (_, i) => ({ strokes: jitter(cleanHel9, i * 8 - 4, i * 5 - 2), region: 'kr', createdAt: `2026-12-24T1${i}:00:00Z` })),
+  ];
+  const rec = recomputeGlyphFromDrawings({ id: 'U+D5EC', char: '헬' }, raw);
+  assert.equal(rec.strokeCount, 9);
+  assert.equal(rec.recomputeStats.inlierCount, 2);
 });

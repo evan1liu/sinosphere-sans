@@ -1,4 +1,4 @@
-import { POINTS, PULL, applyDrawingToGlyph, fitBox, parseOrderKey, recomputeGlyphFromDrawings, resample, simplify } from '../shared/averaging.js';
+import { ALGO_VERSION, POINTS, PULL, applyDrawingToGlyph, fitBox, parseOrderKey, recomputeGlyphFromDrawings, resample, simplify } from '../shared/averaging.js';
 
 export const VALID_REGIONS = new Set(['cn', 'jp', 'kr', 'tw', 'hk', 'tw_hk', 'other']);
 const MAX_CAS_ATTEMPTS = 8;
@@ -34,6 +34,7 @@ export function emptyGlyphState(meta, nowIso = null) {
     dominantShare: 100,
     orderVariants: {},
     orderTimeline: [],
+    algoVersion: ALGO_VERSION,
     updatedAt: nowIso,
   };
 }
@@ -44,18 +45,20 @@ export function toAtlasEntry(state) {
   );
   const sc = state.strokeCount || compactStrokes.length;
   const vc = Object.keys(state.orderVariants || {}).filter((k) => !sc || parseOrderKey(k).length === sc).length;
+  const v = Number(state.algoVersion) || 0;
   return {
     n: state.drawingCount,
     s: compactStrokes,
     o: state.consensusOrder,
     sh: state.dominantShare,
     vc,
+    ...(v > 0 ? { v } : {}),
     u: state.updatedAt,
   };
 }
 
 export function toPublicGlyph(state) {
-  const { groups: _omit, orderVariants = {}, ...publicGlyph } = state;
+  const { groups: _omit, algoVersion: _v, orderVariants = {}, ...publicGlyph } = state;
   const sc = state.strokeCount || (state.meanStrokes || []).length;
   const filtered = Object.fromEntries(
     Object.entries(orderVariants).filter(([k]) => !sc || parseOrderKey(k).length === sc)
@@ -66,6 +69,7 @@ export function toPublicGlyph(state) {
 export function deserializeGlyphRow(row, meta) {
   const meanStrokes = safeJsonParse(row.mean_strokes_json, []);
   const consensusOrder = safeJsonParse(row.consensus_order_json, []);
+  const atlas = safeJsonParse(row.atlas_json, null);
   return {
     glyphId: row.glyph_id || meta.id,
     char: row.char || meta.char,
@@ -81,6 +85,7 @@ export function deserializeGlyphRow(row, meta) {
     dominantShare: typeof row.dominant_share === 'number' ? row.dominant_share : 100,
     orderVariants: safeJsonParse(row.order_variants_json, {}),
     orderTimeline: safeJsonParse(row.order_timeline_json, []),
+    algoVersion: Number(atlas?.v) || 0,
     updatedAt: row.updated_at || null,
   };
 }
@@ -107,8 +112,9 @@ export function reconstructGroupsFromPublicGlyph(glyph) {
 
 function compactAtlasEntry(entry) {
   if (!entry || !Array.isArray(entry.s)) return entry;
+  const { v: _v, ...rest } = entry;
   return {
-    ...entry,
+    ...rest,
     s: entry.s.map((st) => simplify(st, 10).map(([x, y]) => [Math.round(x), Math.round(y)])),
   };
 }
@@ -666,6 +672,39 @@ export async function queryHistoryPayload(db, { cursor = null, limit = DEFAULT_H
   return payload;
 }
 
+function buildGlyphRowValues(state, atlasEntry, nowIso) {
+  return [
+    state.char,
+    state.drawingCount,
+    state.strokeCount,
+    state.dominantGroupKey || String(state.strokeCount || 0),
+    JSON.stringify(state.meanStrokes || []),
+    JSON.stringify(state.groups || {}),
+    JSON.stringify(state.consensusOrder || []),
+    typeof state.dominantShare === 'number' ? state.dominantShare : 100,
+    JSON.stringify(state.orderVariants || {}),
+    JSON.stringify(state.orderTimeline || []),
+    JSON.stringify(atlasEntry),
+    state.updatedAt || nowIso,
+  ];
+}
+
+export async function persistHealedGlyph(db, state, expectedVersion) {
+  const nowIso = state.updatedAt || new Date().toISOString();
+  const atlasEntry = toAtlasEntry(state);
+  const vals = buildGlyphRowValues(state, atlasEntry, nowIso);
+  const writeRes = await db
+    .prepare(
+      `UPDATE glyphs SET char = ?, drawing_count = MAX(drawing_count, ?), stroke_count = ?, dominant_group_key = ?,
+        mean_strokes_json = ?, groups_json = ?, consensus_order_json = ?, dominant_share = ?,
+        order_variants_json = ?, order_timeline_json = ?, atlas_json = ?, updated_at = ?,
+        version = version + 1 WHERE glyph_id = ? AND version = ?`
+    )
+    .bind(...vals, state.glyphId, Number(expectedVersion) || 0)
+    .run();
+  return (writeRes?.meta?.changes || 0) === 1;
+}
+
 export async function applyDrawingWithCas(db, meta, strokes, { region, nowIso }) {
   for (let attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt++) {
     const existingRow = await db.prepare('SELECT * FROM glyphs WHERE glyph_id = ?').bind(meta.id).first();
@@ -674,7 +713,10 @@ export async function applyDrawingWithCas(db, meta, strokes, { region, nowIso })
     if (!applied.accepted) return { accepted: false, reason: applied.reason };
 
     let nextState = applied.state;
-    if (shouldSelfHeal(nextState.drawingCount)) {
+    const needsHeal =
+      shouldSelfHeal(nextState.drawingCount) ||
+      (nextState.drawingCount >= 3 && (currentState.algoVersion || 0) < ALGO_VERSION);
+    if (needsHeal) {
       const rawRes = await db
         .prepare(
           `SELECT region, strokes_json, created_at FROM drawings
@@ -684,8 +726,9 @@ export async function applyDrawingWithCas(db, meta, strokes, { region, nowIso })
         .bind(meta.id)
         .all();
       const rawRows = rawRes?.results || [];
+      const combinedCount = rawRows.length + 1;
       // Only consolidate when raw history covers a meaningful share of drawings
-      if (rawRows.length >= 3 && rawRows.length >= Math.min(20, Math.ceil(nextState.drawingCount * 0.5))) {
+      if (combinedCount >= 3 && combinedCount >= Math.min(20, Math.ceil(nextState.drawingCount * 0.5))) {
         const combined = [
           ...rawRows.reverse(),
           { region, strokes: applied.summary.drawnNormalized, createdAt: nowIso },
@@ -697,20 +740,7 @@ export async function applyDrawingWithCas(db, meta, strokes, { region, nowIso })
       }
     }
     const atlasEntry = toAtlasEntry(nextState);
-    const vals = [
-      nextState.char,
-      nextState.drawingCount,
-      nextState.strokeCount,
-      nextState.dominantGroupKey || String(nextState.strokeCount || 0),
-      JSON.stringify(nextState.meanStrokes || []),
-      JSON.stringify(nextState.groups || {}),
-      JSON.stringify(nextState.consensusOrder || []),
-      typeof nextState.dominantShare === 'number' ? nextState.dominantShare : 100,
-      JSON.stringify(nextState.orderVariants || {}),
-      JSON.stringify(nextState.orderTimeline || []),
-      JSON.stringify(atlasEntry),
-      nextState.updatedAt || nowIso,
-    ];
+    const vals = buildGlyphRowValues(nextState, atlasEntry, nowIso);
 
     const writeRes = !existingRow
       ? await db
