@@ -14,6 +14,7 @@ import { detectInitialLanguage, t } from '../shared/i18n.js';
 import { ORIGIN_BY_ID, decodeReplayPayload } from './utils/shareSession.js';
 import { decodeLetterPayload } from './utils/letterShare.js';
 import { adoptAnonId, getAnonIdSync, hydrateAnonId, ownerIdFromAnon } from './utils/identity.js';
+import { parseUrlState, syncHistoryUrl } from './utils/urlState.js';
 import Header from './components/Header.jsx';
 import GlyphSvg from './components/GlyphSvg.jsx';
 import SpecimenHero from './components/SpecimenHero.jsx';
@@ -46,18 +47,11 @@ function parseViewFromHash(hash, pathname = '') {
   return 'matrix';
 }
 
-function viewToUrl(nextView) {
-  if (typeof window === 'undefined') return '/';
-  const rawPath = window.location.pathname;
-  const base = (rawPath.startsWith('/l/') ? '/' : rawPath) + window.location.search;
-  if (nextView === 'letter') return `${base}#letter`;
-  if (nextView === 'history') return `${base}#history`;
-  if (nextView === 'contributors') return `${base}#contributors`;
-  if (nextView === 'notes') return `${base}#about`;
-  return base;
-}
-
 export default function App() {
+  const initialUrlState = useMemo(
+    () => (typeof window !== 'undefined' ? parseUrlState(window.location.search) : { glyph: null, region: null, tab: 'all', q: '', contributor: null }),
+    []
+  );
   const [sharedLetter, setSharedLetter] = useState(() => {
     if (typeof window === 'undefined') return null;
     return window.location.hash.startsWith('#letter=')
@@ -75,9 +69,10 @@ export default function App() {
   );
   const navDepthRef = useRef(0);
   const modalPushedRef = useRef(false);
+  const contributorPushedRef = useRef(false);
   const [lang, setLang] = useState(() => detectInitialLanguage());
-  const [activeGroup, setActiveGroup] = useState('all');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [activeGroup, setActiveGroup] = useState(() => initialUrlState.tab);
+  const [searchQuery, setSearchQuery] = useState(() => initialUrlState.q);
   const [visibleLimit, setVisibleLimit] = useState(180);
   const loadMoreRef = useRef(null);
 
@@ -90,7 +85,9 @@ export default function App() {
   const prevCountsRef = useRef(null);
 
   const [contributorName, setContributorName] = useState(() => loadStoredNickname());
-  const [studioGlyph, setStudioGlyph] = useState(null);
+  const [studioGlyph, setStudioGlyph] = useState(() => initialUrlState.glyph);
+  const [studioRegion, setStudioRegion] = useState(() => initialUrlState.region);
+  const [selectedContributorId, setSelectedContributorId] = useState(() => initialUrlState.contributor);
 
   const [sessionOpen, setSessionOpen] = useState(false);
   const [selectedOrigin, setSelectedOrigin] = useState(null);
@@ -136,16 +133,17 @@ export default function App() {
     }
   }, []);
 
-  // Sync <html lang="..."> and <title> whenever language changes
+  // Sync <html lang="..."> and <title> whenever language or open character changes
   useEffect(() => {
     if (typeof document !== 'undefined') {
       document.documentElement.lang = lang;
-      document.title =
+      const base =
         lang === 'en'
           ? `${t(lang, 'brand')} · ${t(lang, 'brandNative')}`
           : `${t(lang, 'brandNative')} · ${t(lang, 'brand')}`;
+      document.title = studioGlyph?.char ? `${studioGlyph.char} · ${base}` : base;
     }
-  }, [lang]);
+  }, [lang, studioGlyph]);
 
   const handleChangeLang = useCallback((nextLang) => {
     setLang(nextLang);
@@ -158,19 +156,14 @@ export default function App() {
 
   const navigateView = useCallback((nextView) => {
     setView(nextView);
-    if (nextView !== 'letter') {
-      setSharedLetter(null);
-      setShortLetterId(null);
-    }
-    if (typeof window !== 'undefined') {
-      const target = viewToUrl(nextView);
-      const current = window.location.pathname + window.location.search + window.location.hash;
-      if (current !== target) {
-        window.history.pushState({ view: nextView }, '', target);
-        navDepthRef.current += 1;
-      }
-      window.scrollTo({ top: 0, behavior: 'instant' });
-    }
+    setStudioGlyph(null);
+    setStudioRegion(null);
+    modalPushedRef.current = false;
+    if (nextView !== 'contributors') { setSelectedContributorId(null); contributorPushedRef.current = false; }
+    if (nextView !== 'letter') { setSharedLetter(null); setShortLetterId(null); }
+    const patch = { view: nextView, glyph: null, region: null, ...(nextView !== 'contributors' ? { contributor: null } : {}) };
+    if (syncHistoryUrl(patch, { push: true, state: { view: nextView } })) navDepthRef.current += 1;
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'instant' });
   }, []);
 
   const handleGoBack = useCallback(() => {
@@ -186,31 +179,19 @@ export default function App() {
     if (typeof window === 'undefined') return undefined;
     const syncFromLocation = () => {
       const h = window.location.hash;
-      const st = window.history.state;
-      if (!st?.glyphId) {
-        modalPushedRef.current = false;
-        setStudioGlyph(null);
-      }
-      if (h.startsWith('#replay=')) {
-        const parsed = decodeReplayPayload(h);
-        if (parsed) setSharedReplay(parsed);
-      } else {
-        setSharedReplay(null);
-      }
+      const u = parseUrlState(window.location.search);
+      setActiveGroup(u.tab);
+      setSearchQuery(u.q);
+      setStudioGlyph(u.glyph);
+      setStudioRegion(u.region);
+      if (!u.glyph) modalPushedRef.current = false;
+      setSelectedContributorId(u.contributor);
+      if (!u.contributor) contributorPushedRef.current = false;
+      setSharedReplay(h.startsWith('#replay=') ? decodeReplayPayload(h) || null : null);
       const pathLetterId = parseLetterIdFromPath(window.location.pathname);
-      if (pathLetterId) {
-        setShortLetterId(pathLetterId);
-        setView('letter');
-      } else if (h.startsWith('#letter=')) {
-        setShortLetterId(null);
-        const parsed = decodeLetterPayload(h);
-        setSharedLetter(parsed);
-        setView('letter');
-      } else {
-        setShortLetterId(null);
-        setSharedLetter(null);
-        setView(parseViewFromHash(h, window.location.pathname));
-      }
+      if (pathLetterId) { setShortLetterId(pathLetterId); setView('letter'); }
+      else if (h.startsWith('#letter=')) { setShortLetterId(null); setSharedLetter(decodeLetterPayload(h)); setView('letter'); }
+      else { setShortLetterId(null); setSharedLetter(null); setView(parseViewFromHash(h, window.location.pathname)); }
     };
     window.addEventListener('popstate', syncFromLocation);
     window.addEventListener('hashchange', syncFromLocation);
@@ -547,22 +528,58 @@ export default function App() {
   }, []);
 
   const handleOpenGlyph = useCallback((meta) => {
+    if (!meta) return;
     setStudioGlyph(meta);
-    if (typeof window !== 'undefined' && !modalPushedRef.current) {
+    setStudioRegion(null);
+    if (syncHistoryUrl({ glyph: meta, region: null }, { push: true, state: { ...(window.history.state || {}), glyphId: meta.id } })) {
       modalPushedRef.current = true;
-      window.history.pushState(
-        { ...(window.history.state || {}), glyphId: meta.id },
-        '',
-        window.location.pathname + window.location.search + window.location.hash
-      );
     }
+  }, []);
+
+  const handleSelectStudioRegion = useCallback((nextRegion) => {
+    const clean = nextRegion && nextRegion !== 'all' ? nextRegion : null;
+    setStudioRegion(clean);
+    syncHistoryUrl({ region: clean });
   }, []);
 
   const handleCloseGlyph = useCallback(() => {
     setStudioGlyph(null);
+    setStudioRegion(null);
     if (typeof window !== 'undefined' && modalPushedRef.current) {
       modalPushedRef.current = false;
       window.history.back();
+    } else {
+      syncHistoryUrl({ glyph: null, region: null });
+    }
+  }, []);
+
+  const handleSelectGroup = useCallback((nextGroup) => {
+    setActiveGroup(nextGroup);
+    if (syncHistoryUrl({ tab: nextGroup }, { push: true, state: { ...(window.history.state || {}), tab: nextGroup } })) {
+      navDepthRef.current += 1;
+    }
+  }, []);
+
+  const handleSearchChange = useCallback((nextQ) => {
+    setSearchQuery(nextQ);
+    syncHistoryUrl({ q: nextQ });
+  }, []);
+
+  const handleSelectContributorId = useCallback((nextId) => {
+    const clean = nextId || null;
+    setSelectedContributorId(clean);
+    if (clean) {
+      setView('contributors');
+      if (syncHistoryUrl({ view: 'contributors', contributor: clean }, { push: true, state: { view: 'contributors', contributor: clean } })) {
+        contributorPushedRef.current = true;
+        navDepthRef.current += 1;
+      }
+    } else if (typeof window !== 'undefined' && contributorPushedRef.current) {
+      contributorPushedRef.current = false;
+      navDepthRef.current = Math.max(0, navDepthRef.current - 1);
+      window.history.back();
+    } else {
+      syncHistoryUrl({ contributor: null });
     }
   }, []);
 
@@ -653,9 +670,9 @@ export default function App() {
             stats={stats}
             recentFeed={recentFeed}
             activeGroup={activeGroup}
-            onSelectGroup={setActiveGroup}
+            onSelectGroup={handleSelectGroup}
             searchQuery={searchQuery}
-            onSearchChange={setSearchQuery}
+            onSearchChange={handleSearchChange}
             onStartDrawing={handleStartDrawing}
             onOpenLetter={() => navigateView('letter')}
             onOpenHistory={() => navigateView('history')}
@@ -749,6 +766,8 @@ export default function App() {
           lang={lang}
           stats={stats}
           currentOwnerId={currentOwnerId}
+          selectedContributorId={selectedContributorId}
+          onSelectContributorId={handleSelectContributorId}
           onAdoptAnonId={handleAdoptAnonId}
           onStartDrawing={handleStartDrawing}
           onOpenGlyph={handleOpenGlyph}
@@ -869,6 +888,8 @@ export default function App() {
           lang={lang}
           glyphMeta={studioGlyph}
           atlasEntry={atlas[studioGlyph.id]}
+          selectedRegion={studioRegion}
+          onSelectRegion={handleSelectStudioRegion}
           onClose={handleCloseGlyph}
         />
       )}

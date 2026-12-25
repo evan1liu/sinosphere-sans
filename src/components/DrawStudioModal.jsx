@@ -25,11 +25,22 @@ export default function DrawStudioModal({
   lang = 'en',
   glyphMeta,
   atlasEntry,
+  selectedRegion: controlledRegion,
+  onSelectRegion,
   onClose,
 }) {
   const [fullGlyph, setFullGlyph] = useState(null);
   const [loadingFull, setLoadingFull] = useState(false);
-  const [selectedRegion, setSelectedRegion] = useState(null);
+  const [internalRegion, setInternalRegion] = useState(null);
+  const selectedRegion = onSelectRegion ? (controlledRegion ?? null) : internalRegion;
+  const setSelectedRegion = useCallback(
+    (next) => {
+      const clean = next && next !== 'all' ? next : null;
+      if (onSelectRegion) onSelectRegion(clean);
+      else setInternalRegion(clean);
+    },
+    [onSelectRegion]
+  );
   const [selectedOrderKey, setSelectedOrderKey] = useState(null);
   const [playing, setPlaying] = useState(true);
   const [playStep, setPlayStep] = useState(1);
@@ -71,14 +82,20 @@ export default function DrawStudioModal({
 
   useEffect(() => {
     setFullGlyph(null);
-    setSelectedRegion(null);
+    if (!onSelectRegion) setInternalRegion(null);
     setSelectedOrderKey(null);
     setPlayStep(1);
     setPlaying(true);
     if (glyphMeta?.id) {
       fetchFullGlyph(glyphMeta.id);
     }
-  }, [glyphMeta?.id, fetchFullGlyph]);
+  }, [glyphMeta?.id, fetchFullGlyph, onSelectRegion]);
+
+  useEffect(() => {
+    setSelectedOrderKey(null);
+    setPlayStep(1);
+    setPlaying(true);
+  }, [selectedRegion]);
 
   useEffect(() => {
     const onKeyDown = (e) => {

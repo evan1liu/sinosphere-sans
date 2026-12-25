@@ -22,9 +22,17 @@ export default function SpecimenHero({
   const [regionsOpen, setRegionsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(Boolean(searchQuery));
   const searchInputRef = useRef(null);
+  const focusNextOpenRef = useRef(false);
 
   useEffect(() => {
-    if (searchOpen) searchInputRef.current?.focus();
+    if (searchQuery) setSearchOpen(true);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    if (searchOpen && focusNextOpenRef.current) {
+      focusNextOpenRef.current = false;
+      searchInputRef.current?.focus();
+    }
   }, [searchOpen]);
 
   return (
@@ -190,7 +198,10 @@ export default function SpecimenHero({
                 className="icon-btn"
                 id="ex-search-trigger"
                 aria-label="Search characters"
-                onClick={() => setSearchOpen(true)}
+                onClick={() => {
+                  focusNextOpenRef.current = true;
+                  setSearchOpen(true);
+                }}
               >
                 <Search size={16} />
               </button>
