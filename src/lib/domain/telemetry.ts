@@ -92,7 +92,7 @@ const EXACT_ROUTES = new Set<string>([
   '/api/bootstrap', '/api/drawings', '/api/atlas', '/api/letters', '/api/rank',
   '/api/history', '/api/contributors', '/api/metrics', '/api/metrics/event',
   '/api/telemetry', '/api/font-pack', '/api/health', '/api/identity',
-  '/api/contributor-name', '/api/admin/import',
+  '/api/contributor-name', '/api/admin/import', '/api/donate/checkout',
 ]);
 
 export function normalizeRouteTemplate(rawPath: string | null | undefined): string {

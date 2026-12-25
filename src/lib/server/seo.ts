@@ -1,5 +1,7 @@
 import { SCRIPT_LABELS, TOTAL_CATALOG_COUNT } from '$lib/server/catalog';
-import type { GlyphDetail, GlyphMeta, LetterData, RegionalReading, SiteStats } from '$lib/types';
+import type { GlyphDetail, GlyphMeta, LetterData, RegionalReading, SeoMeta, SiteStats } from '$lib/types';
+
+export type { SeoMeta };
 
 const DEFAULT_ORIGIN = 'https://sinosphere-sans.com';
 const REPO_URL = 'https://github.com/evan1liu/sinosphere-sans';
@@ -9,6 +11,43 @@ const SITE = 'Sinosphere Sans · 漢字圈共書';
 const REGIONS: Record<string, string> = { cn: 'China', jp: 'Japan', kr: 'Korea', tw: 'Taiwan', hk: 'Hong Kong', other: 'Global' };
 const LANGS: Record<string, string> = { cn: 'zh-Hans', jp: 'ja', kr: 'ko', tw: 'zh-Hant', hk: 'zh-Hant' };
 const CRAWLERS = ['Googlebot', 'Bingbot', 'Yeti', 'Baiduspider', 'OAI-SearchBot', 'ChatGPT-User', 'PerplexityBot', 'Claude-SearchBot', 'ClaudeBot', 'Applebot'];
+
+export const DEFAULT_OG_IMAGE_PATH = '/og-sinosphere.png';
+export const DEFAULT_OG_IMAGE_WIDTH = 1200;
+export const DEFAULT_OG_IMAGE_HEIGHT = 630;
+export const DONATIONS_OG_IMAGE_PATH = '/evan-starship-og.jpg';
+export const DONATIONS_OG_IMAGE_WIDTH = 600;
+export const DONATIONS_OG_IMAGE_HEIGHT = 600;
+
+type OgImageMeta = Pick<
+  SeoMeta,
+  'ogImage' | 'ogImageType' | 'ogImageWidth' | 'ogImageHeight' | 'ogImageAlt' | 'twitterCard'
+>;
+
+function defaultOgImage(
+  origin: string,
+  alt = 'Sinosphere Sans (漢字圈共書) — Crowd-drawn East Asian typeface & stroke-order consensus dataset'
+): OgImageMeta {
+  return {
+    ogImage: `${origin}${DEFAULT_OG_IMAGE_PATH}`,
+    ogImageType: 'image/png',
+    ogImageWidth: DEFAULT_OG_IMAGE_WIDTH,
+    ogImageHeight: DEFAULT_OG_IMAGE_HEIGHT,
+    ogImageAlt: alt,
+    twitterCard: 'summary_large_image',
+  };
+}
+
+function donationsOgImage(origin: string): OgImageMeta {
+  return {
+    ogImage: `${origin}${DONATIONS_OG_IMAGE_PATH}`,
+    ogImageType: 'image/jpeg',
+    ogImageWidth: DONATIONS_OG_IMAGE_WIDTH,
+    ogImageHeight: DONATIONS_OG_IMAGE_HEIGHT,
+    ogImageAlt: 'Evan Liu — creator of Sinosphere Sans',
+    twitterCard: 'summary',
+  };
+}
 
 export const SITEMAP_PAGE_SIZE = 10000;
 const CORE_SITEMAP_PATHS = [
@@ -105,8 +144,9 @@ export function buildCharSitemapXml(origin = DEFAULT_ORIGIN, rows: Array<{ char:
   );
 }
 
-export function buildHomeSeo(origin = DEFAULT_ORIGIN, stats?: SiteStats | null) {
+export function buildHomeSeo(origin = DEFAULT_ORIGIN, stats?: SiteStats | null): SeoMeta {
   const base = normOrigin(origin);
+  const imageMeta = defaultOgImage(base);
   const drawings = Number(stats?.totalDrawings) || 0;
   const contributors = Number(stats?.totalContributors) || 0;
   const unique = Number(stats?.uniqueDrawn) || 0;
@@ -119,7 +159,7 @@ export function buildHomeSeo(origin = DEFAULT_ORIGIN, stats?: SiteStats | null) 
   const jsonLd = {
     '@context': 'https://schema.org',
     '@graph': [
-      { '@type': 'WebApplication', '@id': `${base}/#app`, name: SITE, url: canonical, description, applicationCategory: 'DesignApplication', operatingSystem: 'Any', isAccessibleForFree: true, license: MIT_URL, codeRepository: REPO_URL, inLanguage: ['en', 'zh-Hant', 'zh-Hans', 'ja', 'ko'] },
+      { '@type': 'WebApplication', '@id': `${base}/#app`, name: SITE, url: canonical, description, image: imageMeta.ogImage, applicationCategory: 'DesignApplication', operatingSystem: 'Any', isAccessibleForFree: true, license: MIT_URL, codeRepository: REPO_URL, inLanguage: ['en', 'zh-Hant', 'zh-Hans', 'ja', 'ko'] },
       {
         '@type': 'Dataset', '@id': `${base}/#dataset`, name: 'Sinosphere Sans Crowd-Drawn CJKV Typeface & Stroke-Order Dataset',
         alternateName: ['漢字圈共書', '汉字圈共书', '漢字圏共書', '한자권 공서'], url: canonical, description, license: CC0_URL, isAccessibleForFree: true,
@@ -129,7 +169,7 @@ export function buildHomeSeo(origin = DEFAULT_ORIGIN, stats?: SiteStats | null) 
       },
     ],
   };
-  return { title, description, canonical, ogType: 'website', jsonLdScript: safeJsonLdScript(jsonLd) };
+  return { title, description, canonical, ogType: 'website', ...imageMeta, jsonLdScript: safeJsonLdScript(jsonLd) };
 }
 
 export function buildCharSeo(
@@ -137,8 +177,12 @@ export function buildCharSeo(
   meta: GlyphMeta,
   glyph: GlyphDetail | null,
   readings: RegionalReading[] = []
-) {
+): SeoMeta {
   const base = normOrigin(origin);
+  const imageMeta = defaultOgImage(
+    base,
+    `${meta.char} (${meta.id}) crowd-drawn shape and stroke-order consensus — Sinosphere Sans`
+  );
   const canonical = `${base}/char/${encodeURIComponent(meta.char)}`;
   const regions = (meta.groups || []).map((g) => REGIONS[g]).filter(Boolean);
   const langs = Array.from(new Set((meta.groups || []).map((g) => LANGS[g]).filter(Boolean)));
@@ -163,7 +207,7 @@ export function buildCharSeo(
       { '@type': 'DefinedTerm', '@id': `${canonical}#term`, name: `${meta.char} (${meta.id})`, termCode: meta.id, description, url: canonical, inDefinedTermSet: { '@type': 'DefinedTermSet', name: 'Sinosphere Sans Character Catalog', url: `${base}/` } },
       {
         '@type': 'CreativeWork', '@id': `${canonical}#consensus`, name: `${meta.char} (${meta.id}) Crowd-Drawn Shape & Stroke Order`, url: canonical, about: { '@id': `${canonical}#term` },
-        license: CC0_URL, isAccessibleForFree: true, inLanguage: langs.length ? langs : ['zh-Hant', 'zh-Hans', 'ja', 'ko'],
+        image: imageMeta.ogImage, license: CC0_URL, isAccessibleForFree: true, inLanguage: langs.length ? langs : ['zh-Hant', 'zh-Hans', 'ja', 'ko'],
         keywords: [meta.char, meta.id, script, ...regions, 'stroke order', '筆順', '笔顺', '書き順', '획순'],
         additionalProperty: [
           pv('Unicode Codepoint', meta.id),
@@ -176,11 +220,12 @@ export function buildCharSeo(
       },
     ],
   };
-  return { title, description, canonical, ogType: 'article', jsonLdScript: safeJsonLdScript(jsonLd) };
+  return { title, description, canonical, ogType: 'article', ...imageMeta, jsonLdScript: safeJsonLdScript(jsonLd) };
 }
 
-export function buildLetterSeo(origin = DEFAULT_ORIGIN, letterId: string, letter: LetterData) {
+export function buildLetterSeo(origin = DEFAULT_ORIGIN, letterId: string, letter: LetterData): SeoMeta {
   const base = normOrigin(origin);
+  const imageMeta = defaultOgImage(base, 'Handwritten Sinosphere Sans animated letter');
   const canonical = `${base}/l/${encodeURIComponent(letterId)}`;
   const to = String(letter.to || '').trim();
   const from = String(letter.from || '').trim();
@@ -195,9 +240,10 @@ export function buildLetterSeo(origin = DEFAULT_ORIGIN, letterId: string, letter
     name: title,
     url: canonical,
     description,
+    image: imageMeta.ogImage,
     isPartOf: { '@type': 'WebApplication', name: SITE, url: `${base}/` },
   };
-  return { title, description, canonical, ogType: 'article', jsonLdScript: safeJsonLdScript(jsonLd) };
+  return { title, description, canonical, ogType: 'article', ...imageMeta, jsonLdScript: safeJsonLdScript(jsonLd) };
 }
 
 const STATIC_PAGES: Record<string, { title: string; type: string; license?: string; desc: (s: string) => string }> = {
@@ -229,11 +275,12 @@ const STATIC_PAGES: Record<string, { title: string; type: string; license?: stri
   },
 };
 
-export function buildStaticPageSeo(origin = DEFAULT_ORIGIN, pathname = '/', stats?: SiteStats | null) {
+export function buildStaticPageSeo(origin = DEFAULT_ORIGIN, pathname = '/', stats?: SiteStats | null): SeoMeta {
   const base = normOrigin(origin);
   const normPath = pathname.length > 1 ? pathname.replace(/\/+$/, '') || '/' : '/';
   const spec = STATIC_PAGES[normPath];
   if (!spec) return buildHomeSeo(origin, stats);
+  const imageMeta = normPath === '/donations' ? donationsOgImage(base) : defaultOgImage(base);
   const drawings = Number(stats?.totalDrawings) || 0;
   const contributors = Number(stats?.totalContributors) || 0;
   const unique = Number(stats?.uniqueDrawn) || 0;
@@ -249,14 +296,16 @@ export function buildStaticPageSeo(origin = DEFAULT_ORIGIN, pathname = '/', stat
     name: title,
     url: canonical,
     description,
+    image: imageMeta.ogImage,
     ...(spec.license ? { license: spec.license } : {}),
     isPartOf: { '@type': 'WebApplication', name: SITE, url: `${base}/` },
   };
-  return { title, description, canonical, ogType: 'website', jsonLdScript: safeJsonLdScript(jsonLd) };
+  return { title, description, canonical, ogType: 'website', ...imageMeta, jsonLdScript: safeJsonLdScript(jsonLd) };
 }
 
-export function buildContributorSeo(origin = DEFAULT_ORIGIN, ownerId: string, label: string, drawingCount: number) {
+export function buildContributorSeo(origin = DEFAULT_ORIGIN, ownerId: string, label: string, drawingCount: number): SeoMeta {
   const base = normOrigin(origin);
+  const imageMeta = defaultOgImage(base, `${label} — Sinosphere Sans contributor`);
   const canonical = `${base}/contributors/${encodeURIComponent(ownerId)}`;
   const title = `${label} · Contributors — ${SITE}`;
   const description = `${fmtNum(drawingCount)} crowd-drawn Sinosphere Sans characters contributed by ${label}.`;
@@ -266,7 +315,8 @@ export function buildContributorSeo(origin = DEFAULT_ORIGIN, ownerId: string, la
     name: title,
     url: canonical,
     description,
+    image: imageMeta.ogImage,
     isPartOf: { '@type': 'WebApplication', name: SITE, url: `${base}/` },
   };
-  return { title, description, canonical, ogType: 'profile', jsonLdScript: safeJsonLdScript(jsonLd) };
+  return { title, description, canonical, ogType: 'profile', ...imageMeta, jsonLdScript: safeJsonLdScript(jsonLd) };
 }

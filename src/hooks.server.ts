@@ -1,4 +1,5 @@
 import type { Handle, HandleServerError } from '@sveltejs/kit';
+import { version } from '$app/environment';
 import { CANONICAL_ORIGIN } from '$lib/constants';
 import { detectRequestLanguage } from '$lib/server/i18n';
 import { resolveGlyphParam } from '$lib/server/catalogQuery';
@@ -232,7 +233,9 @@ export const handle: Handle = async ({ event, resolve }) => {
     !url.search &&
     Boolean(db) &&
     !isPreviewHost;
-  const homeCacheKey = canEdgeCacheHome ? edgeKey(`/__ssr_home_html_v2__/${event.locals.lang}`) : null;
+  const homeCacheKey = canEdgeCacheHome
+    ? edgeKey(`/__ssr_home_html_v3__/${encodeURIComponent(version || 'dev')}/${event.locals.lang}`)
+    : null;
   const edge = canEdgeCacheHome ? getEdgeCache() : null;
   if (edge && homeCacheKey) {
     try {
@@ -255,7 +258,7 @@ export const handle: Handle = async ({ event, resolve }) => {
     const htmlBody = await response.text();
     const outHeaders = new Headers(response.headers);
     // Keep browser/front-CDN non-sticky (so Cloudflare Browser Cache TTL never pins / for 4h),
-    // while our Worker-internal `caches.default` serves 15s edge-cached HTML per PoP.
+    // while our Worker-internal `caches.default` serves 15s build-versioned edge-cached HTML per PoP.
     outHeaders.set('Cache-Control', 'private, no-cache');
     outHeaders.set('Vary', 'Cookie, Accept-Language');
     if (platform?.context?.waitUntil) {
@@ -264,6 +267,22 @@ export const handle: Handle = async ({ event, resolve }) => {
       platform.context.waitUntil(edge.put(homeCacheKey, new Response(htmlBody, { status: 200, headers: storeHeaders })));
     }
     return decorateResponse(new Response(htmlBody, { status: 200, headers: outHeaders }), isPreviewHost, backendTag);
+  }
+
+  // Ensure ALL non-root HTML SSR responses (/about, /donations, /char/*, /letter, /?...) never get
+  // pinned by Cloudflare Browser Cache TTL or mobile WebViews across immutable chunk deploys.
+  if (isHtmlResponse && !response.headers.has('Cache-Control')) {
+    const htmlHeaders = new Headers(response.headers);
+    htmlHeaders.set('Cache-Control', 'private, no-cache');
+    return decorateResponse(
+      new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: htmlHeaders,
+      }),
+      isPreviewHost,
+      backendTag
+    );
   }
 
   return decorateResponse(response, isPreviewHost, backendTag);

@@ -6,12 +6,14 @@
   import { SITE_NAME } from '$lib/constants';
   import type { HistoricalScriptId } from '$lib/domain/catalogRanges';
   import { getAppState } from '$lib/state/appState.svelte';
+  import { mergeAtlasEntry, mergeAtlasMap } from '$lib/state/statsMerge';
   import { handleLegacyHomeHashes, buildHomeQueryUrl } from '$lib/utils/homeUrl';
   import { trackEvent } from '$lib/utils/telemetry';
   import type { AtlasEntry, GlyphDetail, GlyphMeta, GroupId, RecentFeedItem, RegionalReading } from '$lib/types';
   import SpecimenHero from '$lib/components/SpecimenHero.svelte';
   import MatrixGrid from '$lib/components/MatrixGrid.svelte';
   import DrawStudioModal from '$lib/components/DrawStudioModal.svelte';
+  import SeoHead from '$lib/components/SeoHead.svelte';
 
   let { data }: { data: PageData } = $props();
   const appState = getAppState();
@@ -50,18 +52,9 @@
 
   function mergeAtlasSafe(
     prev: Record<string, AtlasEntry>,
-    incoming: Record<string, AtlasEntry>
+    incoming: Record<string, AtlasEntry> | null | undefined
   ): Record<string, AtlasEntry> {
-    const next = { ...prev };
-    for (const [id, entry] of Object.entries(incoming)) {
-      const existing = prev[id];
-      if (existing?.s?.length && !entry?.s?.length) {
-        next[id] = { ...existing, n: Math.max(existing.n || 0, entry?.n || 0) };
-      } else {
-        next[id] = entry;
-      }
-    }
-    return next;
+    return mergeAtlasMap(prev, incoming);
   }
 
   async function recoverMissingStrokes(ids: string[]): Promise<void> {
@@ -200,9 +193,15 @@
       n: glyph.drawingCount, s: glyph.meanStrokes, o: glyph.consensusOrder, sh: glyph.dominantShare, u: glyph.updatedAt ?? null,
     };
     if (entry.s?.length || entry.n > 0) {
-      const prevN = atlas[glyph.glyphId]?.n || 0;
-      atlas = { ...atlas, [glyph.glyphId]: entry };
-      if (entry.n > prevN) liveUpdateNonce = { ...liveUpdateNonce, [glyph.glyphId]: (liveUpdateNonce[glyph.glyphId] || 0) + 1 };
+      const prevEntry = atlas[glyph.glyphId];
+      const prevN = prevEntry?.n || 0;
+      const merged = mergeAtlasEntry(prevEntry, entry);
+      if (merged && merged !== prevEntry) {
+        atlas = { ...atlas, [glyph.glyphId]: merged };
+      }
+      if ((merged?.n || 0) > prevN) {
+        liveUpdateNonce = { ...liveUpdateNonce, [glyph.glyphId]: (liveUpdateNonce[glyph.glyphId] || 0) + 1 };
+      }
       appState.mergeLogoAtlas({ [glyph.glyphId]: entry });
     }
   }
@@ -218,7 +217,9 @@
       if (res.atlas) {
         const bumped: Record<string, number> = {};
         for (const [id, entry] of Object.entries(res.atlas)) {
-          if ((atlas[id]?.n || 0) > 0 && entry.n > (atlas[id]?.n || 0)) bumped[id] = (liveUpdateNonce[id] || 0) + 1;
+          if ((atlas[id]?.n || 0) > 0 && (entry?.n || 0) > (atlas[id]?.n || 0)) {
+            bumped[id] = (liveUpdateNonce[id] || 0) + 1;
+          }
         }
         atlas = mergeAtlasSafe(atlas, res.atlas);
         appState.mergeLogoAtlas(res.atlas);
@@ -229,7 +230,7 @@
 
   onMount(() => {
     const unsubDrawings = appState.onDrawingSaved((glyphId, entry) => {
-      atlas = { ...atlas, [glyphId]: entry };
+      atlas = mergeAtlasSafe(atlas, { [glyphId]: entry });
       liveUpdateNonce = { ...liveUpdateNonce, [glyphId]: (liveUpdateNonce[glyphId] || 0) + 1 };
     });
 
@@ -258,18 +259,8 @@
 
 <svelte:head>
   <title>{pageTitle}</title>
-  <meta name="description" content={data.seo.description} />
-  <link rel="canonical" href={data.seo.canonical} />
-  <meta property="og:title" content={data.seo.title} />
-  <meta property="og:description" content={data.seo.description} />
-  <meta property="og:url" content={data.seo.canonical} />
-  <meta property="og:type" content={data.seo.ogType} />
-  <meta property="og:site_name" content="Sinosphere Sans · 漢字圈共書" />
-  <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content={data.seo.title} />
-  <meta name="twitter:description" content={data.seo.description} />
-  {@html data.seo.jsonLdScript}
 </svelte:head>
+<SeoHead seo={data.seo} omitTitle />
 
 <main style="flex:1;">
   <h1 class="sr-only">{data.seo.title}</h1>

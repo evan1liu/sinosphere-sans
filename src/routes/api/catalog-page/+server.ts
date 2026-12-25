@@ -41,7 +41,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
   const payload = await compute();
   return json(payload, {
     headers: {
-      'Cache-Control': payload.incomplete ? 'no-store' : 'public, max-age=15, stale-while-revalidate=60',
+      'Cache-Control': payload.incomplete ? 'no-store' : 'private, no-cache',
     },
   });
 };

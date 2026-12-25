@@ -17,9 +17,10 @@
     type DonationCurrency,
     type DonationValidationError,
   } from '$lib/domain/donations';
-  import { trackEvent } from '$lib/utils/telemetry';
+  import { flushTelemetry, trackEvent } from '$lib/utils/telemetry';
   import { t } from '$lib/i18n';
   import Icon from '$lib/components/Icon.svelte';
+  import SeoHead from '$lib/components/SeoHead.svelte';
 
   let { data }: { data: PageData } = $props();
   const appState = getAppState();
@@ -132,6 +133,7 @@
       } | null;
 
       if (res.ok && payload?.url && isValidDonationUrl(payload.url)) {
+        flushTelemetry(true);
         window.location.assign(payload.url);
         return;
       }
@@ -159,20 +161,7 @@
   });
 </script>
 
-<svelte:head>
-  <title>{data.seo.title}</title>
-  <meta name="description" content={data.seo.description} />
-  <link rel="canonical" href={data.seo.canonical} />
-  <meta property="og:title" content={data.seo.title} />
-  <meta property="og:description" content={data.seo.description} />
-  <meta property="og:url" content={data.seo.canonical} />
-  <meta property="og:type" content={data.seo.ogType} />
-  <meta property="og:site_name" content="Sinosphere Sans · 漢字圈共書" />
-  <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content={data.seo.title} />
-  <meta name="twitter:description" content={data.seo.description} />
-  {@html data.seo.jsonLdScript}
-</svelte:head>
+<SeoHead seo={data.seo} />
 
 <main class="page-container">
   <a href="/" class="page-back-btn">
@@ -253,23 +242,16 @@
               />
             </label>
 
-            <div class="donations-actions">
-              <button id="donations-stripe-cta" type="submit" class="btn-primary donations-primary-btn" disabled={submitting}>
-                {#if submitting}
-                  <Icon name="loader-2" size={15} class="donations-spinner" />
-                  <span>{uiCopy.processing}</span>
-                {:else}
-                  <Icon name="coffee" size={15} />
-                  <span>{uiCopy.ctaLabel}</span>
-                  <Icon name="arrow-up-right" size={15} />
-                {/if}
-              </button>
-              <a class="btn-ghost" href="https://github.com/evan1liu/sinosphere-sans" target="_blank" rel="noopener noreferrer">
-                <Icon name="github" size={14} />
-                <span>{t(appState.dict, 'viewOnGitHub')}</span>
-                <Icon name="arrow-up-right" size={14} />
-              </a>
-            </div>
+            <button id="donations-stripe-cta" type="submit" class="btn-primary donations-primary-btn" disabled={submitting}>
+              {#if submitting}
+                <Icon name="loader-2" size={15} class="donations-spinner" />
+                <span>{uiCopy.processing}</span>
+              {:else}
+                <Icon name="coffee" size={15} />
+                <span>{uiCopy.ctaLabel}</span>
+                <Icon name="arrow-up-right" size={15} />
+              {/if}
+            </button>
           </div>
 
           {#if errorMsg}
@@ -295,11 +277,6 @@
             <span>{uiCopy.ctaLabel}</span>
             <Icon name="arrow-up-right" size={15} />
           </a>
-          <a class="btn-ghost" href="https://github.com/evan1liu/sinosphere-sans" target="_blank" rel="noopener noreferrer">
-            <Icon name="github" size={14} />
-            <span>{t(appState.dict, 'viewOnGitHub')}</span>
-            <Icon name="arrow-up-right" size={14} />
-          </a>
         </div>
       {/if}
 
@@ -324,6 +301,11 @@
       >
         <Icon name="download" size={14} />
         <span>{t(appState.dict, 'downloadFont')}</span>
+      </a>
+      <a class="btn-ghost" href="https://github.com/evan1liu/sinosphere-sans" target="_blank" rel="noopener noreferrer">
+        <Icon name="github" size={14} />
+        <span>{t(appState.dict, 'viewOnGitHub')}</span>
+        <Icon name="arrow-up-right" size={14} />
       </a>
     </div>
   </div>

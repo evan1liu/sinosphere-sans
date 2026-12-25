@@ -312,7 +312,7 @@
 
 {#if quickDrawOpen && QuickDrawComp}
   <QuickDrawComp
-    {lang} {dict} {glyphMeta} expectedStrokeCount={strokeCount > 0 ? strokeCount : null}
+    {lang} {dict} {glyphMeta} expectedStrokeCount={strokeCount > 0 ? strokeCount : glyphMeta.expectedStrokeCount ?? null}
     initialRegion={appState.selectedOriginId} submitLabelKey="addToTypeface"
     onSelectRegion={(rid) => (appState.selectedOriginId = rid)}
     onSubmitDrawing={handleQuickSubmit}

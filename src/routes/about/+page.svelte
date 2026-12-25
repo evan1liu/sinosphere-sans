@@ -6,6 +6,7 @@
   import { t } from '$lib/i18n';
   import GlyphSvg from '$lib/components/GlyphSvg.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import SeoHead from '$lib/components/SeoHead.svelte';
 
   let { data }: { data: PageData } = $props();
   const appState = getAppState();
@@ -18,20 +19,7 @@
   const liveShare = $derived(data.aiGlyph?.dominantShare || aiEntry?.sh || 0);
 </script>
 
-<svelte:head>
-  <title>{data.seo.title}</title>
-  <meta name="description" content={data.seo.description} />
-  <link rel="canonical" href={data.seo.canonical} />
-  <meta property="og:title" content={data.seo.title} />
-  <meta property="og:description" content={data.seo.description} />
-  <meta property="og:url" content={data.seo.canonical} />
-  <meta property="og:type" content={data.seo.ogType} />
-  <meta property="og:site_name" content="Sinosphere Sans · 漢字圈共書" />
-  <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content={data.seo.title} />
-  <meta name="twitter:description" content={data.seo.description} />
-  {@html data.seo.jsonLdScript}
-</svelte:head>
+<SeoHead seo={data.seo} />
 
 <main class="page-container">
   <a href="/" class="page-back-btn">

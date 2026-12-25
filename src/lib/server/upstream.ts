@@ -17,6 +17,7 @@ import {
 } from '$lib/server/api/storeFeeds';
 import { queryGlyphDetailFromDb } from '$lib/server/api/routerDrawings';
 import { runWithD1Retry } from '$lib/server/api/storeCore';
+import { mergeAtlasEntry } from '$lib/state/statsMerge';
 import {
   computeBootstrapViaR2,
   edgeKey,
@@ -243,7 +244,10 @@ export async function fetchAtlasBatch(
           if (parsed?.ok && parsed.atlas) {
             setCachedAtlasEntries(parsed.atlas);
             for (const [id, entry] of Object.entries(parsed.atlas)) {
-              if (entry?.s?.length) out[id] = entry;
+              if (entry?.s?.length) {
+                const merged = mergeAtlasEntry(out[id], entry);
+                if (merged) out[id] = merged;
+              }
             }
             const stillMissing = missing.filter((id) => !out[id]);
             if (stillMissing.length === 0) return out;
@@ -270,7 +274,10 @@ export async function fetchAtlasBatch(
     });
 
     for (const [id, entry] of Object.entries(fetched)) {
-      if (entry?.s?.length) out[id] = entry;
+      if (entry?.s?.length) {
+        const merged = mergeAtlasEntry(out[id], entry);
+        if (merged) out[id] = merged;
+      }
     }
     // Recover any remaining IDs from stale isolate cache rather than returning grey ghosts!
     for (const id of missing) {

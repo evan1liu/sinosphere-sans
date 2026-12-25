@@ -221,3 +221,17 @@ export interface SubmitDrawingResult {
   glyph?: GlyphDetail;
   stats?: Partial<SiteStats>;
 }
+
+export interface SeoMeta {
+  title: string;
+  description: string;
+  canonical: string;
+  ogType: string;
+  ogImage: string;
+  ogImageType: 'image/jpeg' | 'image/png';
+  ogImageWidth: number;
+  ogImageHeight: number;
+  ogImageAlt: string;
+  twitterCard: 'summary' | 'summary_large_image';
+  jsonLdScript: string;
+}

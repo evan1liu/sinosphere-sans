@@ -8,6 +8,31 @@
       type="image/svg+xml"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23b8372c'/%3E%3Ctext x='32' y='44' text-anchor='middle' font-size='34' font-family='serif' fill='%23f7f4ec'%3E%E5%85%B1%3C/text%3E%3C/svg%3E"
     />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <script>
+      (function () {
+        var KEY = 'ss_cold_chunk_reload_v1';
+        window.addEventListener(
+          'error',
+          function (ev) {
+            var el = ev && ev.target;
+            if (!el || (el.tagName !== 'SCRIPT' && el.tagName !== 'LINK')) return;
+            var src = el.src || el.href || '';
+            if (src.indexOf('/_app/immutable/') === -1) return;
+            try {
+              var now = Date.now();
+              var prev = Number(sessionStorage.getItem(KEY) || 0);
+              if (now - prev < 15000) return;
+              sessionStorage.setItem(KEY, String(now));
+            } catch (_) {}
+            window.location.reload();
+          },
+          true
+        );
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

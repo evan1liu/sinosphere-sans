@@ -9,7 +9,7 @@ import type { ExecutionCtx, R2Object, R2Range, WorkerEnv } from './api/d1Types';
 import { bumpMetric, CORS_HEADERS, edgeKey, getEdgeCache, jsonRes } from './api/routerCache';
 
 const FONT_CACHE_CONTROL = 'public, max-age=300, s-maxage=3600';
-const MANIFEST_CACHE_CONTROL = 'public, max-age=60, s-maxage=300';
+const MANIFEST_CACHE_CONTROL = 'private, no-cache';
 const EXT_FONT_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 const EXT_FONT_FILE_RE = /^([0-9a-f]{5}\.woff2|ext\.css|OFL\.txt)$/;
 

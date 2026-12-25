@@ -174,7 +174,7 @@ describe('P0 D1 overload shield, R2 bootstrap snapshot, batch drawing writes & c
     // Recover D1 -> next call returns strokes and populates cache; subsequent D1 failure recovers from isolate cache
     db.setFailReads(false);
     const okPage = await catalogPageGet({ url: new URL('https://sinosphere-sans.com/api/catalog-page?group=all&q=%E5%85%89&offset=0&limit=10'), locals: { ...locals, bootstrapPromise: undefined } } as never);
-    expect(okPage.headers.get('cache-control')).toContain('public');
+    expect(okPage.headers.get('cache-control')).toBe('private, no-cache');
     expect(((await okPage.json()) as { incomplete: boolean; atlas: Record<string, { s?: unknown[] }> }).atlas['U+5149']?.s?.length).toBe(3);
 
     db.setFailReads(true);

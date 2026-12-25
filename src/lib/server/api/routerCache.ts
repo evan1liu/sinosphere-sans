@@ -8,6 +8,8 @@ const ISO_STALE_MS = 2 * 60 * 1000;
 const BOOTSTRAP_ISO_STALE_MS = 90 * 1000;
 const ANON_RATE_WINDOW_MS = 10 * 60 * 1000;
 const ANON_RATE_MAX = 150;
+const DONATE_RATE_WINDOW_MS = 10 * 60 * 1000;
+const DONATE_RATE_MAX = 60;
 export const LIVE_STATS_TTL_MS = 60_000;
 const ATLAS_ENTRY_TTL_MS = 60_000;
 const ATLAS_ENTRY_STALE_MS = 15 * 60_000;
@@ -77,6 +79,7 @@ const REFRESH_LEASES_MAX = 256;
 const refreshLeases = new Map<string, number>();
 const atlasEntryCache = new Map<string, CachedAtlasItem>();
 const anonHitsByIp = new Map<string, number[]>();
+const donateHitsByIp = new Map<string, number[]>();
 export let liveStatsCache: { stats: StatsSummary; expiresAt: number } | null = null;
 
 export function setLiveStatsCache(val: { stats: StatsSummary; expiresAt: number } | null): void {
@@ -165,6 +168,10 @@ export function getCachedAtlasEntry(id: string, allowStale = false): AtlasEntry 
 export function setCachedAtlasEntry(id: string, entry: AtlasEntry | null | undefined): void {
   if (!id || !entry || !Array.isArray(entry.s) || entry.s.length === 0) return;
   const ts = Date.now();
+  const existing = atlasEntryCache.get(id);
+  if (existing && ts < existing.staleUntil && (entry.n || 0) < (existing.entry.n || 0)) {
+    return;
+  }
   if (atlasEntryCache.size >= ATLAS_ENTRY_CACHE_MAX && !atlasEntryCache.has(id)) {
     const oldest = atlasEntryCache.keys().next().value;
     if (oldest) atlasEntryCache.delete(oldest);
@@ -240,19 +247,32 @@ export function constantTimeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-export function checkAnonRateLimit(request: Request): boolean {
+function checkIpBucketRateLimit(
+  request: Request,
+  bucket: Map<string, number[]>,
+  windowMs: number,
+  maxHits: number
+): boolean {
   const ip = String(request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || 'unknown').split(',')[0].trim() || 'unknown';
   const now = Date.now();
-  const recent = (anonHitsByIp.get(ip) || []).filter((ts) => now - ts < ANON_RATE_WINDOW_MS);
-  if (recent.length >= ANON_RATE_MAX) { anonHitsByIp.set(ip, recent); return false; }
+  const recent = (bucket.get(ip) || []).filter((ts) => now - ts < windowMs);
+  if (recent.length >= maxHits) { bucket.set(ip, recent); return false; }
   recent.push(now);
-  anonHitsByIp.set(ip, recent);
-  if (anonHitsByIp.size > 4000) {
-    for (const [k, list] of anonHitsByIp.entries()) {
-      if (!list.length || now - list[list.length - 1] > ANON_RATE_WINDOW_MS) anonHitsByIp.delete(k);
+  bucket.set(ip, recent);
+  if (bucket.size > 4000) {
+    for (const [k, list] of bucket.entries()) {
+      if (!list.length || now - list[list.length - 1] > windowMs) bucket.delete(k);
     }
   }
   return true;
+}
+
+export function checkAnonRateLimit(request: Request): boolean {
+  return checkIpBucketRateLimit(request, anonHitsByIp, ANON_RATE_WINDOW_MS, ANON_RATE_MAX);
+}
+
+export function checkDonateCheckoutRateLimit(request: Request): boolean {
+  return checkIpBucketRateLimit(request, donateHitsByIp, DONATE_RATE_WINDOW_MS, DONATE_RATE_MAX);
 }
 
 export function setIsoCacheEntry(path: string, body: string, isoTtlMs: number, staleMs = ISO_STALE_MS): boolean {
@@ -281,20 +301,24 @@ export async function cachedJson(
   {
     isoTtlMs,
     edgeTtlSec,
-    swrSec,
+    swrSec: _swrSec,
     staleMs = ISO_STALE_MS,
     shouldCache,
   }: {
     isoTtlMs: number;
     edgeTtlSec: number;
-    swrSec: number;
+    swrSec?: number;
     staleMs?: number;
     shouldCache?: (value: unknown) => boolean;
   },
   ctx: ExecutionCtx | null | undefined,
   computeFn: () => Promise<unknown>
 ): Promise<Response> {
-  const cc = `public, max-age=${edgeTtlSec}, stale-while-revalidate=${swrSec}`;
+  void _swrSec;
+  // External HTTP responses always use `private, no-cache` so Cloudflare's 4-hour zone Browser Cache TTL
+  // never upgrades short-lived dynamic JSON APIs to `max-age=14400` in browsers or front-CDN.
+  // Internal per-PoP caching still stores `public, max-age=${edgeTtlSec}` under `cache.sinosphere.internal`.
+  const cc = 'private, no-cache';
   const now = Date.now();
   const isoHit = isoCache.get(path);
   if (isoHit && now < isoHit.expiresAt) return rawJson(isoHit.body, 200, { 'Cache-Control': cc, 'X-Cache': 'ISO-HIT' });
@@ -470,6 +494,7 @@ export function resetWorkerCachesForTest(): void {
   refreshLeases.clear();
   atlasEntryCache.clear();
   anonHitsByIp.clear();
+  donateHitsByIp.clear();
   pendingSiteMetrics.clear();
   lastMetricsFlushMs = 0;
   liveStatsCache = null;

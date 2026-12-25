@@ -177,11 +177,11 @@ export function detectDonationCurrency(
   lang?: string | null,
   origin?: string | null
 ): DonationCurrency {
-  const orig = String(origin || '').trim().toLowerCase();
-  if (orig && Object.prototype.hasOwnProperty.call(ORIGIN_TO_CURRENCY, orig)) return ORIGIN_TO_CURRENCY[orig];
   const cc = String(country || '').trim().toUpperCase();
   if (cc && Object.prototype.hasOwnProperty.call(COUNTRY_TO_CURRENCY, cc)) return COUNTRY_TO_CURRENCY[cc];
   if (cc && cc !== 'XX' && cc !== 'T1') return 'usd';
+  const orig = String(origin || '').trim().toLowerCase();
+  if (orig && Object.prototype.hasOwnProperty.call(ORIGIN_TO_CURRENCY, orig)) return ORIGIN_TO_CURRENCY[orig];
   return defaultCurrencyForLang(lang);
 }
 
@@ -237,7 +237,13 @@ export function validateDonationAmount(rawAmount: unknown, rawCurrency: unknown)
   if (typeof rawAmount === 'number') {
     parsed = rawAmount;
   } else if (typeof rawAmount === 'string') {
-    const cleaned = rawAmount.replace(/[\s,]+/g, '');
+    const ascii = rawAmount
+      .replace(/[\uFF10-\uFF19]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+      .replace(/[\uFF0E\u3002]/g, '.')
+      .replace(/[\uFF0C\u3001]/g, ',')
+      .replace(/^(?:NT\$|HK\$|US\$|[₩¥$￥])+/i, '')
+      .replace(/(?:원|円|元|圓|KRW|JPY|TWD|HKD|CNY|USD)+$/i, '');
+    const cleaned = ascii.replace(/[\s,]+/g, '');
     if (!cleaned || !NUMERIC_STRING_RE.test(cleaned)) {
       return { ok: false, error: 'invalid_amount', currency, spec };
     }
@@ -294,5 +300,9 @@ export function isInAppBrowser(userAgent?: string): boolean {
       : typeof navigator !== 'undefined' && typeof navigator.userAgent === 'string'
         ? navigator.userAgent
         : '';
-  return Boolean(ua) && !BOT_UA_RE.test(ua) && (IN_APP_BROWSER_RE.test(ua) || X_APP_SLASH_RE.test(ua));
+  if (!ua || BOT_UA_RE.test(ua)) return false;
+  if (IN_APP_BROWSER_RE.test(ua) || X_APP_SLASH_RE.test(ua)) return true;
+  if (/;\s*wv\)/i.test(ua)) return true;
+  if (/(?:iPhone|iPad|iPod)/i.test(ua) && /AppleWebKit/i.test(ua) && !/Safari\//i.test(ua)) return true;
+  return false;
 }

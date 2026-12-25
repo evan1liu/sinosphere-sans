@@ -262,6 +262,7 @@
                 strokes={entry.s}
                 order={entry.o ?? null}
                 strokeWidth={STROKE_WIDTH.STANDARD}
+                autoFit
                 animateWave={liveTick > 0 || waveDelay !== undefined}
                 waveOffsetSec={liveTick > 0 ? 0 : waveDelay ?? 0}
               />

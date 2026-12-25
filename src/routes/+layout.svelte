@@ -181,9 +181,7 @@
         {#if stripeUrl}
           <a
             class="font-donation-toast-cta"
-            href={stripeUrl}
-            target="_blank"
-            rel="noopener noreferrer"
+            href="/donations"
             onclick={() => {
               trackEvent('donate_click', { dim: 'font_toast', lang: appState.lang });
               appState.dismissFontToast();

@@ -5,9 +5,9 @@ import type { Dict } from '$lib/i18n';
 import { loadStoredNickname } from '$lib/utils/identity';
 import { downloadCommunityFont, fetchFontManifest, type FontManifestSummary } from '$lib/utils/fontDownload';
 import { trackEvent } from '$lib/utils/telemetry';
-import { mergeStatsSnapshot } from './statsMerge';
+import { mergeAtlasEntry, mergeAtlasMap, mergeStatsSnapshot } from './statsMerge';
 
-export { mergeStatsSnapshot };
+export { mergeAtlasEntry, mergeAtlasMap, mergeStatsSnapshot };
 
 const APP_STATE_KEY = Symbol('sinosphere_app_state');
 
@@ -47,7 +47,7 @@ export class AppState {
       this.lang = data.lang;
       this.dict = data.dict;
       this.mergeStats(data.stats);
-      this.logoAtlas = { ...this.logoAtlas, ...data.logoAtlas };
+      this.logoAtlas = mergeAtlasMap(this.logoAtlas, data.logoAtlas);
       if (typeof window !== 'undefined' && !this.contributorName) {
         this.contributorName = loadStoredNickname();
       }
@@ -61,7 +61,7 @@ export class AppState {
 
   mergeLogoAtlas(entries: Record<string, AtlasEntry> | null | undefined): void {
     if (!entries) return;
-    this.logoAtlas = { ...this.logoAtlas, ...entries };
+    this.logoAtlas = mergeAtlasMap(this.logoAtlas, entries);
   }
 
   onDrawingSaved(listener: DrawingSavedListener): () => void {

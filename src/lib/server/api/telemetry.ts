@@ -86,6 +86,55 @@ export function recordApiTelemetry(
   else emit();
 }
 
+export type DonateCheckoutOutcome = 'created' | 'fallback' | 'invalid' | 'rate_limited' | 'stripe_error';
+
+export function recordDonateCheckoutTelemetry(
+  request: Request | null | undefined,
+  env: WorkerEnv | null | undefined,
+  ctx: ExecutionCtx | null | undefined,
+  {
+    outcome,
+    currency = 'unknown',
+    status = 200,
+    durationMs = 0,
+    amount = 0,
+    lang = '',
+  }: {
+    outcome: DonateCheckoutOutcome;
+    currency?: string;
+    status?: number;
+    durationMs?: number;
+    amount?: number;
+    lang?: string;
+  }
+): void {
+  const safeCur = String(currency || 'unknown').toLowerCase().replace(/[^a-z]/g, '').slice(0, 8) || 'unknown';
+  const safeLang = String(lang || '').slice(0, 12);
+  const container = classifyClientContainer(request?.headers?.get('user-agent') || '');
+  const country = extractCountry(request);
+  const ms = Number.isFinite(Number(durationMs)) ? Math.max(0, Math.min(120000, Math.round(Number(durationMs) * 10) / 10)) : 0;
+  const val = Number.isFinite(Number(amount)) ? Math.max(0, Number(amount)) : 0;
+  const dim = `${outcome}:${safeCur}`;
+
+  const work = async () => {
+    writeAePoint(env, {
+      indexes: [`ev:donate_checkout`],
+      blobs: ['server', 'donate_checkout', dim, container, country, safeCur, safeLang],
+      doubles: [val, status, ms],
+    });
+    if (env?.DB) {
+      const nowIso = new Date().toISOString();
+      const day = nowIso.slice(0, 10);
+      try {
+        await env.DB.prepare(UPSERT_DAILY_SQL).bind(day, 'donate_checkout', dim, 1, nowIso).run();
+      } catch { /* daily_metrics table may not exist in tests */ }
+    }
+  };
+
+  if (ctx?.waitUntil) ctx.waitUntil(work());
+  else void work();
+}
+
 export async function handleTelemetryBatch(
   request: Request,
   env: WorkerEnv | null | undefined,

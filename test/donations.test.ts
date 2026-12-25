@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import * as donationsMod from '$lib/domain/donations';
 import { LANGUAGES, STRINGS, t } from '$lib/server/i18n';
-import { resetWorkerCachesForTest } from '$lib/server/api/routerCache';
+import { checkAnonRateLimit, resetWorkerCachesForTest } from '$lib/server/api/routerCache';
+import { queryDailyMetrics } from '$lib/server/api/telemetry';
+import type { AnalyticsEngineDataPoint, D1Database, D1PreparedStatement, ExecutionCtx } from '$lib/server/api/d1Types';
 import { POST as donateCheckoutPost } from '../src/routes/api/donate/checkout/+server';
 
 const {
@@ -46,6 +49,8 @@ describe('donations & 5-language copy parity (531eeae)', () => {
       'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 MicroMessenger/8.0.48',
       'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 NAVER(inapp; search; 12.6)',
       'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 DaumApps/7.10.2',
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) AppleWebKit/537.36 Chrome/125.0.0.0 Mobile Safari/537.36',
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/22B83',
     ];
     for (const ua of inAppUas) expect(isInAppBrowser(ua)).toBe(true);
 
@@ -202,6 +207,11 @@ describe('donations & 5-language copy parity (531eeae)', () => {
     expect(layoutSrc).toContain("trackEvent('view_change'");
     expect(layoutSrc).not.toContain('href="/history"');
     expect(layoutSrc).not.toContain('· CC0 1.0');
+    const toastCtaMatch = /<a\b[^>]*class="font-donation-toast-cta"[\s\S]*?>/.exec(layoutSrc);
+    expect(toastCtaMatch).toBeTruthy();
+    expect(toastCtaMatch![0]).toContain('href="/donations"');
+    expect(toastCtaMatch![0]).not.toContain('stripeUrl');
+    expect(layoutSrc).not.toContain('href={stripeUrl}');
     expect(read('src/routes/+page.svelte')).toContain('<title>{pageTitle}</title>');
     expect(read('src/routes/+page.server.ts')).toContain('homeTitle:');
 
@@ -235,17 +245,49 @@ describe('Stripe native-currency custom-amount checkout', () => {
     resetWorkerCachesForTest();
   });
 
-  function makeEvent(body: unknown, env: Record<string, string | undefined> = {}, origin = 'https://sinosphere-sans.com') {
+  function makeEvent(
+    body: unknown,
+    env: Record<string, unknown> = {},
+    options: { origin?: string; headers?: Record<string, string>; cfCountry?: string; context?: ExecutionCtx } = {}
+  ) {
+    const origin = options.origin ?? 'https://sinosphere-sans.com';
+    const request = new Request(`${origin}/api/donate/checkout`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(options.headers ?? {}) },
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    });
+    if (options.cfCountry) {
+      Object.defineProperty(request, 'cf', { value: { country: options.cfCountry } });
+    }
     return {
-      request: new Request(`${origin}/api/donate/checkout`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: typeof body === 'string' ? body : JSON.stringify(body),
-      }),
+      request,
       url: new URL(`${origin}/api/donate/checkout`),
-      platform: { env },
+      platform: { env, ...(options.context ? { context: options.context } : {}) },
       locals: { isProductionHost: origin === 'https://sinosphere-sans.com', canonicalOrigin: origin, lang: 'en' },
     } as unknown as Parameters<typeof donateCheckoutPost>[0];
+  }
+
+  function createMockDailyMetricsDb(): D1Database & { sqlite: DatabaseSync } {
+    const sqlite = new DatabaseSync(':memory:');
+    sqlite.exec(fs.readFileSync(path.join(ROOT, 'migrations/0006_daily_metrics.sql'), 'utf8'));
+    const makeStmt = (sql: string, params: unknown[] = []): D1PreparedStatement => ({
+      bind: (...args: unknown[]) => makeStmt(sql, args),
+      first: async <T>() => {
+        const r = sqlite.prepare(sql).get(...(params as never[]));
+        return (r === undefined ? null : r) as T | null;
+      },
+      all: async <T>() => ({ results: sqlite.prepare(sql).all(...(params as never[])) as T[], success: true }),
+      run: async () => ({
+        success: true,
+        meta: { changes: Number(sqlite.prepare(sql).run(...(params as never[])).changes) || 0 },
+      }),
+    });
+    return {
+      sqlite,
+      prepare: (sql: string) => makeStmt(sql),
+      batch: async <T>(stmts: D1PreparedStatement[]) =>
+        Promise.all(stmts.map((s) => s.run())) as unknown as Array<{ results?: T[]; success: boolean }>,
+    };
   }
 
   it('converts zero-decimal and two-decimal minor units, validates bounds, defaults currency, and keeps 5-lang copy calm', () => {
@@ -274,6 +316,9 @@ describe('Stripe native-currency custom-amount checkout', () => {
     }
 
     expect(validateDonationAmount('5,000', 'KRW')).toMatchObject({ ok: true, currency: 'krw', unitAmount: 5000 });
+    expect(validateDonationAmount('３０００', 'krw')).toMatchObject({ ok: true, currency: 'krw', unitAmount: 3000 });
+    expect(validateDonationAmount('₩3,000원', 'krw')).toMatchObject({ ok: true, currency: 'krw', unitAmount: 3000 });
+    expect(validateDonationAmount('５００円', 'jpy')).toMatchObject({ ok: true, currency: 'jpy', unitAmount: 500 });
     expect(validateDonationAmount('7.50', ' USD ')).toMatchObject({ ok: true, currency: 'usd', unitAmount: 750 });
     expect(validateDonationAmount(10, 'eur')).toEqual({ ok: false, error: 'invalid_currency' });
     for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, 'abc', '', null]) {
@@ -285,6 +330,7 @@ describe('Stripe native-currency custom-amount checkout', () => {
     expect(Object.fromEntries(donationsMod.DONATION_CURRENCIES.map((c) => [c.code, c.defaultAmount]))).toEqual({
       krw: 3000, jpy: 300, twd: 90, hkd: 25, cny: 20, usd: 3,
     });
+    // cfCountry takes precedence over drawing origin; missing/unknown country falls back to origin then lang
     expect([
       detectDonationCurrency('KR', 'en'),
       detectDonationCurrency('JP', 'en'),
@@ -292,13 +338,20 @@ describe('Stripe native-currency custom-amount checkout', () => {
       detectDonationCurrency('HK', 'zh-TW'),
       detectDonationCurrency('CN', 'zh-CN'),
       detectDonationCurrency('US', 'ko'),
-      detectDonationCurrency('', 'ko'),
+      detectDonationCurrency('KR', 'ko', 'jp'),
+      detectDonationCurrency('JP', 'en', 'kr'),
       detectDonationCurrency('US', 'en', 'kr'),
-      detectDonationCurrency('US', 'en', 'jp'),
-      detectDonationCurrency('US', 'en', 'tw'),
-      detectDonationCurrency('US', 'en', 'hk'),
-      detectDonationCurrency('US', 'en', 'cn'),
+      detectDonationCurrency('DE', 'en', 'kr'),
       detectDonationCurrency('JP', 'en', 'other'),
+      detectDonationCurrency('', 'en', 'kr'),
+      detectDonationCurrency('', 'en', 'jp'),
+      detectDonationCurrency('', 'en', 'tw'),
+      detectDonationCurrency('', 'en', 'hk'),
+      detectDonationCurrency('', 'en', 'cn'),
+      detectDonationCurrency('XX', 'en', 'kr'),
+      detectDonationCurrency('T1', 'en', 'jp'),
+      detectDonationCurrency('', 'ko'),
+      detectDonationCurrency('', 'en', 'other'),
       currencyForLangSwitch('ko', 'US'),
       currencyForLangSwitch('ja', 'US'),
       currencyForLangSwitch('zh-TW', 'US'),
@@ -307,8 +360,9 @@ describe('Stripe native-currency custom-amount checkout', () => {
       currencyForLangSwitch('en', 'US'),
       currencyForLangSwitch('en', ''),
     ]).toEqual([
-      'krw', 'jpy', 'twd', 'hkd', 'cny', 'usd', 'krw',
-      'krw', 'jpy', 'twd', 'hkd', 'cny', 'jpy',
+      'krw', 'jpy', 'twd', 'hkd', 'cny', 'usd',
+      'krw', 'jpy', 'usd', 'usd', 'jpy',
+      'krw', 'jpy', 'twd', 'hkd', 'cny', 'krw', 'jpy', 'krw', 'usd',
       'krw', 'jpy', 'twd', 'cny', 'krw', 'usd', 'usd',
     ]);
     expect([toStripeLocale('ko'), toStripeLocale('ja'), toStripeLocale('zh-TW'), toStripeLocale('zh-CN'), toStripeLocale('en'), toStripeLocale('fr')])
@@ -425,5 +479,109 @@ describe('Stripe native-currency custom-amount checkout', () => {
       expect(await res.json()).toEqual({ ok: false, error: 'stripe_error', fallbackUrl: getStripeDonationUrl() });
     }
     expect(errSpy.mock.calls.flat().join(' ')).not.toContain(secret);
+  });
+
+  it('isolates /api/donate/checkout rate limit from checkAnonRateLimit and records AE + daily_metrics telemetry', async () => {
+    const ip = '203.0.113.42';
+    for (let i = 0; i < 150; i++) {
+      expect(
+        checkAnonRateLimit(new Request('https://sinosphere-sans.com/api/drawings', { headers: { 'cf-connecting-ip': ip } }))
+      ).toBe(true);
+    }
+    expect(
+      checkAnonRateLimit(new Request('https://sinosphere-sans.com/api/drawings', { headers: { 'cf-connecting-ip': ip } }))
+    ).toBe(false);
+
+    const db = createMockDailyMetricsDb();
+    const aePoints: AnalyticsEngineDataPoint[] = [];
+    const ae = { writeDataPoint: (pt?: AnalyticsEngineDataPoint) => { if (pt) aePoints.push(pt); } };
+    const bg: Promise<unknown>[] = [];
+    const context: ExecutionCtx = { waitUntil: (p) => { bg.push(p); } };
+    const env = { STRIPE_SECRET_KEY: 'sk_test_telemetry', DB: db, AE: ae };
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ url: 'https://checkout.stripe.com/c/pay/cs_ok' }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: 'api_error' } }), { status: 500 }))
+      .mockImplementation(async () => new Response(JSON.stringify({ url: 'https://checkout.stripe.com/c/pay/cs_burst' }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    // Exhausting anon rate limit for `ip` must NOT 429 /api/donate/checkout for that same IP
+    const okRes = await donateCheckoutPost(
+      makeEvent({ amount: 5000, currency: 'krw', lang: 'ko' }, env, {
+        headers: { 'cf-connecting-ip': ip, 'User-Agent': 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 KAKAOTALK 10.6.1' },
+        cfCountry: 'KR',
+        context,
+      })
+    );
+    expect(okRes.status).toBe(200);
+    expect(await okRes.json()).toEqual({ ok: true, url: 'https://checkout.stripe.com/c/pay/cs_ok', fallback: false });
+
+    const errRes = await donateCheckoutPost(
+      makeEvent({ amount: 5, currency: 'usd', lang: 'en' }, env, {
+        headers: { 'cf-connecting-ip': ip },
+        cfCountry: 'US',
+        context,
+      })
+    );
+    expect(errRes.status).toBe(502);
+
+    const badRes = await donateCheckoutPost(
+      makeEvent({ amount: 500, currency: 'krw', lang: 'ko' }, env, {
+        headers: { 'cf-connecting-ip': ip },
+        cfCountry: 'KR',
+        context,
+      })
+    );
+    expect(badRes.status).toBe(400);
+
+    await Promise.all(bg);
+
+    const donateAe = aePoints.filter((p) => p.indexes?.[0] === 'ev:donate_checkout');
+    const apiAe = aePoints.filter((p) => p.indexes?.[0] === 'api:/api/donate/checkout');
+    expect(apiAe.length).toBe(3);
+    expect(donateAe.length).toBe(3);
+    expect(donateAe[0]).toMatchObject({
+      indexes: ['ev:donate_checkout'],
+      blobs: ['server', 'donate_checkout', 'created:krw', 'kakaotalk', 'KR', 'krw', 'ko'],
+    });
+    expect(donateAe[0].doubles?.[0]).toBe(5000);
+    expect(donateAe[0].doubles?.[1]).toBe(200);
+    expect(donateAe[1]).toMatchObject({
+      indexes: ['ev:donate_checkout'],
+      blobs: ['server', 'donate_checkout', 'stripe_error:usd', 'other_desktop', 'US', 'usd', 'en'],
+    });
+    expect(donateAe[1].doubles?.[1]).toBe(502);
+    expect(donateAe[2]).toMatchObject({
+      indexes: ['ev:donate_checkout'],
+      blobs: ['server', 'donate_checkout', 'invalid:krw', 'other_desktop', 'KR', 'krw', 'ko'],
+    });
+    expect(donateAe[2].doubles?.[1]).toBe(400);
+
+    const daily = await queryDailyMetrics(db, 1);
+    expect(daily.totals.donate_checkout).toEqual({
+      'created:krw': 1,
+      'stripe_error:usd': 1,
+      'invalid:krw': 1,
+    });
+
+    // Dedicated donate bucket enforces its own 60 / 10m ceiling (3 already used above + 57 = 60)
+    for (let i = 0; i < 57; i++) {
+      const r = await donateCheckoutPost(
+        makeEvent({ amount: 3, currency: 'usd' }, { STRIPE_SECRET_KEY: 'sk_test_telemetry' }, { headers: { 'cf-connecting-ip': ip } })
+      );
+      expect(r.status).toBe(200);
+    }
+    const limitedRes = await donateCheckoutPost(
+      makeEvent({ amount: 3, currency: 'usd' }, env, { headers: { 'cf-connecting-ip': ip }, context })
+    );
+    expect(limitedRes.status).toBe(429);
+    expect(await limitedRes.json()).toEqual({ ok: false, error: 'rate_limited' });
+    await Promise.all(bg);
+
+    const dailyAfterLimit = await queryDailyMetrics(db, 1);
+    expect((dailyAfterLimit.totals.donate_checkout as Record<string, number>)['rate_limited:unknown']).toBe(1);
+    expect(aePoints.some((p) => p.indexes?.[0] === 'ev:donate_checkout' && p.blobs?.[2] === 'rate_limited:unknown')).toBe(true);
   });
 });

@@ -1,4 +1,5 @@
 import { ARRIVAL_KIND_SET, REFERRER_BUCKETS, REFERRER_BUCKET_SET, classifyReferrerBucket } from '$lib/domain/arrivalMetrics';
+import { mergeAtlasMap } from '$lib/state/statsMerge';
 import type { ExecutionCtx, WorkerEnv } from './d1Types';
 import { runAdminImport } from './import';
 import { queryAtlasBatch, queryBootstrapPayload, queryFontPack } from './storeQueries';
@@ -105,7 +106,7 @@ async function routeApiRequest(
           .filter((id) => /^U\+[0-9A-F]{4,6}$/i.test(id))
       )
     ).slice(0, 240);
-    if (clean.length === 0) return jsonRes({ ok: true, atlas: {} });
+    if (clean.length === 0) return jsonRes({ ok: true, atlas: {} }, 200, { 'Cache-Control': 'private, no-cache' });
 
     const cached: Record<string, import('$lib/types').AtlasEntry> = {};
     const missing: string[] = [];
@@ -116,7 +117,7 @@ async function routeApiRequest(
     }
     if (missing.length === 0) {
       return jsonRes({ ok: true, atlas: cached }, 200, {
-        'Cache-Control': 'public, max-age=60, stale-while-revalidate=300',
+        'Cache-Control': 'private, no-cache',
         'X-Cache': 'ISO-HIT',
       });
     }
@@ -130,10 +131,10 @@ async function routeApiRequest(
       if (Object.keys(cached).length === 0) return res;
       const body = (await res.json()) as { ok?: boolean; atlas?: Record<string, import('$lib/types').AtlasEntry> };
       return jsonRes(
-        { ok: true, atlas: { ...cached, ...(body.atlas || {}) } },
+        { ok: true, atlas: mergeAtlasMap(cached, body.atlas) },
         200,
         {
-          'Cache-Control': res.headers.get('Cache-Control') || 'public, max-age=60, stale-while-revalidate=300',
+          'Cache-Control': res.headers.get('Cache-Control') || 'private, no-cache',
           'X-Cache': res.headers.get('X-Cache') || 'MISS',
         }
       );
@@ -208,7 +209,7 @@ async function routeApiRequest(
     const cursor = rawCursor ? parseDrawingsCursor(rawCursor) : null;
     if (rawCursor && !cursor) return jsonRes({ ok: false, error: 'Invalid cursor.' }, 400);
     const parsedLimit = rawLimit ? Number.parseInt(rawLimit, 10) : 25;
-    return jsonRes(await queryHistoryPayload(db, { cursor, limit: Number.isFinite(parsedLimit) ? Math.max(1, Math.min(40, parsedLimit)) : 25 }), 200, { 'Cache-Control': 'public, max-age=30, stale-while-revalidate=120' });
+    return jsonRes(await queryHistoryPayload(db, { cursor, limit: Number.isFinite(parsedLimit) ? Math.max(1, Math.min(40, parsedLimit)) : 25 }), 200, { 'Cache-Control': 'private, no-cache' });
   }
   if (pathname === '/api/contributors' && isRead) {
     const rawCursor = url.searchParams.get('cursor'), rawLimit = url.searchParams.get('limit');
@@ -216,7 +217,7 @@ async function routeApiRequest(
     const cursor = rawCursor ? parseContributorsCursor(rawCursor) : null;
     if (rawCursor && !cursor) return jsonRes({ ok: false, error: 'Invalid cursor.' }, 400);
     const parsedLimit = rawLimit ? Number.parseInt(rawLimit, 10) : 50;
-    return jsonRes(await queryTopContributors(db, { cursor, limit: Number.isFinite(parsedLimit) ? Math.max(1, Math.min(100, parsedLimit)) : 50 }), 200, { 'Cache-Control': 'public, max-age=30, stale-while-revalidate=120' });
+    return jsonRes(await queryTopContributors(db, { cursor, limit: Number.isFinite(parsedLimit) ? Math.max(1, Math.min(100, parsedLimit)) : 50 }), 200, { 'Cache-Control': 'private, no-cache' });
   }
   if (pathname === '/api/identity' && isRead) {
     const resolved = await resolveAnonId(db, request, url.searchParams.get('anonId') || '', url.searchParams.get('force') === '1');
@@ -246,7 +247,7 @@ async function routeApiRequest(
     const parsedLimit = rawLimit ? Number.parseInt(rawLimit, 10) : 20;
     const data = await queryContributorRuns(db, ownerId, { cursor, limit: Number.isFinite(parsedLimit) ? Math.max(1, Math.min(40, parsedLimit)) : 20 });
     if (!data) return jsonRes({ ok: false, error: 'Contributor not found.' }, 404);
-    return jsonRes(data, 200, { 'Cache-Control': cursor ? 'public, max-age=30, stale-while-revalidate=120' : 'public, max-age=10, stale-while-revalidate=30' });
+    return jsonRes(data, 200, { 'Cache-Control': 'private, no-cache' });
   }
   if (pathname === '/api/drawings/batch' && method === 'POST') return handleDrawingsBatchPost(request, db, ctx);
   if (pathname === '/api/drawings' && method === 'POST') return handleDrawingsPost(request, db, ctx);

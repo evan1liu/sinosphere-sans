@@ -3,6 +3,7 @@ import type { RequestHandler } from './$types';
 import { lookupMetaMap } from '$lib/server/catalogQuery';
 import { getRegionalReadings } from '$lib/server/regionalReadings';
 import { fetchAtlasBatch, getRequestBootstrap } from '$lib/server/upstream';
+import { mergeAtlasEntry } from '$lib/state/statsMerge';
 import type { AtlasEntry, RegionalReading } from '$lib/types';
 
 export const GET: RequestHandler = async ({ url, locals }) => {
@@ -31,15 +32,23 @@ export const GET: RequestHandler = async ({ url, locals }) => {
       const missing: string[] = [];
       for (const id of ids) {
         const hit = bootstrap.atlas?.[id];
+        const count = bootstrap.counts?.[id] ?? hit?.n ?? 0;
         if (hit?.s?.length) {
-          atlas[id] = hit;
-        } else if ((bootstrap.counts?.[id] || 0) > 0) {
+          const merged = mergeAtlasEntry(count > 0 ? { n: count } : undefined, hit);
+          if (merged) atlas[id] = merged;
+        } else if (count > 0) {
           missing.push(id);
         }
       }
       if (missing.length > 0) {
         const fetched = await fetchAtlasBatch(locals.upstreamOrigin, missing, locals.db, locals.ctx);
-        atlas = { ...atlas, ...fetched };
+        for (const [id, entry] of Object.entries(fetched)) {
+          if (entry?.s?.length) {
+            const count = bootstrap.counts?.[id] ?? 0;
+            const merged = mergeAtlasEntry(atlas[id] ?? (count > 0 ? { n: count } : undefined), entry);
+            if (merged) atlas[id] = merged;
+          }
+        }
         incompleteAtlas = missing.some((id) => !atlas[id]?.s?.length);
       }
     }
@@ -55,7 +64,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
     },
     {
       headers: {
-        'Cache-Control': incompleteAtlas ? 'no-store' : 'public, max-age=30, stale-while-revalidate=120',
+        'Cache-Control': incompleteAtlas ? 'no-store' : 'private, no-cache',
       },
     }
   );

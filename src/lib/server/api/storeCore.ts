@@ -23,7 +23,7 @@ export const shouldSelfHeal = (n: number): boolean => SELF_HEAL_MILESTONES.has(n
 
 export function isRetryableD1Error(err: unknown): boolean {
   const msg = String((err as Error)?.message || err || '');
-  return /overloaded|7429|SQLITE_BUSY|database is locked|timeout|temporarily unavailable/i.test(msg);
+  return /overloaded|7429|SQLITE_BUSY|database is locked|timeout|temporarily unavailable|long-running import/i.test(msg);
 }
 
 export async function runWithD1Retry<T>(fn: () => Promise<T>, maxRetries = 3, baseMs = 120): Promise<T> {

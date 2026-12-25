@@ -1,7 +1,16 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CATALOG_BY_CHAR, CATALOG_BY_ID, TOTAL_CATALOG_COUNT } from '$lib/server/catalog';
 import { getRegionalReadings } from '$lib/server/regionalReadings';
 import {
+  DEFAULT_OG_IMAGE_HEIGHT,
+  DEFAULT_OG_IMAGE_PATH,
+  DEFAULT_OG_IMAGE_WIDTH,
+  DONATIONS_OG_IMAGE_HEIGHT,
+  DONATIONS_OG_IMAGE_PATH,
+  DONATIONS_OG_IMAGE_WIDTH,
   SITEMAP_PAGE_SIZE,
   buildCharSeo,
   buildCharSitemapXml,
@@ -17,6 +26,52 @@ import {
 import { handle } from '../src/hooks.server';
 
 const ORIGIN = 'https://sinosphere-sans.com';
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function parseJpegInfo(buf: Buffer): { width: number; height: number; markers: number[] } {
+  expect(buf[0]).toBe(0xff);
+  expect(buf[1]).toBe(0xd8);
+  expect(buf[2]).toBe(0xff);
+  const markers: number[] = [];
+  let width = 0;
+  let height = 0;
+  let i = 2;
+  while (i < buf.length) {
+    while (i < buf.length && buf[i] === 0xff) i++;
+    if (i >= buf.length) break;
+    const marker = buf[i++];
+    markers.push(marker);
+    if (marker === 0xd9 || marker === 0xda) break;
+    if ((marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) continue;
+    const len = buf.readUInt16BE(i);
+    if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+      height = buf.readUInt16BE(i + 3);
+      width = buf.readUInt16BE(i + 5);
+    }
+    i += len;
+  }
+  return { width, height, markers };
+}
+
+function parsePngInfo(buf: Buffer): { width: number; height: number; chunks: string[] } {
+  expect(buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe(true);
+  const chunks: string[] = [];
+  let width = 0;
+  let height = 0;
+  let i = 8;
+  while (i + 12 <= buf.length) {
+    const len = buf.readUInt32BE(i);
+    const type = buf.subarray(i + 4, i + 8).toString('ascii');
+    chunks.push(type);
+    if (type === 'IHDR') {
+      width = buf.readUInt32BE(i + 8);
+      height = buf.readUInt32BE(i + 12);
+    }
+    i += 12 + len;
+    if (type === 'IEND') break;
+  }
+  return { width, height, chunks };
+}
 
 function parseJsonLd(scriptHtml: string) {
   const m = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/i.exec(scriptHtml);
@@ -160,5 +215,99 @@ describe('SEO builders, sitemaps, llms.txt & hooks.server.ts 301/noindex rules',
     const rProd = await runHandle(`${ORIGIN}/about`);
     expect(rProd.status).toBe(200);
     expect(rProd.headers.get('X-Robots-Tag')).toBeNull();
+  });
+
+  it('emits valid OG/Twitter preview images for /donations and every route backed by metadata-free static assets [R290]', () => {
+    // 1. /donations uses Evan's crisp EXIF-free square Starship portrait with summary card
+    const donationsSeo = buildStaticPageSeo(ORIGIN, '/donations', null);
+    expect(donationsSeo.ogImage).toBe(`${ORIGIN}${DONATIONS_OG_IMAGE_PATH}`);
+    expect(donationsSeo.ogImage).toBe('https://sinosphere-sans.com/evan-starship-og.jpg');
+    expect(donationsSeo.ogImageType).toBe('image/jpeg');
+    expect(donationsSeo.ogImageWidth).toBe(DONATIONS_OG_IMAGE_WIDTH);
+    expect(donationsSeo.ogImageHeight).toBe(DONATIONS_OG_IMAGE_HEIGHT);
+    expect(donationsSeo.ogImageAlt).toBe('Evan Liu — creator of Sinosphere Sans');
+    expect(donationsSeo.twitterCard).toBe('summary');
+
+    // Verify static/evan-starship-og.jpg binary format, dimensions >= 400x400, size < 80 KB, and zero EXIF/XMP/ICC bytes
+    const jpgPath = path.join(ROOT, 'static', DONATIONS_OG_IMAGE_PATH.replace(/^\/+/, ''));
+    const jpgBuf = fs.readFileSync(jpgPath);
+    expect(jpgBuf.length).toBeGreaterThan(5000);
+    expect(jpgBuf.length).toBeLessThan(80 * 1024);
+    const jpgInfo = parseJpegInfo(jpgBuf);
+    expect(jpgInfo.width).toBe(DONATIONS_OG_IMAGE_WIDTH);
+    expect(jpgInfo.height).toBe(DONATIONS_OG_IMAGE_HEIGHT);
+    expect(jpgInfo.width).toBeGreaterThanOrEqual(400);
+    expect(jpgInfo.height).toBeGreaterThanOrEqual(400);
+    // No APP1 (EXIF/XMP), APP2 (ICC), APP13 (IPTC/Photoshop), or COM markers
+    for (const forbiddenMarker of [0xe1, 0xe2, 0xed, 0xfe]) {
+      expect(jpgInfo.markers).not.toContain(forbiddenMarker);
+    }
+    for (const forbiddenMeta of ['EXIF', 'Exif', 'XMP', 'ICC', 'iPhone', 'Apple', 'Photoshop', 'GPS']) {
+      expect(jpgBuf.includes(Buffer.from(forbiddenMeta))).toBe(false);
+    }
+
+    // 2. Verify static/og-sinosphere.png binary format, 1200x630 dimensions, and zero metadata chunks
+    const pngPath = path.join(ROOT, 'static', DEFAULT_OG_IMAGE_PATH.replace(/^\/+/, ''));
+    const pngBuf = fs.readFileSync(pngPath);
+    expect(pngBuf.length).toBeGreaterThan(10000);
+    const pngInfo = parsePngInfo(pngBuf);
+    expect(pngInfo.width).toBe(DEFAULT_OG_IMAGE_WIDTH);
+    expect(pngInfo.height).toBe(DEFAULT_OG_IMAGE_HEIGHT);
+    for (const forbiddenChunk of ['eXIf', 'iCCP', 'tEXt', 'iTXt', 'zTXt']) {
+      expect(pngInfo.chunks).not.toContain(forbiddenChunk);
+    }
+
+    // 3. Verify every other SEO builder emits an absolute URL backed by an existing file in static/
+    const ai = CATALOG_BY_ID['U+611B']!;
+    const allOtherSeo = [
+      buildHomeSeo(ORIGIN, { totalDrawings: 1000, totalContributors: 50, uniqueDrawn: 400 }),
+      buildStaticPageSeo(ORIGIN, '/about', null),
+      buildStaticPageSeo(ORIGIN, '/contributors', null),
+      buildStaticPageSeo(ORIGIN, '/letter', null),
+      buildStaticPageSeo(ORIGIN, '/history', null),
+      buildCharSeo(ORIGIN, ai, null, getRegionalReadings(ai)),
+      buildContributorSeo(ORIGIN, 'anon_abc123', 'Mina', 42),
+      buildLetterSeo(ORIGIN, 'ab12cd34', { text: '平安喜樂', to: 'Mina', from: 'Evan', paper: 'washi', ink: 'sumi', dir: 'h', seal: 'gong' }),
+    ];
+    for (const seo of allOtherSeo) {
+      expect(seo.ogImage).toBe(`${ORIGIN}${DEFAULT_OG_IMAGE_PATH}`);
+      expect(seo.ogImageType).toBe('image/png');
+      expect(seo.ogImageWidth).toBe(DEFAULT_OG_IMAGE_WIDTH);
+      expect(seo.ogImageHeight).toBe(DEFAULT_OG_IMAGE_HEIGHT);
+      expect(seo.ogImageAlt.length).toBeGreaterThan(10);
+      expect(seo.twitterCard).toBe('summary_large_image');
+      const assetRel = new URL(seo.ogImage).pathname.replace(/^\/+/, '');
+      expect(fs.existsSync(path.join(ROOT, 'static', assetRel))).toBe(true);
+    }
+
+    // 4. Verify shared SeoHead renders every required OG & Twitter image tag and every route mounts it
+    const seoHeadSrc = fs.readFileSync(path.join(ROOT, 'src/lib/components/SeoHead.svelte'), 'utf8');
+    for (const tag of [
+      'property="og:image"',
+      'property="og:image:type"',
+      'property="og:image:width"',
+      'property="og:image:height"',
+      'property="og:image:alt"',
+      'name="twitter:card"',
+      'name="twitter:image"',
+      'name="twitter:image:alt"',
+    ]) {
+      expect(seoHeadSrc).toContain(tag);
+    }
+
+    const pageRoutes = [
+      'src/routes/+page.svelte',
+      'src/routes/about/+page.svelte',
+      'src/routes/char/[char]/+page.svelte',
+      'src/routes/contributors/+page.svelte',
+      'src/routes/contributors/[id]/+page.svelte',
+      'src/routes/donations/+page.svelte',
+      'src/routes/letter/+page.svelte',
+      'src/routes/l/[id]/+page.svelte',
+    ];
+    for (const rel of pageRoutes) {
+      const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+      expect(src, `${rel} must render <SeoHead>`).toContain('<SeoHead');
+    }
   });
 });

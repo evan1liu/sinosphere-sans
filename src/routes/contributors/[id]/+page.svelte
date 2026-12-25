@@ -8,6 +8,7 @@
   import type { DrawingRun, GlyphMeta } from '$lib/types';
   import RunCard from '$lib/components/RunCard.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import SeoHead from '$lib/components/SeoHead.svelte';
   import '$lib/styles/history.css';
 
   let { data }: { data: PageData } = $props();
@@ -92,20 +93,7 @@
   }
 </script>
 
-<svelte:head>
-  <title>{data.seo.title}</title>
-  <meta name="description" content={data.seo.description} />
-  <link rel="canonical" href={data.seo.canonical} />
-  <meta property="og:title" content={data.seo.title} />
-  <meta property="og:description" content={data.seo.description} />
-  <meta property="og:url" content={data.seo.canonical} />
-  <meta property="og:type" content={data.seo.ogType} />
-  <meta property="og:site_name" content="Sinosphere Sans · 漢字圈共書" />
-  <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content={data.seo.title} />
-  <meta name="twitter:description" content={data.seo.description} />
-  {@html data.seo.jsonLdScript}
-</svelte:head>
+<SeoHead seo={data.seo} />
 
 <main class="page-container" style="padding-bottom:64px;">
   <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:16px;">

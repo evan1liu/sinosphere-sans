@@ -9,6 +9,7 @@
   import CharDetailPanel from '$lib/components/CharDetailPanel.svelte';
   import GlyphSvg from '$lib/components/GlyphSvg.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import SeoHead from '$lib/components/SeoHead.svelte';
 
   let { data }: { data: PageData } = $props();
   const appState = getAppState();
@@ -49,20 +50,7 @@
   }
 </script>
 
-<svelte:head>
-  <title>{data.seo.title}</title>
-  <meta name="description" content={data.seo.description} />
-  <link rel="canonical" href={data.seo.canonical} />
-  <meta property="og:title" content={data.seo.title} />
-  <meta property="og:description" content={data.seo.description} />
-  <meta property="og:url" content={data.seo.canonical} />
-  <meta property="og:type" content={data.seo.ogType} />
-  <meta property="og:site_name" content="Sinosphere Sans · 漢字圈共書" />
-  <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content={data.seo.title} />
-  <meta name="twitter:description" content={data.seo.description} />
-  {@html data.seo.jsonLdScript}
-</svelte:head>
+<SeoHead seo={data.seo} />
 
 <main class="page-container">
   <a href="/" class="page-back-btn">
@@ -106,9 +94,9 @@
             <span class="cell-flags">{rel.flags}</span>
             <div class="related-char-glyph">
               {#if entry?.s?.length}
-                <GlyphSvg strokes={entry.s} order={entry.o ?? null} strokeWidth={STROKE_WIDTH.STANDARD} />
+                <GlyphSvg strokes={entry.s} order={entry.o ?? null} strokeWidth={STROKE_WIDTH.STANDARD} autoFit />
               {:else}
-                <span class="cell-ghost-char" style="font-size:32px;">{rel.char}</span>
+                <span class="cell-ghost-char" style="font-size:44px;">{rel.char}</span>
               {/if}
             </div>
             <span class="cell-count-bottom">{entry?.n ? entry.n.toLocaleString() : rel.char}</span>

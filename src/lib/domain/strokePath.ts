@@ -15,23 +15,20 @@ export const STROKE_WIDTH = Object.freeze({
 });
 
 /**
- * Optical density-adaptive stroke width matching professional CJK typeface design:
- * - Anchor at 10 strokes = 1.00x `baseWidth`.
- * - Low density (1–9 strokes, e.g. 一, 人, 口, ㄴ, し, の): gently thicker up to 1.18x
- *   so sparse glyphs carry balanced optical weight next to denser characters.
- * - High density (> 10 strokes, e.g. 愛 13, 鬱 29, 龘 48, 𰻞 58, 𪚥 64, 𱁬 84, Tangut/Small Seal):
- *   thins smoothly along `(10 / strokeCount)^0.42` down to a `0.42x` floor so strokes
- *   retain crisp internal counters instead of colliding into a solid blob.
+ * Flatter single-continuum optical density-adaptive stroke width matching professional CJK typeface design:
+ * - Single `C^\infty` power curve `baseWidth * max(0.65, (32 / (k + 22))^0.28)` with zero piecewise cliff.
+ * - Anchored at 10 strokes = 1.000x `baseWidth` so neighboring sparse/dense glyphs (e.g. 內 4 vs 鐘 20) stay harmonious.
+ * - Low density (1–9 strokes, e.g. 一 1.10x, 人 1.08x, 內 1.06x, 車/別 1.03x): gently thicker so sparse
+ *   glyphs carry balanced optical weight without jumping sharply next to denser characters.
+ * - High density (> 10 strokes, e.g. 愛 13 -> 0.98x, 點 17 -> 0.95x, 題 18 -> 0.94x, 鐘 20 -> 0.93x,
+ *   灒 22 -> 0.91x, 體 23 -> 0.91x, 鬱 29 -> 0.88x, 龘 48 -> 0.80x, 𰻞 58 -> 0.77x, 𪚥 64 -> 0.76x, 𱁬 84 -> 0.72x):
+ *   thins smoothly down to a `0.65x` floor (`k >= 128`) so strokes keep crisp internal counters without turning hairline.
  */
 export function adaptiveStrokeWidth(baseWidth: number, strokeCount: number): number {
   if (!Number.isFinite(baseWidth) || baseWidth <= 0) return baseWidth;
   if (!Number.isFinite(strokeCount) || strokeCount <= 0) return baseWidth;
-  if (strokeCount < 10) {
-    const k = Math.max(1, strokeCount);
-    return baseWidth * (1 + 0.18 * Math.pow((10 - k) / 9, 1.15));
-  }
-  if (strokeCount === 10) return baseWidth;
-  return baseWidth * Math.max(0.42, Math.pow(10 / strokeCount, 0.42));
+  const k = Math.max(1, strokeCount);
+  return baseWidth * Math.max(0.65, Math.pow(32 / (k + 22), 0.28));
 }
 
 export function isSmoothTurn(prev: Point, cur: Point, next: Point): boolean {

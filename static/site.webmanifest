@@ -1,0 +1,15 @@
+{
+  "name": "Sinosphere Sans · 漢字圈共書",
+  "short_name": "漢字圈共書",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7f4ec",
+  "theme_color": "#b8372c",
+  "icons": [
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ]
+}

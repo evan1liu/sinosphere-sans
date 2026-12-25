@@ -1,5 +1,6 @@
 import { BOX_SIZE } from '$lib/domain/strokeGeometry';
 import { adaptiveStrokeWidth, orderStepColor, traceSmoothStroke, STROKE_WIDTH } from '$lib/domain/strokePath';
+import { measureGhostOpticalFit, resolveGhostFontFamily } from '$lib/utils/ghostOpticalFit';
 import type { Stroke } from '$lib/types';
 
 export function paintDrawingPad(
@@ -44,17 +45,23 @@ export function paintDrawingPad(
   ctx.setLineDash([]);
 
   ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
+  let ghostEstimatedStrokes = 0;
   if (ghostChar) {
+    const fontFamily = resolveGhostFontFamily(ghostChar);
+    const fit = measureGhostOpticalFit(ghostChar, fontFamily);
+    ghostEstimatedStrokes = fit.estimatedStrokeCount;
+    const fontPx = Math.max(12, Math.round(size * fit.fontSizeRatio * 10) / 10);
     ctx.fillStyle = 'rgba(22, 22, 20, 0.085)';
-    ctx.font = `400 ${Math.round(size * 0.74)}px "PingFang TC", "Hiragino Sans", "Apple SD Gothic Neo", "Microsoft JhengHei", "SinosphereExt", sans-serif`;
-    ctx.fillText(ghostChar, half, size * 0.515);
+    ctx.textBaseline = fit.measured ? 'alphabetic' : 'middle';
+    ctx.font = `400 ${fontPx}px ${fontFamily}`;
+    ctx.fillText(ghostChar, fit.drawXRatio * size, fit.drawYRatio * size);
   }
 
   const all = live ? [...committed, live] : committed;
   const densityCount = Math.max(
     all.length,
-    Number.isFinite(expectedStrokeCount) && expectedStrokeCount > 0 ? expectedStrokeCount : 0
+    Number.isFinite(expectedStrokeCount) && expectedStrokeCount > 0 ? expectedStrokeCount : 0,
+    ghostEstimatedStrokes
   );
   const lw = Math.max(2.5, map(adaptiveStrokeWidth(STROKE_WIDTH.STANDARD, densityCount)));
   ctx.lineCap = 'round';

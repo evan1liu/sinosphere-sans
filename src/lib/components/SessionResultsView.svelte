@@ -165,7 +165,7 @@
       <div class="results-card-cell {item.isCrossRegion ? 'is-cross' : ''}">
         <div class="cell-flags-top"><span class="cell-flags">{item.meta?.flags || ''}</span></div>
         <div class="results-glyph-box">
-          <GlyphSvg strokes={item.strokes} strokeWidth={STROKE_WIDTH.COMPACT} colorByOrder {visibleCount} {activeStep} />
+          <GlyphSvg strokes={item.strokes} strokeWidth={STROKE_WIDTH.COMPACT} autoFit colorByOrder {visibleCount} {activeStep} />
         </div>
         <div class="results-card-footer">
           <span class="results-ref-char">{item.meta?.char || ''}</span>

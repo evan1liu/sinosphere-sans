@@ -7,6 +7,7 @@
   import { submitDrawingApi } from '$lib/utils/drawApi';
   import { trackEvent } from '$lib/utils/telemetry';
   import { getAppState } from '$lib/state/appState.svelte';
+  import { mergeAtlasMap } from '$lib/state/statsMerge';
   import { t, type Dict } from '$lib/i18n';
   import type { AtlasEntry, GlyphMeta, LangCode, LetterData, SubmitDrawingParams, SubmitDrawingResult } from '$lib/types';
   import LetterComposerBar from './LetterComposerBar.svelte';
@@ -109,7 +110,7 @@
           const nextMeta: Record<string, GlyphMeta | null> = { ...metaByChar };
           for (const ch of needed) nextMeta[ch] = res.byChar?.[ch] ?? null;
           metaByChar = nextMeta;
-          if (res.atlas && Object.keys(res.atlas).length > 0) atlas = { ...atlas, ...res.atlas };
+          if (res.atlas && Object.keys(res.atlas).length > 0) atlas = mergeAtlasMap(atlas, res.atlas);
         })
         .catch(() => { needed.forEach((ch) => requestedChars.delete(ch)); });
     }, 120);

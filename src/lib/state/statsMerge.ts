@@ -1,4 +1,4 @@
-import type { SiteStats } from '$lib/types';
+import type { AtlasEntry, SiteStats } from '$lib/types';
 
 function parseTimestampMs(value: string | null | undefined): number | null {
   if (typeof value !== 'string' || !value.trim()) return null;
@@ -84,4 +84,50 @@ export function mergeStatsSnapshot(
     ...(mergedRegionContributors ? { regionContributors: mergedRegionContributors } : {}),
     ...(mergedRegionDrawings ? { regionDrawings: mergedRegionDrawings } : {}),
   };
+}
+
+/**
+ * Monotonically merges an incoming AtlasEntry without regressing drawing counts
+ * or overwriting richer strokes with a stroke-less or older snapshot.
+ */
+export function mergeAtlasEntry(
+  prev: AtlasEntry | undefined,
+  incoming: AtlasEntry | null | undefined
+): AtlasEntry | undefined {
+  if (!incoming) return prev;
+  if (!prev) return incoming;
+  const prevN = prev.n || 0;
+  const incN = incoming.n || 0;
+  const prevHasStrokes = Boolean(prev.s?.length);
+  const incHasStrokes = Boolean(incoming.s?.length);
+  if (prevHasStrokes && !incHasStrokes) {
+    return incN > prevN || prev.n !== prevN ? { ...prev, n: Math.max(prevN, incN) } : prev;
+  }
+  if (prevHasStrokes && incHasStrokes && incN < prevN) {
+    return prev;
+  }
+  return { ...incoming, n: Math.max(prevN, incN) };
+}
+
+/**
+ * Monotonically merges a map of AtlasEntry records, preserving existing references
+ * when no key advances (avoiding unnecessary reactivity churn on stale polls).
+ */
+export function mergeAtlasMap(
+  prev: Record<string, AtlasEntry>,
+  incoming: Record<string, AtlasEntry> | null | undefined
+): Record<string, AtlasEntry> {
+  if (!incoming) return prev;
+  const entries = Object.entries(incoming);
+  if (entries.length === 0) return prev;
+  let next: Record<string, AtlasEntry> | null = null;
+  for (const [id, entry] of entries) {
+    const existing = prev[id];
+    const merged = mergeAtlasEntry(existing, entry);
+    if (merged && merged !== existing) {
+      if (!next) next = { ...prev };
+      next[id] = merged;
+    }
+  }
+  return next ?? prev;
 }

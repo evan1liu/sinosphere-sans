@@ -18,6 +18,7 @@ import {
   type HistoricalScriptId,
 } from '$lib/domain/catalogRanges';
 import { isKnownMissingV2Glyph } from '$lib/domain/tofuGuard';
+import { mergeAtlasEntry } from '$lib/state/statsMerge';
 import type { D1Database, ExecutionCtx, R2Bucket } from '$lib/server/api/d1Types';
 import { fetchAtlasBatch, fetchBootstrapCached } from './upstream';
 
@@ -252,7 +253,10 @@ export async function queryCatalogPage(
   if (needStrokes.length > 0) {
     const fetched = await fetchAtlasBatch(upstreamOrigin, needStrokes, db, ctx);
     for (const [id, entry] of Object.entries(fetched)) {
-      if (entry?.s?.length) pageAtlas[id] = entry;
+      if (entry?.s?.length) {
+        const merged = mergeAtlasEntry(pageAtlas[id], entry);
+        if (merged) pageAtlas[id] = merged;
+      }
     }
   }
 

@@ -103,15 +103,18 @@ describe('/donations customCheckoutEnabled gating (#2758)', () => {
     const disabledBranch = sliceFragment(src, gate?.alternate);
     const outsideGate = src.slice(0, gate!.start!) + src.slice(gate!.end!);
 
-    // Enabled branch preserves full 6-currency picker, custom amount input, and POST checkout form.
+    // Enabled branch preserves full 6-currency picker, custom amount input, and POST checkout form
+    // with ONLY the amount input + single primary Support CTA (no competing GitHub link inside checkout form/card).
     expect(enabledBranch).toContain('<form class="donations-form" onsubmit={handleCheckout} novalidate>');
     expect(enabledBranch).toContain('class="donations-currency-bar"');
     expect(enabledBranch).toContain('id="donations-amount-input"');
     expect(enabledBranch).toContain('id="donations-stripe-cta"');
     expect(enabledBranch).toContain('type="submit"');
-    expect(enabledBranch).toContain('https://github.com/evan1liu/sinosphere-sans');
+    expect(enabledBranch).not.toContain('github.com');
+    expect(enabledBranch).not.toContain('viewOnGitHub');
 
-    // Disabled fallback branch hides currency picker and amount input and renders a direct calm stripeUrl anchor + GitHub link.
+    // Disabled fallback branch hides currency picker and amount input and renders ONLY the direct calm stripeUrl anchor
+    // without a competing GitHub link inside the primary CTA row.
     expect(disabledBranch).not.toContain('donations-currency-bar');
     expect(disabledBranch).not.toContain('donations-amount-input');
     expect(disabledBranch).not.toContain('DONATION_CURRENCIES');
@@ -119,6 +122,8 @@ describe('/donations customCheckoutEnabled gating (#2758)', () => {
     expect(disabledBranch).not.toContain('handleCheckout');
     expect(disabledBranch).not.toContain('btn-seal');
     expect(disabledBranch).not.toMatch(/\$|NT\$|₩|¥/);
+    expect(disabledBranch).not.toContain('github.com');
+    expect(disabledBranch).not.toContain('viewOnGitHub');
 
     expect(disabledBranch).toContain('<a');
     expect(disabledBranch).toContain('id="donations-stripe-cta"');
@@ -127,12 +132,23 @@ describe('/donations customCheckoutEnabled gating (#2758)', () => {
     expect(disabledBranch).toContain('rel="noopener noreferrer"');
     expect(disabledBranch).toContain('class="btn-primary donations-primary-btn"');
     expect(disabledBranch).toContain("onclick={() => trackEvent('donate_click', { dim: 'donations_page', lang: appState.lang })}");
-    expect(disabledBranch).toContain('https://github.com/evan1liu/sinosphere-sans');
-    expect(disabledBranch).toContain("t(appState.dict, 'viewOnGitHub')");
 
-    // Currency bar and amount input must NEVER leak outside the customCheckoutEnabled gate in markup.
+    // Entire .donations-card section must stay focused on checkout without a competing GitHub button.
+    const cardMatch = /<section class="lab-panel donations-card">[\s\S]*?<\/section>/.exec(src);
+    expect(cardMatch).toBeTruthy();
+    expect(cardMatch![0]).not.toContain('github.com');
+    expect(cardMatch![0]).not.toContain('viewOnGitHub');
+
+    // Currency bar and amount input must NEVER leak outside the customCheckoutEnabled gate in markup,
+    // while the calm secondary "View on GitHub" link sits cleanly in the bottom secondary actions bar below the card.
     const templateOutsideGate = outsideGate.slice(outsideGate.indexOf('<main'), outsideGate.indexOf('<style>'));
     expect(templateOutsideGate).not.toContain('donations-currency-bar');
     expect(templateOutsideGate).not.toContain('donations-amount-input');
+
+    const belowCard = src.slice(src.indexOf('</section>'), src.indexOf('</main>'));
+    expect(belowCard).toContain('https://github.com/evan1liu/sinosphere-sans');
+    expect(belowCard).toContain("t(appState.dict, 'viewOnGitHub')");
+    expect(belowCard).toContain("t(appState.dict, 'startDrawing')");
+    expect(belowCard).toContain("t(appState.dict, 'downloadFont')");
   });
 });

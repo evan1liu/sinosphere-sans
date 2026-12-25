@@ -5,6 +5,7 @@
   import { ORIGIN_CHOICES, ORIGIN_BY_ID } from '$lib/constants';
   import { t, type Dict } from '$lib/i18n';
   import { paintDrawingPad } from '$lib/utils/padPainter';
+  import { invalidateGhostOpticalCache } from '$lib/utils/ghostOpticalFit';
   import { trackEvent } from '$lib/utils/telemetry';
   import Icon from './Icon.svelte';
   import type { GlyphMeta, LangCode, Point, RegionId, Stroke, SubmitDrawingParams, SubmitDrawingResult } from '$lib/types';
@@ -60,7 +61,10 @@
     if (extFontSliceSlug(ch.codePointAt(0) ?? 0)) {
       let cancelled = false;
       void ensureExtFontLoaded(ch).then((ok) => {
-        if (ok && !cancelled) redraw();
+        if (ok && !cancelled) {
+          invalidateGhostOpticalCache(ch);
+          redraw();
+        }
       });
       return () => { cancelled = true; };
     }

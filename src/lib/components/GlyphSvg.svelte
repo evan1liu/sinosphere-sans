@@ -3,9 +3,14 @@
 </script>
 
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { strokeLength } from '$lib/domain/strokeGeometry';
   import { adaptiveStrokeWidth, orderStepColor, pointsToSmoothPath, STROKE_WIDTH } from '$lib/domain/strokePath';
-  import { ensureExtFontLoaded } from '$lib/domain/tofuGuard';
+  import { ensureExtFontLoaded, extFontSliceSlug } from '$lib/domain/tofuGuard';
+  import {
+    computeGhostOpticalFit, computeStrokeCardViewBox, invalidateGhostOpticalCache,
+    measureGhostOpticalFit, resolveGhostFontFamily,
+  } from '$lib/utils/ghostOpticalFit';
   import type { Stroke } from '$lib/types';
 
   interface Props {
@@ -28,6 +33,7 @@
     waveOffsetSec?: number;
     showGrid?: 'none' | 'tian' | 'mi';
     ghostChar?: string;
+    autoFit?: boolean;
     class?: string;
   }
 
@@ -51,6 +57,7 @@
     waveOffsetSec = 0,
     showGrid = 'none',
     ghostChar = '',
+    autoFit = false,
     class: className = '',
   }: Props = $props();
 
@@ -87,26 +94,44 @@
     return out;
   });
 
+  let mounted = $state(false);
+  let extGhostRev = $state(0);
+  onMount(() => { mounted = true; });
+
+  const ghostFontFamily = $derived(ghostChar ? resolveGhostFontFamily(ghostChar) : '');
+  const ghostFit = $derived.by(() => {
+    void extGhostRev;
+    if (!ghostChar) return null;
+    return mounted ? measureGhostOpticalFit(ghostChar, ghostFontFamily) : computeGhostOpticalFit(null);
+  });
+
   const densityStrokeCount = $derived(
     Math.max(
       orderedStrokes.length,
       typeof expectedStrokeCount === 'number' && Number.isFinite(expectedStrokeCount) && expectedStrokeCount > 0
         ? expectedStrokeCount
-        : 0
+        : 0,
+      ghostFit?.estimatedStrokeCount ?? 0
     )
   );
   const effectiveStrokeWidth = $derived(adaptiveStrokeWidth(strokeWidth, densityStrokeCount));
-  const badgeScale = $derived(strokeWidth > 0 ? Math.min(1, Math.max(0.62, effectiveStrokeWidth / strokeWidth)) : 1);
+  const badgeScale = $derived(strokeWidth > 0 ? Math.min(1, Math.max(0.55, effectiveStrokeWidth / strokeWidth)) : 1);
   const maxVisible = $derived(visibleCount === null ? orderedStrokes.length : visibleCount);
-  const isExtGhost = $derived(Boolean(ghostChar && (ghostChar.codePointAt(0) ?? 0) > 0xffff));
-  let extGhostRev = $state(0);
+  const resolvedViewBox = $derived(
+    autoFit && showGrid === 'none' && orderedStrokes.length > 0
+      ? computeStrokeCardViewBox(strokes, effectiveStrokeWidth)
+      : viewBox
+  );
 
   $effect(() => {
     const ch = ghostChar;
-    if (!ch || (ch.codePointAt(0) ?? 0) <= 0xffff) return;
+    if (!ch || !extFontSliceSlug(ch.codePointAt(0) ?? 0)) return;
     let cancelled = false;
     void ensureExtFontLoaded(ch).then((ok) => {
-      if (ok && !cancelled) extGhostRev += 1;
+      if (ok && !cancelled) {
+        invalidateGhostOpticalCache(ch);
+        extGhostRev += 1;
+      }
     });
     return () => {
       cancelled = true;
@@ -115,7 +140,7 @@
 </script>
 
 <svg
-  {viewBox}
+  viewBox={resolvedViewBox}
   width={size}
   height={size}
   class={className}
@@ -134,13 +159,13 @@
     </g>
   {/if}
 
-  {#if ghostChar}
+  {#if ghostChar && ghostFit}
     {#key `${ghostChar}-${extGhostRev}`}
       <text
-        x="500"
-        y="515"
+        x={Math.round(ghostFit.drawXRatio * 10000) / 10}
+        y={Math.round(ghostFit.drawYRatio * 10000) / 10}
         class="canvas-ghost-char"
-        style={isExtGhost ? "font-family: 'SinosphereExt', var(--font-cjk);" : undefined}
+        style={`font-family:${ghostFontFamily};font-size:${Math.round(ghostFit.fontSizeRatio * 1000)}px;dominant-baseline:${ghostFit.measured ? 'alphabetic' : 'central'};`}
       >{ghostChar}</text>
     {/key}
   {/if}
