@@ -12,8 +12,8 @@ const r1 = (n: number): number => Math.round(n * 10) / 10;
 export function computePhraseInkWidth(canvasW: number, canvasH: number, isPenInput: boolean): number {
   const shortSide = Math.min(canvasW, canvasH);
   return isPenInput
-    ? Math.max(1.9, Math.min(3.2, shortSide * 0.0092))
-    : Math.max(2.6, Math.min(4.0, shortSide * 0.0125));
+    ? Math.max(3.2, Math.min(5.2, shortSide * 0.0145))
+    : Math.max(3.8, Math.min(6.0, shortSide * 0.0175));
 }
 
 export function strokeToMappedSvgPath(pts: ReadonlyArray<Point> | null | undefined, mapX: (x: number) => number, mapY: (y: number) => number): string {
@@ -79,13 +79,15 @@ export function drawCalligraphyStroke(
   }
 
   const widths = new Float32Array(n);
-  let smoothW = baseWidth * 0.74;
+  let smoothW = baseWidth * 0.82;
   for (let i = 0; i < n; i++) {
     const t = n > 1 ? i / (n - 1) : 0.5;
     let factor = 1.0;
     if (hasRealPressure && stroke.p) {
-      const pNorm = Math.max(0.15, Math.min(1.0, stroke.p[i] / 1000));
-      factor = 0.62 + pNorm * 0.63;
+      // Concave perceptual pressure curve: typical Apple Pencil force (0.25–0.35) sits near 1.0x
+      // instead of collapsing to hairline widths, while firm strokes still swell smoothly [R268].
+      const pNorm = Math.max(0.12, Math.min(1.0, stroke.p[i] / 1000));
+      factor = 0.72 + Math.pow(pNorm, 0.55) * 0.52;
     } else {
       let vel = 0.6;
       if (i > 0) {
@@ -97,7 +99,7 @@ export function drawCalligraphyStroke(
       const entryExit = t < 0.08 ? 0.72 + (t / 0.08) * 0.28 : t > 0.84 ? 1 - ((t - 0.84) / 0.16) * 0.42 : 1.0;
       factor = velWeight * entryExit;
     }
-    const target = Math.max(baseWidth * 0.42, Math.min(baseWidth * 1.28, baseWidth * factor));
+    const target = Math.max(baseWidth * 0.58, Math.min(baseWidth * 1.28, baseWidth * factor));
     smoothW = smoothW * 0.62 + target * 0.38;
     widths[i] = smoothW;
   }

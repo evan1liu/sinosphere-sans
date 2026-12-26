@@ -121,7 +121,7 @@ describe('freeform single-character draw pads (off-by-default trace guide + pres
   });
 
   it('renders the 回宮格 inner margin guide ONLY when showInnerFrame=true and adapts live stylus preview ink without breaking R430 or display cards', () => {
-    expect(STROKE_WIDTH).toEqual({ STANDARD: 41, COMPACT: 48, SMALL: 51, STYLUS_LIVE: 22 });
+    expect(STROKE_WIDTH).toEqual({ STANDARD: 41, COMPACT: 48, SMALL: 51, STYLUS_LIVE: 31 });
 
     expect(runPaint('心', { showGhost: false, showInnerFrame: false }).rects).toHaveLength(1);
 
@@ -135,14 +135,16 @@ describe('freeform single-character draw pads (off-by-default trace guide + pres
     expect(darkInner.rects).toHaveLength(2);
     expect(darkInner.rects[1].strokeStyle).toBe('rgba(241, 236, 226, 0.14)');
     expect(darkInner.strokeLw).toBeCloseTo((adaptiveStrokeWidth(STROKE_WIDTH.STYLUS_LIVE, 4) / 1000) * 360, 4);
-    expect(darkInner.strokeLw).toBeLessThan(lightInner.strokeLw * 0.6);
+    expect(darkInner.strokeLw).toBeGreaterThan(lightInner.strokeLw * 0.65);
+    expect(darkInner.strokeLw).toBeLessThan(lightInner.strokeLw * 0.85);
 
     installBiangProbe();
     resetGhostOpticalCacheForTest();
     const biangStylus = runPaint('𰻞', { cssSize: 333, expected: 0, baseWidth: STROKE_WIDTH.STYLUS_LIVE, showGhost: false, showInnerFrame: true });
     const biangTouch = runPaint('𰻞', { cssSize: 333, expected: 0, baseWidth: STROKE_WIDTH.STANDARD, showGhost: false, showInnerFrame: true });
-    expect(biangStylus.strokeLw).toBeGreaterThanOrEqual(1.5);
-    expect(biangStylus.strokeLw).toBeLessThan(biangTouch.strokeLw * 0.6);
+    expect(biangStylus.strokeLw).toBeGreaterThanOrEqual(2.5);
+    expect(biangStylus.strokeLw).toBeGreaterThan(biangTouch.strokeLw * 0.65);
+    expect(biangStylus.strokeLw).toBeLessThan(biangTouch.strokeLw * 0.85);
     expect(biangStylus.strokeLw).toBeLessThan((STROKE_WIDTH.STYLUS_LIVE / 1000) * 333 * 0.5);
 
     // GlyphSvg defaults showInnerFrame=false; ONLY interactive drawing pads enable it (never Matrix/Modal/Letter/Contributors [R437])
