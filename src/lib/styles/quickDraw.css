@@ -82,8 +82,9 @@
 }
 .quick-draw-region-flag { font-size: 15px; line-height: 1; }
 
-.quick-draw-pad {
-  max-width: 340px;
+.quick-draw-pad { max-width: 340px; flex-shrink: 0; }
+@media (orientation: landscape) and (max-height: 540px) {
+  .quick-draw-pad { width: min(210px, calc(100dvh - 150px)); max-width: min(210px, calc(100dvh - 150px)); height: min(210px, calc(100dvh - 150px)); }
 }
 .quick-draw-canvas {
   display: block;

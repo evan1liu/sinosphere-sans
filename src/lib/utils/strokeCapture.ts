@@ -58,11 +58,18 @@ const sampleTs = (ev: PointerSampleEvent, parent: PointerSampleEvent): number =>
 const qPressure = (v: number | undefined): number => (typeof v === 'number' && Number.isFinite(v) ? clampInt(v * 1000, 0, 1000) : 0);
 const qTilt = (v: number | undefined): number => (typeof v === 'number' && Number.isFinite(v) ? clampInt(v, -90, 90) : 0);
 
-export function clientToBoxPoint(clientX: number, clientY: number, rect: CaptureRect): Point {
+export function resolveSquareMeetRect(rect: CaptureRect): CaptureRect {
   const w = Math.max(1, rect.width), h = Math.max(1, rect.height);
+  if (Math.abs(w - h) <= 1) return { left: rect.left, top: rect.top, width: w, height: h };
+  const side = Math.min(w, h);
+  return { left: rect.left + (w - side) * 0.5, top: rect.top + (h - side) * 0.5, width: side, height: side };
+}
+
+export function clientToBoxPoint(clientX: number, clientY: number, rect: CaptureRect): Point {
+  const sq = resolveSquareMeetRect(rect);
   return [
-    Math.round(Math.max(0, Math.min(BOX_SIZE, ((clientX - rect.left) / w) * BOX_SIZE)) * 10) / 10,
-    Math.round(Math.max(0, Math.min(BOX_SIZE, ((clientY - rect.top) / h) * BOX_SIZE)) * 10) / 10,
+    Math.round(Math.max(0, Math.min(BOX_SIZE, ((clientX - sq.left) / sq.width) * BOX_SIZE)) * 10) / 10,
+    Math.round(Math.max(0, Math.min(BOX_SIZE, ((clientY - sq.top) / sq.height) * BOX_SIZE)) * 10) / 10,
   ];
 }
 

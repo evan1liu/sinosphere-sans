@@ -79,11 +79,16 @@
 
   $effect(() => {
     if (!padEl) return;
-    const sync = () => { if (padEl && padEl.clientWidth > 0) { cssSize = padEl.clientWidth; redraw(); } };
+    const sync = () => {
+      if (!padEl) return;
+      const side = Math.round(Math.min(padEl.clientWidth, padEl.clientHeight || padEl.clientWidth));
+      if (side > 0) { cssSize = side; redraw(); }
+    };
     sync();
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null;
     ro?.observe(padEl);
-    return () => ro?.disconnect();
+    window.addEventListener('orientationchange', sync);
+    return () => { ro?.disconnect(); window.removeEventListener('orientationchange', sync); };
   });
 
   $effect(() => {
@@ -107,6 +112,8 @@
       trackEvent('drawing_input', { dim: surface === 'letter' ? 'letter' : 'quick_draw', ptr: e.pointerType || 'unknown', lang });
     }
     const r = canvasEl!.getBoundingClientRect();
+    const liveSide = Math.round(Math.min(r.width, r.height || r.width));
+    if (liveSide > 0 && Math.abs(liveSide - cssSize) > 1) cssSize = liveSide;
     capture.beginStroke(e, r.width > 0 ? r : { left: r.left, top: r.top, width: cssSize, height: cssSize }, window.devicePixelRatio);
     if (error) error = '';
     redraw();
