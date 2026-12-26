@@ -43,7 +43,7 @@
 }
 
 .rs-pill:hover {
-  border-color: var(--ink);
+  border-color: var(--btn-outline-border);
   background: var(--surface);
   color: var(--ink);
 }
@@ -55,9 +55,9 @@
 }
 
 .rs-pill-all.is-active {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--on-ink);
+  background: var(--pill-active-bg);
+  border-color: var(--pill-active-border);
+  color: var(--pill-active-ink);
 }
 
 .rs-pill-flag {

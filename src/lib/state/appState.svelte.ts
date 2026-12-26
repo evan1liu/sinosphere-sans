@@ -115,34 +115,25 @@ export class AppState {
     this.themeMode = loadStoredThemeMode();
     this.systemPrefersDark = getSystemPrefersDark();
     applyResolvedThemeToDom(resolveTheme(this.themeMode, this.systemPrefersDark));
-
-    const mq = typeof window.matchMedia === 'function'
-      ? window.matchMedia('(prefers-color-scheme: dark)')
-      : null;
-    const onMediaChange = (e: MediaQueryListEvent) => {
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)') ?? null;
+    const onMedia = (e: MediaQueryListEvent) => {
       this.systemPrefersDark = e.matches;
-      if (this.themeMode === 'system') {
-        applyResolvedThemeToDom(resolveTheme('system', e.matches));
-      }
+      if (this.themeMode === 'system') applyResolvedThemeToDom(resolveTheme('system', e.matches));
     };
     const onStorage = (e: StorageEvent) => {
       if (e.key !== THEME_STORAGE_KEY) return;
       this.themeMode = parseThemeMode(e.newValue);
       applyResolvedThemeToDom(resolveTheme(this.themeMode, this.systemPrefersDark));
     };
-    mq?.addEventListener?.('change', onMediaChange);
+    mq?.addEventListener?.('change', onMedia);
     window.addEventListener('storage', onStorage);
-    return () => {
-      mq?.removeEventListener?.('change', onMediaChange);
-      window.removeEventListener('storage', onStorage);
-    };
+    return () => { mq?.removeEventListener?.('change', onMedia); window.removeEventListener('storage', onStorage); };
   }
 
   setThemeMode(next: ThemeMode): void {
-    const clean = parseThemeMode(next);
-    this.themeMode = clean;
-    saveStoredThemeMode(clean);
-    applyResolvedThemeToDom(resolveTheme(clean, this.systemPrefersDark));
+    this.themeMode = parseThemeMode(next);
+    saveStoredThemeMode(this.themeMode);
+    applyResolvedThemeToDom(resolveTheme(this.themeMode, this.systemPrefersDark));
   }
 
   async changeLang(nextLang: LangCode): Promise<void> {

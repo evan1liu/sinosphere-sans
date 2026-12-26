@@ -2,14 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  THEME_COLOR_DARK,
-  THEME_COLOR_LIGHT,
-  THEME_STORAGE_KEY,
-  applyResolvedThemeToDom,
-  loadStoredThemeMode,
-  parseThemeMode,
-  resolveTheme,
-  saveStoredThemeMode,
+  THEME_COLOR_DARK, THEME_COLOR_LIGHT, THEME_STORAGE_KEY,
+  applyResolvedThemeToDom, loadStoredThemeMode, parseThemeMode, resolveTheme, saveStoredThemeMode,
 } from '$lib/utils/theme';
 import { getDictionary } from '$lib/server/i18n';
 import type { LangCode } from '$lib/types';
@@ -25,11 +19,9 @@ function makeMemoryStorage(initial: Record<string, string> = {}) {
 
 describe('System-default dark mode (`R486`)', () => {
   it('defaults to system mode and resolves dynamically from prefers-color-scheme', () => {
-    const empty = makeMemoryStorage();
-    expect(loadStoredThemeMode(empty)).toBe('system');
+    expect(loadStoredThemeMode(makeMemoryStorage())).toBe('system');
     expect(parseThemeMode(null)).toBe('system');
     expect(parseThemeMode('bogus')).toBe('system');
-
     expect(resolveTheme('system', true)).toBe('dark');
     expect(resolveTheme('system', false)).toBe('light');
   });
@@ -43,15 +35,11 @@ describe('System-default dark mode (`R486`)', () => {
 
   it('persists and reloads theme choice via ss_theme_v1 in localStorage', () => {
     const storage = makeMemoryStorage();
-    saveStoredThemeMode('dark', storage);
-    expect(storage.getItem(THEME_STORAGE_KEY)).toBe('dark');
-    expect(loadStoredThemeMode(storage)).toBe('dark');
-
-    saveStoredThemeMode('light', storage);
-    expect(loadStoredThemeMode(storage)).toBe('light');
-
-    saveStoredThemeMode('system', storage);
-    expect(loadStoredThemeMode(storage)).toBe('system');
+    for (const mode of ['dark', 'light', 'system'] as const) {
+      saveStoredThemeMode(mode, storage);
+      expect(storage.getItem(THEME_STORAGE_KEY)).toBe(mode);
+      expect(loadStoredThemeMode(storage)).toBe(mode);
+    }
   });
 
   it('syncs dataset.theme, colorScheme, and theme-color meta tag on DOM apply', () => {
@@ -59,16 +47,12 @@ describe('System-default dark mode (`R486`)', () => {
     const fakeDoc = {
       documentElement: { dataset: {} as Record<string, string>, style: { colorScheme: '' } },
       querySelector: (sel: string) =>
-        sel === 'meta[name="theme-color"]'
-          ? { setAttribute: (k: string, v: string) => attrs.set(k, v) }
-          : null,
+        sel === 'meta[name="theme-color"]' ? { setAttribute: (k: string, v: string) => attrs.set(k, v) } : null,
     } as unknown as Document;
-
     applyResolvedThemeToDom('dark', fakeDoc);
     expect(fakeDoc.documentElement.dataset.theme).toBe('dark');
     expect(fakeDoc.documentElement.style.colorScheme).toBe('dark');
     expect(attrs.get('content')).toBe(THEME_COLOR_DARK);
-
     applyResolvedThemeToDom('light', fakeDoc);
     expect(fakeDoc.documentElement.dataset.theme).toBe('light');
     expect(fakeDoc.documentElement.style.colorScheme).toBe('light');
@@ -77,25 +61,30 @@ describe('System-default dark mode (`R486`)', () => {
 
   it('embeds zero-flash inline theme boot script & color-scheme meta in src/app.html', () => {
     const html = fs.readFileSync(path.resolve(process.cwd(), 'src/app.html'), 'utf8');
-    expect(html).toContain('<meta name="color-scheme" content="light dark" />');
-    expect(html).toContain('<meta name="theme-color"');
-    expect(html).toContain(THEME_STORAGE_KEY);
-    expect(html).toContain('prefers-color-scheme: dark');
-    expect(html).toContain('dataset.theme');
-    expect(html).toContain(THEME_COLOR_DARK);
-    expect(html).toContain(THEME_COLOR_LIGHT);
-    // Boot script must run before %sveltekit.head% (where CSS links are injected)
+    for (const needle of ['<meta name="color-scheme" content="light dark" />', '<meta name="theme-color"', THEME_STORAGE_KEY, 'prefers-color-scheme: dark', 'dataset.theme', THEME_COLOR_DARK, THEME_COLOR_LIGHT]) {
+      expect(html).toContain(needle);
+    }
     expect(html.indexOf(THEME_STORAGE_KEY)).toBeLessThan(html.indexOf('%sveltekit.head%'));
   });
 
   it('provides localized Appearance / System / Light / Dark strings across all 5 languages with zero middle dots', () => {
-    const langs: LangCode[] = ['en', 'zh-TW', 'zh-CN', 'ja', 'ko'];
-    for (const lang of langs) {
+    for (const lang of ['en', 'zh-TW', 'zh-CN', 'ja', 'ko'] as LangCode[]) {
       const dict = getDictionary(lang);
       for (const key of ['themeLabel', 'themeSystem', 'themeLight', 'themeDark'] as const) {
         expect(dict[key], `missing ${lang}.${key}`).toBeTruthy();
         expect(dict[key]).not.toContain('·');
       }
+    }
+  });
+
+  it('uses dark-surface control & pill tokens instead of inverting buttons to white slabs', () => {
+    const root = process.cwd();
+    const themeCss = fs.readFileSync(path.join(root, 'src/lib/styles/theme.css'), 'utf8');
+    expect((themeCss.match(/--btn-primary-bg:\s*#2a2824;/g) || []).length).toBe(2);
+    expect((themeCss.match(/--pill-active-bg:\s*#2e2b26;/g) || []).length).toBe(2);
+    expect((themeCss.match(/--btn-primary-ink:\s*#f5f0e6;/g) || []).length).toBe(2);
+    for (const rel of ['src/lib/styles/index.css', 'src/lib/styles/theme.css', 'src/lib/styles/regionalShowdown.css', 'src/lib/styles/historical.css', 'src/lib/styles/letter.css', 'src/lib/components/StrokeOrderVariants.svelte', 'src/routes/about/+page.svelte']) {
+      expect(fs.readFileSync(path.join(root, rel), 'utf8'), `${rel} must not use color: var(--on-ink)`).not.toContain('color: var(--on-ink)');
     }
   });
 });

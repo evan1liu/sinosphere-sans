@@ -348,7 +348,7 @@
   .donations-currency-pill.active .donations-currency-sym { color: var(--ink-soft); }
   .donations-submit-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .donations-amount-field { display: inline-flex; align-items: center; gap: 6px; height: 41px; width: 164px; padding: 0 12px; background: var(--paper); border: 1px solid var(--hairline-strong); border-radius: 999px; transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease; }
-  .donations-amount-field:focus-within { background: var(--surface); border-color: var(--ink); box-shadow: 0 0 0 2px rgba(22, 22, 20, 0.08); }
+  .donations-amount-field:focus-within { background: var(--surface); border-color: var(--btn-outline-border); box-shadow: 0 0 0 2px rgba(22, 22, 20, 0.08); }
   .donations-amount-field.invalid { border-color: var(--seal-border); background: var(--seal-soft); }
   .donations-amount-prefix { font-family: var(--font-mono); font-size: 13px; font-weight: 500; color: var(--ink-muted); flex-shrink: 0; }
   .donations-amount-input { width: 100%; min-width: 0; border: none; outline: none; background: transparent; font-family: var(--font-mono); font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--ink); padding: 0; }

@@ -21,7 +21,12 @@
 
   /* Semantic theme tokens (light defaults; dark overrides in theme.css) */
   --bg: var(--paper); --border: var(--hairline); --surface-alt: #f4f1ea; --surface-hover: #eae5da;
-  --ink-hover: #2b2a26; --on-ink: #ffffff; --seal-hover: #a12e24;
+  --ink-hover: #2b2a26; --seal-hover: #a12e24;
+  --btn-primary-bg: #161614; --btn-primary-hover: #2b2a26; --btn-primary-ink: #ffffff; --btn-primary-border: #161614;
+  --btn-primary-shadow: 0 8px 24px rgba(22, 22, 20, 0.13), 0 1px 2px rgba(22, 22, 20, 0.08);
+  --btn-primary-shadow-hover: 0 12px 28px rgba(22, 22, 20, 0.17);
+  --btn-outline-border: #161614; --canvas-border: #161614;
+  --pill-active-bg: #161614; --pill-active-border: #161614; --pill-active-ink: #ffffff;
   --header-bg: rgba(247, 245, 240, 0.94); --sticky-bg: rgba(247, 245, 240, 0.95);
   --backdrop-bg: rgba(22, 22, 20, 0.44); --drawer-backdrop-bg: rgba(22, 22, 20, 0.28);
   --canvas-bg: #fdfcf9; --canvas-badge-bg: rgba(253, 252, 249, 0.85); --canvas-ghost-fill: rgba(22, 22, 20, 0.08);
@@ -196,18 +201,18 @@ a {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  background: var(--ink);
-  color: var(--on-ink);
-  border: 1px solid var(--ink);
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-ink);
+  border: 1px solid var(--btn-primary-border);
   border-radius: var(--radius-sm);
   padding: 7px 13px;
   font-size: 13px;
   font-weight: 500;
-  transition: background 0.15s ease, transform 0.12s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
 }
 
 .btn-primary:hover {
-  background: var(--ink-hover);
+  background: var(--btn-primary-hover);
 }
 
 .btn-primary:active {
@@ -259,9 +264,9 @@ a {
 }
 
 .btn-ghost.active {
-  background: var(--ink);
-  color: var(--on-ink);
-  border-color: var(--ink);
+  background: var(--pill-active-bg);
+  color: var(--pill-active-ink);
+  border-color: var(--pill-active-border);
 }
 
 .page-back-btn {
@@ -427,9 +432,9 @@ a {
 }
 
 .lang-chip.active {
-  background: var(--ink);
-  color: var(--on-ink);
-  border-color: var(--ink);
+  background: var(--pill-active-bg);
+  color: var(--pill-active-ink);
+  border-color: var(--pill-active-border);
 }
 
 /* =========================================================================
@@ -448,12 +453,12 @@ a {
 
 .cta-pill {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  background: var(--ink); color: var(--on-ink); border: none; border-radius: 999px;
+  background: var(--btn-primary-bg); color: var(--btn-primary-ink); border: 1px solid var(--btn-primary-border); border-radius: 999px;
   font-weight: 600; letter-spacing: -0.012em;
-  box-shadow: 0 8px 24px rgba(22, 22, 20, 0.13), 0 1px 2px rgba(22, 22, 20, 0.08);
-  transition: transform 0.16s var(--ease-apple), background 0.16s ease, box-shadow 0.16s ease;
+  box-shadow: var(--btn-primary-shadow);
+  transition: transform 0.16s var(--ease-apple), background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
-.cta-pill:hover { background: var(--ink-hover); transform: translateY(-1px); box-shadow: 0 12px 28px rgba(22, 22, 20, 0.17); }
+.cta-pill:hover { background: var(--btn-primary-hover); transform: translateY(-1px); box-shadow: var(--btn-primary-shadow-hover); }
 .cta-pill:active { transform: translateY(0) scale(0.985); }
 
 .atelier-wrap { padding: 12px 0 10px; }
@@ -731,7 +736,7 @@ a {
   width: 100%;
   aspect-ratio: 1 / 1;
   background: var(--canvas-bg);
-  border: 1.5px solid var(--ink);
+  border: 1.5px solid var(--canvas-border);
   border-radius: var(--radius-sm);
   overflow: hidden;
   touch-action: none;
@@ -958,16 +963,16 @@ a {
   gap: 8px;
   padding: 13px 22px;
   border-radius: 999px;
-  background: var(--ink);
-  color: var(--on-ink);
-  border: 1px solid var(--ink);
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-ink);
+  border: 1px solid var(--btn-primary-border);
   font-size: 16px;
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 2px 10px rgba(22, 22, 20, 0.14);
-  transition: background 0.14s ease, transform 0.12s ease, box-shadow 0.14s ease;
+  box-shadow: var(--btn-primary-shadow);
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease, box-shadow 0.14s ease;
 }
-.btn-start-drawing:hover:not(:disabled) { background: var(--ink-hover); box-shadow: 0 4px 14px rgba(22, 22, 20, 0.2); }
+.btn-start-drawing:hover:not(:disabled) { background: var(--btn-primary-hover); box-shadow: var(--btn-primary-shadow-hover); }
 .btn-start-drawing:active:not(:disabled) { transform: translateY(1px); }
 .btn-start-drawing:disabled { background: var(--paper-deep); border-color: var(--hairline-strong); color: var(--ink-muted); cursor: not-allowed; box-shadow: none; }
 
@@ -1200,8 +1205,8 @@ a {
 .font-donation-toast { position: fixed; right: 18px; bottom: 18px; z-index: 65; max-width: min(400px, calc(100vw - 28px)); background: var(--surface); border: 1px solid var(--hairline-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-float); padding: 12px 14px; display: flex; align-items: center; gap: 12px; }
 .font-donation-toast-copy { flex: 1 1 auto; min-width: 0; font-size: 13px; color: var(--ink); line-height: 1.4; text-wrap: balance; }
 .font-donation-toast-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-.font-donation-toast-cta { display: inline-flex; align-items: center; gap: 5px; padding: 6px 12px; border-radius: 999px; background: var(--ink); color: var(--on-ink); border: 1px solid var(--ink); font-size: 12.5px; font-weight: 500; text-decoration: none; cursor: pointer; white-space: nowrap; }
-.font-donation-toast-cta:hover { background: var(--ink-hover); }
+.font-donation-toast-cta { display: inline-flex; align-items: center; gap: 5px; padding: 6px 12px; border-radius: 999px; background: var(--btn-primary-bg); color: var(--btn-primary-ink); border: 1px solid var(--btn-primary-border); font-size: 12.5px; font-weight: 500; text-decoration: none; cursor: pointer; white-space: nowrap; }
+.font-donation-toast-cta:hover { background: var(--btn-primary-hover); }
 @media (max-width: 560px) {
   .post-round-action-btn { padding: 9px 8px; min-height: 40px; font-size: 12.5px; gap: 5px; }
   .post-round-donation { padding-top: 8px; }

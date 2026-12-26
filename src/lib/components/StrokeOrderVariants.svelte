@@ -524,7 +524,7 @@
   }
 
   button.sc-pill:hover {
-    border-color: var(--ink);
+    border-color: var(--btn-outline-border);
     background: var(--surface);
     color: var(--ink);
   }
@@ -536,9 +536,9 @@
   }
 
   button.sc-pill.is-active.is-dominant {
-    background: var(--ink);
-    border-color: var(--ink);
-    color: var(--on-ink);
+    background: var(--pill-active-bg);
+    border-color: var(--pill-active-border);
+    color: var(--pill-active-ink);
   }
 
   button.sc-pill-other.is-open:not(.is-active) {
@@ -571,7 +571,7 @@
   }
 
   button.sc-pill.is-active.is-dominant .sc-pill-count {
-    color: var(--on-ink);
+    color: var(--pill-active-ink);
     opacity: 0.78;
   }
 

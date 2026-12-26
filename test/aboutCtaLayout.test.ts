@@ -127,7 +127,7 @@ describe('/about CTA swap layout (#2831)', () => {
     const styleBlock = src.slice(src.indexOf('<style>'));
     expect(styleBlock).toContain('.about-github-btn,');
     expect(styleBlock).toContain('.about-donations-btn');
-    expect(styleBlock).toContain('.about-github-btn { background: var(--ink); color: var(--on-ink);');
+    expect(styleBlock).toContain('.about-github-btn { background: var(--btn-primary-bg); color: var(--btn-primary-ink);');
     expect(styleBlock).toContain('.about-donations-btn { background: var(--surface); color: var(--ink);');
     expect(styleBlock).toContain('.about-github-btn, .about-donations-btn { width: 100%; }');
     expect(styleBlock).not.toContain('.about-download-btn');

@@ -45,17 +45,13 @@
   color: var(--ink);
 }
 
-.hist-pill.active {
-  background: var(--ink);
-  color: var(--on-ink);
-  border-color: var(--ink);
-}
+.hist-pill.active { background: var(--pill-active-bg); color: var(--pill-active-ink); border-color: var(--pill-active-border); }
 
 .hist-draw-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  border: 1px solid var(--ink);
+  border: 1px solid var(--btn-outline-border);
   background: var(--surface);
   color: var(--ink);
   border-radius: 999px;
@@ -64,13 +60,10 @@
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: background 0.14s ease, color 0.14s ease;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
 
-.hist-draw-btn:hover {
-  background: var(--ink);
-  color: var(--on-ink);
-}
+.hist-draw-btn:hover { background: var(--btn-primary-bg); color: var(--btn-primary-ink); border-color: var(--btn-primary-border); }
 
 .char-ucd-meta-strip {
   display: flex;
