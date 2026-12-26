@@ -68,59 +68,36 @@ export function buildGlyphDrawingsKeysetStmt(
 ): D1PreparedStatement {
   const ord = 'ORDER BY created_at DESC, rowid ASC';
   const nonEmptyStrokes = `(stroke_count > 0 OR (stroke_count IS NULL AND strokes_json != '[]' AND length(strokes_json) > 3))`;
+  const ownerKey = `CASE WHEN owner_id IS NULL OR owner_id = '' OR owner_id = 'migrated' THEN id ELSE owner_id END`;
+  const dedupedSubquery = `(SELECT rowid, id, region, strokes_json, matched_order, MAX(created_at) AS created_at FROM drawings WHERE glyph_id = ?1 AND ${nonEmptyStrokes} GROUP BY ${ownerKey})`;
 
   if (!cursor) {
     if (!region) {
-      return db
-        .prepare(`SELECT ${GLYPH_GALLERY_COLS} FROM drawings WHERE glyph_id = ?1 AND ${nonEmptyStrokes} ${ord} LIMIT ?2`)
-        .bind(glyphId, queryLimit);
+      return db.prepare(`SELECT ${GLYPH_GALLERY_COLS} FROM ${dedupedSubquery} ${ord} LIMIT ?2`).bind(glyphId, queryLimit);
     }
     if (region === 'tw') {
       return db
-        .prepare(
-          `SELECT ${GLYPH_GALLERY_COLS} FROM drawings WHERE glyph_id = ?1 AND region IN ('tw', 'tw_hk') AND ${nonEmptyStrokes} ${ord} LIMIT ?2`
-        )
+        .prepare(`SELECT ${GLYPH_GALLERY_COLS} FROM ${dedupedSubquery} WHERE region IN ('tw', 'tw_hk') ${ord} LIMIT ?2`)
         .bind(glyphId, queryLimit);
     }
     return db
-      .prepare(
-        `SELECT ${GLYPH_GALLERY_COLS} FROM drawings WHERE glyph_id = ?1 AND region = ?2 AND ${nonEmptyStrokes} ${ord} LIMIT ?3`
-      )
+      .prepare(`SELECT ${GLYPH_GALLERY_COLS} FROM ${dedupedSubquery} WHERE region = ?2 ${ord} LIMIT ?3`)
       .bind(glyphId, region, queryLimit);
   }
 
+  const cursorPred = `(created_at < ?2 OR (created_at = ?2 AND rowid > ?3))`;
   if (!region) {
     return db
-      .prepare(
-        `SELECT * FROM (
-           SELECT * FROM (SELECT ${GLYPH_GALLERY_COLS} FROM drawings WHERE glyph_id = ?1 AND created_at = ?2 AND rowid > ?3 AND ${nonEmptyStrokes} ${ord} LIMIT ?4)
-           UNION ALL
-           SELECT * FROM (SELECT ${GLYPH_GALLERY_COLS} FROM drawings WHERE glyph_id = ?1 AND created_at < ?2 AND ${nonEmptyStrokes} ${ord} LIMIT ?4)
-         ) ${ord} LIMIT ?4`
-      )
+      .prepare(`SELECT ${GLYPH_GALLERY_COLS} FROM ${dedupedSubquery} WHERE ${cursorPred} ${ord} LIMIT ?4`)
       .bind(glyphId, cursor.t, cursor.r, queryLimit);
   }
-
   if (region === 'tw') {
     return db
-      .prepare(
-        `SELECT * FROM (
-           SELECT * FROM (SELECT ${GLYPH_GALLERY_COLS} FROM drawings WHERE glyph_id = ?1 AND created_at = ?2 AND rowid > ?3 AND region IN ('tw', 'tw_hk') AND ${nonEmptyStrokes} ${ord} LIMIT ?4)
-           UNION ALL
-           SELECT * FROM (SELECT ${GLYPH_GALLERY_COLS} FROM drawings WHERE glyph_id = ?1 AND created_at < ?2 AND region IN ('tw', 'tw_hk') AND ${nonEmptyStrokes} ${ord} LIMIT ?4)
-         ) ${ord} LIMIT ?4`
-      )
+      .prepare(`SELECT ${GLYPH_GALLERY_COLS} FROM ${dedupedSubquery} WHERE region IN ('tw', 'tw_hk') AND ${cursorPred} ${ord} LIMIT ?4`)
       .bind(glyphId, cursor.t, cursor.r, queryLimit);
   }
-
   return db
-    .prepare(
-      `SELECT * FROM (
-         SELECT * FROM (SELECT ${GLYPH_GALLERY_COLS} FROM drawings WHERE glyph_id = ?1 AND created_at = ?2 AND rowid > ?3 AND region = ?4 AND ${nonEmptyStrokes} ${ord} LIMIT ?5)
-         UNION ALL
-         SELECT * FROM (SELECT ${GLYPH_GALLERY_COLS} FROM drawings WHERE glyph_id = ?1 AND created_at < ?2 AND region = ?4 AND ${nonEmptyStrokes} ${ord} LIMIT ?5)
-       ) ${ord} LIMIT ?5`
-    )
+    .prepare(`SELECT ${GLYPH_GALLERY_COLS} FROM ${dedupedSubquery} WHERE region = ?4 AND ${cursorPred} ${ord} LIMIT ?5`)
     .bind(glyphId, cursor.t, cursor.r, region, queryLimit);
 }
 

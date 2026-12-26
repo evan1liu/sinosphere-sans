@@ -1,6 +1,6 @@
 import type { OrderVariantEntry, Point, Stroke, TimelinePoint } from '$lib/types';
 
-export const ALGO_VERSION = 9;
+export const ALGO_VERSION = 10;
 export const PULL = 0.2;
 export const BAND = 10;
 export const REV_OPEN_MULT = 1.15;

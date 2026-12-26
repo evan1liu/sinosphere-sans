@@ -27,7 +27,33 @@ import type { D1Database, D1GlyphRow, ExecutionCtx } from './d1Types';
 
 export const VALID_REGIONS = new Set(['cn', 'jp', 'kr', 'tw', 'hk', 'tw_hk', 'other']);
 export const PINNED_ATLAS_IDS = new Set(['U+611B', 'U+6F22', 'U+5B57', 'U+5708', 'U+5171', 'U+66F8']);
+export const DISTINCT_NON_MIGRATED_OWNER_SQL = `COALESCE(NULLIF(owner_id, ''), id)`;
 const MAX_CAS_ATTEMPTS = 8;
+
+/**
+ * Computes idempotent spam-corrected drawingCount:
+ * - On V<=9 -> V10 upgrade, subtracts historical repeat-owner `spamExcess` while preserving any
+ *   legitimate pre-D1 migrated counts (`>= distinctNonMigrated`).
+ * - Once already at V10+, repeat writes never inflate `glyphs.drawing_count`, so never subtracts again.
+ */
+export function computeHonestDrawingCount(
+  storedCount: number,
+  algoVersion: number,
+  rawNonMigrated: number,
+  distinctNonMigrated: number
+): { honestDrawingCount: number; spamExcess: number; allowCountDecrease: boolean } {
+  const spamExcess = Math.max(0, rawNonMigrated - distinctNonMigrated);
+  const wasPreV10 = (algoVersion || 0) < ALGO_VERSION;
+  if (wasPreV10 && spamExcess > 0) {
+    const honestDrawingCount = Math.max(distinctNonMigrated, storedCount - spamExcess);
+    return { honestDrawingCount, spamExcess, allowCountDecrease: honestDrawingCount < storedCount };
+  }
+  return {
+    honestDrawingCount: Math.max(distinctNonMigrated, storedCount),
+    spamExcess,
+    allowCountDecrease: false,
+  };
+}
 const SELF_HEAL_MILESTONES = new Set([4, 8, 12, 16, 24, 36, 50, 100, 180]);
 export const shouldSelfHeal = (n: number): boolean => SELF_HEAL_MILESTONES.has(n);
 
@@ -311,13 +337,15 @@ export async function persistHealedGlyph(
   db: D1Database,
   state: GlyphState,
   expectedVersion: number | undefined,
-  binaryWrites = false
+  binaryWrites = false,
+  allowCountDecrease = false
 ): Promise<boolean> {
   const nowIso = state.updatedAt || new Date().toISOString();
   const vals = await buildGlyphRowValuesAsync(state, toAtlasEntry(state), nowIso, binaryWrites);
+  const countExpr = allowCountDecrease ? '?' : 'MAX(drawing_count, ?)';
   const writeRes = await runWithD1Retry(() =>
     db.prepare(
-      `UPDATE glyphs SET char = ?, drawing_count = MAX(drawing_count, ?), stroke_count = ?, dominant_group_key = ?,
+      `UPDATE glyphs SET char = ?, drawing_count = ${countExpr}, stroke_count = ?, dominant_group_key = ?,
         mean_strokes_json = ?, groups_json = ?, consensus_order_json = ?, dominant_share = ?,
         order_variants_json = ?, order_timeline_json = ?, atlas_json = ?, updated_at = ?,
         version = version + 1 WHERE glyph_id = ? AND version = ?`
@@ -337,7 +365,8 @@ export async function persistHealedGlyph(
 export function applyHealToGlyphState(
   prevState: GlyphState,
   healed: GlyphState,
-  isCompleteHistory: boolean
+  isCompleteHistory: boolean,
+  allowCountDecrease = false
 ): GlyphState {
   if (healed.strokeCount <= 0 || healed.meanStrokes.length === 0) return prevState;
   if (isCompleteHistory) return healed;
@@ -369,7 +398,9 @@ export function applyHealToGlyphState(
     return out;
   };
 
-  const drawingCount = Math.max(prevState.drawingCount || 0, healed.drawingCount || 0);
+  const drawingCount = allowCountDecrease
+    ? (healed.drawingCount || 0)
+    : Math.max(prevState.drawingCount || 0, healed.drawingCount || 0);
   const oldMean = prevState.meanStrokes || [];
   if (healed.strokeCount === prevState.strokeCount && oldMean.length === healed.strokeCount && oldMean.length > 0) {
     const oldResampled = fitBox(oldMean).map((s) => resample(s, POINTS));
@@ -407,37 +438,83 @@ export function applyHealToGlyphState(
 const activeHeals = new Set<string>();
 
 /**
- * Offloads the 200-row drawings scan + recompute self-heal off the hot drawing write path
+ * Recomputes and persists a glyph from the latest 200 distinct owners' newest drawings.
+ * Used by both deferred background heals and repeat-owner vote updates.
+ */
+export async function runGlyphHealFromDb(
+  db: D1Database,
+  meta: Pick<GlyphMeta, 'id' | 'char'>,
+  { binaryWrites = false, forceMinRows = 3 }: { binaryWrites?: boolean; forceMinRows?: number } = {}
+): Promise<{ state: GlyphState; persisted: boolean; allowCountDecrease: boolean } | null> {
+  const [glyphRes, rawRes, cntRes] = await runWithD1Retry(() =>
+    db.batch([
+      db.prepare('SELECT * FROM glyphs WHERE glyph_id = ?').bind(meta.id),
+      db
+        .prepare(
+          `SELECT owner_id, session_id, region, strokes_json, MAX(created_at) AS created_at
+           FROM drawings
+           WHERE glyph_id = ? AND owner_id != 'migrated'
+           GROUP BY ${DISTINCT_NON_MIGRATED_OWNER_SQL}
+           ORDER BY created_at DESC LIMIT 200`
+        )
+        .bind(meta.id),
+      db
+        .prepare(
+          `SELECT COUNT(*) AS raw_cnt, COUNT(DISTINCT ${DISTINCT_NON_MIGRATED_OWNER_SQL}) AS distinct_cnt
+           FROM drawings
+           WHERE glyph_id = ? AND owner_id != 'migrated'`
+        )
+        .bind(meta.id),
+    ])
+  );
+  const row = glyphRes.results?.[0] as unknown as D1GlyphRow | undefined;
+  if (!row) return null;
+  const state = await deserializeGlyphRow(row, meta);
+  const rawRows = (rawRes.results || []) as Record<string, unknown>[];
+  const cntRow = (cntRes.results?.[0] || {}) as { raw_cnt?: number; distinct_cnt?: number };
+  const rawNonMigrated = Number(cntRow.raw_cnt) || rawRows.length;
+  const distinctNonMigrated = Number(cntRow.distinct_cnt) || rawRows.length;
+  const { honestDrawingCount, spamExcess, allowCountDecrease } = computeHonestDrawingCount(
+    state.drawingCount,
+    state.algoVersion || 0,
+    rawNonMigrated,
+    distinctNonMigrated
+  );
+  const minWindow = Math.min(20, Math.ceil(honestDrawingCount * 0.5));
+  const qualifies =
+    (rawRows.length >= forceMinRows && rawRows.length >= minWindow) ||
+    (allowCountDecrease && rawRows.length >= 1);
+  if (!qualifies) return { state, persisted: false, allowCountDecrease: false };
+
+  const healed = recomputeGlyphFromDrawingsFast(meta, [...rawRows].reverse(), { drawingCount: honestDrawingCount });
+  if (healed.strokeCount <= 0 || healed.meanStrokes.length === 0) {
+    return { state, persisted: false, allowCountDecrease: false };
+  }
+  const isCompleteHistory =
+    (rawRows.length < 200 && rawRows.length >= honestDrawingCount) ||
+    (allowCountDecrease && spamExcess > 0 && rawRows.length < 200);
+  const merged = applyHealToGlyphState(state, healed, isCompleteHistory, allowCountDecrease);
+  const persisted = await persistHealedGlyph(db, merged, row.version, binaryWrites, allowCountDecrease);
+  return { state: merged, persisted, allowCountDecrease };
+}
+
+/**
+ * Offloads the 200-row distinct-owner drawings scan + recompute self-heal off the hot drawing write path
  * into ctx.waitUntil so POST /api/drawings never contends on read/write locks.
  */
 export function scheduleDeferredGlyphHeal(
   db: D1Database,
   meta: Pick<GlyphMeta, 'id' | 'char'>,
   ctx: ExecutionCtx | null | undefined,
-  binaryWrites = false
+  binaryWrites = false,
+  opts: { forceMinRows?: number; onHealed?: (state: GlyphState, allowCountDecrease: boolean) => void } = {}
 ): void {
   if (!ctx?.waitUntil || activeHeals.has(meta.id)) return;
   activeHeals.add(meta.id);
   const task = (async () => {
     try {
-      const [glyphRes, rawRes] = await db.batch([
-        db.prepare('SELECT * FROM glyphs WHERE glyph_id = ?').bind(meta.id),
-        db.prepare(
-          `SELECT owner_id, session_id, region, strokes_json, created_at FROM drawings WHERE glyph_id = ? AND owner_id != 'migrated' ORDER BY created_at DESC LIMIT 200`
-        ).bind(meta.id),
-      ]);
-      const row = glyphRes.results?.[0] as unknown as D1GlyphRow | undefined;
-      if (!row) return;
-      const state = await deserializeGlyphRow(row, meta);
-      const rawRows = (rawRes.results || []) as Record<string, unknown>[];
-      if (rawRows.length >= 3 && rawRows.length >= Math.min(20, Math.ceil(state.drawingCount * 0.5))) {
-        const healed = recomputeGlyphFromDrawingsFast(meta, [...rawRows].reverse(), { drawingCount: state.drawingCount });
-        if (healed.strokeCount > 0 && healed.meanStrokes.length > 0) {
-          const isCompleteHistory = rawRows.length < 200 && rawRows.length >= state.drawingCount;
-          const merged = applyHealToGlyphState(state, healed, isCompleteHistory);
-          await persistHealedGlyph(db, merged, row.version, binaryWrites);
-        }
-      }
+      const res = await runGlyphHealFromDb(db, meta, { binaryWrites, forceMinRows: opts.forceMinRows ?? 3 });
+      if (res?.persisted && opts.onHealed) opts.onHealed(res.state, res.allowCountDecrease);
     } catch { /* non-fatal background self-heal */ } finally {
       activeHeals.delete(meta.id);
     }
@@ -480,7 +557,11 @@ export async function applyDrawingWithCas(
     if (needsHeal && !deferHeal) {
       const rawRes = await runWithD1Retry(() =>
         db.prepare(
-          `SELECT owner_id, session_id, region, strokes_json, created_at FROM drawings WHERE glyph_id = ? AND owner_id != 'migrated' ORDER BY created_at DESC LIMIT 200`
+          `SELECT owner_id, session_id, region, strokes_json, MAX(created_at) AS created_at
+           FROM drawings
+           WHERE glyph_id = ? AND owner_id != 'migrated'
+           GROUP BY ${DISTINCT_NON_MIGRATED_OWNER_SQL}
+           ORDER BY created_at DESC LIMIT 200`
         ).bind(meta.id).all<Record<string, unknown>>()
       );
       const rawRows = rawRes?.results || [];

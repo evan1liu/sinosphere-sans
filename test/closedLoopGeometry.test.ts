@@ -27,7 +27,7 @@ const emptyState = (glyphId: string, char: string): GlyphState => ({
 
 describe('V8 Bitter Lesson continuous seam-penalized cyclic alignment (zero binary loop classifiers)', () => {
   it('removes binary isClosed / smoothCloseLoop helpers and bumps ALGO_VERSION to 9', () => {
-    expect(ALGO_VERSION).toBe(9);
+    expect(ALGO_VERSION).toBeGreaterThanOrEqual(9);
     expect('isClosed' in strokeGeometry).toBe(false);
     expect('smoothCloseLoop' in strokeGeometry).toBe(false);
   });

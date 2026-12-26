@@ -73,7 +73,7 @@ function insertDrawing(
     )
     .run(
       row.id,
-      row.ownerId ?? 'anon_secret_owner',
+      row.ownerId ?? `anon_secret_${row.id}`,
       'sess_private',
       row.name ?? 'Private Nickname',
       row.glyphId,
@@ -158,12 +158,20 @@ describe('Per-character Writings gallery API, i18n, and Svelte compilation (#279
     expect(dense.drawings[0].strokes.length).toBe(58);
     expect(dense.drawings[1].strokes.length).toBe(96);
 
+    // Verify repeat drawings from the SAME owner collapse to their single newest row in Writings gallery ([R460])
+    insertDrawing(db.sqlite, { id: 'd_old_dup', ownerId: 'anon_secret_d_new2', glyphId: 'U+5C71', char: '山', region: 'other', strokesJson: s3, createdAt: '2026-12-24T12:00:00Z' });
+    const dedupPage = await queryGlyphDrawings(db, 'U+5C71', { limit: 24 });
+    expect(dedupPage.drawings.map((d) => d.id)).toEqual(['d_new2', 'd_new1', 'd_mid', 'd_tie1', 'd_tie2', 'd_tie3', 'd_old']);
+
     // Verify SQLite uses idx_drawings_glyph (no full table scan)
     const plan = db.sqlite
       .prepare(
-        `EXPLAIN QUERY PLAN SELECT rowid, id, region, strokes_json, matched_order, created_at
-         FROM drawings WHERE glyph_id = ?1 AND strokes_json != '[]' AND length(strokes_json) > 2
-         ORDER BY created_at DESC, rowid ASC LIMIT ?2`
+        `EXPLAIN QUERY PLAN SELECT rowid, id, region, strokes_json, matched_order, created_at FROM (
+           SELECT rowid, id, region, strokes_json, matched_order, MAX(created_at) AS created_at
+           FROM drawings
+           WHERE glyph_id = ?1 AND (stroke_count > 0 OR (stroke_count IS NULL AND strokes_json != '[]' AND length(strokes_json) > 3))
+           GROUP BY CASE WHEN owner_id IS NULL OR owner_id = '' OR owner_id = 'migrated' THEN id ELSE owner_id END
+         ) ORDER BY created_at DESC, rowid ASC LIMIT ?2`
       )
       .all('U+5C71', 25) as Array<{ detail?: string }>;
     expect(plan.map((p) => p.detail || '').join(' ')).toContain('idx_drawings_glyph');

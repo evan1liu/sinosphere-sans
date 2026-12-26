@@ -16,8 +16,8 @@ use crate::averaging::types::{
 };
 use crate::binary::{js_round, round3, tenth};
 use crate::geometry::{
-    build_ink_grid_unit, fit_box, grid_dot, is_scribble_geometry, normalized_stroke_signature,
-    resample, validate_and_normalize_strokes, validate_and_normalize_value, NormalizedGeometrySummary, Stroke, POINTS,
+    build_ink_grid_unit, fit_box, grid_dot, is_scribble_geometry, resample,
+    validate_and_normalize_strokes, validate_and_normalize_value, NormalizedGeometrySummary, Stroke, POINTS,
 };
 use crate::stroke_codec::decode_strokes_bytes;
 use serde::Deserialize;
@@ -73,8 +73,24 @@ pub fn recompute_glyph_from_drawings(
     let ref_grid = ref_strokes.and_then(|rs| build_ink_grid_unit(&fit_box(rs), false));
     let ref_stroke_count = ref_strokes.map_or(0, <[Stroke]>::len);
 
-    let mut valid: Vec<ValidBucketItem> = Vec::new();
-    let (mut seen_sig, mut seen_sess) = (HashSet::<String>::new(), HashSet::<String>::new());
+    struct CandidateDrawing {
+        idx: usize,
+        normalized: Vec<Stroke>,
+        geom: NormalizedGeometrySummary,
+        region: String,
+        created_at: Option<String>,
+    }
+    let is_newer = |a: &CandidateDrawing, b: &CandidateDrawing| -> bool {
+        match (a.created_at.as_deref(), b.created_at.as_deref()) {
+            (Some(ta), Some(tb)) if ta != tb => ta > tb,
+            (Some(_), None) => true,
+            (None, Some(_)) => false,
+            _ => a.idx > b.idx,
+        }
+    };
+
+    let mut unowned: Vec<CandidateDrawing> = Vec::new();
+    let mut newest_by_owner: HashMap<String, CandidateDrawing> = HashMap::new();
     let (mut duplicates_removed, mut latest_iso) = (0usize, Option::<String>::None);
 
     for (idx, rec) in raw_drawings.iter().enumerate() {
@@ -84,30 +100,39 @@ pub fn recompute_glyph_from_drawings(
         }
         let Some((normalized, geom)) = decode_raw_drawing(rec) else { continue; };
         let owner_id = rec.owner_id_camel.as_deref().or(rec.owner_id.as_deref()).unwrap_or("").trim();
-        let session_id = rec.session_id_camel.as_deref().or(rec.session_id.as_deref()).unwrap_or("").trim();
-        if !owner_id.is_empty() {
-            let sig_key = format!("{owner_id}|{}", normalized_stroke_signature(&normalized));
-            let sess_key = (!session_id.is_empty()).then(|| format!("{owner_id}|{session_id}"));
-            if seen_sig.contains(&sig_key) || sess_key.as_ref().is_some_and(|k| seen_sess.contains(k)) {
+        let region = rec.region.as_deref().filter(|r| is_valid_order_region(r)).unwrap_or("other").to_string();
+        let cand = CandidateDrawing { idx, normalized, geom, region, created_at };
+        if !owner_id.is_empty() && owner_id != "migrated" {
+            if let Some(prev) = newest_by_owner.get(owner_id) {
                 duplicates_removed += 1;
-                continue;
+                if is_newer(&cand, prev) {
+                    newest_by_owner.insert(owner_id.to_string(), cand);
+                }
+            } else {
+                newest_by_owner.insert(owner_id.to_string(), cand);
             }
-            seen_sig.insert(sig_key);
-            if let Some(sk) = sess_key { seen_sess.insert(sk); }
+        } else {
+            unowned.push(cand);
         }
-        let resampled: Vec<Stroke> = normalized.iter().map(|s| resample(s, POINTS)).collect();
-        let grid = build_ink_grid_unit(&resampled, true);
-        let sc = resampled.len();
-        let reg = rec.region.as_deref().filter(|r| is_valid_order_region(r)).unwrap_or("other").to_string();
-        valid.push(ValidBucketItem {
-            idx, stroke_count: sc, scribble_score: geom.scribble_score, max_sharp: geom.max_sharp,
-            is_scribble: is_scribble_geometry(&geom, sc),
-            ref_sim: ref_grid.as_ref().map(|rg| grid_dot(grid.as_ref(), Some(rg))),
-            region: reg, created_at, resampled, grid,
-        });
     }
 
-    let preserved_count = opts.drawing_count.unwrap_or_else(|| raw_drawings.len().saturating_sub(duplicates_removed));
+    let mut valid: Vec<ValidBucketItem> = unowned
+        .into_iter()
+        .chain(newest_by_owner.into_values())
+        .map(|c| {
+            let resampled: Vec<Stroke> = c.normalized.iter().map(|s| resample(s, POINTS)).collect();
+            let grid = build_ink_grid_unit(&resampled, true);
+            let sc = resampled.len();
+            ValidBucketItem {
+                idx: c.idx, stroke_count: sc, scribble_score: c.geom.scribble_score, max_sharp: c.geom.max_sharp,
+                is_scribble: is_scribble_geometry(&c.geom, sc),
+                ref_sim: ref_grid.as_ref().map(|rg| grid_dot(grid.as_ref(), Some(rg))),
+                region: c.region, created_at: c.created_at, resampled, grid,
+            }
+        })
+        .collect();
+
+    let preserved_count = opts.drawing_count.unwrap_or(valid.len());
     let fallback_now = latest_iso.or_else(|| opts.fallback_now_iso.clone()).unwrap_or_default();
     if valid.is_empty() {
         return RecomputedGlyphState {
