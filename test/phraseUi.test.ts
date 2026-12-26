@@ -8,8 +8,7 @@ import { getPhraseCorpusStats, lookupServerPhrase, sampleEverydayPhrases } from 
 import { analyzePhraseCapture, extractSegmentedGlyphStrokes } from '$lib/domain/phraseAnalysis';
 import type { PhraseStrokeInput } from '$lib/domain/phraseCodec';
 import { buildLetterTimeline } from '$lib/utils/letterShare';
-import { renderWashiBackdrop } from '$lib/utils/phraseInk';
-import { buildThumbnailSvg } from '$lib/utils/phraseLabSvg';
+import { buildThumbnailSvg, renderWashiBackdrop } from '$lib/utils/phraseInk';
 import type { AtlasEntry, GlyphMeta, LangCode } from '$lib/types';
 
 const PHRASE_I18N_KEYS = ['phraseSaving', 'phraseRotatePhoneTip'] as const;

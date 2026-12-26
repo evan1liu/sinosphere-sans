@@ -5,10 +5,7 @@ import { getOpticalClassPairKey } from '$lib/domain/phraseAnalysis';
 import { pickPhraseDirection, type PhrasePrompt, type PhraseRegion } from '$lib/domain/phraseCatalog';
 import type { PhraseStrokeInput } from '$lib/domain/phraseCodec';
 import { normalizePointerType } from '$lib/domain/drawingMetaCodec';
-import { lookupMetaMap } from '$lib/server/catalogQuery';
-import { fetchAtlasBatch, getRequestBootstrap } from '$lib/server/upstream';
-import { mergeAtlasEntry } from '$lib/state/statsMerge';
-import type { AtlasEntry, GlyphMeta, Point, RegionId, Stroke } from '$lib/types';
+import type { Point, RegionId, Stroke } from '$lib/types';
 
 export interface PhraseRegionCorpusStats { phrases: number; uniqueChars: number; uniqueBigrams: number; }
 export interface PhraseCorpusStats { totalPhrases: number; byRegion: Record<PhraseRegion, PhraseRegionCorpusStats>; }
@@ -90,12 +87,4 @@ export function sanitizePhraseStrokes(raw: unknown): PhraseStrokeInput[] | null 
     out.push({ pts, ...(dt ? { dt } : {}), ...(p ? { p } : {}), ...(tx && ty ? { tx, ty } : {}), gapMs: i === 0 ? 0 : Math.max(0, Math.min(600_000, Math.round(Number(rec.gapMs) || 0))), pointerType: normalizePointerType(rec.pointerType) });
   }
   return out;
-}
-export async function fetchSingleCharCrowdData(locals: App.Locals, chars: ReadonlyArray<string>): Promise<{ singleCharAtlas: Record<string, AtlasEntry>; singleCharMeta: Record<string, GlyphMeta> }> {
-  const uniqueChars = Array.from(new Set(chars.filter((c) => c && !/\s/.test(c)))).slice(0, 128); if (!uniqueChars.length) return { singleCharAtlas: {}, singleCharMeta: {} };
-  const { byId, byChar } = lookupMetaMap([], uniqueChars), requestedIds = Object.keys(byId); if (!requestedIds.length) return { singleCharAtlas: {}, singleCharMeta: byChar };
-  const bootstrap = await getRequestBootstrap(locals), counts = bootstrap.counts || {}, singleCharAtlas: Record<string, AtlasEntry> = {}, missing: string[] = [];
-  for (const id of requestedIds) { const hit = bootstrap.atlas?.[id], count = counts[id] ?? hit?.n ?? 0; if (hit?.s?.length) { const m = mergeAtlasEntry(count > 0 ? { n: count } : undefined, hit); if (m) singleCharAtlas[id] = m; } else if (count > 0) { singleCharAtlas[id] = { n: count }; missing.push(id); } }
-  if (missing.length) for (const [id, entry] of Object.entries(await fetchAtlasBatch(locals.upstreamOrigin, missing, locals.db, locals.ctx))) { if (entry?.s?.length) { const m = mergeAtlasEntry(singleCharAtlas[id] ?? { n: counts[id] ?? 0 }, entry); if (m) singleCharAtlas[id] = m; } }
-  return { singleCharAtlas, singleCharMeta: byChar };
 }

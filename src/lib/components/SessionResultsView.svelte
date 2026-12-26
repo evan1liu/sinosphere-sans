@@ -3,7 +3,7 @@
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
   import { getStripeDonationUrl } from '$lib/domain/donations';
   import { extractSegmentedGlyphStrokes, type PhraseAnalysis } from '$lib/domain/phraseAnalysis';
-  import { buildThumbnailSvg } from '$lib/utils/phraseLabSvg';
+  import { buildThumbnailSvg } from '$lib/utils/phraseInk';
   import { ORIGIN_BY_ID } from '$lib/constants';
   import { t, type Dict } from '$lib/i18n';
   import { buildReplayUrl } from '$lib/utils/replayCodec';

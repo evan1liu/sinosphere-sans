@@ -12,7 +12,7 @@ import type { BinaryOrTextPayload } from '$lib/domain/strokeCodec';
 import { readDb, type D1Database } from '$lib/server/api/d1Types';
 import type { RegionId, Stroke } from '$lib/types';
 
-export { fetchSingleCharCrowdData, getPhraseCorpusStats, lookupServerPhrase, normalizePhraseRegion, sampleEverydayPhrases, sanitizePhraseStrokes, type PhraseCorpusStats, type SampleEverydayOptions } from './phraseAtlas';
+export { getPhraseCorpusStats, lookupServerPhrase, normalizePhraseRegion, sampleEverydayPhrases, sanitizePhraseStrokes, type PhraseCorpusStats, type SampleEverydayOptions } from './phraseAtlas';
 
 export interface D1PhraseDrawingRow {
   id: string; phrase: string; region: string; dir: string;

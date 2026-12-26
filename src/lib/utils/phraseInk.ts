@@ -1,36 +1,18 @@
-/**
- * Smooth pressure- and velocity-responsive calligraphy ink renderer shared by
- * PhraseDrawPad, PhraseSpecimenLab, and unified 10-character session summaries ([R325]).
- */
+/** Compact calligraphy ink & SVG thumbnail renderer shared by PhraseDrawPad and My 10 Hands [R325]. */
 import type { PhraseStrokeInput } from '$lib/domain/phraseCodec';
 import { isSmoothTurn } from '$lib/domain/strokePath';
 import type { Point, Stroke } from '$lib/types';
 
 const r1 = (n: number): number => Math.round(n * 10) / 10;
 
-export function strokeToMappedSvgPath(
-  pts: ReadonlyArray<Point> | null | undefined,
-  mapX: (x: number) => number,
-  mapY: (y: number) => number
-): string {
-  if (!pts || pts.length === 0) return '';
-  if (pts.length === 1) {
-    const x = mapX(pts[0][0]), y = mapY(pts[0][1]);
-    return `M ${r1(x)} ${r1(y)} L ${r1(x + 0.5)} ${r1(y + 0.5)}`;
-  }
-  if (pts.length === 2) {
-    return `M ${r1(mapX(pts[0][0]))} ${r1(mapY(pts[0][1]))} L ${r1(mapX(pts[1][0]))} ${r1(mapY(pts[1][1]))}`;
-  }
+export function strokeToMappedSvgPath(pts: ReadonlyArray<Point> | null | undefined, mapX: (x: number) => number, mapY: (y: number) => number): string {
+  if (!pts?.length) return '';
+  if (pts.length === 1) { const x = mapX(pts[0][0]), y = mapY(pts[0][1]); return `M ${r1(x)} ${r1(y)} L ${r1(x + 0.5)} ${r1(y + 0.5)}`; }
+  if (pts.length === 2) return `M ${r1(mapX(pts[0][0]))} ${r1(mapY(pts[0][1]))} L ${r1(mapX(pts[1][0]))} ${r1(mapY(pts[1][1]))}`;
   let d = `M ${r1(mapX(pts[0][0]))} ${r1(mapY(pts[0][1]))}`;
   for (let i = 1; i < pts.length - 1; i++) {
     const prev = pts[i - 1], cur = pts[i], next = pts[i + 1];
-    if (isSmoothTurn(prev, cur, next)) {
-      const mx = (cur[0] + next[0]) * 0.5;
-      const my = (cur[1] + next[1]) * 0.5;
-      d += ` Q ${r1(mapX(cur[0]))} ${r1(mapY(cur[1]))} ${r1(mapX(mx))} ${r1(mapY(my))}`;
-    } else {
-      d += ` L ${r1(mapX(cur[0]))} ${r1(mapY(cur[1]))}`;
-    }
+    d += isSmoothTurn(prev, cur, next) ? ` Q ${r1(mapX(cur[0]))} ${r1(mapY(cur[1]))} ${r1(mapX((cur[0] + next[0]) * 0.5))} ${r1(mapY((cur[1] + next[1]) * 0.5))}` : ` L ${r1(mapX(cur[0]))} ${r1(mapY(cur[1]))}`;
   }
   const last = pts[pts.length - 1];
   return `${d} L ${r1(mapX(last[0]))} ${r1(mapY(last[1]))}`;
@@ -38,15 +20,16 @@ export function strokeToMappedSvgPath(
 
 export function strokesBoundingBox(strokes: ReadonlyArray<Stroke>): [number, number, number, number] {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const st of strokes) {
-    for (const [x, y] of st) {
-      if (x < minX) minX = x;
-      if (y < minY) minY = y;
-      if (x > maxX) maxX = x;
-      if (y > maxY) maxY = y;
-    }
-  }
+  for (const st of strokes) for (const [x, y] of st) { if (x < minX) minX = x; if (y < minY) minY = y; if (x > maxX) maxX = x; if (y > maxY) maxY = y; }
   return Number.isFinite(minX) ? [minX, minY, maxX, maxY] : [0, 0, 100, 100];
+}
+
+export function buildThumbnailSvg(captureStrokes: ReadonlyArray<Stroke>, width = 200, height = 64): { viewBox: string; paths: string[]; strokeWidth: number } {
+  if (!captureStrokes.length) return { viewBox: `0 0 ${width} ${height}`, paths: [], strokeWidth: 2.2 };
+  const [x0, y0, x1, y1] = strokesBoundingBox(captureStrokes);
+  const sc = Math.min((width - 16) / Math.max(12, x1 - x0), (height - 16) / Math.max(12, y1 - y0));
+  const ox = width * 0.5 - ((x0 + x1) * 0.5) * sc, oy = height * 0.5 - ((y0 + y1) * 0.5) * sc;
+  return { viewBox: `0 0 ${width} ${height}`, paths: captureStrokes.map((st) => strokeToMappedSvgPath(st, (px) => ox + px * sc, (py) => oy + py * sc)), strokeWidth: r1(Math.max(1.8, Math.min(3.2, height * 0.036))) };
 }
 
 export function drawCalligraphyStroke(
