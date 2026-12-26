@@ -248,6 +248,7 @@ export interface SubmitDrawingParams {
   strokes: Stroke[];
   region: string;
   sessionId?: string;
+  meta?: import('$lib/domain/drawingMetaCodec').ClientDrawingMetaPayload;
 }
 
 export interface SubmitDrawingResult {

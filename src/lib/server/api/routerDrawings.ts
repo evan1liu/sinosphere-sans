@@ -3,6 +3,7 @@ import { isCoreCatalogGlyphId, isExtCatalogGlyphId, lookupGlyphById } from '$lib
 import { ALGO_VERSION, applyDrawingToGlyph, orderKeyFromArray, parseOrderKey, recomputeGlyphFromDrawings, validateStrokes } from '$lib/domain/averaging';
 import { OVERFLOW_ORDER_KEY } from '$lib/domain/averagingTypes';
 import { encodeStrokesPayload } from '$lib/domain/strokeCodec';
+import { buildDrawingMetaBlob, type ServerMetaContext } from '$lib/domain/drawingMetaCodec';
 import { computeRegionalShowdown } from '$lib/domain/regionalShowdown';
 import type { AtlasEntry, GlyphDetail, GlyphMeta, GlyphStrokeOrderResponse, Stroke } from '$lib/types';
 import { getDbBinaryWrites, readDb, type D1Database, type D1GlyphRow, type D1LetterRow, type D1PreparedStatement, type ExecutionCtx, type WorkerEnv } from './d1Types';
@@ -52,6 +53,39 @@ const VALID_INKS = new Set(['sumi', 'indigo', 'sepia', 'order']);
 const VALID_SEALS = new Set(['gong', 'ai', 'fu', 'hua']);
 const MAX_DRAWINGS_BATCH = 20;
 const STROKE_COUNT_SQL = `COALESCE(stroke_count, CASE WHEN typeof(strokes_json) = 'text' AND json_valid(strokes_json) AND json_type(strokes_json) = 'array' THEN json_array_length(strokes_json) ELSE 0 END)`;
+
+interface CfRequest extends Request { cf?: { country?: string }; }
+
+function extractDrawingMetaContext(request: Request): ServerMetaContext {
+  return {
+    cfCountry: (request as CfRequest)?.cf?.country ?? null,
+    userAgent: request.headers.get('user-agent'),
+    cookieHeader: request.headers.get('cookie'),
+    acceptLanguage: request.headers.get('accept-language'),
+  };
+}
+
+function resolveBatchItemIsos(items: ReadonlyArray<{ completedOffsetMs?: unknown }>, nowMs: number): string[] {
+  const n = items.length;
+  const rawMs = new Array<number>(n);
+  for (let i = 0; i < n; i++) {
+    const off = items[i]?.completedOffsetMs;
+    if (typeof off === 'number' && Number.isFinite(off)) {
+      rawMs[i] = nowMs + Math.max(-3_600_000, Math.min(0, Math.round(off)));
+    } else {
+      rawMs[i] = nowMs - (n - 1 - i);
+    }
+  }
+  const used = new Set<number>();
+  const isos = new Array<string>(n);
+  for (let i = n - 1; i >= 0; i--) {
+    let t = rawMs[i];
+    while (used.has(t)) t -= 1;
+    used.add(t);
+    isos[i] = new Date(t).toISOString();
+  }
+  return isos;
+}
 
 export async function queryGlyphDetailFromDb(
   db: D1Database,
@@ -395,12 +429,17 @@ export async function handleDrawingsPost(
   binaryWrites = false
 ): Promise<Response> {
   if (!checkAnonRateLimit(request)) return jsonRes({ ok: false, error: 'Too many drawings in a short time. Please pause a moment.' }, 429);
-  const body = ((await request.json().catch(() => null)) || {}) as { glyphId?: string; strokes?: Stroke[]; region?: string; displayName?: string; anonId?: string; sessionId?: string };
+  const body = ((await request.json().catch(() => null)) || {}) as {
+    glyphId?: string; strokes?: Stroke[]; region?: string; displayName?: string; anonId?: string; sessionId?: string; meta?: unknown;
+  };
   const meta = body.glyphId ? lookupGlyphById(body.glyphId) : undefined;
   if (!meta) return jsonRes({ ok: false, error: 'Invalid character selected.' }, 400);
   const strokeCheck = validateStrokes(body.strokes as Stroke[]);
   if (!strokeCheck.ok) return jsonRes({ ok: false, error: strokeCheck.reason }, 422);
 
+  const reqMetaCtx = extractDrawingMetaContext(request);
+  const rawStrokes = body.strokes as Stroke[];
+  const metaBlob = buildDrawingMetaBlob(body.meta, rawStrokes, reqMetaCtx);
   const cleanRegion = sanitizeRegion(body.region ?? 'other');
   const nowIso = new Date().toISOString();
   const effectiveAnon = await resolveAnonId(db, request, body.anonId);
@@ -431,7 +470,7 @@ export async function handleDrawingsPost(
     }
   }
 
-  const cas = await applyDrawingWithCas(db, meta, body.strokes as Stroke[], {
+  const cas = await applyDrawingWithCas(db, meta, rawStrokes, {
     region: cleanRegion, nowIso, ownerId: anonKey, sessionId: cleanSessionId, ctx, deferHeal: Boolean(ctx?.waitUntil), binaryWrites,
   });
   if (!cas.accepted) return jsonRes({ ok: false, error: cas.reason }, 422);
@@ -449,9 +488,9 @@ export async function handleDrawingsPost(
            region = excluded.region, drawing_count = wall_credits.drawing_count + 1, updated_at = excluded.updated_at`
       ).bind(anonKey, publicName, trimmedName ? 0 : 1, cleanRegion, nowIso),
       db.prepare(
-        `INSERT INTO drawings (id, owner_id, session_id, contributor_name, glyph_id, char, region, strokes_json, stroke_count, matched_order, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).bind(drawingId, anonKey, cleanSessionId, publicName, meta.id, meta.char, cleanRegion, strokesPayload, strokeCount, cas.summary.matchedOrder, nowIso),
+        `INSERT INTO drawings (id, owner_id, session_id, contributor_name, glyph_id, char, region, strokes_json, stroke_count, matched_order, created_at, meta_blob)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).bind(drawingId, anonKey, cleanSessionId, publicName, meta.id, meta.char, cleanRegion, strokesPayload, strokeCount, cas.summary.matchedOrder, nowIso, metaBlob),
     ])
   );
 
@@ -512,7 +551,7 @@ export async function handleDrawingsBatchPost(
     return jsonRes({ ok: false, error: 'Too many drawings in a short time. Please pause a moment.' }, 429);
   }
   const body = ((await request.json().catch(() => null)) || {}) as {
-    items?: Array<{ glyphId?: string; strokes?: Stroke[] }>;
+    items?: Array<{ glyphId?: string; strokes?: Stroke[]; meta?: unknown; completedOffsetMs?: unknown }>;
     region?: string;
     displayName?: string;
     anonId?: string;
@@ -521,8 +560,11 @@ export async function handleDrawingsBatchPost(
   const rawItems = Array.isArray(body.items) ? body.items.slice(0, MAX_DRAWINGS_BATCH) : [];
   if (rawItems.length === 0) return jsonRes({ ok: false, error: 'At least one drawing is required.' }, 400);
 
+  const reqMetaCtx = extractDrawingMetaContext(request);
   const cleanRegion = sanitizeRegion(body.region ?? 'other');
-  const nowIso = new Date().toISOString();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const itemIsos = resolveBatchItemIsos(rawItems, nowMs);
   const effectiveAnon = await resolveAnonId(db, request, body.anonId);
   const anonKey = `anon_${effectiveAnon}`;
   const cleanSessionId = String(body.sessionId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || null;
@@ -530,7 +572,7 @@ export async function handleDrawingsBatchPost(
   const publicName = trimmedName || 'Anonymous';
 
   const results: BatchDrawingResultItem[] = new Array(rawItems.length);
-  const validated: Array<{ idx: number; meta: GlyphMeta; strokes: Stroke[] }> = [];
+  const validated: Array<{ idx: number; meta: GlyphMeta; strokes: Stroke[]; metaBlob: Uint8Array | null; itemIso: string }> = [];
 
   for (let i = 0; i < rawItems.length; i++) {
     const it = rawItems[i];
@@ -544,7 +586,14 @@ export async function handleDrawingsBatchPost(
       results[i] = { glyphId: meta.id, ok: false, retryable: false, error: check.reason };
       continue;
     }
-    validated.push({ idx: i, meta, strokes: it.strokes as Stroke[] });
+    const rawStrokes = it.strokes as Stroke[];
+    validated.push({
+      idx: i,
+      meta,
+      strokes: rawStrokes,
+      metaBlob: buildDrawingMetaBlob(it.meta, rawStrokes, reqMetaCtx),
+      itemIso: itemIsos[i],
+    });
   }
 
   if (validated.length === 0) {
@@ -564,7 +613,7 @@ export async function handleDrawingsBatchPost(
     }
   }
 
-  const pending: Array<{ idx: number; meta: GlyphMeta; strokes: Stroke[] }> = [];
+  const pending: Array<{ idx: number; meta: GlyphMeta; strokes: Stroke[]; metaBlob: Uint8Array | null; itemIso: string }> = [];
   const seenInBatch = new Set<string>();
   for (const v of validated) {
     const dupId = existingSessionByGlyph.get(v.meta.id);
@@ -601,7 +650,15 @@ export async function handleDrawingsBatchPost(
     nextState: ReturnType<typeof emptyGlyphState>;
     atlasEntry: ReturnType<typeof toAtlasEntry>;
     needsHeal: boolean;
-    items: Array<{ idx: number; strokes: Stroke[]; drawingId: string; drawnNormalized: Stroke[]; matchedOrder: string }>;
+    items: Array<{
+      idx: number;
+      strokes: Stroke[];
+      drawingId: string;
+      drawnNormalized: Stroke[];
+      matchedOrder: string;
+      metaBlob: Uint8Array | null;
+      itemIso: string;
+    }>;
   }
   const writesByGlyph = new Map<string, PreparedGlyphWrite>();
 
@@ -628,6 +685,8 @@ export async function handleDrawingsBatchPost(
       drawingId,
       drawnNormalized: applied.summary.drawnNormalized,
       matchedOrder: applied.summary.matchedOrder,
+      metaBlob: item.metaBlob,
+      itemIso: item.itemIso,
     };
     if (prevWrite) {
       prevWrite.nextState = nextState;
@@ -670,11 +729,11 @@ export async function handleDrawingsBatchPost(
   for (const { w, it } of acceptedItems) {
     stmts.push(
       db.prepare(
-        `INSERT INTO drawings (id, owner_id, session_id, contributor_name, glyph_id, char, region, strokes_json, stroke_count, matched_order, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO drawings (id, owner_id, session_id, contributor_name, glyph_id, char, region, strokes_json, stroke_count, matched_order, created_at, meta_blob)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).bind(
         it.drawingId, anonKey, cleanSessionId, publicName, w.meta.id, w.meta.char, cleanRegion,
-        encodeStrokesPayload(it.drawnNormalized, binaryWrites), it.drawnNormalized.length, it.matchedOrder, nowIso
+        encodeStrokesPayload(it.drawnNormalized, binaryWrites), it.drawnNormalized.length, it.matchedOrder, it.itemIso, it.metaBlob
       )
     );
   }

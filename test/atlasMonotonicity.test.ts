@@ -19,7 +19,7 @@ const S_NEWER: Stroke[] = [[[210, 210], [790, 210]], [[505, 160], [505, 840]], [
 
 function createMockD1(): D1Database {
   const sqlite = new DatabaseSync(':memory:');
-  for (const f of ['0001_init.sql', '0002_sessions.sql', '0003_owner_idx.sql', '0004_letters_and_metrics.sql', '0005_perf_indexes.sql', '0006_daily_metrics.sql', '0007_drawing_stroke_count.sql']) {
+  for (const f of ['0001_init.sql', '0002_sessions.sql', '0003_owner_idx.sql', '0004_letters_and_metrics.sql', '0005_perf_indexes.sql', '0006_daily_metrics.sql', '0007_drawing_stroke_count.sql', '0008_drawing_meta_blob.sql']) {
     sqlite.exec(fs.readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
   }
   const makeStmt = (sql: string, params: unknown[] = []): D1PreparedStatement & { _sql: string } => ({

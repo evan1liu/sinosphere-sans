@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
+  import { StrokeCaptureSession, type CaptureStateSnapshot } from '$lib/utils/strokeCapture';
   import { trackEvent } from '$lib/utils/telemetry';
   import { t, type Dict } from '$lib/i18n';
-  import type { GlyphMeta, LangCode, Point, Stroke } from '$lib/types';
+  import type { GlyphMeta, LangCode, Stroke } from '$lib/types';
   import GlyphSvg from './GlyphSvg.svelte';
   import Icon from './Icon.svelte';
 
@@ -13,58 +15,71 @@
     stepIdx: number;
     totalSteps: number;
     strokes: Stroke[];
-    onStrokesChange: (next: Stroke[]) => void;
+    captureState?: CaptureStateSnapshot | null;
+    onStrokesChange: (next: Stroke[], capture?: CaptureStateSnapshot) => void;
     onBack: () => void;
     onNext: () => void;
     onClose: () => void;
   }
 
-  let { lang, dict, glyph, stepIdx, totalSteps, strokes, onStrokesChange, onBack, onNext, onClose }: Props = $props();
+  let { lang, dict, glyph, stepIdx, totalSteps, strokes, captureState = null, onStrokesChange, onBack, onNext, onClose }: Props = $props();
 
   let canvasEl = $state<HTMLDivElement | null>(null);
   let activeStroke = $state<Stroke | null>(null);
-  let drawing = false;
   let reportedPointer = false;
+  let syncedStepKey = '';
+  const capture = new StrokeCaptureSession();
   const previewStrokes = $derived(activeStroke ? [...strokes, activeStroke] : strokes);
 
-  const toBoxPoint = (e: PointerEvent): Point => {
-    const rect = canvasEl!.getBoundingClientRect();
-    return [
-      Math.round(Math.max(0, Math.min(1000, ((e.clientX - rect.left) / rect.width) * 1000)) * 10) / 10,
-      Math.round(Math.max(0, Math.min(1000, ((e.clientY - rect.top) / rect.height) * 1000)) * 10) / 10,
-    ];
-  };
+  $effect(() => {
+    const key = `${stepIdx}:${glyph.id}`;
+    if (key === syncedStepKey) return;
+    syncedStepKey = key;
+    activeStroke = null;
+    capture.reset(untrack(() => captureState ?? null));
+  });
 
   function handlePointerDown(e: PointerEvent): void {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (capture.isDrawing || (e.pointerType === 'mouse' && e.button !== 0)) return;
     e.preventDefault();
     window.getSelection?.()?.removeAllRanges?.();
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    try { (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); } catch { /* ignore */ }
     if (!reportedPointer) {
       reportedPointer = true;
       trackEvent('drawing_input', { dim: 'session', ptr: e.pointerType || 'unknown', lang });
     }
-    drawing = true;
-    activeStroke = [toBoxPoint(e)];
+    const pts = capture.beginStroke(e, canvasEl!.getBoundingClientRect(), window.devicePixelRatio);
+    if (pts) activeStroke = [...pts];
   }
 
   function handlePointerMove(e: PointerEvent): void {
-    if (!drawing) return;
+    if (!capture.isDrawing) return;
     e.preventDefault();
-    const pt = toBoxPoint(e);
-    if (!activeStroke?.length) { activeStroke = [pt]; return; }
-    const last = activeStroke[activeStroke.length - 1];
-    if (Math.hypot(pt[0] - last[0], pt[1] - last[1]) < 6) return;
-    activeStroke = [...activeStroke, pt];
+    if (capture.moveStroke(e, canvasEl!.getBoundingClientRect()) && capture.activeStroke) {
+      activeStroke = [...capture.activeStroke];
+    }
   }
 
   function handlePointerUp(e: PointerEvent): void {
-    if (!drawing) return;
+    if (!capture.isDrawing) return;
+    const finished = capture.endStroke(e);
+    if (!finished) return;
     e.preventDefault();
-    drawing = false;
-    const finished = activeStroke;
     activeStroke = null;
-    if (finished?.length) onStrokesChange([...strokes, finished]);
+    onStrokesChange([...strokes, finished.stroke], finished.snapshot);
+  }
+
+  function handleUndo(): void {
+    if (strokes.length === 0) return;
+    const snap = capture.undo();
+    onStrokesChange(strokes.slice(0, -1), snap);
+  }
+
+  function handleClear(): void {
+    if (strokes.length === 0 && !activeStroke) return;
+    activeStroke = null;
+    const snap = capture.clear();
+    onStrokesChange([], snap);
   }
 </script>
 
@@ -95,6 +110,7 @@
     onpointermove={handlePointerMove}
     onpointerup={handlePointerUp}
     onpointercancel={handlePointerUp}
+    onlostpointercapture={handlePointerUp}
     oncontextmenu={(e) => e.preventDefault()}
   >
     <GlyphSvg
@@ -109,10 +125,10 @@
   </div>
 
   <div style="display:flex;gap:8px;width:min(360px, 100%);">
-    <button type="button" class="btn-ghost" id="session-undo-btn" style="flex:1;padding:8px 12px;" disabled={strokes.length === 0} onclick={() => onStrokesChange(strokes.slice(0, -1))}>
+    <button type="button" class="btn-ghost" id="session-undo-btn" style="flex:1;padding:8px 12px;" disabled={strokes.length === 0} onclick={handleUndo}>
       <Icon name="undo-2" size={14} /><span>{t(dict, 'undo')}</span>
     </button>
-    <button type="button" class="btn-ghost" id="session-clear-btn" style="flex:1;padding:8px 12px;" disabled={strokes.length === 0} onclick={() => { activeStroke = null; onStrokesChange([]); }}>
+    <button type="button" class="btn-ghost" id="session-clear-btn" style="flex:1;padding:8px 12px;" disabled={strokes.length === 0} onclick={handleClear}>
       <Icon name="trash-2" size={14} /><span>{t(dict, 'clear')}</span>
     </button>
   </div>

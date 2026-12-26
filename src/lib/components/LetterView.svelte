@@ -257,7 +257,7 @@
 
   {#if drawMissingMeta && QuickDrawComp}
     <QuickDrawComp
-      {lang} {dict} glyphMeta={drawMissingMeta} initialRegion={appState.selectedOriginId}
+      {lang} {dict} glyphMeta={drawMissingMeta} initialRegion={appState.selectedOriginId} surface="letter"
       onSelectRegion={(rid) => (appState.selectedOriginId = rid)}
       onSubmitDrawing={handleQuickSubmit}
       onClose={(res) => { drawMissingMeta = null; if (res?.ok) restartPlayback(); }}

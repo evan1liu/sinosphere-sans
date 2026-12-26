@@ -1,14 +1,16 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { BOX_SIZE, validateStrokes } from '$lib/domain/strokeGeometry';
+  import { validateStrokes } from '$lib/domain/strokeGeometry';
+  import type { DrawingSurface } from '$lib/domain/drawingMetaCodec';
   import { ensureExtFontLoaded, extFontSliceSlug } from '$lib/domain/tofuGuard';
   import { ORIGIN_CHOICES, ORIGIN_BY_ID } from '$lib/constants';
   import { t, type Dict } from '$lib/i18n';
   import { paintDrawingPad } from '$lib/utils/padPainter';
   import { invalidateGhostOpticalCache } from '$lib/utils/ghostOpticalFit';
+  import { buildClientDrawingMeta, StrokeCaptureSession } from '$lib/utils/strokeCapture';
   import { trackEvent } from '$lib/utils/telemetry';
   import Icon from './Icon.svelte';
-  import type { GlyphMeta, LangCode, Point, RegionId, Stroke, SubmitDrawingParams, SubmitDrawingResult } from '$lib/types';
+  import type { GlyphMeta, LangCode, RegionId, Stroke, SubmitDrawingParams, SubmitDrawingResult } from '$lib/types';
   import '$lib/styles/quickDraw.css';
 
   interface Props {
@@ -18,6 +20,7 @@
     expectedStrokeCount?: number | null;
     initialRegion?: RegionId | null;
     submitLabelKey?: string;
+    surface?: DrawingSurface;
     onSelectRegion?: (rid: RegionId) => void;
     onSubmitDrawing: (params: SubmitDrawingParams) => Promise<SubmitDrawingResult>;
     onClose: (result?: SubmitDrawingResult) => void;
@@ -25,7 +28,7 @@
 
   let {
     lang, dict, glyphMeta, expectedStrokeCount = null, initialRegion = null, submitLabelKey = 'addToLetterAndTypeface',
-    onSelectRegion, onSubmitDrawing, onClose,
+    surface = 'quick_draw', onSelectRegion, onSubmitDrawing, onClose,
   }: Props = $props();
 
   const REGION_KEY = 'sinosphere_region';
@@ -50,10 +53,12 @@
   let padEl = $state<HTMLDivElement | null>(null);
   let canvasEl = $state<HTMLCanvasElement | null>(null);
 
-  let cssSize = 340, activeStroke: Stroke | null = null, activePtrId: number | null = null, insideSheet = false, reportedPtr = false;
+  let cssSize = 340, insideSheet = false, reportedPtr = false;
+  const capture = new StrokeCaptureSession();
   const redraw = () =>
-    paintDrawingPad(canvasEl, cssSize, glyphMeta.char, strokes, activeStroke, expectedStrokeCount ?? 0);
+    paintDrawingPad(canvasEl, cssSize, glyphMeta.char, strokes, capture.activeStroke, expectedStrokeCount ?? 0);
 
+  $effect(() => { void glyphMeta.id; capture.reset(null); });
   $effect(() => { void strokes; void glyphMeta.char; void expectedStrokeCount; redraw(); });
 
   $effect(() => {
@@ -90,59 +95,37 @@
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  const toBox = (cx: number, cy: number): Point => {
-    const r = canvasEl!.getBoundingClientRect();
-    return [
-      Math.round(Math.max(0, Math.min(BOX_SIZE, ((cx - r.left) / Math.max(1, r.width)) * BOX_SIZE)) * 10) / 10,
-      Math.round(Math.max(0, Math.min(BOX_SIZE, ((cy - r.top) / Math.max(1, r.height)) * BOX_SIZE)) * 10) / 10,
-    ];
-  };
-
-  function pushPt(pt: Point): boolean {
-    if (!activeStroke?.length) { activeStroke = [pt]; return true; }
-    const last = activeStroke[activeStroke.length - 1];
-    if (activeStroke.length >= 580 || Math.hypot(pt[0] - last[0], pt[1] - last[1]) < 6) return false;
-    activeStroke.push(pt);
-    return true;
-  }
-
   function onPointerDown(e: PointerEvent): void {
-    if (submitting || activePtrId !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (submitting || capture.isDrawing || (e.pointerType === 'mouse' && e.button !== 0)) return;
     e.preventDefault();
     window.getSelection?.()?.removeAllRanges?.();
     try { (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); } catch { /* ignore */ }
     if (!reportedPtr) {
       reportedPtr = true;
-      trackEvent('drawing_input', { dim: 'quick_draw', ptr: e.pointerType || 'unknown', lang });
+      trackEvent('drawing_input', { dim: surface === 'letter' ? 'letter' : 'quick_draw', ptr: e.pointerType || 'unknown', lang });
     }
-    activePtrId = e.pointerId;
-    activeStroke = [toBox(e.clientX, e.clientY)];
+    const r = canvasEl!.getBoundingClientRect();
+    capture.beginStroke(e, r.width > 0 ? r : { left: r.left, top: r.top, width: cssSize, height: cssSize }, window.devicePixelRatio);
     if (error) error = '';
     redraw();
   }
 
   function onPointerMove(e: PointerEvent): void {
-    if (activePtrId !== e.pointerId) return;
+    if (!capture.isDrawing) return;
     e.preventDefault();
-    const evs = e.getCoalescedEvents?.();
-    let changed = false;
-    if (evs?.length) { for (const ev of evs) if (pushPt(toBox(ev.clientX, ev.clientY))) changed = true; }
-    else changed = pushPt(toBox(e.clientX, e.clientY));
-    if (changed) redraw();
+    if (capture.moveStroke(e, canvasEl!.getBoundingClientRect())) redraw();
   }
 
   function finishStroke(e?: PointerEvent): void {
-    if (activePtrId === null || (e && e.pointerId !== activePtrId)) return;
+    if (!capture.isDrawing) return;
+    const finished = capture.endStroke(e);
+    if (!finished) return;
     e?.preventDefault?.();
-    activePtrId = null;
-    const finished = activeStroke;
-    activeStroke = null;
-    if (finished?.length) strokes = [...strokes, [...finished]];
-    else redraw();
+    strokes = [...strokes, finished.stroke];
   }
 
-  const handleUndo = () => { if (!submitting && strokes.length) { error = ''; strokes = strokes.slice(0, -1); } };
-  const handleClear = () => { if (!submitting) { activePtrId = null; activeStroke = null; strokes = []; error = ''; } };
+  const handleUndo = () => { if (!submitting && strokes.length) { error = ''; capture.undo(); strokes = strokes.slice(0, -1); } };
+  const handleClear = () => { if (!submitting) { capture.clear(); strokes = []; error = ''; redraw(); } };
 
   async function handleSubmit(): Promise<void> {
     if (submitting || strokes.length === 0) return;
@@ -150,7 +133,8 @@
     if (!check.ok) { error = check.reason || 'Drawing could not be saved.'; return; }
     error = ''; submitting = true; saveRegion(region);
     try {
-      const result = await onSubmitDrawing({ glyphId: glyphMeta.id, strokes, region });
+      const meta = buildClientDrawingMeta(capture.getSnapshot(), { surface, uiLang: lang, strokes });
+      const result = await onSubmitDrawing({ glyphId: glyphMeta.id, strokes, region, meta });
       if (!result.ok) { error = result.error || result.reason || 'Drawing could not be saved.'; submitting = false; return; }
       onClose(result);
     } catch {

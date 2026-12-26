@@ -176,6 +176,7 @@ export interface D1DrawingRow {
   stroke_count?: number | null;
   matched_order?: string | null;
   created_at?: string | null;
+  meta_blob?: BinaryOrTextPayload;
 }
 
 export interface D1CreditRow {

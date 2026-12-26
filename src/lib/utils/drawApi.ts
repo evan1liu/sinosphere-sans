@@ -1,5 +1,13 @@
+import type { ClientDrawingMetaPayload } from '$lib/domain/drawingMetaCodec';
 import type { AtlasEntry, RegionId, SiteStats, Stroke, SubmitDrawingParams, SubmitDrawingResult } from '$lib/types';
 import { adoptAnonId, getAnonIdSync, loadStoredNickname, saveStoredNickname } from './identity';
+
+export interface BatchDrawingSubmitItem {
+  glyphId: string;
+  strokes: Stroke[];
+  meta?: ClientDrawingMetaPayload;
+  completedOffsetMs?: number;
+}
 
 export interface BatchDrawingItemResult {
   glyphId: string;
@@ -29,7 +37,7 @@ export async function submitDrawingsBatchApi({
   sessionId,
   displayName,
 }: {
-  items: Array<{ glyphId: string; strokes: Stroke[] }>;
+  items: BatchDrawingSubmitItem[];
   region: RegionId;
   sessionId?: string;
   displayName?: string;
@@ -73,6 +81,7 @@ export async function submitDrawingApi({
   region,
   sessionId,
   displayName,
+  meta,
 }: SubmitDrawingParams & { displayName?: string }): Promise<SubmitDrawingResult> {
   try {
     const cleanName = (displayName ?? loadStoredNickname()).trim();
@@ -87,6 +96,7 @@ export async function submitDrawingApi({
         sessionId: sessionId || undefined,
         anonId: getAnonIdSync(),
         displayName: cleanName || undefined,
+        ...(meta ? { meta } : {}),
       }),
     });
     const data = (await response.json().catch(() => null)) as SubmitDrawingResult | null;

@@ -14,7 +14,7 @@ export type BinaryOrTextPayload = string | Uint8Array | ArrayBuffer | ArrayBuffe
 const MAX_STROKES_DEC = 4096, MAX_PTS_DEC = 65536, MAX_GROUPS_DEC = 256, MAX_KEY_BYTES = 128;
 const textEncoder = new TextEncoder(), textDecoder = new TextDecoder();
 
-class ByteWriter {
+export class ByteWriter {
   buf: Uint8Array;
   len = 0;
   constructor(cap = 256) { this.buf = new Uint8Array(cap); }
@@ -25,6 +25,7 @@ class ByteWriter {
     const out = new Uint8Array(next); out.set(this.buf.subarray(0, this.len), 0); this.buf = out;
   }
   byte(b: number) { this.grow(1); this.buf[this.len++] = b & 0xff; }
+  uint16LE(v: number) { this.grow(2); this.buf[this.len++] = v & 0xff; this.buf[this.len++] = (v >>> 8) & 0xff; }
   bytes(src: Uint8Array) { this.grow(src.byteLength); this.buf.set(src, this.len); this.len += src.byteLength; }
   f64(v: number) { this.grow(8); new DataView(this.buf.buffer, this.buf.byteOffset + this.len, 8).setFloat64(0, v, true); this.len += 8; }
   varUint(val: number) {
@@ -37,9 +38,13 @@ class ByteWriter {
   finish(): Uint8Array { return this.buf.slice(0, this.len); }
 }
 
-interface ByteReader { bytes: Uint8Array; pos: number }
-const readByte = (r: ByteReader): number => { if (r.pos >= r.bytes.length) throw new Error('EOF'); return r.bytes[r.pos++]; };
-const readVarUint = (r: ByteReader): number => {
+export interface ByteReader { bytes: Uint8Array; pos: number }
+export const readByte = (r: ByteReader): number => { if (r.pos >= r.bytes.length) throw new Error('EOF'); return r.bytes[r.pos++]; };
+export const readUint16LE = (r: ByteReader): number => {
+  if (r.pos + 2 > r.bytes.length) throw new Error('EOF');
+  return r.bytes[r.pos++] | (r.bytes[r.pos++] << 8);
+};
+export const readVarUint = (r: ByteReader): number => {
   let res = 0, shift = 0;
   while (r.pos < r.bytes.length) {
     const b = r.bytes[r.pos++]; res |= (b & 0x7f) << shift;
@@ -48,13 +53,13 @@ const readVarUint = (r: ByteReader): number => {
   }
   throw new Error('EOF');
 };
-const readVarSint = (r: ByteReader): number => { const z = readVarUint(r); return (z >>> 1) ^ -(z & 1); };
+export const readVarSint = (r: ByteReader): number => { const z = readVarUint(r); return (z >>> 1) ^ -(z & 1); };
 const readF64 = (r: ByteReader): number => {
   if (r.pos + 8 > r.bytes.length) throw new Error('EOF');
   const v = new DataView(r.bytes.buffer, r.bytes.byteOffset + r.pos, 8).getFloat64(0, true);
   r.pos += 8; return v;
 };
-const q10 = (v: number): number => (Number.isFinite(v) ? Math.round(v * 10) : 0);
+export const q10 = (v: number): number => (Number.isFinite(v) ? Math.round(v * 10) : 0);
 
 function writeDelta2(w: ByteWriter, line: ReadonlyArray<Point>, axis: 0 | 1): void {
   const n = line.length;

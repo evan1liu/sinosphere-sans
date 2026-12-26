@@ -18,7 +18,7 @@ import type { AnalyticsEngineDataPoint, D1Database, D1PreparedStatement } from '
 
 function createMockD1({ includeDailyMetrics = true } = {}) {
   const sqlite = new DatabaseSync(':memory:');
-  const files = ['0001_init.sql', '0002_sessions.sql', '0003_owner_idx.sql', '0004_letters_and_metrics.sql', '0005_perf_indexes.sql', '0007_drawing_stroke_count.sql'];
+  const files = ['0001_init.sql', '0002_sessions.sql', '0003_owner_idx.sql', '0004_letters_and_metrics.sql', '0005_perf_indexes.sql', '0007_drawing_stroke_count.sql', '0008_drawing_meta_blob.sql'];
   if (includeDailyMetrics) files.push('0006_daily_metrics.sql');
   for (const f of files) sqlite.exec(fs.readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
   let batchCalls = 0, prepareCalls = 0;
