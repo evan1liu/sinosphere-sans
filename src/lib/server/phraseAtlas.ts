@@ -74,17 +74,51 @@ export const normalizePhraseRegion = (raw: unknown, fallbackPhrase?: string): Re
   const s = String(raw || '').trim().toLowerCase();
   return (s === 'cn' || s === 'jp' || s === 'kr' || s === 'tw' || s === 'hk' || s === 'other') ? s : s === 'tw_hk' ? 'tw' : ((fallbackPhrase ? lookupServerPhrase(fallbackPhrase)?.region : undefined) ?? 'other');
 };
+const MAX_PHRASE_STROKE_POINTS = 4096;
+const MAX_PHRASE_TOTAL_POINTS = 32_768;
+
+function decimatePhraseStroke(
+  pts: Stroke,
+  dt: number[] | undefined,
+  p: number[] | undefined,
+  tx: number[] | undefined,
+  ty: number[] | undefined
+): { pts: Stroke; dt?: number[]; p?: number[]; tx?: number[]; ty?: number[] } {
+  if (pts.length <= MAX_PHRASE_STROKE_POINTS) return { pts, dt, p, tx, ty };
+  const step = Math.ceil((pts.length - 1) / (MAX_PHRASE_STROKE_POINTS - 1));
+  const keepIdx: number[] = [];
+  for (let k = 0; k < pts.length; k += step) keepIdx.push(k);
+  if (keepIdx[keepIdx.length - 1] !== pts.length - 1) keepIdx.push(pts.length - 1);
+  const outPts = keepIdx.map((idx) => pts[idx]);
+  let outDt: number[] | undefined;
+  if (dt) {
+    outDt = new Array<number>(keepIdx.length);
+    outDt[0] = 0;
+    for (let j = 1; j < keepIdx.length; j++) {
+      let acc = 0;
+      for (let k = keepIdx[j - 1] + 1; k <= keepIdx[j]; k++) acc += dt[k];
+      outDt[j] = Math.min(60_000, acc);
+    }
+  }
+  const outP = p ? keepIdx.map((idx) => p[idx]) : undefined;
+  const outTx = tx && ty ? keepIdx.map((idx) => tx[idx]) : undefined;
+  const outTy = tx && ty ? keepIdx.map((idx) => ty[idx]) : undefined;
+  return { pts: outPts, dt: outDt, p: outP, tx: outTx, ty: outTy };
+}
+
 export function sanitizePhraseStrokes(raw: unknown): PhraseStrokeInput[] | null {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > 160) return null;
-  const out: PhraseStrokeInput[] = []; let totalPts = 0;
+  const out: PhraseStrokeInput[] = []; let rawTotalPts = 0;
   for (let i = 0; i < raw.length; i++) {
     const item = raw[i]; if (!item || typeof item !== 'object') return null;
-    const rec = item as Record<string, unknown>, rawPts = Array.isArray(rec.pts) ? rec.pts : Array.isArray(item) ? item : null; if (!rawPts || rawPts.length === 0 || rawPts.length > 4096) return null;
+    const rec = item as Record<string, unknown>, rawPts = Array.isArray(rec.pts) ? rec.pts : Array.isArray(item) ? item : null;
+    if (!rawPts || rawPts.length === 0 || (rawTotalPts += rawPts.length) > MAX_PHRASE_TOTAL_POINTS) return null;
     const pts: Stroke = []; for (let k = 0; k < rawPts.length; k++) { const pt = rawPts[k]; if (Array.isArray(pt) && pt.length >= 2) { const x = Number(pt[0]), y = Number(pt[1]); if (Number.isFinite(x) && Number.isFinite(y)) pts.push([x, y] as Point); } }
-    if (pts.length === 0 || (totalPts += pts.length) > 32_768) return null;
+    if (pts.length === 0) return null;
     const normArr = (v: unknown, min: number, max: number) => Array.isArray(v) && v.length === pts.length ? v.map((n) => (typeof n === 'number' && Number.isFinite(n) ? Math.max(min, Math.min(max, Math.round(n))) : 0)) : undefined;
-    const dt = normArr(rec.dt, 0, 60_000), p = normArr(rec.p, 0, 1000), tx = normArr(rec.tx, -90, 90), ty = normArr(rec.ty, -90, 90); if (dt?.length) dt[0] = 0;
-    out.push({ pts, ...(dt ? { dt } : {}), ...(p ? { p } : {}), ...(tx && ty ? { tx, ty } : {}), gapMs: i === 0 ? 0 : Math.max(0, Math.min(600_000, Math.round(Number(rec.gapMs) || 0))), pointerType: normalizePointerType(rec.pointerType) });
+    const rawDt = normArr(rec.dt, 0, 60_000), rawP = normArr(rec.p, 0, 1000), rawTx = normArr(rec.tx, -90, 90), rawTy = normArr(rec.ty, -90, 90); if (rawDt?.length) rawDt[0] = 0;
+    const dec = decimatePhraseStroke(pts, rawDt, rawP, rawTx, rawTy);
+    out.push({ pts: dec.pts, ...(dec.dt ? { dt: dec.dt } : {}), ...(dec.p ? { p: dec.p } : {}), ...(dec.tx && dec.ty ? { tx: dec.tx, ty: dec.ty } : {}), gapMs: i === 0 ? 0 : Math.max(0, Math.min(600_000, Math.round(Number(rec.gapMs) || 0))), pointerType: normalizePointerType(rec.pointerType) });
   }
   return out;
 }

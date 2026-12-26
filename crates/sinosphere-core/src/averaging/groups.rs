@@ -49,6 +49,32 @@ pub fn add_to_group(group: &mut StrokeGroup, lines: &[Stroke], weight: f64, coun
     }
 }
 
+pub fn add_partial_to_group(group: &mut StrokeGroup, matches: &[Option<crate::averaging::cursive::CrossStrokeMatch>]) {
+    let old_n = group.n;
+    if !(old_n > 0.0) || matches.len() != group.sum.len() { return; }
+    let weight_sum: f64 = matches.iter().filter_map(|m| m.as_ref().map(|x| x.weight)).sum();
+    if weight_sum <= 0.0 { return; }
+    let avg_w = weight_sum / matches.len() as f64;
+    let new_n = MAX_GROUP_WEIGHT.min(round4(old_n + avg_w));
+    let scale_unmatched = new_n / old_n;
+    for (line, m) in group.sum.iter_mut().zip(matches.iter()) {
+        if let Some(cm) = m {
+            let w = cm.weight;
+            let inv = new_n / (old_n + w);
+            for (pt, &ap) in line.iter_mut().zip(cm.aligned.iter()) {
+                pt[0] = tenth((pt[0] + ap[0] * w) * inv);
+                pt[1] = tenth((pt[1] + ap[1] * w) * inv);
+            }
+        } else if scale_unmatched != 1.0 {
+            for pt in line.iter_mut() {
+                pt[0] = tenth(pt[0] * scale_unmatched);
+                pt[1] = tenth(pt[1] * scale_unmatched);
+            }
+        }
+    }
+    group.n = new_n;
+}
+
 pub fn fade_groups(groups: &mut OrderedMap<StrokeGroup>, pull: f64) {
     let keep = 1.0 - pull;
     let keys = groups.js_keys();

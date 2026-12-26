@@ -1,7 +1,8 @@
 /**
  * Shared client-side stroke & telemetry capture helper wired into BOTH SessionDrawPad
- * and QuickDrawGlyphModal ([R325]). Keeps exact spatial filtering (>= 6 box units, cap
- * 580 pts/stroke) untouched ([R437]) while recording dt, pointerType, pressure, and tilt.
+ * and QuickDrawGlyphModal ([R325]). Filters micro-jitter (>= 6 box units), allows up to
+ * 4,096 pts/stroke with smooth 2× in-place decimation so continuous cursive writing
+ * (一筆書 / 草書) never freezes mid-stroke, while recording dt, pointerType, pressure, and tilt.
  */
 import { BOX_SIZE } from '$lib/domain/strokeGeometry';
 import {
@@ -11,7 +12,7 @@ import {
 import { extractCoalescedPointerEvents } from '$lib/utils/stylusGuard';
 import type { LangCode, Point, Stroke } from '$lib/types';
 
-export const MAX_CAPTURE_STROKE_POINTS = 580;
+export const MAX_CAPTURE_STROKE_POINTS = 4096;
 export const MIN_CAPTURE_POINT_STEP = 6;
 const MIN_FINAL_UP_POINT_STEP = 2;
 const MAX_DUR = 600_000, MAX_DT = 60_000;
@@ -169,16 +170,50 @@ export class StrokeCaptureSession {
     return this.activePoints;
   }
 
+  /**
+   * Halves the active stroke buffer in place (keeping index 0, every 2nd point, and the
+   * exact current tip endpoint while syncing timestamps/pressure/tilt in lockstep) so an
+   * extreme continuous cursive stroke never freezes mid-stroke.
+   */
+  private decimateActiveStroke(): void {
+    const pts = this.activePoints;
+    if (!pts || pts.length < 3) return;
+    const n = pts.length;
+    let w = 0;
+    for (let i = 0; i < n; i += 2) {
+      pts[w] = pts[i];
+      this.activeTimes[w] = this.activeTimes[i];
+      this.activePressures[w] = this.activePressures[i];
+      this.activeTiltXs[w] = this.activeTiltXs[i];
+      this.activeTiltYs[w] = this.activeTiltYs[i];
+      w++;
+    }
+    const last = n - 1;
+    if (last % 2 !== 0) {
+      pts[w] = pts[last];
+      this.activeTimes[w] = this.activeTimes[last];
+      this.activePressures[w] = this.activePressures[last];
+      this.activeTiltXs[w] = this.activeTiltXs[last];
+      this.activeTiltYs[w] = this.activeTiltYs[last];
+      w++;
+    }
+    pts.length = w;
+    this.activeTimes.length = w;
+    this.activePressures.length = w;
+    this.activeTiltXs.length = w;
+    this.activeTiltYs.length = w;
+  }
+
   moveStroke(e: PointerSampleEvent, rect: CaptureRect): boolean {
     if (this.activePointerId === null || !this.activePoints) return false;
     if ((typeof e.pointerId === 'number' ? e.pointerId : 0) !== this.activePointerId) return false;
     this.activeRect = rect;
     let changed = false;
     for (const ev of getCoalescedSamples(e)) {
-      if (this.activePoints.length >= MAX_CAPTURE_STROKE_POINTS) break;
       const pt = clientToBoxPoint(ev.clientX, ev.clientY, rect);
       const last = this.activePoints[this.activePoints.length - 1];
       if (Math.hypot(pt[0] - last[0], pt[1] - last[1]) < MIN_CAPTURE_POINT_STEP) continue;
+      if (this.activePoints.length >= MAX_CAPTURE_STROKE_POINTS) this.decimateActiveStroke();
       const t = Math.max(this.activeLastMs, sampleTs(ev, e));
       const rawP = typeof ev.pressure === 'number' && Number.isFinite(ev.pressure) && (ev.pressure > 0 || !e.pressure) ? ev.pressure : e.pressure;
       const rawTx = typeof ev.tiltX === 'number' && Number.isFinite(ev.tiltX) && (ev.tiltX !== 0 || !e.tiltX) ? ev.tiltX : e.tiltX;
@@ -215,7 +250,6 @@ export class StrokeCaptureSession {
       shouldAppendFinal &&
       e &&
       finalRect &&
-      this.activePoints.length < MAX_CAPTURE_STROKE_POINTS &&
       typeof e.clientX === 'number' &&
       Number.isFinite(e.clientX) &&
       typeof e.clientY === 'number' &&
@@ -225,6 +259,7 @@ export class StrokeCaptureSession {
       const last = this.activePoints[this.activePoints.length - 1];
       const minStep = this.activePoints.length === 1 ? MIN_FINAL_UP_POINT_STEP : MIN_CAPTURE_POINT_STEP;
       if (Math.hypot(pt[0] - last[0], pt[1] - last[1]) >= minStep) {
+        if (this.activePoints.length >= MAX_CAPTURE_STROKE_POINTS) this.decimateActiveStroke();
         const t = Math.max(this.activeLastMs, eventTs(e));
         const prevP = this.activePressures.length > 0 ? this.activePressures[this.activePressures.length - 1] : 0;
         const prevTx = this.activeTiltXs.length > 0 ? this.activeTiltXs[this.activeTiltXs.length - 1] : 0;

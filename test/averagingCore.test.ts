@@ -79,11 +79,13 @@ describe('averaging core: Hungarian, order consensus, outlier rejection, Bezier,
   it('protects 혼/山/ㅂ majority clusters without rejecting submissions ([R420]), and renders crisp Bezier paths', () => {
     let state = emptyState('U+D63C', '혼');
     for (let i = 0; i < 8; i++) state = applyDrawingToGlyph(state, jitter(CLEAN_HON_6, (i % 3) * 6 - 6, (i % 2) * 5), { region: 'kr' }).state;
-    const beforeMean = structuredClone(state.meanStrokes);
     const sloppy = applyDrawingToGlyph(state, SLOPPY_HON_5, { region: 'kr' });
     expect(sloppy.accepted).toBe(true);
     expect(dominantGroupKey(sloppy.state.groups)).toBe('6');
-    expect(sloppy.state.meanStrokes).toEqual(beforeMean);
+    expect(sloppy.state.meanStrokes.length).toBe(6);
+    expect(shapeSimilarity(sloppy.state.meanStrokes, CLEAN_HON_6)).toBeGreaterThan(0.96);
+    state = sloppy.state;
+    const beforeMean = structuredClone(state.meanStrokes);
 
     const slash: Stroke[] = [[[150, 150], [850, 850]]];
     expect(shapeSimilarity(CLEAN_HON_6, slash)).toBeLessThan(0.42);
@@ -161,7 +163,8 @@ describe('averaging core: Hungarian, order consensus, outlier rejection, Bezier,
     expect(state.strokeCount).toBe(4);
     const beforeMean = structuredClone(state.meanStrokes);
 
-    // 1. Multiple authentic Korean 2-stroke cursive ㅂ drawings MUST be accepted, accumulate cleanly in group '2', and leave 4-stroke consensus untouched
+    // 1. Multiple authentic Korean 2-stroke cursive ㅂ drawings MUST be accepted, accumulate cleanly in group '2',
+    //    keep 4-stroke consensus dominant, and gently influence 4-stroke meanStrokes without corrupting shape!
     expect(validateStrokes(CURSIVE_BIEUP_2).ok).toBe(true);
     for (let k = 0; k < 3; k++) {
       const sample = jitter(CURSIVE_BIEUP_2, (k - 1) * 4, k * 3);
@@ -174,7 +177,8 @@ describe('averaging core: Hungarian, order consensus, outlier rejection, Bezier,
       expect(cursiveRes.state.strokeCount).toBe(4);
       expect(dominantGroupKey(cursiveRes.state.groups)).toBe('4');
       expect(cursiveRes.state.groups['2']?.count).toBe(k + 1);
-      expect(cursiveRes.state.meanStrokes).toEqual(beforeMean);
+      expect(cursiveRes.state.meanStrokes.length).toBe(4);
+      expect(shapeSimilarity(cursiveRes.state.meanStrokes, BIEUP_4)).toBeGreaterThan(0.95);
       expect(cursiveRes.state.consensusOrder).toEqual([0, 1, 2, 3]);
       expect(cursiveRes.state.dominantShare).toBe(100);
       expect(cursiveRes.state.orderVariants['0-1-2-3']?.count).toBe(50);
@@ -188,10 +192,11 @@ describe('averaging core: Hungarian, order consensus, outlier rejection, Bezier,
     if (!altCursiveRes.accepted) throw new Error('expected accepted');
     expect(altCursiveRes.summary.matchedConsensus).toBe(false);
     expect(altCursiveRes.state.drawingCount).toBe(54);
-    expect(altCursiveRes.state.meanStrokes).toEqual(beforeMean);
+    expect(shapeSimilarity(altCursiveRes.state.meanStrokes, BIEUP_4)).toBeGreaterThan(0.95);
     expect(altCursiveRes.state.orderVariants['0-1-2-3']?.count).toBe(50);
     state = altCursiveRes.state;
     history.push({ strokes: ALT_CURSIVE_BIEUP_2, region: 'kr', createdAt: '2026-12-25T01:00:30Z' });
+    const beforeScribbleMean = structuredClone(state.meanStrokes);
 
     // 2. Wild 4-stroke scribble MUST also be accepted (never blocked at submit time), while skipping mean update
     expect(validateStrokes(WILD_SCRIBBLE_4).ok).toBe(true);
@@ -201,7 +206,7 @@ describe('averaging core: Hungarian, order consensus, outlier rejection, Bezier,
     expect(scribble4Res.summary.outlierSkippedFromMean).toBe(true);
     expect(scribble4Res.summary.matchedConsensus).toBe(false);
     expect(scribble4Res.state.drawingCount).toBe(55);
-    expect(scribble4Res.state.meanStrokes).toEqual(beforeMean);
+    expect(scribble4Res.state.meanStrokes).toEqual(beforeScribbleMean);
     expect(scribble4Res.state.orderVariants['0-1-2-3']?.count).toBe(50);
     expect(scribble4Res.state.dominantShare).toBe(100);
     state = scribble4Res.state;
@@ -215,17 +220,18 @@ describe('averaging core: Hungarian, order consensus, outlier rejection, Bezier,
     expect(zigzagRes.summary.outlierSkippedFromMean).toBe(true);
     expect(zigzagRes.summary.matchedConsensus).toBe(false);
     expect(zigzagRes.state.drawingCount).toBe(56);
-    expect(zigzagRes.state.meanStrokes).toEqual(beforeMean);
+    expect(zigzagRes.state.meanStrokes).toEqual(beforeScribbleMean);
     expect(zigzagRes.state.orderVariants['0-1-2-3']?.count).toBe(50);
     history.push({ strokes: WILD_ZIGZAG_1, region: 'other', createdAt: '2026-12-25T01:02:00Z' });
 
-    // 4. V7 post-processing (recomputeGlyphFromDrawings) preserves all counts while filtering scribbles & minority stroke counts
+    // 4. Batch recompute fuses the 4 authentic cursive 2-stroke drawings while filtering the 2 wild scribbles
     const recomputed = recomputeGlyphFromDrawings({ id: 'U+3142', char: 'ㅂ' }, history);
     expect(recomputed.drawingCount).toBe(56);
     expect(recomputed.strokeCount).toBe(4);
     expect(recomputed.recomputeStats.inlierCount).toBe(50);
-    expect(recomputed.recomputeStats.outliersRemoved).toBe(6);
-    expect(shapeSimilarity(recomputed.meanStrokes, BIEUP_4)).toBeGreaterThan(0.98);
+    expect(recomputed.recomputeStats.crossStrokeFusedCount).toBe(4);
+    expect(recomputed.recomputeStats.outliersRemoved).toBe(2);
+    expect(shapeSimilarity(recomputed.meanStrokes, BIEUP_4)).toBeGreaterThan(0.95);
   });
 
   it('fairly rewards tight multi-human cursive consensus across Korean, Chinese & Japanese while blocking scribbles (Option A)', () => {
@@ -276,7 +282,9 @@ describe('averaging core: Hungarian, order consensus, outlier rejection, Bezier,
     for (let i = 0; i < 3; i++) liveBieup = applyDrawingToGlyph(liveBieup, handVary(CURSIVE_BIEUP_2, i + 1), { region: 'kr' }).state;
     expect(dominantGroupKey(liveBieup.groups)).toBe('4');
     expect(liveBieup.groups['2']?.count).toBe(3);
-    expect(liveBieup.meanStrokes).toEqual(blockMeanBefore);
+    expect(liveBieup.meanStrokes.length).toBe(4);
+    expect(liveBieup.meanStrokes).not.toEqual(blockMeanBefore);
+    expect(shapeSimilarity(liveBieup.meanStrokes, BIEUP_4)).toBeGreaterThan(0.85);
 
     // 1b. Tight majority (3 vs 2, 4 vs 2, and 5 vs 3): clean legible 2-stroke cursive wins even with block reference!
     for (const [cN, bN] of [[3, 2], [4, 2], [5, 3]] as const) {
@@ -412,8 +420,9 @@ describe('averaging core: Hungarian, order consensus, outlier rejection, Bezier,
     ]);
     expect(clean.strokeCount).toBe(6);
     expect(clean.recomputeStats.bucketOutliersRemoved).toBe(2);
-    expect(clean.recomputeStats.otherStrokeCountDropped).toBe(5);
-    expect(shapeSimilarity(clean.meanStrokes, CLEAN_HON_6)).toBeGreaterThan(0.95);
+    expect(clean.recomputeStats.crossStrokeFusedCount).toBe(5);
+    expect(clean.recomputeStats.otherStrokeCountDropped).toBe(0);
+    expect(shapeSimilarity(clean.meanStrokes, CLEAN_HON_6)).toBeGreaterThan(0.90);
 
     const forwardBase: Stroke[] = [
       [[170, 150], [170, 480]], [[310, 160], [310, 470], [200, 470], [320, 330]],

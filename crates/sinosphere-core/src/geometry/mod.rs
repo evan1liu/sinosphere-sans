@@ -18,9 +18,9 @@ pub const BOX_SIZE: f64 = 1000.0;
 pub const POINTS: usize = 48;
 pub const DOT_LEN: f64 = 26.0;
 pub const MAX_STROKES: usize = 96;
-pub const MAX_STROKE_POINTS: usize = 600;
-pub const MAX_TOTAL_POINTS: usize = 6000;
-pub const MAX_TOTAL_INK: f64 = 36000.0;
+pub const MAX_STROKE_POINTS: usize = 4096;
+pub const MAX_TOTAL_POINTS: usize = 24000;
+pub const MAX_TOTAL_INK: f64 = 160000.0;
 
 #[inline]
 pub fn stroke_length(line: &[Point]) -> f64 {
@@ -133,19 +133,28 @@ pub fn resample(line: &[Point], count: usize) -> Stroke {
 }
 
 pub fn simplify(points: &[Point], tolerance: f64) -> Stroke {
-    if points.len() < 3 { return points.to_vec(); }
-    let ([ax, ay], [bx, by]) = (points[0], points[points.len() - 1]);
-    let len = hypot2(bx - ax, by - ay);
-    let (mut worst, mut index) = (0.0f64, 0usize);
-    for (i, &[px, py]) in points.iter().enumerate().take(points.len() - 1).skip(1) {
-        let d = if len != 0.0 { ((bx - ax) * (ay - py) - (ax - px) * (by - ay)).abs() / len } else { hypot2(px - ax, py - ay) };
-        if d > worst { worst = d; index = i; }
+    let n = points.len();
+    if n < 3 { return points.to_vec(); }
+    let mut keep = vec![false; n];
+    keep[0] = true;
+    keep[n - 1] = true;
+    let mut stack = vec![(0usize, n - 1)];
+    while let Some((start, end)) = stack.pop() {
+        if end - start < 2 { continue; }
+        let ([ax, ay], [bx, by]) = (points[start], points[end]);
+        let len = hypot2(bx - ax, by - ay);
+        let (mut worst, mut index) = (0.0f64, start);
+        for (i, &[px, py]) in points.iter().enumerate().take(end).skip(start + 1) {
+            let d = if len != 0.0 { ((bx - ax) * (ay - py) - (ax - px) * (by - ay)).abs() / len } else { hypot2(px - ax, py - ay) };
+            if d > worst { worst = d; index = i; }
+        }
+        if worst > tolerance {
+            keep[index] = true;
+            stack.push((index, end));
+            stack.push((start, index));
+        }
     }
-    if worst <= tolerance { return vec![points[0], points[points.len() - 1]]; }
-    let mut left = simplify(&points[..=index], tolerance);
-    left.pop();
-    left.extend(simplify(&points[index..], tolerance));
-    left
+    points.iter().enumerate().filter_map(|(i, &p)| keep[i].then_some(p)).collect()
 }
 
 pub fn normalized_stroke_signature(normalized: &[Stroke]) -> String {

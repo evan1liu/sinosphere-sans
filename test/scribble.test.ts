@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ALGO_VERSION,
   MAX_STROKES,
+  MAX_STROKE_POINTS,
   MAX_TOTAL_INK,
   MAX_TOTAL_POINTS,
   analyzeStrokeGeometry,
@@ -9,6 +10,7 @@ import {
   dominantGroupKey,
   isScribbleGeometry,
   recomputeGlyphFromDrawings,
+  simplify,
   validateStrokes,
 } from '$lib/domain/averaging';
 import { validateAndNormalizeStrokes } from '$lib/domain/strokeGeometry';
@@ -200,10 +202,11 @@ describe('scribble detection & clean-stroke preference', () => {
     expect(r6.recomputeStats.duplicatesRemoved).toBe(1);
   });
 
-  it('accepts high-stroke Sinosphere glyphs (54/58-stroke 𰻞 Biáng & 84-stroke 𱁬 Taito) without false scribble flags while keeping DoS caps', () => {
+  it('accepts high-stroke Sinosphere glyphs (54/58-stroke 𰻞 Biáng & 84-stroke 𱁬 Taito) and 1-stroke cursive characters while keeping DoS caps', () => {
     expect(MAX_STROKES).toBe(96);
-    expect(MAX_TOTAL_POINTS).toBe(6000);
-    expect(MAX_TOTAL_INK).toBe(36000);
+    expect(MAX_STROKE_POINTS).toBe(4096);
+    expect(MAX_TOTAL_POINTS).toBe(24000);
+    expect(MAX_TOTAL_INK).toBe(160000);
 
     const makeComplexHanzi = (count: number, ptsPerStroke = 8): Stroke[] => {
       const cols = Math.ceil(Math.sqrt(count));
@@ -234,15 +237,34 @@ describe('scribble detection & clean-stroke preference', () => {
       expect(checkIsScribble(glyph)).toBe(false);
     }
 
-    // DoS caps remain enforced cleanly above 96 strokes / 6000 points / 36000 ink
+    // 1-stroke 1,200-pt continuous cursive stroke & 4,096-pt dense spiral validate cleanly and simplify without stack overflow
+    const cursive1200: Stroke = Array.from({ length: 1200 }, (_, i): Point => {
+      const row = Math.floor(i / 60), col = i % 60;
+      const x = row % 2 === 0 ? 150 + col * 11 : 810 - col * 11;
+      const y = 150 + (i / 1199) * 700 + Math.sin(i * 0.2) * 8;
+      return [x, y];
+    });
+    expect(validateStrokes([cursive1200])).toEqual({ ok: true });
+    const spiral4096 = sampleSpiral(500, 500, 40, 360, 12, 342).slice(0, 4096);
+    expect(spiral4096).toHaveLength(4096);
+    expect(validateStrokes([spiral4096])).toEqual({ ok: true });
+    const simp4096 = simplify(spiral4096, 1.6);
+    expect(simp4096[0]).toEqual(spiral4096[0]);
+    expect(simp4096[simp4096.length - 1]).toEqual(spiral4096[spiral4096.length - 1]);
+
+    // DoS caps remain enforced cleanly above 96 strokes / 4096 pts per stroke / 24000 total points / 160000 ink
     expect(validateStrokes(makeComplexHanzi(97, 2))).toEqual({ ok: false, reason: 'Draw between 1 and 96 strokes.' });
-    const tooManyPoints: Stroke[] = Array.from({ length: 11 }, (_, i): Stroke =>
-      Array.from({ length: 550 }, (_, p): Point => [150 + p, 150 + i * 50])
+    const tooManySingleStrokePoints: Stroke[] = [
+      Array.from({ length: 4097 }, (_, p): Point => [150 + (p % 700), 150 + Math.floor(p / 700) * 80]),
+    ];
+    expect(validateStrokes(tooManySingleStrokePoints)).toEqual({ ok: false, reason: 'Invalid stroke geometry.' });
+    const tooManyPoints: Stroke[] = Array.from({ length: 7 }, (_, i): Stroke =>
+      Array.from({ length: 3500 }, (_, p): Point => [150 + (p % 700), 150 + i * 90 + (p % 2)])
     );
     expect(validateStrokes(tooManyPoints)).toEqual({ ok: false, reason: 'Too many stroke points.' });
-    const tooMuchInk: Stroke[] = Array.from({ length: 60 }, (_, i): Stroke => [
-      [100, 100 + (i % 20) * 40], [900, 100 + (i % 20) * 40],
-    ]);
+    const tooMuchInk: Stroke[] = Array.from({ length: 40 }, (_, i): Stroke =>
+      Array.from({ length: 8 }, (_, p): Point => [p % 2 === 0 ? 100 : 900, 100 + (i % 20) * 40])
+    );
     expect(validateStrokes(tooMuchInk)).toEqual({ ok: false, reason: 'Too much ink — please draw just the requested character.' });
   });
 });

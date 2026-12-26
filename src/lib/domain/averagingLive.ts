@@ -3,9 +3,10 @@ import {
   POINTS, inkShareDiff, isScribbleGeometry, resample, shapeSimilarity, strokeTangentStats, validateAndNormalizeStrokes,
 } from './strokeGeometry';
 import { lineUpWithOrder } from './averagingAlign';
+import { alignCrossStrokeDrawingToCanonical, prepareCrossTargets } from './averagingCursive';
 import {
-  addToGroup, advanceOrderState, dominantGroupKey, extractMeanStrokes, groupSupport,
-  meanOfGroup, mergeNearGroups, orderKeyFromArray,
+  addPartialToGroup, addToGroup, advanceOrderState, dominantGroupKey, extractMeanStrokes,
+  groupSupport, meanOfGroup, mergeNearGroups, orderKeyFromArray, simplifySumToStrokes,
 } from './averagingGroups';
 import {
   ALGO_VERSION, FAR_DIST, HIGH_AGREE_MIN_COS, HIGH_AGREE_SIM, HIGH_TANGENT_COS,
@@ -133,10 +134,28 @@ export function applyDrawingToGlyph(
     };
   }
 
-  const { key: newDomKey, strokes: meanStrokes } = extractMeanStrokes(groups);
+  const extracted = extractMeanStrokes(groups);
+  const newDomKey = extracted.key;
+  let meanStrokes = extracted.strokes;
   const newDrawingCount = (state.drawingCount || 0) + 1;
   const domStrokeCount = meanStrokes.length;
   const isScribble = isScribbleGeometry(check.geom, strokeCount);
+
+  // Live cursive-inclusive cross-stroke pull: if this non-scribble drawing has a different
+  // stroke count from the dominant group yet visually matches the character, align its
+  // strokes/sub-curves onto the dominant canonical strokes and gently pull them without
+  // altering dominant group.count or its own stroke-count group/order.
+  if (!outlierSkippedFromMean && !isScribble && newDomKey && groups[newDomKey] && strokeCount !== domStrokeCount && domStrokeCount > 0) {
+    const domMean = meanOfGroup(groups[newDomKey]);
+    if (shapeSimilarity(normalized, domMean) >= MIN_SHAPE_SIM_BATCH) {
+      const cross = alignCrossStrokeDrawingToCanonical(normalized, prepareCrossTargets(domMean));
+      if (cross.accepted) {
+        addPartialToGroup(groups[newDomKey], cross.matches);
+        meanStrokes = simplifySumToStrokes(groups[newDomKey].sum, groups[newDomKey].n);
+      }
+    }
+  }
+
   const contributed = Boolean(matchedGroupKey && matchedGroupKey === newDomKey && strokeCount === domStrokeCount);
 
   // Separate mean-outline purity (strict groups/meanStrokes above) from stroke-order tallying:

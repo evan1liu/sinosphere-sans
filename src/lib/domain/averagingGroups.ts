@@ -34,6 +34,35 @@ export function addToGroup(group: StrokeGroup, lines: ReadonlyArray<Stroke>, wei
   }
 }
 
+export function addPartialToGroup(
+  group: StrokeGroup,
+  matches: ReadonlyArray<{ aligned: Stroke; weight: number } | null>
+): void {
+  const oldN = group.n;
+  if (!(oldN > 0) || matches.length !== group.sum.length) return;
+  let weightSum = 0;
+  for (let i = 0; i < matches.length; i++) if (matches[i]) weightSum += matches[i]!.weight;
+  if (weightSum <= 0) return;
+  const avgW = weightSum / matches.length;
+  const newN = Math.min(MAX_GROUP_WEIGHT, Math.round((oldN + avgW) * 10000) / 10000);
+  const scaleUnmatched = newN / oldN;
+  group.sum = group.sum.map((line, i) => {
+    const m = matches[i];
+    if (!m) {
+      return scaleUnmatched === 1
+        ? line
+        : line.map(([x, y]): Point => [tenth(x * scaleUnmatched), tenth(y * scaleUnmatched)]);
+    }
+    const w = m.weight;
+    const inv = newN / (oldN + w);
+    return line.map(([x, y], j): Point => [
+      tenth((x + m.aligned[j][0] * w) * inv),
+      tenth((y + m.aligned[j][1] * w) * inv),
+    ]);
+  });
+  group.n = newN;
+}
+
 export function fadeGroups(groups: Record<string, StrokeGroup>, pull = PULL): void {
   const keep = 1 - pull;
   for (const key of Object.keys(groups)) {

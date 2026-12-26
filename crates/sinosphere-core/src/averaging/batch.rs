@@ -1,20 +1,23 @@
 //! Batch V9 Glyph Recomputation Engine (`averagingBatch.ts`).
 
 use crate::averaging::batch_group::{build_canonical_group_from_bucket, collect_alt_order_variants, BuiltCanonicalGroup};
-use crate::averaging::groups::dominant_group_key;
+use crate::averaging::cursive::{
+    align_cross_stroke_drawing_to_canonical, prepare_cross_targets, reconcile_periodic_seam_cross,
+};
+use crate::averaging::groups::{dominant_group_key, mean_of_group, simplify_sum_to_strokes};
 use crate::averaging::medoid::{
     bucket_coherent_support, evaluate_candidate_bucket, select_winning_bucket, EvaluatedBucket, ValidBucketItem,
 };
 use crate::averaging::models::{
-    GlyphState, OrderTimelineRecord, OrderVariantRecord, RawDrawingRecord, RawStrokesPayload, RecomputeStats, RecomputedGlyphState,
+    GlyphState, OrderTimelineRecord, OrderVariantRecord, RawDrawingRecord, RawStrokesPayload, RecomputeStats, RecomputedGlyphState, StrokeGroup,
 };
 use crate::averaging::order::{advance_order_state, order_key_from_array, AdvanceOrderInput};
 use crate::averaging::types::{
     is_valid_order_region, OrderedMap, ALGO_VERSION, ALT_GROUP_MIN_SHARE, MAX_ALT_STROKE_GROUPS,
-    MIN_SHAPE_SIM_BATCH, MIN_SHAPE_SIM_LIVE, OUTLIER_SKIP_FAR, OUTLIER_SKIP_MAX_STROKE_FAR, PULL,
-    SMALL_RECOVERY_MAX_SCRIBBLE,
+    MAX_GROUP_WEIGHT, MIN_SHAPE_SIM_BATCH, MIN_SHAPE_SIM_LIVE, OUTLIER_SKIP_FAR,
+    OUTLIER_SKIP_MAX_STROKE_FAR, PULL, SMALL_RECOVERY_MAX_SCRIBBLE,
 };
-use crate::binary::{js_round, round3, tenth};
+use crate::binary::{js_round, round3, round4, tenth};
 use crate::geometry::{
     build_ink_grid_unit, fit_box, grid_dot, is_scribble_geometry, resample,
     validate_and_normalize_strokes, validate_and_normalize_value, NormalizedGeometrySummary, Stroke, POINTS,
@@ -127,7 +130,7 @@ pub fn recompute_glyph_from_drawings(
                 idx: c.idx, stroke_count: sc, scribble_score: c.geom.scribble_score, max_sharp: c.geom.max_sharp,
                 is_scribble: is_scribble_geometry(&c.geom, sc),
                 ref_sim: ref_grid.as_ref().map(|rg| grid_dot(grid.as_ref(), Some(rg))),
-                region: c.region, created_at: c.created_at, resampled, grid,
+                region: c.region, created_at: c.created_at, normalized: c.normalized, resampled, grid,
             }
         })
         .collect();
@@ -144,7 +147,7 @@ pub fn recompute_glyph_from_drawings(
             },
             recompute_stats: RecomputeStats {
                 total_raw: raw_drawings.len(), valid_count: 0, duplicates_removed, winning_stroke_count: 0,
-                bucket_size: 0, inlier_count: 0, order_tallied_count: None, outliers_removed: 0,
+                bucket_size: 0, inlier_count: 0, cross_stroke_fused_count: Some(0), order_tallied_count: None, outliers_removed: 0,
                 bucket_outliers_removed: 0, other_stroke_count_dropped: 0, median_dist: 0.0, mad: 0.0,
                 mean_coherence: 0.0, medoid_index: -1,
             },
@@ -163,7 +166,7 @@ pub fn recompute_glyph_from_drawings(
     }
 
     let mut bucket_map: HashMap<usize, Vec<ValidBucketItem>> = HashMap::new();
-    for item in pool { bucket_map.entry(item.stroke_count).or_default().push(item); }
+    for item in &pool { bucket_map.entry(item.stroke_count).or_default().push(item.clone()); }
     let mut sorted_buckets: Vec<(usize, Vec<ValidBucketItem>)> = bucket_map.into_iter().collect();
     sorted_buckets.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| b.0.cmp(&a.0)));
 
@@ -179,9 +182,67 @@ pub fn recompute_glyph_from_drawings(
     let winning_bucket = &evaluated[select_winning_bucket(&evaluated, max_sup, ref_stroke_count)];
     let (m, winning_sc, medoid_idx) = (winning_bucket.m, winning_bucket.stroke_count, winning_bucket.medoid_idx);
     let win_built = build_canonical_group_from_bucket(winning_bucket);
+    let mut win_group = win_built.group.clone();
+    let mut mean_strokes = win_built.mean_strokes.clone();
+
+    // Continuous stroke-count-agnostic fusion: let valid cursive-merged & split-stroke drawings
+    // (stroke_count != winning_sc) that agree visually with the canonical glyph pull individual
+    // canonical strokes with their true democratic human weights.
+    let has_cross_candidates = winning_sc > 0
+        && win_built.raw_n > 0.0
+        && pool.iter().any(|item| item.stroke_count != winning_sc && !item.is_scribble);
+    let mut cross_stroke_fused_count = 0usize;
+    if has_cross_candidates {
+        let base_mean_grid = build_ink_grid_unit(&fit_box(&mean_strokes), false);
+        if base_mean_grid.is_some() {
+            let canonical_full = mean_of_group(&win_group);
+            let cross_targets = prepare_cross_targets(&canonical_full, Some(&win_built.is_cyclic_canonical));
+            let mut cross_sum: Vec<Stroke> = vec![vec![[0.0, 0.0]; POINTS]; winning_sc];
+            let mut cross_weight = vec![0.0f64; winning_sc];
+
+            for item in &pool {
+                if item.stroke_count == winning_sc || item.is_scribble { continue; }
+                if grid_dot(item.grid.as_ref(), base_mean_grid.as_ref()) < MIN_SHAPE_SIM_BATCH { continue; }
+                let aligned = align_cross_stroke_drawing_to_canonical(&item.normalized, &cross_targets);
+                if !aligned.accepted { continue; }
+                cross_stroke_fused_count += 1;
+                for (s, m_opt) in aligned.matches.iter().enumerate() {
+                    let Some(cm) = m_opt else { continue; };
+                    let w = cm.weight;
+                    cross_weight[s] += w;
+                    for p in 0..POINTS {
+                        cross_sum[s][p][0] += cm.aligned[p][0] * w;
+                        cross_sum[s][p][1] += cm.aligned[p][1] * w;
+                    }
+                }
+            }
+
+            if cross_stroke_fused_count > 0 {
+                let total_cross_w: f64 = cross_weight.iter().sum();
+                let avg_cross_w = total_cross_w / winning_sc as f64;
+                let blended_n = round4(win_built.raw_n + avg_cross_w);
+                let stored_n = blended_n.min(MAX_GROUP_WEIGHT);
+                let stored_sum: Vec<Stroke> = (0..winning_sc).map(|s| {
+                    let denom = win_built.raw_n + cross_weight[s];
+                    let mut mean_line: Stroke = (0..POINTS).map(|p| [
+                        (win_built.raw_sum[s][p][0] + cross_sum[s][p][0]) / denom,
+                        (win_built.raw_sum[s][p][1] + cross_sum[s][p][1]) / denom,
+                    ]).collect();
+                    if win_built.is_cyclic_canonical[s] {
+                        mean_line = resample(&reconcile_periodic_seam_cross(&mean_line), POINTS);
+                        mean_line[POINTS - 1] = mean_line[0];
+                    }
+                    mean_line.into_iter().map(|[x, y]| [tenth(x * stored_n), tenth(y * stored_n)]).collect()
+                }).collect();
+                win_group = StrokeGroup { n: stored_n, count: win_group.count, sum: stored_sum };
+                mean_strokes = simplify_sum_to_strokes(&win_group.sum, stored_n);
+            }
+        }
+    }
+
     let dom_key = winning_sc.to_string();
     let mut groups = OrderedMap::new();
-    groups.insert(dom_key.clone(), win_built.group.clone());
+    groups.insert(dom_key.clone(), win_group.clone());
 
     let mut alt_cands: Vec<(EvaluatedBucket, BuiltCanonicalGroup, usize)> = Vec::new();
     let mut alt_eval_cnt = 0usize;
@@ -203,7 +264,7 @@ pub fn recompute_glyph_from_drawings(
     alt_cands.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| b.0.m.cmp(&a.0.m)).then_with(|| b.0.stroke_count.cmp(&a.0.stroke_count)));
 
     let mut alt_side_orders: Vec<(String, OrderVariantRecord)> = Vec::new();
-    let win_cnt = win_built.group.count.unwrap_or(win_built.canonical_inliers.len() as f64);
+    let win_cnt = win_group.count.unwrap_or(win_built.canonical_inliers.len() as f64);
     for (alt_b, alt_built, _) in alt_cands.into_iter().take(MAX_ALT_STROKE_GROUPS) {
         let alt_key = alt_b.stroke_count.to_string();
         let mut alt_group = alt_built.group.clone();
@@ -220,7 +281,7 @@ pub fn recompute_glyph_from_drawings(
         alt_side_orders.extend(collect_alt_order_variants(&alt_b, &alt_built, &fallback_now).into_iter().take(5));
     }
 
-    let mean_grid = build_ink_grid_unit(&fit_box(&win_built.mean_strokes), false);
+    let mean_grid = build_ink_grid_unit(&fit_box(&mean_strokes), false);
     let mean_coherence = win_built.canonical_inliers.iter()
         .map(|e| grid_dot(e.entry.item.grid.as_ref(), mean_grid.as_ref())).sum::<f64>() / win_built.canonical_inliers.len() as f64;
 
@@ -254,16 +315,19 @@ pub fn recompute_glyph_from_drawings(
     RecomputedGlyphState {
         state: GlyphState {
             glyph_id, char: ch, drawing_count: preserved_count, stroke_count: winning_sc,
-            dominant_group_key: Some(dom_key), groups, mean_strokes: win_built.mean_strokes,
+            dominant_group_key: Some(dom_key), groups, mean_strokes,
             consensus_order, dominant_share, order_variants, order_timeline,
             algo_version: ALGO_VERSION, updated_at: Some(fallback_now),
         },
         recompute_stats: RecomputeStats {
             total_raw: raw_drawings.len(), valid_count: valid.len(), duplicates_removed,
             winning_stroke_count: winning_sc, bucket_size: m, inlier_count,
+            cross_stroke_fused_count: Some(cross_stroke_fused_count),
             order_tallied_count: Some(order_entries.len()),
-            outliers_removed: valid.len() - inlier_count, bucket_outliers_removed: m - inlier_count,
-            other_stroke_count_dropped: valid.len() - m, median_dist: tenth(winning_bucket.median_dist),
+            outliers_removed: valid.len() - inlier_count - cross_stroke_fused_count,
+            bucket_outliers_removed: m - inlier_count,
+            other_stroke_count_dropped: valid.len() - m - cross_stroke_fused_count,
+            median_dist: tenth(winning_bucket.median_dist),
             mad: tenth(winning_bucket.mad), mean_coherence: round3(mean_coherence), medoid_index: medoid_idx as i64,
         },
     }

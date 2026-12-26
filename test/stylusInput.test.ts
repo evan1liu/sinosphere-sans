@@ -3,7 +3,23 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compile } from 'svelte/compiler';
 import { describe, expect, it } from 'vitest';
-import { StrokeCaptureSession } from '$lib/utils/strokeCapture';
+import {
+  MAX_CAPTURE_STROKE_POINTS,
+  StrokeCaptureSession,
+  buildClientDrawingMeta,
+  clientToBoxPoint,
+} from '$lib/utils/strokeCapture';
+import { validateAndNormalizeStrokes } from '$lib/domain/strokeGeometry';
+import { decodeStrokesPayload, encodeStrokesBlob } from '$lib/domain/strokeCodec';
+import { decodeDrawingMeta, encodeDrawingMeta, sanitizeDrawingMeta } from '$lib/domain/drawingMetaCodec';
+import {
+  decodePhraseMetaBlob,
+  decodePhraseStrokesBlob,
+  encodePhraseMetaBlob,
+  encodePhraseStrokesBlob,
+  normalizePhraseStrokes,
+} from '$lib/domain/phraseCodec';
+import { sanitizePhraseStrokes } from '$lib/server/phraseAtlas';
 import {
   PALM_REJECT_WINDOW_MS,
   StylusPointerGuard,
@@ -11,7 +27,7 @@ import {
   extractCoalescedPointerEvents,
   trySetPointerCapture,
 } from '$lib/utils/stylusGuard';
-import type { Stroke } from '$lib/types';
+import type { Point, Stroke } from '$lib/types';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RECT = { left: 0, top: 0, width: 360, height: 360 };
@@ -194,5 +210,157 @@ describe('iPadOS Apple Pencil fast writing, palm rejection & coalesced input gua
     expect(phrasesCss).toMatch(/\.phrase-paper-canvas\s*\{[^}]*-webkit-user-select:\s*none/);
     const quickCss = fs.readFileSync(path.join(ROOT, 'src/lib/styles/quickDraw.css'), 'utf8');
     expect(quickCss).toMatch(/\.quick-draw-canvas\s*\{[^}]*-webkit-touch-callout:\s*none/);
+  });
+
+  it('captures continuous 1-stroke 1,200-pt cursive characters & 5,000-pt extreme strokes without ever freezing mid-stroke (#3113)', () => {
+    expect(MAX_CAPTURE_STROKE_POINTS).toBe(4096);
+
+    // Helper generating a continuous serpentine cursive trajectory inside RECT (every step >= 7.5 CSS px >= 20 box units)
+    const sampleCursiveClientPt = (i: number): [number, number] => {
+      const rowSteps = 40;
+      const row = Math.floor(i / rowSteps);
+      const col = i % rowSteps;
+      const u = row % 2 === 0 ? col / (rowSteps - 1) : 1 - col / (rowSteps - 1);
+      const x = 32 + u * 296;
+      const y = 32 + (row % 30) * 10;
+      return [x, y];
+    };
+
+    // 1. 1-stroke 1,200-point continuous cursive character (一筆書 / 草書)
+    const cap1200 = new StrokeCaptureSession();
+    const [sx0, sy0] = sampleCursiveClientPt(0);
+    cap1200.beginStroke({ pointerId: 1, pointerType: 'pen', clientX: sx0, clientY: sy0, timeStamp: 1000, pressure: 0.4, tiltX: 12, tiltY: -18 }, RECT, 2);
+    for (let i = 1; i < 1200; i++) {
+      const [cx, cy] = sampleCursiveClientPt(i);
+      cap1200.moveStroke({
+        pointerId: 1, pointerType: 'pen', clientX: cx, clientY: cy, timeStamp: 1000 + i * 5,
+        pressure: 0.35 + (i % 40) * 0.01, tiltX: 12 + (i % 7) - 3, tiltY: -18 + (i % 5) - 2,
+      }, RECT);
+    }
+    const [ex0, ey0] = sampleCursiveClientPt(1199);
+    const res1200 = cap1200.endStroke({ pointerId: 1, pointerType: 'pen', clientX: ex0, clientY: ey0, timeStamp: 1000 + 1199 * 5 }, { rect: RECT, appendFinalPoint: true })!;
+    expect(res1200.stroke).toHaveLength(1200);
+    expect(res1200.stroke[0]).toEqual(clientToBoxPoint(sx0, sy0, RECT));
+    expect(res1200.stroke[1199]).toEqual(clientToBoxPoint(ex0, ey0, RECT));
+
+    const val1200 = validateAndNormalizeStrokes([res1200.stroke]);
+    expect(val1200.ok).toBe(true);
+    if (val1200.ok) {
+      expect(val1200.normalized[0]).toHaveLength(1200);
+      expect(decodeStrokesPayload(encodeStrokesBlob(val1200.normalized))).toEqual(val1200.normalized);
+    }
+
+    const clientMeta1200 = buildClientDrawingMeta(res1200.snapshot, { surface: 'session', uiLang: 'zh-TW', strokes: [res1200.stroke] });
+    expect(clientMeta1200.strokesTiming?.[0].dt).toHaveLength(1200);
+    expect(clientMeta1200.strokesTiming?.[0].p).toHaveLength(1200);
+    const k1Meta1200 = sanitizeDrawingMeta(clientMeta1200, [res1200.stroke], { cfCountry: 'TW' });
+    expect(decodeDrawingMeta(encodeDrawingMeta(k1Meta1200))).toEqual(k1Meta1200);
+
+    // 2. Extreme 1-stroke 5,000-point continuous cursive stroke -> smooth 2x in-place decimation, pen NEVER freezes
+    const cap5000 = new StrokeCaptureSession();
+    const [sx5, sy5] = sampleCursiveClientPt(0);
+    cap5000.beginStroke({ pointerId: 2, pointerType: 'pen', clientX: sx5, clientY: sy5, timeStamp: 2000, pressure: 0.45, tiltX: 15, tiltY: -10 }, RECT, 2);
+    for (let i = 1; i < 5000; i++) {
+      const [cx, cy] = sampleCursiveClientPt(i);
+      cap5000.moveStroke({
+        pointerId: 2, pointerType: 'pen', clientX: cx, clientY: cy, timeStamp: 2000 + i * 4,
+        pressure: 0.3 + ((i * 7) % 60) * 0.01, tiltX: 10 + (i % 11), tiltY: -20 + (i % 9),
+      }, RECT);
+    }
+    const finalTipX = 350, finalTipY = 350;
+    const res5000 = cap5000.endStroke(
+      { pointerId: 2, pointerType: 'pen', clientX: finalTipX, clientY: finalTipY, timeStamp: 2000 + 5000 * 4, pressure: 0.55, tiltX: 18, tiltY: -12 },
+      { rect: RECT, appendFinalPoint: true }
+    )!;
+    const n5 = res5000.stroke.length;
+    expect(n5).toBeGreaterThan(2000);
+    expect(n5).toBeLessThanOrEqual(MAX_CAPTURE_STROKE_POINTS);
+    expect(res5000.stroke[0]).toEqual(clientToBoxPoint(sx5, sy5, RECT));
+    expect(res5000.stroke[n5 - 1]).toEqual(clientToBoxPoint(finalTipX, finalTipY, RECT));
+
+    const timing5 = res5000.snapshot.strokes[0];
+    expect(timing5.dt).toHaveLength(n5);
+    expect(timing5.pressure).toHaveLength(n5);
+    expect(timing5.tiltX).toHaveLength(n5);
+    expect(timing5.tiltY).toHaveLength(n5);
+    expect(timing5.dt[0]).toBe(0);
+    expect(timing5.dt.reduce((sum, d) => sum + d, 0)).toBe(5000 * 4);
+
+    const val5000 = validateAndNormalizeStrokes([res5000.stroke]);
+    expect(val5000.ok).toBe(true);
+    if (val5000.ok) {
+      expect(decodeStrokesPayload(encodeStrokesBlob(val5000.normalized))).toEqual(val5000.normalized);
+    }
+    const clientMeta5000 = buildClientDrawingMeta(res5000.snapshot, { surface: 'quick_draw', uiLang: 'ja', strokes: [res5000.stroke] });
+    const k1Meta5000 = sanitizeDrawingMeta(clientMeta5000, [res5000.stroke], { cfCountry: 'JP' });
+    expect(decodeDrawingMeta(encodeDrawingMeta(k1Meta5000))).toEqual(k1Meta5000);
+
+    // 3. Exact boundary: hitting 4,096 points during moveStroke still appends a distant pointerup final tip
+    const capBoundary = new StrokeCaptureSession();
+    capBoundary.beginStroke({ pointerId: 3, pointerType: 'pen', clientX: 20, clientY: 20, timeStamp: 100, pressure: 0.5 }, RECT, 2);
+    for (let i = 1; i < MAX_CAPTURE_STROKE_POINTS; i++) {
+      capBoundary.moveStroke({ pointerId: 3, pointerType: 'pen', clientX: i % 2 === 0 ? 20 : 60, clientY: 20 + (i % 300), timeStamp: 100 + i * 3, pressure: 0.5 }, RECT);
+    }
+    expect(capBoundary.activeStroke?.length).toBe(MAX_CAPTURE_STROKE_POINTS);
+    const boundaryEnd = capBoundary.endStroke({ pointerId: 3, pointerType: 'pen', clientX: 340, clientY: 340, timeStamp: 100 + MAX_CAPTURE_STROKE_POINTS * 3, pressure: 0.6 }, { rect: RECT, appendFinalPoint: true })!;
+    expect(boundaryEnd.stroke.length).toBeLessThanOrEqual(MAX_CAPTURE_STROKE_POINTS);
+    expect(boundaryEnd.stroke[boundaryEnd.stroke.length - 1]).toEqual(clientToBoxPoint(340, 340, RECT));
+    expect(boundaryEnd.snapshot.strokes[0].dt.length).toBe(boundaryEnd.stroke.length);
+
+    // 4. Multi-character continuous cursive phrase: 1,200-pt lossless + 5,000-pt smooth decimation through sanitizePhraseStrokes + S2/K2 codecs
+    const makePhrasePts = (count: number): Point[] =>
+      Array.from({ length: count }, (_, i): Point => [
+        Math.round((20 + (i / Math.max(1, count - 1)) * 720) * 10) / 10,
+        Math.round((165 + Math.sin(i * 0.15) * 90) * 10) / 10,
+      ]);
+
+    const phrase1200 = sanitizePhraseStrokes([{
+      pts: makePhrasePts(1200),
+      dt: Array.from({ length: 1200 }, (_, i) => (i === 0 ? 0 : 6)),
+      p: Array.from({ length: 1200 }, (_, i) => 400 + (i % 300)),
+      tx: Array.from({ length: 1200 }, () => 14),
+      ty: Array.from({ length: 1200 }, () => -12),
+      gapMs: 0,
+      pointerType: 'pen',
+    }])!;
+    expect(phrase1200).toHaveLength(1);
+    expect(phrase1200[0].pts).toHaveLength(1200);
+    const normPhrase1200 = normalizePhraseStrokes(phrase1200.map((s) => s.pts), 760, 330);
+    expect(decodePhraseStrokesBlob(encodePhraseStrokesBlob(normPhrase1200.strokes))).toEqual(normPhrase1200.strokes);
+    const k2Phrase1200 = {
+      dir: 'h' as const, pointerType: 'pen' as const, canvasW: 760, canvasH: 330, rawBbox: normPhrase1200.rawBbox,
+      strokeGapsMs: [0], dt: [phrase1200[0].dt!], pressure: [phrase1200[0].p!], tiltX: [phrase1200[0].tx!], tiltY: [phrase1200[0].ty!],
+      undoCount: 0, clearCount: 0, durationMs: 7194, osFamily: 'ipados', uiLang: 'zh-TW', cfCountry: 'TW',
+    };
+    expect(decodePhraseMetaBlob(encodePhraseMetaBlob(k2Phrase1200))).toEqual(k2Phrase1200);
+
+    const pts5000 = makePhrasePts(5000);
+    const phrase5000 = sanitizePhraseStrokes([{
+      pts: pts5000,
+      dt: Array.from({ length: 5000 }, (_, i) => (i === 0 ? 0 : 5)),
+      p: Array.from({ length: 5000 }, (_, i) => 350 + (i % 400)),
+      tx: Array.from({ length: 5000 }, (_, i) => (i % 20) - 10),
+      ty: Array.from({ length: 5000 }, (_, i) => 15 - (i % 15)),
+      gapMs: 0,
+      pointerType: 'pen',
+    }])!;
+    expect(phrase5000).toHaveLength(1);
+    expect(phrase5000[0].pts.length).toBeLessThanOrEqual(4096);
+    expect(phrase5000[0].pts[0]).toEqual(pts5000[0]);
+    expect(phrase5000[0].pts[phrase5000[0].pts.length - 1]).toEqual(pts5000[4999]);
+    expect(phrase5000[0].dt).toHaveLength(phrase5000[0].pts.length);
+    expect(phrase5000[0].dt!.reduce((sum, d) => sum + d, 0)).toBe(4999 * 5);
+    expect(phrase5000[0].p).toHaveLength(phrase5000[0].pts.length);
+    const normPhrase5000 = normalizePhraseStrokes(phrase5000.map((s) => s.pts), 760, 330);
+    expect(decodePhraseStrokesBlob(encodePhraseStrokesBlob(normPhrase5000.strokes))).toEqual(normPhrase5000.strokes);
+    const k2Phrase5000 = {
+      dir: 'h' as const, pointerType: 'pen' as const, canvasW: 760, canvasH: 330, rawBbox: normPhrase5000.rawBbox,
+      strokeGapsMs: [0], dt: [phrase5000[0].dt!], pressure: [phrase5000[0].p!], tiltX: [phrase5000[0].tx!], tiltY: [phrase5000[0].ty!],
+      undoCount: 0, clearCount: 0, durationMs: 4999 * 5, osFamily: 'ipados', uiLang: 'zh-TW', cfCountry: 'TW',
+    };
+    expect(decodePhraseMetaBlob(encodePhraseMetaBlob(k2Phrase5000))).toEqual(k2Phrase5000);
+
+    // DoS ceiling still rejects >32,768 total phrase points
+    expect(sanitizePhraseStrokes([{ pts: makePhrasePts(32_769) }])).toBeNull();
   });
 });

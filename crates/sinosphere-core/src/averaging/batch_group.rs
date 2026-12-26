@@ -24,6 +24,9 @@ pub(crate) struct CanonicalInlier {
 
 pub(crate) struct BuiltCanonicalGroup {
     pub group: StrokeGroup,
+    pub raw_sum: Vec<Stroke>,
+    pub raw_n: f64,
+    pub is_cyclic_canonical: Vec<bool>,
     pub canonical_inliers: Vec<CanonicalInlier>,
     pub canonical_perm: Vec<usize>,
     pub inv_perm: Vec<usize>,
@@ -185,7 +188,7 @@ pub(crate) fn build_canonical_group_from_bucket(bucket: &EvaluatedBucket) -> Bui
     }
 
     let mut stored_n = final_n;
-    let mut stored_sum: Vec<Stroke> = final_sum.into_iter().map(|l| l.into_iter().map(|[x, y]| [tenth(x), tenth(y)]).collect()).collect();
+    let mut stored_sum: Vec<Stroke> = final_sum.iter().map(|l| l.iter().map(|&[x, y]| [tenth(x), tenth(y)]).collect()).collect();
     if stored_n > MAX_GROUP_WEIGHT {
         let scale = MAX_GROUP_WEIGHT / stored_n;
         for l in &mut stored_sum { for p in l { p[0] = tenth(p[0] * scale); p[1] = tenth(p[1] * scale); } }
@@ -198,7 +201,10 @@ pub(crate) fn build_canonical_group_from_bucket(bucket: &EvaluatedBucket) -> Bui
         count: Some(canonical_inliers.len().max(bucket_coherent_support(bucket)) as f64),
         sum: stored_sum,
     };
-    BuiltCanonicalGroup { group, canonical_inliers, canonical_perm, inv_perm, mean_strokes }
+    BuiltCanonicalGroup {
+        group, raw_sum: final_sum, raw_n: final_n, is_cyclic_canonical,
+        canonical_inliers, canonical_perm, inv_perm, mean_strokes,
+    }
 }
 
 pub(crate) fn collect_alt_order_variants(

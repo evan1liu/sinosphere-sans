@@ -12,6 +12,7 @@ export {
   type RawDrawingRecord, type RecomputedGlyphState, type RecomputeStats, type StrokeGroup,
 } from './averagingTypes';
 export { hungarianMatch, lineUpWithOrder, warp } from './averagingAlign';
+export { alignCrossStrokeDrawingToCanonical, prepareCrossTargets } from './averagingCursive';
 export {
   dominantGroupKey, extractMeanStrokes, fadeGroups, orderKeyFromArray, parseOrderKey,
 } from './averagingGroups';

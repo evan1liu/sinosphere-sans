@@ -7,9 +7,9 @@ export const BOX_SIZE = 1000;
 export const POINTS = 48;
 export const DOT_LEN = 26;
 export const MAX_STROKES = 96;
-export const MAX_STROKE_POINTS = 600;
-export const MAX_TOTAL_POINTS = 6000;
-export const MAX_TOTAL_INK = 36000;
+export const MAX_STROKE_POINTS = 4096;
+export const MAX_TOTAL_POINTS = 24000;
+export const MAX_TOTAL_INK = 160000;
 const MIN_TANGENT_LEN = 95, SHORT_STROKE_TANGENT_MAX_LEN = 225, GRID_SIZE = 16, GRID_MIN = 110, GRID_SPAN = 780;
 const GEOM_STEP = 24, SHARP_TURN_RAD = 1.75;
 const SCRIBBLE_MAX_SHARP = 5, SCRIBBLE_COMBO_DEG = 1150, SCRIBBLE_COMBO_SHARP = 3, SCRIBBLE_MAX_DEG = 1450;
@@ -235,16 +235,31 @@ export function shapeSimilarity(strokesA: ReadonlyArray<Stroke> | null | undefin
 }
 
 export function simplify(points: ReadonlyArray<Point>, tolerance = 1.6): Stroke {
-  if (points.length < 3) return points.map(([x, y]): Point => [x, y]);
-  const [ax, ay] = points[0], [bx, by] = points[points.length - 1], len = Math.hypot(bx - ax, by - ay);
-  let worst = 0, index = 0;
-  for (let i = 1; i < points.length - 1; i++) {
-    const [px, py] = points[i];
-    const d = len ? Math.abs((bx - ax) * (ay - py) - (ax - px) * (by - ay)) / len : Math.hypot(px - ax, py - ay);
-    if (d > worst) { worst = d; index = i; }
+  const n = points.length;
+  if (n < 3) return points.map(([x, y]): Point => [x, y]);
+  const keep = new Uint8Array(n);
+  keep[0] = 1;
+  keep[n - 1] = 1;
+  const stack: number[] = [0, n - 1];
+  while (stack.length > 0) {
+    const end = stack.pop()!;
+    const start = stack.pop()!;
+    if (end - start < 2) continue;
+    const [ax, ay] = points[start], [bx, by] = points[end], len = Math.hypot(bx - ax, by - ay);
+    let worst = 0, index = start;
+    for (let i = start + 1; i < end; i++) {
+      const [px, py] = points[i];
+      const d = len ? Math.abs((bx - ax) * (ay - py) - (ax - px) * (by - ay)) / len : Math.hypot(px - ax, py - ay);
+      if (d > worst) { worst = d; index = i; }
+    }
+    if (worst > tolerance) {
+      keep[index] = 1;
+      stack.push(index, end, start, index);
+    }
   }
-  if (worst <= tolerance) return [points[0], points[points.length - 1]];
-  return [...simplify(points.slice(0, index + 1), tolerance).slice(0, -1), ...simplify(points.slice(index), tolerance)];
+  const out: Stroke = [];
+  for (let i = 0; i < n; i++) if (keep[i]) out.push([points[i][0], points[i][1]]);
+  return out;
 }
 
 export function normalizedStrokeSignature(normalized: ReadonlyArray<Stroke>): string {

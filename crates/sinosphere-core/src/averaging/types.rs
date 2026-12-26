@@ -52,6 +52,28 @@ pub const CONSISTENT_CURSIVE_MAX_SHARP: usize = 4;
 pub const MAX_SUB_CLUSTERS: usize = 3;
 pub const MAX_ALT_STROKE_GROUPS: usize = 4;
 pub const ALT_GROUP_MIN_SHARE: f64 = 0.05;
+pub const CROSS_QUERY_PTS: usize = 16;
+pub const CROSS_CAND_MIN_PTS: usize = 16;
+pub const CROSS_CAND_MAX_PTS: usize = 96;
+pub const CROSS_SINGLE_STROKE_MAX_PTS: usize = 128;
+pub const CROSS_TAN_WEIGHT: f64 = 45.0;
+pub const CROSS_UP_PENALTY: f64 = 1.15;
+pub const CROSS_LEFT_WEIGHT: f64 = 0.65;
+pub const CROSS_REV_OPEN_BIAS: f64 = 4.0;
+pub const CROSS_JOIN_MAX_GAP: f64 = 180.0;
+pub const CROSS_JOIN_MAX_GAP_SUM: f64 = 240.0;
+pub const CROSS_MIN_LEN_RATIO: f64 = 0.45;
+pub const CROSS_MAX_LEN_RATIO: f64 = 2.2;
+pub const CROSS_MIN_INK_RATIO: f64 = 0.45;
+pub const CROSS_MAX_INK_RATIO: f64 = 2.15;
+pub const CROSS_MAX_POINT_MULT: f64 = 2.15;
+pub const CROSS_MAX_POINT_FLOOR: f64 = 165.0;
+pub const CROSS_MIN_TANGENT_COS: f64 = 0.30;
+pub const CROSS_OVERLAP_MAX: f64 = 0.35;
+pub const CROSS_MIN_COVERAGE: f64 = 0.55;
+pub const CROSS_SPLIT_MAX_CANDS: usize = 6;
+pub const CROSS_MAX_PAIR_EVALS: usize = 6;
+pub const CROSS_MAX_TRIPLE_EVALS: usize = 4;
 
 pub fn is_valid_order_region(r: &str) -> bool {
     matches!(r, "cn" | "jp" | "kr" | "tw" | "hk" | "tw_hk" | "other")

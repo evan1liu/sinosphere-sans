@@ -1,8 +1,10 @@
 //! Live Incremental V9 Glyph Averaging Engine (`averagingLive.ts`).
 
 use crate::averaging::align::line_up_with_order;
+use crate::averaging::cursive::{align_cross_stroke_drawing_to_canonical, prepare_cross_targets};
 use crate::averaging::groups::{
-    add_to_group, dominant_group_key, extract_mean_strokes, group_support, mean_of_group, merge_near_groups,
+    add_partial_to_group, add_to_group, dominant_group_key, extract_mean_strokes, group_support,
+    mean_of_group, merge_near_groups, simplify_sum_to_strokes,
 };
 use crate::averaging::models::{GlyphState, LineUpResult, StrokeGroup};
 use crate::averaging::order::{advance_order_state, order_key_from_array, AdvanceOrderInput};
@@ -156,10 +158,27 @@ pub fn apply_drawing_to_glyph(
         groups.insert(key, StrokeGroup { n: 1.0, count: Some(1.0), sum });
     }
 
-    let (new_dom_key, mean_strokes) = extract_mean_strokes(&groups);
+    let (new_dom_key, mut mean_strokes) = extract_mean_strokes(&groups);
     let new_drawing_count = state.drawing_count + 1;
     let dom_sc = mean_strokes.len();
     let is_scribble = is_scribble_geometry(&geom, sc);
+
+    if !outlier_skipped && !is_scribble && sc != dom_sc && dom_sc > 0 {
+        if let Some(ref dom_k) = new_dom_key {
+            if let Some(dom_grp) = groups.get(dom_k) {
+                let dom_mean = mean_of_group(dom_grp);
+                if shape_similarity(&normalized, &dom_mean) >= MIN_SHAPE_SIM_BATCH {
+                    let cross = align_cross_stroke_drawing_to_canonical(&normalized, &prepare_cross_targets(&dom_mean, None));
+                    if cross.accepted {
+                        let dom_mut = groups.get_mut(dom_k).unwrap();
+                        add_partial_to_group(dom_mut, &cross.matches);
+                        mean_strokes = simplify_sum_to_strokes(&dom_mut.sum, dom_mut.n);
+                    }
+                }
+            }
+        }
+    }
+
     let contributed = matched_group_key.is_some() && matched_group_key == new_dom_key && sc == dom_sc;
 
     let mut record_order = false;

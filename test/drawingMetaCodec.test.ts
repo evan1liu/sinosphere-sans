@@ -109,7 +109,7 @@ describe('Rich Drawing Telemetry Codec (K1), fitBox Invertibility, StrokeCapture
     expect(parseUiLangFromHeaders(null, 'fr-FR')).toBe('unknown');
   });
 
-  it('inverts fitBox() via rawBbox and verifies StrokeCaptureSession coalesced events, 580-pt cap, edits, Back/revisit & Svelte compilation', () => {
+  it('inverts fitBox() via rawBbox and verifies StrokeCaptureSession coalesced events, cursive decimation, edits, Back/revisit & Svelte compilation', () => {
     for (const raw of [makeRawStrokes(4, 16, 40.3, 85.2, 220), makeRawStrokes(6, 12, 260.8, 310.4, 540), makeRawStrokes(3, 10, 12.1, 15.7, 940)]) {
       const dec = decodeDrawingMeta(encodeDrawingMeta(sanitizeDrawingMeta(null, raw)))!;
       const rec = invertFitBox(fitBox(raw), dec.rawBbox!);
@@ -148,11 +148,31 @@ describe('Rich Drawing Telemetry Codec (K1), fitBox Invertibility, StrokeCapture
     const mMeta = buildClientDrawingMeta(ms.snapshot, { surface: 'quick_draw', uiLang: 'en', strokes: [ms.stroke] });
     expect(mMeta.strokesTiming?.[0].p).toBeUndefined(); expect(mMeta.strokesTiming?.[0].tx).toBeUndefined();
 
-    const cap580 = new StrokeCaptureSession();
-    cap580.beginStroke({ clientX: 0, clientY: 0, pointerId: 9, timeStamp: 10, pointerType: 'pen', pressure: 0.5 }, rect, 2);
-    const burst = Array.from({ length: 700 }, (_, i) => ({ clientX: i % 2 === 0 ? 10 : 120, clientY: (i * 0.5) % 360, timeStamp: 14 + i * 4, pressure: 0.5 }));
-    cap580.moveStroke({ clientX: 120, clientY: 300, pointerId: 9, timeStamp: 2900, pointerType: 'pen', getCoalescedEvents: () => burst }, rect);
-    expect(cap580.endStroke({ clientX: 120, clientY: 300, pointerId: 9, timeStamp: 2904 })!.stroke.length).toBe(MAX_CAPTURE_STROKE_POINTS);
+    // Continuous cursive bursts above the old 580-pt cap are captured losslessly without freezing;
+    // extreme >4,096-pt strokes decimate cleanly in lockstep while reaching the final pen coordinate
+    const cap700 = new StrokeCaptureSession();
+    cap700.beginStroke({ clientX: 0, clientY: 0, pointerId: 9, timeStamp: 10, pointerType: 'pen', pressure: 0.5 }, rect, 2);
+    const burst700 = Array.from({ length: 700 }, (_, i) => ({ clientX: i % 2 === 0 ? 10 : 120, clientY: (i * 0.5) % 360, timeStamp: 14 + i * 4, pressure: 0.5 }));
+    cap700.moveStroke({ clientX: 120, clientY: 300, pointerId: 9, timeStamp: 2900, pointerType: 'pen', getCoalescedEvents: () => burst700 }, rect);
+    expect(cap700.endStroke({ clientX: 120, clientY: 300, pointerId: 9, timeStamp: 2904 })!.stroke.length).toBeGreaterThan(700);
+
+    const capExtreme = new StrokeCaptureSession();
+    capExtreme.beginStroke({ clientX: 10, clientY: 10, pointerId: 10, timeStamp: 10, pointerType: 'pen', pressure: 0.4, tiltX: 8, tiltY: -6 }, rect, 2);
+    const burst5000 = Array.from({ length: 5000 }, (_, i) => ({
+      clientX: i % 2 === 0 ? 18 : 140, clientY: 10 + ((i * 0.07) % 340),
+      timeStamp: 14 + i * 4, pressure: 0.35 + (i % 50) * 0.01, tiltX: 8 + (i % 5), tiltY: -6 - (i % 4),
+    }));
+    capExtreme.moveStroke({ clientX: 330, clientY: 340, pointerId: 10, timeStamp: 20020, pointerType: 'pen', getCoalescedEvents: () => burst5000 }, rect);
+    const extremeEnd = capExtreme.endStroke({ clientX: 330, clientY: 340, pointerId: 10, timeStamp: 20024, pressure: 0.6 }, { rect, appendFinalPoint: true })!;
+    expect(extremeEnd.stroke.length).toBeLessThanOrEqual(MAX_CAPTURE_STROKE_POINTS);
+    expect(extremeEnd.stroke[0]).toEqual(clientToBoxPoint(10, 10, rect));
+    expect(extremeEnd.stroke[extremeEnd.stroke.length - 1]).toEqual(clientToBoxPoint(330, 340, rect));
+    expect(extremeEnd.snapshot.strokes[0].dt.length).toBe(extremeEnd.stroke.length);
+    const extremeK1 = sanitizeDrawingMeta(
+      buildClientDrawingMeta(extremeEnd.snapshot, { surface: 'session', uiLang: 'en', strokes: [extremeEnd.stroke] }),
+      [extremeEnd.stroke]
+    );
+    expect(decodeDrawingMeta(encodeDrawingMeta(extremeK1))).toEqual(extremeK1);
 
     // Landscape letterbox protection: non-square rect maps cleanly onto centered SVG 1:1 meet square (#3010)
     const squashed = { left: 100, top: 20, width: 360, height: 100 };

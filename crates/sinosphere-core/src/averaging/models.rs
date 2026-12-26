@@ -94,6 +94,8 @@ pub struct RecomputeStats {
     pub bucket_size: usize,
     pub inlier_count: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cross_stroke_fused_count: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order_tallied_count: Option<usize>,
     pub outliers_removed: usize,
     pub bucket_outliers_removed: usize,

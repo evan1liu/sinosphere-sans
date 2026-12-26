@@ -6,7 +6,10 @@ import {
 import { decodeStrokesPayload } from './strokeCodec';
 import { warp } from './averagingAlign';
 import {
-  advanceOrderState, dominantGroupKey, orderKeyFromArray, parseOrderKey, simplifySumToStrokes,
+  alignCrossStrokeDrawingToCanonical, prepareCrossTargets, reconcilePeriodicSeamCross,
+} from './averagingCursive';
+import {
+  advanceOrderState, dominantGroupKey, meanOfGroup, orderKeyFromArray, parseOrderKey, simplifySumToStrokes,
 } from './averagingGroups';
 import {
   bucketCoherentSupport, evaluateCandidateBucket, selectWinningBucket,
@@ -29,6 +32,9 @@ interface CanonicalInlier extends AlignedBucketEntry {
 
 interface BuiltCanonicalGroup {
   group: StrokeGroup;
+  rawSum: Stroke[];
+  rawN: number;
+  isCyclicCanonical: boolean[];
   canonicalInliers: CanonicalInlier[];
   canonicalPerm: number[];
   invPerm: number[];
@@ -205,7 +211,10 @@ function buildCanonicalGroupFromBucket(bucket: EvaluatedBucket): BuiltCanonicalG
     count: Math.max(canonicalInliers.length, bucketCoherentSupport(bucket)),
     sum: storedSum,
   };
-  return { group, canonicalInliers, canonicalPerm, invPerm, meanStrokes: simplifySumToStrokes(storedSum, storedN) };
+  return {
+    group, rawSum: finalSum, rawN: finalN, isCyclicCanonical,
+    canonicalInliers, canonicalPerm, invPerm, meanStrokes: simplifySumToStrokes(storedSum, storedN),
+  };
 }
 
 function collectAltOrderVariants(
@@ -332,7 +341,7 @@ export function recomputeGlyphFromDrawings(
   if (valid.length === 0) {
     return {
       glyphId, char, drawingCount: preservedCount, strokeCount: 0, dominantGroupKey: '0', groups: {}, meanStrokes: [], consensusOrder: [], dominantShare: 100, orderVariants: {}, orderTimeline: [], algoVersion: ALGO_VERSION, updatedAt: fallbackNow,
-      recomputeStats: { totalRaw: rawList.length, validCount: 0, duplicatesRemoved, winningStrokeCount: 0, bucketSize: 0, inlierCount: 0, outliersRemoved: 0, bucketOutliersRemoved: 0, otherStrokeCountDropped: 0, medianDist: 0, mad: 0, meanCoherence: 0, medoidIndex: -1 },
+      recomputeStats: { totalRaw: rawList.length, validCount: 0, duplicatesRemoved, winningStrokeCount: 0, bucketSize: 0, inlierCount: 0, crossStrokeFusedCount: 0, outliersRemoved: 0, bucketOutliersRemoved: 0, otherStrokeCountDropped: 0, medianDist: 0, mad: 0, meanCoherence: 0, medoidIndex: -1 },
     };
   }
 
@@ -361,10 +370,72 @@ export function recomputeGlyphFromDrawings(
   const winningBucket = selectWinningBucket(evaluated, maxCoherentSupport, refStrokeCount);
   const { m, strokeCount: winningStrokeCount, medoidIdx, alignedEntries, medianDist, mad } = winningBucket;
   const winBuilt = buildCanonicalGroupFromBucket(winningBucket);
-  const { canonicalInliers, canonicalPerm, invPerm, meanStrokes } = winBuilt;
+  const { canonicalInliers, canonicalPerm, invPerm } = winBuilt;
+  let meanStrokes = winBuilt.meanStrokes;
+  let winGroup: StrokeGroup = winBuilt.group;
+
+  // Continuous stroke-count-agnostic fusion: let valid cursive-merged & split-stroke drawings
+  // (strokeCount !== winningStrokeCount) that agree visually with the canonical glyph pull
+  // individual canonical strokes with their true democratic human weights.
+  const hasCrossCandidates =
+    winningStrokeCount > 0 &&
+    winBuilt.rawN > 0 &&
+    poolValid.some((item) => item.strokeCount !== winningStrokeCount && !item.isScribble);
+  let crossStrokeFusedCount = 0;
+  if (hasCrossCandidates) {
+    const baseMeanGrid = buildInkGridUnit(fitBox(meanStrokes));
+    if (baseMeanGrid) {
+    const canonicalFull = meanOfGroup(winGroup);
+    const crossTargets = prepareCrossTargets(canonicalFull, winBuilt.isCyclicCanonical);
+    const crossSum: Stroke[] = Array.from({ length: winningStrokeCount }, () =>
+      Array.from({ length: POINTS }, (): Point => [0, 0])
+    );
+    const crossWeight = new Float64Array(winningStrokeCount);
+
+    for (const item of poolValid) {
+      if (item.strokeCount === winningStrokeCount || item.isScribble) continue;
+      if (gridDot(item.grid, baseMeanGrid) < MIN_SHAPE_SIM_BATCH) continue;
+      const aligned = alignCrossStrokeDrawingToCanonical(item.normalized, crossTargets);
+      if (!aligned.accepted) continue;
+      crossStrokeFusedCount++;
+      for (let s = 0; s < winningStrokeCount; s++) {
+        const match = aligned.matches[s];
+        if (!match) continue;
+        const w = match.weight;
+        crossWeight[s] += w;
+        for (let p = 0; p < POINTS; p++) {
+          crossSum[s][p][0] += match.aligned[p][0] * w;
+          crossSum[s][p][1] += match.aligned[p][1] * w;
+        }
+      }
+    }
+
+    if (crossStrokeFusedCount > 0) {
+      let totalCrossW = 0;
+      for (let s = 0; s < winningStrokeCount; s++) totalCrossW += crossWeight[s];
+      const avgCrossW = totalCrossW / winningStrokeCount;
+      const blendedN = Math.round((winBuilt.rawN + avgCrossW) * 10000) / 10000;
+      const storedN = blendedN > MAX_GROUP_WEIGHT ? MAX_GROUP_WEIGHT : blendedN;
+      const storedSum: Stroke[] = Array.from({ length: winningStrokeCount }, (_, s) => {
+        const denom = winBuilt.rawN + crossWeight[s];
+        let meanLine: Stroke = Array.from({ length: POINTS }, (_, p): Point => [
+          (winBuilt.rawSum[s][p][0] + crossSum[s][p][0]) / denom,
+          (winBuilt.rawSum[s][p][1] + crossSum[s][p][1]) / denom,
+        ]);
+        if (winBuilt.isCyclicCanonical[s]) {
+          meanLine = resample(reconcilePeriodicSeamCross(meanLine), POINTS);
+          meanLine[POINTS - 1] = [meanLine[0][0], meanLine[0][1]];
+        }
+        return meanLine.map(([x, y]): Point => [tenth(x * storedN), tenth(y * storedN)]);
+      });
+      winGroup = { n: storedN, count: winGroup.count, sum: storedSum };
+      meanStrokes = simplifySumToStrokes(storedSum, storedN);
+    }
+    }
+  }
 
   const domKey = String(winningStrokeCount);
-  const groups: Record<string, StrokeGroup> = { [domKey]: winBuilt.group };
+  const groups: Record<string, StrokeGroup> = { [domKey]: winGroup };
 
   // Preserve top coherent alternative stroke-count groups (up to MAX_ALT_STROKE_GROUPS = 4,
   // with count >= 2 or >= 5% of valid drawings) so alternative stroke counts keep crisp crowd means.
@@ -395,7 +466,7 @@ export function recomputeGlyphFromDrawings(
 
   const preservedAlts = altCandidates.slice(0, MAX_ALT_STROKE_GROUPS);
   const altSideOrders: Array<[string, OrderVariantRecord]> = [];
-  const winGroupCount = winBuilt.group.count ?? canonicalInliers.length;
+  const winGroupCount = winGroup.count ?? canonicalInliers.length;
   for (const alt of preservedAlts) {
     const altKey = String(alt.bucket.strokeCount);
     const altGroup: StrokeGroup = { ...alt.built.group };
@@ -464,9 +535,10 @@ export function recomputeGlyphFromDrawings(
     orderVariants, orderTimeline, algoVersion: ALGO_VERSION, updatedAt: fallbackNow,
     recomputeStats: {
       totalRaw: rawList.length, validCount: valid.length, duplicatesRemoved, winningStrokeCount, bucketSize: m,
-      inlierCount: canonicalInliers.length, orderTalliedCount: orderEntries.length,
-      outliersRemoved: valid.length - canonicalInliers.length,
-      bucketOutliersRemoved: m - canonicalInliers.length, otherStrokeCountDropped: valid.length - m,
+      inlierCount: canonicalInliers.length, crossStrokeFusedCount, orderTalliedCount: orderEntries.length,
+      outliersRemoved: valid.length - canonicalInliers.length - crossStrokeFusedCount,
+      bucketOutliersRemoved: m - canonicalInliers.length,
+      otherStrokeCountDropped: valid.length - m - crossStrokeFusedCount,
       medianDist: Math.round(medianDist * 10) / 10, mad: Math.round(mad * 10) / 10,
       meanCoherence: Math.round(meanCoherence * 1000) / 1000, medoidIndex: medoidIdx,
     },

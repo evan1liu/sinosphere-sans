@@ -15,6 +15,7 @@ pub use super::medoid_select::{has_strong_inter_human_consistency, select_winnin
 #[derive(Clone)]
 pub struct ValidBucketItem {
     pub idx: usize,
+    pub normalized: Vec<Stroke>,
     pub resampled: Vec<Stroke>,
     pub grid: Option<[f32; 256]>,
     pub stroke_count: usize,
