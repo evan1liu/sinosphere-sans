@@ -1,20 +1,30 @@
 import type { PageServerLoad } from './$types';
-import { PHRASE_CATALOG } from '$lib/domain/phraseCatalog';
+import { PHRASE_CATALOG, pickPhraseDirection } from '$lib/domain/phraseCatalog';
 import type { EmpiricalKerningEntry } from '$lib/domain/phraseAnalysis';
 import type { PhraseRecentItem, PhraseRecentResponse, PhraseRoundResponse } from '$lib/utils/phraseApi';
 import { CANONICAL_ORIGIN, SITE_NAME, normalizeRegionId } from '$lib/constants';
+import { getDictionary } from '$lib/server/i18n';
+import { t } from '$lib/i18n';
 import {
   DEFAULT_OG_IMAGE_HEIGHT, DEFAULT_OG_IMAGE_PATH, DEFAULT_OG_IMAGE_WIDTH, safeJsonLdScript,
 } from '$lib/server/seo';
-import type { AtlasEntry, GlyphMeta, RegionId, SeoMeta } from '$lib/types';
+import type { AtlasEntry, GlyphMeta, LangCode, RegionId, SeoMeta } from '$lib/types';
 
 const STUDIO_REGIONS = new Set<RegionId>(['cn', 'jp', 'kr', 'tw', 'hk']);
 
-function buildPhrasesSeo(origin: string): SeoMeta {
+function defaultRegionForLang(lang: LangCode): RegionId {
+  if (lang === 'ko') return 'kr';
+  if (lang === 'zh-TW') return 'tw';
+  if (lang === 'zh-CN') return 'cn';
+  if (lang === 'ja') return 'jp';
+  return 'jp';
+}
+
+function buildPhrasesSeo(origin: string, lang: LangCode): SeoMeta {
+  const dict = getDictionary(lang);
   const canonical = `${origin}/phrases`;
-  const title = `Freehand Phrases & Kerning Lab | ${SITE_NAME}`;
-  const description =
-    'Write natural East Asian words and phrases without rigid boxes to capture authentic character proportions, pen-lift rhythm, and empirical pair kerning.';
+  const title = `${t(dict, 'phraseSeoTitle')} | ${SITE_NAME}`;
+  const description = t(dict, 'phraseSeoDesc');
   return {
     title,
     description,
@@ -24,7 +34,7 @@ function buildPhrasesSeo(origin: string): SeoMeta {
     ogImageType: 'image/png',
     ogImageWidth: DEFAULT_OG_IMAGE_WIDTH,
     ogImageHeight: DEFAULT_OG_IMAGE_HEIGHT,
-    ogImageAlt: 'Sinosphere Sans — Freehand CJKV phrase writing & empirical kerning studio',
+    ogImageAlt: title,
     twitterCard: 'summary_large_image',
     jsonLdScript: safeJsonLdScript({
       '@context': 'https://schema.org',
@@ -38,12 +48,15 @@ function buildPhrasesSeo(origin: string): SeoMeta {
 
 export const load: PageServerLoad = async ({ url, locals, fetch }) => {
   const origin = locals.isProductionHost ? CANONICAL_ORIGIN : url.origin;
-  const rawRegion = normalizeRegionId(url.searchParams.get('region'));
-  const initialRegion: RegionId = STUDIO_REGIONS.has(rawRegion) ? rawRegion : 'jp';
+  const rawRegionParam = url.searchParams.get('region');
+  const rawRegion = rawRegionParam ? normalizeRegionId(rawRegionParam) : defaultRegionForLang(locals.lang);
+  const initialRegion: RegionId = STUDIO_REGIONS.has(rawRegion) ? rawRegion : defaultRegionForLang(locals.lang);
   const defaultPrompt = PHRASE_CATALOG.find((p) => p.region === initialRegion) ?? PHRASE_CATALOG[0];
   const rawPhrase = url.searchParams.get('phrase')?.trim();
   const initialPhrase = rawPhrase && Array.from(rawPhrase).length >= 2 ? Array.from(rawPhrase).slice(0, 12).join('') : defaultPrompt.phrase;
-  const initialDir: 'h' | 'v' = url.searchParams.get('dir') === 'v' ? 'v' : 'h';
+  const dirParam = url.searchParams.get('dir');
+  const initialDir: 'h' | 'v' =
+    dirParam === 'v' ? 'v' : dirParam === 'h' ? 'h' : pickPhraseDirection(initialRegion);
   const initialTab: 'pad' | 'lab' = url.searchParams.get('tab') === 'lab' ? 'lab' : 'pad';
 
   let initialRecent: PhraseRecentItem[] = [];
@@ -81,7 +94,7 @@ export const load: PageServerLoad = async ({ url, locals, fetch }) => {
   }
 
   return {
-    seo: buildPhrasesSeo(origin),
+    seo: buildPhrasesSeo(origin, locals.lang),
     initialRegion,
     initialPhrase,
     initialDir,

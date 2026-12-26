@@ -2,14 +2,27 @@
   import { goto } from '$app/navigation';
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
   import { getStripeDonationUrl } from '$lib/domain/donations';
+  import { extractSegmentedGlyphStrokes, type PhraseAnalysis } from '$lib/domain/phraseAnalysis';
+  import { buildThumbnailSvg } from '$lib/utils/phraseLabSvg';
   import { ORIGIN_BY_ID } from '$lib/constants';
   import { t, type Dict } from '$lib/i18n';
   import { buildReplayUrl } from '$lib/utils/replayCodec';
   import { renderSessionCardBlob } from '$lib/utils/sessionCardPng';
   import { trackEvent } from '$lib/utils/telemetry';
-  import type { LangCode, RegionId, ReplayItem } from '$lib/types';
+  import type { GlyphMeta, LangCode, RegionId, ReplayItem, Stroke } from '$lib/types';
   import GlyphSvg from './GlyphSvg.svelte';
   import Icon from './Icon.svelte';
+
+  export interface SessionPhraseResult {
+    id: string;
+    phrase: string;
+    flags: string;
+    region: RegionId;
+    dir: 'h' | 'v';
+    charCount: number;
+    strokes: Stroke[];
+    analysis: PhraseAnalysis;
+  }
 
   interface Props {
     lang: LangCode;
@@ -18,6 +31,7 @@
     originId: RegionId;
     nickname: string;
     items: ReplayItem[];
+    phraseItems?: SessionPhraseResult[];
     saveState: 'idle' | 'saving' | 'done';
     savedCount: number;
     failedCount: number;
@@ -29,8 +43,21 @@
   }
 
   let {
-    lang, dict, phase, originId, nickname, items, saveState, savedCount, failedCount,
-    onSyncNickname, onRetryFailed, onStartAnother, onDrawOwn, onClose,
+    lang,
+    dict,
+    phase,
+    originId,
+    nickname,
+    items,
+    phraseItems = [],
+    saveState,
+    savedCount,
+    failedCount,
+    onSyncNickname,
+    onRetryFailed,
+    onStartAnother,
+    onDrawOwn,
+    onClose,
   }: Props = $props();
 
   let replaying = $state(true);
@@ -42,7 +69,16 @@
   const currentOrigin = $derived(ORIGIN_BY_ID[originId] || ORIGIN_BY_ID.other);
   const currentOriginLabel = $derived(t(dict, `region_${currentOrigin.id}`));
   const cleanNickname = $derived(nickname.trim());
-  const maxStrokeCount = $derived(Math.max(1, ...items.map((it) => (it.strokes ? it.strokes.length : 1))));
+  const totalCharCount = $derived(
+    items.length + phraseItems.reduce((sum, p) => sum + p.charCount, 0)
+  );
+  const maxStrokeCount = $derived(
+    Math.max(
+      1,
+      ...items.map((it) => (it.strokes ? it.strokes.length : 1)),
+      ...phraseItems.map((p) => (p.strokes ? p.strokes.length : 1))
+    )
+  );
 
   $effect(() => {
     void replayNonce;
@@ -63,16 +99,36 @@
     replayNonce += 1;
   }
 
+  function buildShareCardItems(): ReplayItem[] {
+    const all: ReplayItem[] = [...items];
+    for (const p of phraseItems) {
+      const segs = extractSegmentedGlyphStrokes(p.strokes, p.analysis);
+      for (const seg of segs) {
+        const cp = seg.char.codePointAt(0);
+        const glyphId = cp ? `U+${cp.toString(16).toUpperCase().padStart(4, '0')}` : `P-${seg.index}`;
+        all.push({
+          glyphId,
+          strokes: seg.strokes,
+          rawStrokes: seg.rawStrokes,
+          isCrossRegion: p.region !== originId && originId !== 'other',
+          meta: { id: glyphId, char: seg.char, flags: p.flags } as GlyphMeta,
+        });
+      }
+    }
+    return all.slice(0, 10);
+  }
+
   async function handleShareImage(): Promise<void> {
-    if (sharingImage || items.length === 0) return;
+    const shareItems = buildShareCardItems();
+    if (sharingImage || shareItems.length === 0) return;
     const validName = onSyncNickname();
     sharingImage = true;
     trackEvent('share_click', { dim: 'results_card', lang });
     try {
-      const blob = await renderSessionCardBlob({ originId, nickname: validName, items, dict });
+      const blob = await renderSessionCardBlob({ originId, nickname: validName, items: shareItems, dict });
       if (!blob) return;
       const file = new File([blob], 'sinosphere-sans-10-hands.png', { type: 'image/png' });
-      const shareUrl = buildReplayUrl({ originId, nickname: validName, items });
+      const shareUrl = buildReplayUrl({ originId, nickname: validName, items: shareItems });
       fetch('/api/metrics/event', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -113,6 +169,20 @@
         ? t(dict, 'whoseTenHands', { name: cleanNickname })
         : t(dict, 'myTenHands')
   );
+
+  const primaryPhraseLabHref = $derived.by(() => {
+    const first = phraseItems[0];
+    if (first) {
+      const qs = new URLSearchParams({
+        region: first.region === 'other' ? 'jp' : first.region,
+        phrase: first.phrase,
+        dir: first.dir,
+        tab: 'lab',
+      });
+      return `/phrases?${qs.toString()}`;
+    }
+    return `/phrases?region=${encodeURIComponent(originId === 'other' ? 'jp' : originId)}`;
+  });
 </script>
 
 <div class="modal-header">
@@ -139,17 +209,17 @@
     <span style="font-size:12.5px;color:var(--ink-soft);">{t(dict, 'replaySubtitle')}</span>
     {#if phase === 'results' && saveState === 'saving'}
       <span style="font-size:12px;color:var(--ink-muted);font-weight:500;">
-        {t(dict, 'savingProgress', { saved: savedCount, total: items.length })}
+        {t(dict, 'savingProgress', { saved: savedCount, total: totalCharCount })}
       </span>
     {:else if phase === 'results' && saveState === 'done' && failedCount === 0 && savedCount > 0}
       <span style="font-size:12px;color:#1f4f2b;font-weight:500;">
         {cleanNickname
-          ? t(dict, 'addedCountAs', { saved: savedCount, total: items.length, name: cleanNickname })
-          : t(dict, 'addedCount', { saved: savedCount, total: items.length })}
+          ? t(dict, 'addedCountAs', { saved: savedCount, total: totalCharCount, name: cleanNickname })
+          : t(dict, 'addedCount', { saved: savedCount, total: totalCharCount })}
       </span>
     {:else if phase === 'results' && saveState === 'done' && failedCount > 0}
       <span style="display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--seal);font-weight:500;">
-        <span>{t(dict, 'savedPartial', { saved: savedCount, total: items.length })}</span>
+        <span>{t(dict, 'savedPartial', { saved: savedCount, total: totalCharCount })}</span>
         <button type="button" class="btn-ghost" style="padding:2px 8px;font-size:11.5px;border-radius:999px;" onclick={onRetryFailed}>
           {t(dict, 'retry')}
         </button>
@@ -175,6 +245,62 @@
     {/each}
   </div>
 
+  {#if phraseItems.length > 0}
+    <div class="results-phrase-list">
+      {#each phraseItems as p, pIdx (`${p.id}-${pIdx}-${replayNonce}`)}
+        {const thumb = $derived(buildThumbnailSvg(p.strokes, p.dir === 'v' ? 120 : 340, p.dir === 'v' ? 120 : 88))}
+        {const visibleCount = $derived(replaying ? Math.min(thumb.paths.length, playTick) : thumb.paths.length)}
+        {const labHref = $derived(`/phrases?region=${encodeURIComponent(p.region === 'other' ? 'jp' : p.region)}&phrase=${encodeURIComponent(p.phrase)}&dir=${p.dir}&tab=lab`)}
+        <div class="results-phrase-card">
+          <div class="results-phrase-head">
+            <div class="results-phrase-title">
+              <span class="phrase-flags" aria-hidden="true">{p.flags}</span>
+              <span class="results-phrase-text">{p.phrase}</span>
+              <span class="phrase-dir-pill">{p.dir === 'v' ? '↓' : '→'} {p.dir === 'v' ? t(dict, 'phraseDirV') : t(dict, 'phraseDirH')}</span>
+            </div>
+            <div class="results-phrase-badges">
+              <span class="results-phrase-chars">{t(dict, 'phraseCharCountBadge', { n: p.charCount })}</span>
+              <span class="results-phrase-kern">{p.analysis.kerningPct > 0 ? '+' : ''}{p.analysis.kerningPct}%</span>
+            </div>
+          </div>
+          <svg class="results-phrase-svg is-{p.dir}" viewBox={thumb.viewBox} role="img" aria-label={p.phrase}>
+            {#each thumb.paths.slice(0, visibleCount) as d, sIdx (sIdx)}
+              {const ratio = $derived(thumb.paths.length > 1 ? sIdx / (thumb.paths.length - 1) : 0)}
+              {const strokeCol = $derived(`rgb(${Math.round(22 + 162 * ratio)}, ${Math.round(22 + 33 * ratio)}, ${Math.round(20 + 24 * ratio)})`)}
+              <path {d} fill="none" stroke={strokeCol} stroke-width={thumb.strokeWidth} stroke-linecap="round" stroke-linejoin="round" />
+            {/each}
+          </svg>
+          {#if p.analysis.ocrSubsequences?.length}
+            <div class="results-phrase-segs">
+              {#each p.analysis.clusters as c (c.index)}
+                <span class="results-phrase-seg-chip">{c.char} <span>{Math.round(c.relScale * 100)}%</span></span>
+              {/each}
+              {#each p.analysis.ocrSubsequences.filter((s) => s.charCount < p.charCount).slice(0, 3) as sub (`${sub.charStart}-${sub.charEnd}`)}
+                <span class="results-phrase-seg-chip is-sub">{sub.text}</span>
+              {/each}
+            </div>
+          {/if}
+          <div class="results-phrase-foot">
+            <a
+              href={labHref}
+              class="results-phrase-lab-link"
+              onclick={(e) => {
+                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                  e.preventDefault();
+                  onClose();
+                  void goto(labHref);
+                }
+              }}
+            >
+              <span>{t(dict, 'phraseOpenLab')}</span>
+              <Icon name="arrow-right" size={13} />
+            </a>
+          </div>
+        </div>
+      {/each}
+    </div>
+  {/if}
+
   {#if phase === 'results'}
     <div style="display:flex;flex-direction:column;gap:10px;">
       <div class="post-round-actions">
@@ -187,22 +313,24 @@
           <span>{t(dict, 'startAnotherTen')}</span>
         </button>
       </div>
-      <div style="display:flex;justify-content:center;">
-        <a
-          href={`/phrases?region=${encodeURIComponent(originId === 'other' ? 'jp' : originId)}`}
-          class="btn-ghost"
-          style="font-size:12.5px;padding:6px 13px;border-radius:999px;"
-          onclick={(e) => {
-            if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
-              e.preventDefault();
-              onClose();
-              void goto(`/phrases?region=${encodeURIComponent(originId === 'other' ? 'jp' : originId)}`);
-            }
-          }}
-        >
-          <span>{t(dict, 'phraseWriteCta')}</span><Icon name="arrow-right" size={13} />
-        </a>
-      </div>
+      {#if phraseItems.length === 0}
+        <div style="display:flex;justify-content:center;">
+          <a
+            href={primaryPhraseLabHref}
+            class="btn-ghost"
+            style="font-size:12.5px;padding:6px 13px;border-radius:999px;"
+            onclick={(e) => {
+              if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                e.preventDefault();
+                onClose();
+                void goto(primaryPhraseLabHref);
+              }
+            }}
+          >
+            <span>{t(dict, 'phraseWriteCta')}</span><Icon name="arrow-right" size={13} />
+          </a>
+        </div>
+      {/if}
 
       {#if stripeUrl}
         <div class="post-round-donation" id="post-round-donation-bar">

@@ -71,12 +71,14 @@ export interface PhraseKerningResponse {
 export async function fetchPhraseRoundApi(
   region: string,
   count = 3,
-  seen: ReadonlyArray<string> = []
+  seen: ReadonlyArray<string> = [],
+  game = false
 ): Promise<PhraseRoundResponse | null> {
   try {
     const qs = new URLSearchParams({ region, count: String(count) });
     if (seen.length > 0) qs.set('seen', seen.join(','));
-    const res = await fetch(`/api/phrases/round?${qs.toString()}`);
+    if (game) qs.set('game', '1');
+    const res = await fetch(`/api/phrases/round?${qs.toString()}`, { cache: 'no-store' });
     if (!res.ok) return null;
     const data = (await res.json()) as PhraseRoundResponse;
     return data?.ok ? data : null;

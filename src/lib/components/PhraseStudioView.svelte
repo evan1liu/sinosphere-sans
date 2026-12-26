@@ -1,6 +1,11 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { PHRASE_CATALOG, lookupPhrasePrompt } from '$lib/domain/phraseCatalog';
+  import {
+    PHRASE_CATALOG,
+    getPhraseTranslation,
+    lookupPhrasePrompt,
+    pickPhraseDirection,
+  } from '$lib/domain/phraseCatalog';
   import { analyzePhraseCapture, type EmpiricalKerningEntry } from '$lib/domain/phraseAnalysis';
   import {
     fetchPhraseRecentApi, submitPhraseDrawingApi, type PhraseCapturePayload, type PhraseRecentItem,
@@ -53,11 +58,12 @@
 
   const regionPrompts = $derived(PHRASE_CATALOG.filter((p) => p.region === region));
   const currentPrompt = $derived(lookupPhrasePrompt(phrase));
+  const currentFlags = $derived(currentPrompt?.flags || REGION_FLAG_MAP[region] || '🌐');
+  const currentTranslation = $derived(getPhraseTranslation(currentPrompt, lang));
 
   function syncUrl(): void {
     if (typeof window === 'undefined') return;
-    const qs = new URLSearchParams({ region, phrase });
-    if (dir === 'v') qs.set('dir', 'v');
+    const qs = new URLSearchParams({ region, phrase, dir });
     if (tab === 'lab') qs.set('tab', 'lab');
     const nextUrl = `/phrases?${qs.toString()}`;
     if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
@@ -104,6 +110,7 @@
     appState.selectedOriginId = nextRegion;
     const first = PHRASE_CATALOG.find((p) => p.region === nextRegion);
     if (first) phrase = first.phrase;
+    dir = pickPhraseDirection(nextRegion);
     saveError = '';
     syncUrl();
     void refreshPhraseData(phrase, dir, false);
@@ -113,6 +120,7 @@
     const clean = nextPhrase.trim();
     if (!clean) return;
     phrase = clean;
+    dir = pickPhraseDirection(region);
     saveError = '';
     syncUrl();
     void refreshPhraseData(clean, dir, false);
@@ -128,13 +136,6 @@
     syncUrl();
   }
 
-  function handleDirChange(nextDir: 'h' | 'v'): void {
-    if (dir === nextDir) return;
-    dir = nextDir;
-    syncUrl();
-    void refreshPhraseData(phrase, nextDir, false);
-  }
-
   async function handleSaveCapture(payload: PhraseCapturePayload): Promise<void> {
     saving = true;
     saveError = '';
@@ -145,7 +146,7 @@
         undoCount: payload.undoCount, clearCount: payload.clearCount, durationMs: payload.durationMs,
         ownerId: getAnonIdSync(), displayName: appState.contributorName || undefined, uiLang: lang,
       });
-      if (!res.ok) { saveError = res.error || 'Could not save phrase'; return; }
+      if (!res.ok) { saveError = res.error || t(dict, 'phraseSaveError'); return; }
       const rawStrokes = payload.strokes.map((s) => s.pts);
       const analysis = res.analysis ?? analyzePhraseCapture(payload.phrase, payload.strokes, payload.dir);
       activeSpecimen = {
@@ -170,7 +171,8 @@
       if (r && REGIONS.includes(r)) region = r;
       const p = sp.get('phrase')?.trim();
       if (p) phrase = p;
-      dir = sp.get('dir') === 'v' ? 'v' : 'h';
+      const d = sp.get('dir');
+      dir = d === 'v' ? 'v' : d === 'h' ? 'h' : pickPhraseDirection(region);
       tab = sp.get('tab') === 'lab' ? 'lab' : 'pad';
       void refreshPhraseData(phrase, dir, false);
     };
@@ -199,7 +201,7 @@
       <div class="phrases-region-pills" role="group">
         {#each REGIONS as r (r)}
           <button type="button" class="phrases-region-pill {region === r ? 'active' : ''}" onclick={() => selectRegion(r)}>
-            <span>{REGION_FLAG_MAP[r]}</span><span>{SHORT_TAB_EN[r]}</span>
+            <span>{REGION_FLAG_MAP[r]}</span><span>{lang === 'en' ? SHORT_TAB_EN[r] : t(dict, `region_${r}`)}</span>
           </button>
         {/each}
       </div>
@@ -214,6 +216,7 @@
     <div class="phrases-prompt-strip">
       {#each regionPrompts as p (p.id)}
         <button type="button" class="phrases-prompt-chip {phrase === p.phrase ? 'active' : ''}" onclick={() => selectPhrase(p.phrase)}>
+          <span class="phrases-chip-flag" aria-hidden="true">{p.flags}</span>
           <span class="phrases-chip-text">{p.phrase}</span>
           {#if counts[p.phrase]}<span class="phrases-chip-meta">{counts[p.phrase]}</span>{/if}
         </button>
@@ -223,9 +226,15 @@
 
   {#if tab === 'pad'}
     <PhraseDrawPad
-      {dict} {phrase} reading={currentPrompt?.reading || ''} gloss={currentPrompt?.hint || ''}
-      {dir} {saving} errorText={saveError} submitLabel={t(dict, 'phraseSaveInspect')}
-      onDirChange={handleDirChange} onSubmit={handleSaveCapture}
+      {dict}
+      {phrase}
+      flags={currentFlags}
+      translation={currentTranslation}
+      {dir}
+      {saving}
+      errorText={saveError}
+      submitLabel={t(dict, 'phraseSaveInspect')}
+      onSubmit={handleSaveCapture}
     />
   {:else}
     <PhraseSpecimenLab

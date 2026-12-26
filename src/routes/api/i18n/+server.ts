@@ -16,6 +16,6 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
   });
   return json(
     { ok: true, lang, dict: getDictionary(lang) },
-    { headers: { 'Cache-Control': 'private, max-age=3600' } }
+    { headers: { 'Cache-Control': 'no-store' } }
   );
 };

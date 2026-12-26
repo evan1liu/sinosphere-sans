@@ -1,9 +1,9 @@
 /**
- * Isolated D1 persistence for Freehand Phrase Capture (#2870).
+ * Isolated D1 persistence for Freehand Phrase Capture.
  * Writes strictly to `locals.phraseDb` (`PHRASE_DB` staging binding); never touches production `DB`.
  */
 import {
-  analyzePhraseCapture, shrinkEmpiricalKern,
+  analyzePhraseCapture, buildOcrSubsequences, shrinkEmpiricalKern,
   type EmpiricalKerningEntry, type PhraseAnalysis,
 } from '$lib/domain/phraseAnalysis';
 import {
@@ -183,6 +183,11 @@ export async function fetchRecentPhrases(
       }
       if (!analysis) {
         analysis = analyzePhraseCapture(row.phrase, strokes.map((pts, idx) => ({ pts, gapMs: gapsMs[idx] ?? 0, dt: meta?.dt?.[idx] })), dir);
+      } else if (!Array.isArray(analysis.ocrSubsequences)) {
+        analysis = {
+          ...analysis,
+          ocrSubsequences: buildOcrSubsequences(analysis.clusters || [], dir, analysis.emSize || 60),
+        };
       }
       items.push({
         id: row.id, phrase: row.phrase, region: row.region || 'other', dir,

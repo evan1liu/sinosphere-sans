@@ -1,6 +1,6 @@
 /**
  * Smooth pressure- and velocity-responsive calligraphy ink renderer shared by
- * PhraseDrawPad, PhraseSpecimenLab, and 3-phrase session summaries ([R325]).
+ * PhraseDrawPad, PhraseSpecimenLab, and unified 10-character session summaries ([R325]).
  */
 import type { PhraseStrokeInput } from '$lib/domain/phraseCodec';
 import { isSmoothTurn } from '$lib/domain/strokePath';
@@ -130,12 +130,15 @@ export function drawCalligraphyStroke(
   }
 }
 
+/**
+ * Renders warm Xuan paper fiber texture with an always-on subtle baseline guide
+ * (horizontal baseline for 'h', vertical flow axis for 'v') plus optional ghost watermark.
+ */
 export function renderWashiBackdrop(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
   dir: 'h' | 'v',
-  guide: 'blank' | 'baseline',
   watermarkPhrase: string,
   showWatermark: boolean
 ): void {
@@ -147,39 +150,39 @@ export function renderWashiBackdrop(
     ctx.fillRect(fx, fy, 3.5, 1);
   }
 
-  if (guide === 'baseline') {
-    ctx.save();
-    ctx.strokeStyle = 'rgba(184, 55, 44, 0.22)';
-    ctx.lineWidth = 1;
-    ctx.setLineDash([5, 6]);
-    ctx.beginPath();
-    if (dir === 'h') {
-      const baseY = Math.round(h * 0.72) + 0.5;
-      ctx.moveTo(32, baseY);
-      ctx.lineTo(w - 32, baseY);
-    } else {
-      const axisX = Math.round(w * 0.52) + 0.5;
-      ctx.moveTo(axisX, 88);
-      ctx.lineTo(axisX, h - 32);
-    }
-    ctx.stroke();
-    ctx.restore();
+  // Always show a subtle baseline guide (no blank-paper toggle)
+  ctx.save();
+  ctx.strokeStyle = 'rgba(184, 55, 44, 0.24)';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([5, 6]);
+  ctx.beginPath();
+  if (dir === 'h') {
+    const baseY = Math.round(h * 0.72) + 0.5;
+    ctx.moveTo(28, baseY);
+    ctx.lineTo(w - 28, baseY);
+  } else {
+    const axisX = Math.round(w * 0.52) + 0.5;
+    ctx.moveTo(axisX, 28);
+    ctx.lineTo(axisX, h - 28);
   }
+  ctx.stroke();
+  ctx.restore();
 
   if (showWatermark && watermarkPhrase) {
     ctx.save();
-    ctx.fillStyle = 'rgba(22, 22, 20, 0.065)';
+    ctx.fillStyle = 'rgba(22, 22, 20, 0.075)';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const chars = Array.from(watermarkPhrase);
     if (dir === 'h') {
-      const fs = Math.min(76, Math.max(28, Math.floor((w * 0.76) / Math.max(3.5, chars.length * 1.15))));
-      ctx.font = `400 ${fs}px "Songti TC", "Hiragino Mincho ProN", "PingFang TC", serif`;
-      ctx.fillText(watermarkPhrase, w * 0.5, h * 0.56);
+      const fs = Math.min(76, Math.max(28, Math.floor((w * 0.76) / Math.max(3.2, chars.length * 1.15))));
+      ctx.font = `400 ${fs}px "Songti TC", "Hiragino Mincho ProN", "PingFang TC", "Apple SD Gothic Neo", serif`;
+      ctx.fillText(watermarkPhrase, w * 0.5, h * 0.54);
     } else {
-      const fs = Math.min(50, Math.max(24, Math.floor((h * 0.66) / Math.max(3.5, chars.length * 1.18))));
-      ctx.font = `400 ${fs}px "Songti TC", "Hiragino Mincho ProN", "PingFang TC", serif`;
-      const startY = h * 0.25 + Math.max(0, (h * 0.66 - chars.length * fs * 1.16) * 0.35);
+      const fs = Math.min(54, Math.max(26, Math.floor((h * 0.72) / Math.max(3.0, chars.length * 1.18))));
+      ctx.font = `400 ${fs}px "Songti TC", "Hiragino Mincho ProN", "PingFang TC", "Apple SD Gothic Neo", serif`;
+      const blockH = (chars.length - 1) * fs * 1.16;
+      const startY = (h - blockH) * 0.5;
       chars.forEach((ch, idx) => ctx.fillText(ch, w * 0.52, startY + idx * fs * 1.16));
     }
     ctx.restore();

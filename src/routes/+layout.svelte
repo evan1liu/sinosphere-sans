@@ -6,6 +6,7 @@
   import type { LayoutData } from './$types';
   import '$lib/styles/index.css';
   import '$lib/styles/historical.css';
+  import { VALID_LANGS } from '$lib/constants';
   import { AppState, setAppState } from '$lib/state/appState.svelte';
   import { getStripeDonationUrl } from '$lib/domain/donations';
   import { classifyArrivalKind, classifyReferrerBucket } from '$lib/domain/arrivalMetrics';
@@ -15,6 +16,7 @@
   import { recordAfterNavigate, syncNavigationHistory } from '$lib/utils/navigation';
   import { initTelemetryListeners, trackEvent } from '$lib/utils/telemetry';
   import { t } from '$lib/i18n';
+  import type { LangCode } from '$lib/types';
   import Header from '$lib/components/Header.svelte';
   import Icon from '$lib/components/Icon.svelte';
 
@@ -98,6 +100,17 @@
     window.addEventListener('vite:preloadError', onPreloadError);
     window.addEventListener('unhandledrejection', onUnhandledRejection);
     window.addEventListener('popstate', syncNavigationHistory);
+
+    // Reconcile stored language choice if browser lacked/dropped ss_lang cookie
+    try {
+      const storedLang = window.localStorage.getItem('sinosphere_lang');
+      const cookieHasLang = /(?:^|;\s*)ss_lang=/.test(document.cookie || '');
+      if (storedLang && VALID_LANGS.has(storedLang) && storedLang !== appState.lang && !cookieHasLang) {
+        void appState.changeLang(storedLang as LangCode);
+      }
+    } catch {
+      // ignore storage restrictions
+    }
 
     initTelemetryListeners();
     void hydrateAnonId();

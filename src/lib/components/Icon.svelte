@@ -23,6 +23,7 @@
     | 'mail'
     | 'align-left'
     | 'align-vertical'
+    | 'smartphone'
     | 'github';
 
   let { name, size = 16, class: className = '' }: { name: IconName; size?: number; class?: string } = $props();
@@ -91,6 +92,8 @@
     <path d="M15 12H3" /><path d="M17 18H3" /><path d="M21 6H3" />
   {:else if name === 'align-vertical'}
     <rect width="6" height="14" x="6" y="6" rx="2" /><rect width="6" height="10" x="15" y="6" rx="2" /><path d="M2 2h20" />
+  {:else if name === 'smartphone'}
+    <rect width="14" height="20" x="5" y="2" rx="2" ry="2" /><path d="M12 18h.01" />
   {:else if name === 'github'}
     <path
       fill="currentColor"

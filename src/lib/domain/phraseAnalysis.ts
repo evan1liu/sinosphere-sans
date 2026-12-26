@@ -1,8 +1,10 @@
 /**
- * Principled Continuous Freehand Phrase Segmentation & Empirical Kerning Engine (#2870).
+ * Principled Continuous Freehand Phrase Segmentation, Multi-Scale OCR Sub-sequences
+ * & Empirical Kerning Engine.
  * Zero hardcoded character lists [R268]: uses adaptive 1D pen-lift thresholding combined with
  * continuous primary-axis spatial progression and Bayesian empirical kerning shrinkage.
  */
+import { fitBox } from '$lib/domain/strokeGeometry';
 import type { Stroke } from '$lib/types';
 import type { PhraseStrokeInput } from './phraseCodec';
 
@@ -31,6 +33,18 @@ export interface PhraseKerningPair {
   pairPct: number;
 }
 
+export interface PhraseOcrSubsequence {
+  text: string;
+  charStart: number;
+  charEnd: number;
+  charCount: number;
+  strokeStart: number;
+  strokeEnd: number;
+  strokeCount: number;
+  bbox: [number, number, number, number];
+  kerningPct: number;
+}
+
 export interface PhraseAnalysis {
   phrase: string;
   chars: string[];
@@ -38,6 +52,7 @@ export interface PhraseAnalysis {
   clusters: PhraseCluster[];
   breakIndices: number[];
   kerningPairs: PhraseKerningPair[];
+  ocrSubsequences: PhraseOcrSubsequence[];
   emSize: number;
   thresholdMs: number;
   kerningPct: number;
@@ -60,6 +75,14 @@ export interface EmpiricalKerningEntry {
   rawKernEm: number;
   kernEm: number;
   kernUnits: number;
+}
+
+export interface SegmentedCharStroke {
+  index: number;
+  char: string;
+  strokes: Stroke[];
+  rawStrokes: Stroke[];
+  bbox: [number, number, number, number];
 }
 
 const r1 = (v: number): number => Math.round(v * 10) / 10;
@@ -93,6 +116,68 @@ export function shrinkEmpiricalKern(rawKernEm: number, sampleCount: number, prio
   return r4(Math.max(-0.36, Math.min(0.16, rawKernEm * w)));
 }
 
+/**
+ * Generates every contiguous multi-character OCR sub-sequence (lengths 2..N) from
+ * segmented character clusters — e.g. `早安你好` -> `早安`, `安你`, `你好`, `早安你`, `安你好`, `早安你好`.
+ */
+export function buildOcrSubsequences(
+  clusters: ReadonlyArray<PhraseCluster>,
+  dir: 'h' | 'v',
+  emSize: number
+): PhraseOcrSubsequence[] {
+  const n = clusters.length;
+  if (n < 2) return [];
+  const isV = dir === 'v';
+  const stitchedUnit = Math.max(16, emSize) * 1.12;
+  const out: PhraseOcrSubsequence[] = [];
+  for (let len = 2; len <= n; len++) {
+    for (let start = 0; start + len <= n; start++) {
+      const end = start + len;
+      const slice = clusters.slice(start, end);
+      const box = unionBbox(slice.map((c) => c.bbox));
+      const actual = isV ? box[3] - box[1] : box[2] - box[0];
+      const stitched = len * stitchedUnit;
+      const kerningPct = stitched > 0 ? Math.round(((actual - stitched) / stitched) * 100) : 0;
+      const strokeStart = slice[0].strokeStart;
+      const strokeEnd = slice[slice.length - 1].strokeEnd;
+      out.push({
+        text: slice.map((c) => c.char).join(''),
+        charStart: start,
+        charEnd: end,
+        charCount: len,
+        strokeStart,
+        strokeEnd,
+        strokeCount: Math.max(0, strokeEnd - strokeStart),
+        bbox: [r1(box[0]), r1(box[1]), r1(box[2]), r1(box[3])],
+        kerningPct,
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Extracts per-character normalized `[0..1000]` strokes from a segmented freehand phrase
+ * for results cards, shareable cards, and OCR character-level inspection.
+ */
+export function extractSegmentedGlyphStrokes(
+  captureStrokes: ReadonlyArray<Stroke>,
+  analysis: PhraseAnalysis | null | undefined
+): SegmentedCharStroke[] {
+  if (!analysis || !analysis.clusters.length || !captureStrokes.length) return [];
+  return analysis.clusters.map((c) => {
+    const raw = captureStrokes.slice(c.strokeStart, c.strokeEnd);
+    const normalized = raw.length > 0 ? fitBox(raw) : [];
+    return {
+      index: c.index,
+      char: c.char,
+      strokes: normalized,
+      rawStrokes: raw,
+      bbox: c.bbox,
+    };
+  });
+}
+
 export function analyzePhraseCapture(
   phrase: string,
   strokes: ReadonlyArray<PhraseStrokeInput>,
@@ -109,7 +194,7 @@ export function analyzePhraseCapture(
   if (valid.length === 0) {
     return {
       phrase: cleanPhrase, chars, dir: mode, clusters: [], breakIndices: [], kerningPairs: [],
-      emSize: 0, thresholdMs: 210, kerningPct: 0, baselineDeg: 0, baselineRmsPx: 0,
+      ocrSubsequences: [], emSize: 0, thresholdMs: 210, kerningPct: 0, baselineDeg: 0, baselineRmsPx: 0,
       meanInterMs: 0, meanIntraMs: 0, effectiveHz: 0, actualSpan: 0, stitchedSpan: 0, phraseBox: [0, 0, 0, 0],
     };
   }
@@ -191,6 +276,8 @@ export function analyzePhraseCapture(
     });
   }
 
+  const ocrSubsequences = buildOcrSubsequences(clusters, mode, emSize);
+
   let baselineDeg = 0, baselineRmsPx = 0;
   if (clusters.length >= 2) {
     const xs = clusters.map((c) => (isV ? c.cy : c.cx)), ys = clusters.map((c) => (isV ? c.cx : c.cy));
@@ -215,8 +302,8 @@ export function analyzePhraseCapture(
   const effectiveHz = dtCount > 0 ? Math.max(15, Math.min(480, Math.round(1000 / (dtSum / dtCount)))) : 0;
 
   return {
-    phrase: cleanPhrase, chars, dir: mode, clusters, breakIndices, kerningPairs, emSize, thresholdMs, kerningPct,
-    baselineDeg, baselineRmsPx, meanInterMs: avg(interGaps), meanIntraMs: avg(intraGaps), effectiveHz,
-    actualSpan, stitchedSpan, phraseBox,
+    phrase: cleanPhrase, chars, dir: mode, clusters, breakIndices, kerningPairs, ocrSubsequences,
+    emSize, thresholdMs, kerningPct, baselineDeg, baselineRmsPx, meanInterMs: avg(interGaps),
+    meanIntraMs: avg(intraGaps), effectiveHz, actualSpan, stitchedSpan, phraseBox,
   };
 }

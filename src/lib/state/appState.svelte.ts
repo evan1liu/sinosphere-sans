@@ -37,6 +37,7 @@ export class AppState {
 
   private drawingListeners = new Set<DrawingSavedListener>();
   private fontToastTimer: ReturnType<typeof setTimeout> | null = null;
+  private clientChosenLang: LangCode | null = null;
 
   constructor(initial?: InitialAppData) {
     if (initial) this.hydrateFromServer(initial);
@@ -44,8 +45,10 @@ export class AppState {
 
   hydrateFromServer(data: InitialAppData): void {
     untrack(() => {
-      this.lang = data.lang;
-      this.dict = data.dict;
+      if (!this.clientChosenLang || data.lang === this.clientChosenLang) {
+        this.lang = data.lang;
+        this.dict = data.dict;
+      }
       this.mergeStats(data.stats);
       this.logoAtlas = mergeAtlasMap(this.logoAtlas, data.logoAtlas);
       if (typeof window !== 'undefined' && !this.contributorName) {
@@ -104,13 +107,24 @@ export class AppState {
   }
 
   async changeLang(nextLang: LangCode): Promise<void> {
-    if (nextLang === this.lang) return;
+    if (nextLang === this.lang && this.clientChosenLang === nextLang) return;
+    this.clientChosenLang = nextLang;
     try { window.localStorage.setItem('sinosphere_lang', nextLang); } catch { /* ignore */ }
     try {
-      const res = (await fetch(`/api/i18n?lang=${encodeURIComponent(nextLang)}`).then((r) => r.json())) as {
+      if (typeof document !== 'undefined') {
+        const secure = typeof window !== 'undefined' && window.location.protocol === 'https:' ? '; Secure' : '';
+        document.cookie = `ss_lang=${encodeURIComponent(nextLang)}; Path=/; Max-Age=34560000; SameSite=Lax${secure}`;
+        document.documentElement.lang = nextLang;
+      }
+    } catch { /* ignore */ }
+    try {
+      const res = (await fetch(`/api/i18n?lang=${encodeURIComponent(nextLang)}`, {
+        cache: 'no-store',
+        credentials: 'same-origin',
+      }).then((r) => r.json())) as {
         ok?: boolean; lang?: LangCode; dict?: Dict;
       };
-      if (res?.ok && res.dict && res.lang) {
+      if (res?.ok && res.dict && res.lang && this.clientChosenLang === nextLang) {
         this.lang = res.lang;
         this.dict = res.dict;
         if (typeof document !== 'undefined') document.documentElement.lang = res.lang;

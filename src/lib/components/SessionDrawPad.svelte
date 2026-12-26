@@ -14,6 +14,9 @@
     glyph: GlyphMeta;
     stepIdx: number;
     totalSteps: number;
+    stepBadgeText?: string;
+    progressPct?: number;
+    isLastStep?: boolean;
     strokes: Stroke[];
     captureState?: CaptureStateSnapshot | null;
     onStrokesChange: (next: Stroke[], capture?: CaptureStateSnapshot) => void;
@@ -22,7 +25,22 @@
     onClose: () => void;
   }
 
-  let { lang, dict, glyph, stepIdx, totalSteps, strokes, captureState = null, onStrokesChange, onBack, onNext, onClose }: Props = $props();
+  let {
+    lang,
+    dict,
+    glyph,
+    stepIdx,
+    totalSteps,
+    stepBadgeText,
+    progressPct,
+    isLastStep,
+    strokes,
+    captureState = null,
+    onStrokesChange,
+    onBack,
+    onNext,
+    onClose,
+  }: Props = $props();
 
   let canvasEl = $state<HTMLDivElement | null>(null);
   let activeStroke = $state<Stroke | null>(null);
@@ -30,6 +48,9 @@
   let syncedStepKey = '';
   const capture = new StrokeCaptureSession();
   const previewStrokes = $derived(activeStroke ? [...strokes, activeStroke] : strokes);
+  const badgeText = $derived(stepBadgeText ?? `${stepIdx + 1} / ${totalSteps}`);
+  const fillPct = $derived(progressPct ?? ((stepIdx + 1) / Math.max(1, totalSteps)) * 100);
+  const finalStep = $derived(isLastStep ?? stepIdx + 1 >= totalSteps);
 
   $effect(() => {
     const key = `${stepIdx}:${glyph.id}`;
@@ -84,11 +105,11 @@
 </script>
 
 <div class="session-progress-bar" aria-hidden="true">
-  <div class="session-progress-fill" style="width:{((stepIdx + 1) / totalSteps) * 100}%;"></div>
+  <div class="session-progress-fill" style="width:{fillPct}%;"></div>
 </div>
 
 <div class="modal-header" style="padding:12px 16px;">
-  <span class="session-step-badge">{stepIdx + 1} / {totalSteps}</span>
+  <span class="session-step-badge">{badgeText}</span>
   <div style="display:flex;align-items:center;gap:8px;">
     <span style="font-size:13px;letter-spacing:0.5px;">{glyph.flags}</span>
     <span style="font-family:var(--font-cjk);font-size:26px;font-weight:600;line-height:1;">{glyph.char}</span>
@@ -140,7 +161,7 @@
       </button>
     {/if}
     <button type="button" class="btn-start-drawing" id="session-next-btn" style="flex:1;width:auto;padding:13px 22px;font-size:16px;" disabled={strokes.length === 0} onclick={onNext}>
-      <span>{stepIdx + 1 >= totalSteps ? t(dict, 'seeMyResults') : t(dict, 'next')}</span>
+      <span>{finalStep ? t(dict, 'seeMyResults') : t(dict, 'next')}</span>
       <Icon name="arrow-right" size={17} />
     </button>
   </div>
