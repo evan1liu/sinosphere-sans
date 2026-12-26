@@ -130,9 +130,67 @@ export function drawCalligraphyStroke(
   }
 }
 
+const GHOST_FONT_FAMILY =
+  '"Songti TC", "Hiragino Mincho ProN", "PingFang TC", "Apple SD Gothic Neo", serif';
+
+const VERTICAL_PUNCT_MAP: Record<string, string> = {
+  '「': '﹁',
+  '」': '﹂',
+  '『': '﹃',
+  '』': '﹄',
+  '（': '︵',
+  '）': '︶',
+  'ー': '丨',
+  '—': '丨',
+};
+
+export interface GhostWatermarkLayout {
+  fontSize: number;
+  baseY: number;
+  axisX: number;
+  pad: number;
+}
+
+/**
+ * Computes generous, uncapped ghost watermark sizing from real measured ink bounds
+ * so characters fill the available width and height across portrait, landscape,
+ * vertical, and desktop canvases without wasted side margins [R268].
+ */
+export function computeGhostWatermarkSize(
+  w: number,
+  h: number,
+  dir: 'h' | 'v',
+  charCount: number,
+  measuredRefW?: number,
+  measuredRefH?: number,
+  refFs = 100
+): GhostWatermarkLayout {
+  const pad = Math.max(8, Math.min(16, Math.round((dir === 'h' ? w : h) * 0.025)));
+  const baseY = Math.round(h * 0.80) + 0.5;
+  const axisX = Math.round(w * 0.5) + 0.5;
+  const n = Math.max(1, charCount);
+
+  if (dir === 'h') {
+    const availW = Math.max(40, w - pad * 2) * 0.96;
+    const topPad = Math.max(8, Math.round(h * 0.06));
+    const baselineGap = Math.max(4, Math.round(h * 0.03));
+    const availH = Math.max(36, baseY - topPad - baselineGap);
+    const refW = Math.max(measuredRefW && measuredRefW > 0 ? measuredRefW : n * refFs * 0.96, refFs * 0.8);
+    const refH = Math.max(measuredRefH && measuredRefH > 0 ? measuredRefH : refFs * 0.9, refFs * 0.75);
+    const fontSize = Math.max(28, Math.floor(refFs * Math.min(availW / refW, availH / refH)));
+    return { fontSize, baseY, axisX, pad };
+  }
+
+  const availH = Math.max(40, h - pad * 2) * 0.94;
+  const availW = Math.max(40, w * 0.78);
+  const totalSpanEm = Math.max(1, (n - 1) * 1.06 + 1.0);
+  const fontSize = Math.max(28, Math.floor(Math.min(availH / totalSpanEm, availW)));
+  return { fontSize, baseY, axisX, pad };
+}
+
 /**
  * Renders warm Xuan paper fiber texture with an always-on subtle baseline guide
- * (horizontal baseline for 'h', vertical flow axis for 'v') plus optional ghost watermark.
+ * (horizontal baseline for 'h', vertical flow axis for 'v') plus optically sized ghost watermark.
  */
 export function renderWashiBackdrop(
   ctx: CanvasRenderingContext2D,
@@ -150,40 +208,80 @@ export function renderWashiBackdrop(
     ctx.fillRect(fx, fy, 3.5, 1);
   }
 
-  // Always show a subtle baseline guide (no blank-paper toggle)
+  const chars = Array.from(watermarkPhrase || '');
+  const pad = Math.max(8, Math.min(16, Math.round((dir === 'h' ? w : h) * 0.025)));
+  const baseY = Math.round(h * 0.80) + 0.5;
+  const axisX = Math.round(w * 0.5) + 0.5;
+
+  // Always show a subtle edge-to-edge baseline guide (no blank-paper toggle)
   ctx.save();
   ctx.strokeStyle = 'rgba(184, 55, 44, 0.24)';
   ctx.lineWidth = 1;
   ctx.setLineDash([5, 6]);
   ctx.beginPath();
   if (dir === 'h') {
-    const baseY = Math.round(h * 0.72) + 0.5;
-    ctx.moveTo(28, baseY);
-    ctx.lineTo(w - 28, baseY);
+    ctx.moveTo(pad, baseY);
+    ctx.lineTo(w - pad, baseY);
   } else {
-    const axisX = Math.round(w * 0.52) + 0.5;
-    ctx.moveTo(axisX, 28);
-    ctx.lineTo(axisX, h - 28);
+    ctx.moveTo(axisX, pad);
+    ctx.lineTo(axisX, h - pad);
   }
   ctx.stroke();
   ctx.restore();
 
-  if (showWatermark && watermarkPhrase) {
+  if (showWatermark && watermarkPhrase && chars.length > 0) {
     ctx.save();
-    ctx.fillStyle = 'rgba(22, 22, 20, 0.075)';
+    ctx.fillStyle = 'rgba(22, 22, 20, 0.095)';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const chars = Array.from(watermarkPhrase);
     if (dir === 'h') {
-      const fs = Math.min(76, Math.max(28, Math.floor((w * 0.76) / Math.max(3.2, chars.length * 1.15))));
-      ctx.font = `400 ${fs}px "Songti TC", "Hiragino Mincho ProN", "PingFang TC", "Apple SD Gothic Neo", serif`;
-      ctx.fillText(watermarkPhrase, w * 0.5, h * 0.54);
+      const refFs = 100;
+      ctx.font = `400 ${refFs}px ${GHOST_FONT_FAMILY}`;
+      const refM = ctx.measureText(watermarkPhrase);
+      const refInkW =
+        (refM.actualBoundingBoxLeft ?? 0) + (refM.actualBoundingBoxRight ?? 0) > 0
+          ? refM.actualBoundingBoxLeft + refM.actualBoundingBoxRight
+          : refM.width;
+      const refInkH =
+        (refM.actualBoundingBoxAscent ?? 0) + (refM.actualBoundingBoxDescent ?? 0) > 0
+          ? refM.actualBoundingBoxAscent + refM.actualBoundingBoxDescent
+          : refFs * 0.9;
+      const layout = computeGhostWatermarkSize(w, h, 'h', chars.length, refInkW, refInkH, refFs);
+      const fs = layout.fontSize;
+      ctx.font = `400 ${fs}px ${GHOST_FONT_FAMILY}`;
+
+      const fm = ctx.measureText(watermarkPhrase);
+      const hasBoxX = (fm.actualBoundingBoxLeft ?? 0) + (fm.actualBoundingBoxRight ?? 0) > 0;
+      const drawX = hasBoxX
+        ? w * 0.5 + (fm.actualBoundingBoxLeft - fm.actualBoundingBoxRight) * 0.5
+        : w * 0.5;
+
+      const topPad = Math.max(8, Math.round(h * 0.06));
+      const baselineGap = Math.max(4, Math.round(h * 0.03));
+      const hasBoxY = (fm.actualBoundingBoxAscent ?? 0) + (fm.actualBoundingBoxDescent ?? 0) > 0;
+      let drawY: number;
+      if (hasBoxY) {
+        const inkH = fm.actualBoundingBoxAscent + fm.actualBoundingBoxDescent;
+        const slack = Math.max(0, baseY - topPad - baselineGap - inkH);
+        const targetBottom = baseY - baselineGap - Math.min(12, slack * 0.22);
+        drawY = targetBottom - fm.actualBoundingBoxDescent;
+        if (drawY - fm.actualBoundingBoxAscent < topPad) {
+          drawY = topPad + fm.actualBoundingBoxAscent;
+        }
+      } else {
+        drawY = baseY - baselineGap - fs * 0.48;
+      }
+      ctx.fillText(watermarkPhrase, drawX, drawY);
     } else {
-      const fs = Math.min(54, Math.max(26, Math.floor((h * 0.72) / Math.max(3.0, chars.length * 1.18))));
-      ctx.font = `400 ${fs}px "Songti TC", "Hiragino Mincho ProN", "PingFang TC", "Apple SD Gothic Neo", serif`;
-      const blockH = (chars.length - 1) * fs * 1.16;
-      const startY = (h - blockH) * 0.5;
-      chars.forEach((ch, idx) => ctx.fillText(ch, w * 0.52, startY + idx * fs * 1.16));
+      const layout = computeGhostWatermarkSize(w, h, 'v', chars.length);
+      const fs = layout.fontSize;
+      ctx.font = `400 ${fs}px ${GHOST_FONT_FAMILY}`;
+      const step = fs * 1.06;
+      const blockH = (chars.length - 1) * step;
+      const startY = h * 0.5 - blockH * 0.5;
+      chars.forEach((ch, idx) => {
+        ctx.fillText(VERTICAL_PUNCT_MAP[ch] ?? ch, axisX, startY + idx * step);
+      });
     }
     ctx.restore();
   }

@@ -15,6 +15,7 @@ import {
 import { analyzePhraseCapture, extractSegmentedGlyphStrokes } from '$lib/domain/phraseAnalysis';
 import type { PhraseStrokeInput } from '$lib/domain/phraseCodec';
 import { buildLetterTimeline } from '$lib/utils/letterShare';
+import { computeGhostWatermarkSize } from '$lib/utils/phraseInk';
 import { buildRowALayout, buildRowBLayout, buildThumbnailSvg } from '$lib/utils/phraseLabSvg';
 import type { AtlasEntry, GlyphMeta, LangCode } from '$lib/types';
 
@@ -27,7 +28,7 @@ const PHRASE_I18N_KEYS = [
   'phraseMetricKerning', 'phraseMetricBaseline', 'phraseMetricPause', 'phraseMetricHz',
   'phraseTimelineTitle', 'phraseOcrSpansTitle', 'phraseOcrSpansCaption',
   'phraseCrowdKerningTitle', 'phraseRecentTitle', 'phraseTryLetter', 'phraseDownloadTtf',
-  'phraseOpenLab', 'phraseDrawHint', 'phraseRotatePhoneTip', 'phraseSliceFrom',
+  'phraseOpenLab', 'phraseRotatePhoneTip', 'phraseSliceFrom',
   'phraseSliceFromShort', 'phraseCharCountBadge',
 ] as const;
 
@@ -207,12 +208,30 @@ describe('Freehand Phrases UX, i18n, OCR Breakdown & Unified Game Integration', 
     expect(padSrc).not.toContain('phraseGuideBaseline');
     expect(padSrc).not.toContain('phraseReplay');
     expect(padSrc).not.toContain('onDirChange');
+    expect(padSrc).not.toContain('phraseDrawHint');
+    expect(padSrc).not.toContain('phrase-paper-hint');
+    expect(padSrc).not.toContain('phrase-dir-pill');
     expect(padSrc).toContain('phraseRotatePhoneTip');
 
     const modalSrc = fs.readFileSync(path.join(root, 'src/lib/components/DrawingSessionModal.svelte'), 'utf8');
     expect(modalSrc).not.toContain('modeTenChars');
     expect(modalSrc).not.toContain('modeThreePhrases');
     expect(modalSrc).not.toContain('session-mode-switch');
+    expect(modalSrc).not.toContain('phrase-dir-pill');
+
+    // Keep portrait rotate tip ultra-short across all 5 languages
+    for (const lang of ['en', 'zh-TW', 'zh-CN', 'ja', 'ko'] as LangCode[]) {
+      const tip = getDictionary(lang).phraseRotatePhoneTip;
+      expect(tip.length, `rotate tip too verbose in ${lang}: ${tip}`).toBeLessThanOrEqual(32);
+    }
+
+    // Ghost watermark scales generously without artificial 76px/54px caps
+    const landscape4 = computeGhostWatermarkSize(790, 225, 'h', 4, 330, 88, 100);
+    expect(landscape4.fontSize).toBeGreaterThanOrEqual(160);
+    const portrait4 = computeGhostWatermarkSize(366, 235, 'h', 4, 330, 88, 100);
+    expect(portrait4.fontSize).toBeGreaterThanOrEqual(95);
+    const vertical4 = computeGhostWatermarkSize(366, 440, 'v', 4);
+    expect(vertical4.fontSize).toBeGreaterThanOrEqual(90);
 
     const i18nApiSrc = fs.readFileSync(path.join(root, 'src/routes/api/i18n/+server.ts'), 'utf8');
     expect(i18nApiSrc).toContain("'no-store'");

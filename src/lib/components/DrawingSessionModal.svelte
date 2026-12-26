@@ -581,12 +581,11 @@
       <div class="session-progress-bar" aria-hidden="true">
         <div class="session-progress-fill" style="width:{(phraseStep.charEnd / Math.max(1, totalRoundChars)) * 100}%;"></div>
       </div>
-      <div class="modal-header" style="padding:12px 16px;">
+      <div class="modal-header phrase-modal-header">
         <span class="session-step-badge">{phraseStep.charStart}–{phraseStep.charEnd} / {totalRoundChars}</span>
         <div class="phrase-modal-head-center">
           <span class="phrase-flags" aria-hidden="true">{phraseStep.prompt.flags}</span>
           <span class="phrase-modal-prompt-text">{phraseStep.prompt.phrase}</span>
-          <span class="phrase-dir-pill">{phraseStep.dir === 'v' ? '↓' : '→'} {phraseStep.dir === 'v' ? t(dict, 'phraseDirV') : t(dict, 'phraseDirH')}</span>
         </div>
         <button type="button" class="menu-trigger" onclick={handleCloseModal} aria-label={t(dict, 'close')}><Icon name="x" size={20} /></button>
       </div>

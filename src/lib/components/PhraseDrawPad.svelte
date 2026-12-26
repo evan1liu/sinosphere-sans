@@ -59,9 +59,7 @@
   let prevResetKey = untrack(() => `${phrase}|${dir}`);
 
   const strokeCount = $derived(strokes.length + (activeStroke ? 1 : 0));
-  const inkWidth = $derived(Math.max(4.4, Math.min(7.2, Math.min(canvasW, canvasH) * 0.017)));
-  const dirLabel = $derived(dir === 'v' ? t(dict, 'phraseDirV') : t(dict, 'phraseDirH'));
-  const dirArrow = $derived(dir === 'v' ? '↓' : '→');
+  const inkWidth = $derived(Math.max(4.6, Math.min(8.0, Math.min(canvasW, canvasH) * 0.022)));
   const displayTranslation = $derived.by(() => {
     if (sourcePhrase) {
       return translation
@@ -132,9 +130,11 @@
     updateViewport();
     window.addEventListener('resize', updateViewport);
     window.addEventListener('orientationchange', updateViewport);
+    window.visualViewport?.addEventListener('resize', updateViewport);
     return () => {
       window.removeEventListener('resize', updateViewport);
       window.removeEventListener('orientationchange', updateViewport);
+      window.visualViewport?.removeEventListener('resize', updateViewport);
     };
   });
 
@@ -217,7 +217,6 @@
         {#if !hidePromptTitle}
           {#if flags}<span class="phrase-flags" aria-hidden="true">{flags}</span>{/if}
           <span class="phrase-pad-prompt">{phrase}</span>
-          <span class="phrase-dir-pill">{dirArrow} {dirLabel}</span>
         {/if}
         {#if displayTranslation}
           <span class="phrase-pad-gloss">{displayTranslation}</span>
@@ -231,20 +230,12 @@
     </div>
   {/if}
 
-  {#if dir === 'h' && isPortraitPhone}
-    <div class="phrase-rotate-tip" role="note">
-      <span class="phrase-rotate-icon" aria-hidden="true"><Icon name="smartphone" size={15} /></span>
-      <span>{t(dict, 'phraseRotatePhoneTip')}</span>
-    </div>
-  {/if}
-
   <div class="phrase-paper-frame is-{dir} {compact ? 'is-compact' : ''}" bind:this={frameEl}>
     <canvas
       bind:this={canvasEl} class="phrase-paper-canvas" aria-label={phrase}
       onpointerdown={handlePointerDown} onpointermove={handlePointerMove}
       onpointerup={finishStroke} onpointercancel={finishStroke}
     ></canvas>
-    <div class="phrase-paper-hint {strokeCount > 0 ? 'is-hidden' : ''}">{t(dict, 'phraseDrawHint')}</div>
   </div>
 
   <div class="phrase-pad-toolbar">
@@ -269,5 +260,11 @@
       </button>
     </div>
   </div>
+  {#if dir === 'h' && isPortraitPhone}
+    <div class="phrase-rotate-tip" role="note">
+      <span class="phrase-rotate-icon" aria-hidden="true"><Icon name="smartphone" size={13} /></span>
+      <span>{t(dict, 'phraseRotatePhoneTip')}</span>
+    </div>
+  {/if}
   {#if errorText}<p class="phrase-error-note">{errorText}</p>{/if}
 </div>
