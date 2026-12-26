@@ -1,18 +1,40 @@
 //! Streaming SQLite -> ZSTD-compressed Hugging Face Parquet export pipeline.
 
 use crate::anonymize::WriterHasher;
-use crate::meta_codec::decode_k1_meta_cell;
+use crate::meta_codec::{decode_k1_meta, DecodedDrawingMeta};
 use crate::parquet_sink::{writer_props, DrawingExportRow, ShardedDrawingsWriter};
 use crate::schema::{glyphs_schema, GlyphBatchBuilder};
 use crate::stats::{DrawingStatSample, ExportStats, StatsAccumulator};
-use crate::stroke_codec::{decode_strokes_for_export, StrokePayloadFormat};
+use crate::stroke_codec::{decode_strokes_bytes_for_export, ExportedStrokes, StrokePayloadFormat};
 use anyhow::{bail, Context, Result};
 use parquet::arrow::ArrowWriter;
 use parquet::file::properties::WriterProperties;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{types::ValueRef, Connection, OpenFlags};
+use sinosphere_core::binary::CodecError;
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::path::PathBuf;
+
+fn decode_strokes_for_export(val: Option<&ValueRef<'_>>) -> Result<ExportedStrokes, CodecError> {
+    match val {
+        None | Some(ValueRef::Null) => Ok(ExportedStrokes {
+            canonical_json: "[]".into(),
+            stroke_count: 0,
+            format: StrokePayloadFormat::Empty,
+        }),
+        Some(ValueRef::Blob(b)) | Some(ValueRef::Text(b)) => decode_strokes_bytes_for_export(b),
+        Some(_) => Err(CodecError::InvalidData("unsupported SQLite type for strokes_json".into())),
+    }
+}
+
+fn decode_k1_meta_cell(val: Option<&ValueRef<'_>>) -> (DecodedDrawingMeta, bool) {
+    match val {
+        Some(ValueRef::Blob(b)) | Some(ValueRef::Text(b)) => {
+            decode_k1_meta(b).map_or_else(|| (DecodedDrawingMeta::default(), false), |m| (m, true))
+        }
+        _ => (DecodedDrawingMeta::default(), false),
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct ExportConfig {

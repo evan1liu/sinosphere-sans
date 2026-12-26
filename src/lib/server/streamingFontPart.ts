@@ -14,6 +14,7 @@ import {
 } from '../domain/sfntTables';
 import type { R2Bucket } from './api/d1Types';
 import { MultipartSfntStream, SFNT_HEADER_SIZE } from './r2MultipartStream';
+import { encodeStreamingGlyphFast } from './wasmCore';
 
 export interface FontManifestFile {
   id: FontPartId;
@@ -137,10 +138,42 @@ export class StreamingFontPartBuilder {
     if (cp === 0x0020) this.hasSpace = true;
     this.mapped.push({ cp, gid: this.numGlyphs });
     recordUnicodeRange(cp, this.unicodeRange, this.cpState);
-    const raw = expandGlyphStrokes(strokes, DEFAULT_HALF_WIDTH, { ascender: FONT_ASCENDER });
-    const fitted = applyOpticalMetrics(raw, cp);
-    await this.emitGlyph(fitted.contours, fitted.advanceWidth);
+    const wasmEncoded = encodeStreamingGlyphFast(cp, strokes);
+    if (wasmEncoded) {
+      await this.emitPreEncodedGlyph(wasmEncoded);
+    } else {
+      const raw = expandGlyphStrokes(strokes, DEFAULT_HALF_WIDTH, { ascender: FONT_ASCENDER });
+      const fitted = applyOpticalMetrics(raw, cp);
+      await this.emitGlyph(fitted.contours, fitted.advanceWidth);
+    }
     this.drawnCount++;
+  }
+
+  private async emitPreEncodedGlyph(info: {
+    empty: boolean; xMin: number; yMin: number; xMax: number; yMax: number;
+    numPoints: number; numContours: number; advanceWidth: number; lsb: number; glyfBytes: Uint8Array;
+  }): Promise<void> {
+    const aw = info.advanceWidth;
+    if (aw > this.advanceWidthMax) this.advanceWidthMax = aw;
+    if (aw > 0) { this.sumAdv += aw; this.cntAdv++; }
+    this.loca.u32(this.glyfLen);
+    this.hmtx.u16(aw); this.hmtx.i16(info.lsb);
+    if (info.glyfBytes.byteLength > 0) {
+      this.glyfChecksum = (this.glyfChecksum + calcTableChecksum(info.glyfBytes)) >>> 0;
+      await this.stream.write(info.glyfBytes);
+      this.glyfLen += info.glyfBytes.byteLength;
+    }
+    if (!info.empty) {
+      this.anyNonEmpty = true;
+      if (info.numPoints > this.maxPoints) this.maxPoints = info.numPoints;
+      if (info.numContours > this.maxContours) this.maxContours = info.numContours;
+      if (info.xMin < this.xMin) this.xMin = info.xMin; if (info.yMin < this.yMin) this.yMin = info.yMin;
+      if (info.xMax > this.xMax) this.xMax = info.xMax; if (info.yMax > this.yMax) this.yMax = info.yMax;
+      const extent = info.lsb + (info.xMax - info.xMin), rsb = aw - extent;
+      if (info.lsb < this.minLSB) this.minLSB = info.lsb; if (rsb < this.minRSB) this.minRSB = rsb;
+      if (extent > this.xMaxExtent) this.xMaxExtent = extent;
+    }
+    this.numGlyphs++;
   }
 
   async finalize(): Promise<FinalizedFontPart> {

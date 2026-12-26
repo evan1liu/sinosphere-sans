@@ -1,5 +1,8 @@
-//! 100% bit-exact decoder for Sinosphere Sans `'K1'` binary drawing telemetry
-//! metadata (`meta_blob`), matching `src/lib/domain/drawingMetaCodec.ts`.
+//! 100% bit-exact `'K1'` binary drawing telemetry metadata codec,
+//! matching `src/lib/domain/drawingMetaCodec.ts`.
+
+mod encode;
+pub use encode::{decode_k1_drawing_meta, encode_k1_drawing_meta, DrawingMeta, StrokeTimingMeta};
 
 use crate::binary::{ByteReader, CodecError};
 use serde::Serialize;
@@ -8,23 +11,24 @@ use std::fmt::Write as _;
 pub const DRAWING_META_MAGIC_0: u8 = 0x4b; // 'K'
 pub const DRAWING_META_MAGIC_1: u8 = 0x31; // '1'
 
-const FLAG_RAW_BBOX: u8 = 0x01;
-const FLAG_CANVAS: u8 = 0x02;
-const FLAG_DURATION: u8 = 0x04;
-const FLAG_COUNTRY: u8 = 0x08;
-const FLAG_TIMING: u8 = 0x10;
-const FLAG_PRESSURE: u8 = 0x20;
-const FLAG_TILT: u8 = 0x40;
-const FLAG_EDITS: u8 = 0x80;
+pub(crate) const FLAG_RAW_BBOX: u8 = 0x01;
+pub(crate) const FLAG_CANVAS: u8 = 0x02;
+pub(crate) const FLAG_DURATION: u8 = 0x04;
+pub(crate) const FLAG_COUNTRY: u8 = 0x08;
+pub(crate) const FLAG_TIMING: u8 = 0x10;
+pub(crate) const FLAG_PRESSURE: u8 = 0x20;
+pub(crate) const FLAG_TILT: u8 = 0x40;
+pub(crate) const FLAG_EDITS: u8 = 0x80;
 
-const POINTERS: [&str; 4] = ["unknown", "mouse", "touch", "pen"];
-const SURFACES: [&str; 4] = ["unknown", "session", "quick_draw", "letter"];
-const LANGS: [&str; 6] = ["unknown", "en", "zh-CN", "zh-TW", "ja", "ko"];
-const OS_LIST: [&str; 8] = ["unknown", "ios", "ipados", "android", "macos", "windows", "linux", "chromeos"];
+pub(crate) const POINTERS: [&str; 4] = ["unknown", "mouse", "touch", "pen"];
+pub(crate) const SURFACES: [&str; 4] = ["unknown", "session", "quick_draw", "letter"];
+pub(crate) const LANGS: [&str; 6] = ["unknown", "en", "zh-CN", "zh-TW", "ja", "ko"];
+pub(crate) const OS_LIST: [&str; 8] = ["unknown", "ios", "ipados", "android", "macos", "windows", "linux", "chromeos"];
+pub(crate) const RLE_SHORT_MAX: u32 = 16;
+
 const MAX_STROKES_DEC: usize = 1024;
 const MAX_PTS_DEC: usize = 4096;
 const MAX_TOTAL_DEC: usize = 65_536;
-const RLE_SHORT_MAX: u32 = 16;
 
 /// Flat nullable columns emitted to `drawings-*.parquet` (all `None` for legacy/NULL rows).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -212,26 +216,11 @@ pub fn decode_k1_meta(bytes: &[u8]) -> Option<DecodedDrawingMeta> {
         serde_json::to_string(&arr).ok()
     } else { None };
     Some(DecodedDrawingMeta {
-        pointer_type: Some(raw.pointer_type),
-        surface: Some(raw.surface),
+        pointer_type: Some(raw.pointer_type), surface: Some(raw.surface),
         raw_bbox_json: raw.raw_bbox.map(format_bbox_tenths),
         draw_duration_ms: raw.draw_duration_ms.map(|v| v as i32),
-        undo_count: Some(raw.undo_count as i32),
-        clear_count: Some(raw.clear_count as i32),
-        cf_country: raw.cf_country,
-        ui_lang: Some(raw.ui_lang),
-        os_family: Some(raw.os_family),
-        dt_json,
-        pressure_json,
+        undo_count: Some(raw.undo_count as i32), clear_count: Some(raw.clear_count as i32),
+        cf_country: raw.cf_country, ui_lang: Some(raw.ui_lang), os_family: Some(raw.os_family),
+        dt_json, pressure_json,
     })
-}
-
-/// Gracefully decode a SQLite `meta_blob` cell (`NULL`, missing column, or malformed -> all nulls).
-pub fn decode_k1_meta_cell(val: Option<&rusqlite::types::ValueRef<'_>>) -> (DecodedDrawingMeta, bool) {
-    match val {
-        Some(rusqlite::types::ValueRef::Blob(b)) | Some(rusqlite::types::ValueRef::Text(b)) => {
-            decode_k1_meta(b).map_or_else(|| (DecodedDrawingMeta::default(), false), |m| (m, true))
-        }
-        _ => (DecodedDrawingMeta::default(), false),
-    }
 }

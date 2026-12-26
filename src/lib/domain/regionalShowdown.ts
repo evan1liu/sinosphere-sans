@@ -116,6 +116,7 @@ export function computeRegionalShowdown(
     referenceStrokes?: Stroke[];
     referenceCount?: number;
     regionTotals?: Record<string, number>;
+    recomputeFn?: typeof recomputeGlyphFromDrawings;
   } = {}
 ): RegionalShowdown {
   const glyphId = glyphMeta?.id || glyphMeta?.glyphId || '', char = glyphMeta?.char || '';
@@ -154,7 +155,8 @@ export function computeRegionalShowdown(
         .sort((a, b) => String(b.createdAt || b.created_at || '').localeCompare(String(a.createdAt || a.created_at || '')))
         .slice(0, maxPerRegion);
     }
-    const computed = recomputeGlyphFromDrawings(glyphMeta, regionRows, recomputeOpts);
+    const recompute = opts.recomputeFn ?? recomputeGlyphFromDrawings;
+    const computed = recompute(glyphMeta, regionRows, recomputeOpts);
     const validCount = computed?.recomputeStats?.validCount || 0;
     if (validCount >= 1 && computed.strokeCount > 0 && computed.meanStrokes?.length > 0) {
       const item = { region, computed, validCount };

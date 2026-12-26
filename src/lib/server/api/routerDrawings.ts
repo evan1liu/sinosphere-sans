@@ -1,6 +1,7 @@
 import { CORE_CATALOG_COUNT, isLegacyCompatGlyphId } from '$lib/constants';
 import { isCoreCatalogGlyphId, isExtCatalogGlyphId, lookupGlyphById } from '$lib/server/catalog';
-import { ALGO_VERSION, applyDrawingToGlyph, orderKeyFromArray, parseOrderKey, recomputeGlyphFromDrawings, validateStrokes } from '$lib/domain/averaging';
+import { ALGO_VERSION, orderKeyFromArray, parseOrderKey, validateStrokes } from '$lib/domain/averaging';
+import { applyDrawingToGlyphFast, recomputeGlyphFromDrawingsFast } from '$lib/server/wasmCore';
 import { OVERFLOW_ORDER_KEY } from '$lib/domain/averagingTypes';
 import { encodeStrokesPayload } from '$lib/domain/strokeCodec';
 import { buildDrawingMetaBlob, type ServerMetaContext } from '$lib/domain/drawingMetaCodec';
@@ -138,7 +139,7 @@ export async function queryGlyphDetailFromDb(
 
   if (row && (needsAlgoHeal || needsStaleMajorityCheck)) {
     if (needsStaleMajorityCheck) markStaleMajorityChecked(meta.id, nowMs);
-    const healed = recomputeGlyphFromDrawings(meta, [...rawRows].reverse(), { drawingCount: state.drawingCount });
+    const healed = recomputeGlyphFromDrawingsFast(meta, [...rawRows].reverse(), { drawingCount: state.drawingCount });
     if (needsAlgoHeal && staleMajorityCandidate && topDbSc && healed.strokeCount !== topDbSc.strokeCount) {
       markStaleMajorityChecked(meta.id, nowMs);
     }
@@ -176,7 +177,7 @@ export async function queryGlyphDetailFromDb(
     pub.strokeCountBreakdown = breakdown;
   }
   if (rawRows.length > 0 || Object.keys(regionTotals).length > 0) {
-    pub.regionalShowdown = computeRegionalShowdown(state, rawRows, { regionTotals }) ?? undefined;
+    pub.regionalShowdown = computeRegionalShowdown(state, rawRows, { regionTotals, recomputeFn: recomputeGlyphFromDrawingsFast }) ?? undefined;
   }
   return pub;
 }
@@ -224,7 +225,7 @@ export async function queryGlyphStrokeCountOrderDetail(
     };
   }
   const totalDrawings = Math.max(totalForCount, rawRows.length);
-  const computed = recomputeGlyphFromDrawings(meta, [...rawRows].reverse(), {
+  const computed = recomputeGlyphFromDrawingsFast(meta, [...rawRows].reverse(), {
     drawingCount: totalDrawings,
   });
   const filtered = Object.fromEntries(
@@ -670,7 +671,7 @@ export async function handleDrawingsBatchPost(
       : existingRow
         ? await deserializeGlyphRow(existingRow, item.meta)
         : emptyGlyphState(item.meta, null);
-    const applied = applyDrawingToGlyph(baseState, item.strokes, { region: cleanRegion, nowIso });
+    const applied = applyDrawingToGlyphFast(baseState, item.strokes, { region: cleanRegion, nowIso });
     if (!applied.accepted) {
       results[item.idx] = { glyphId: item.meta.id, ok: false, retryable: false, error: applied.reason };
       continue;

@@ -18,12 +18,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = "0.10"
+sinosphere-core = { path = "../../crates/sinosphere-core" }
 
 [dev-dependencies]
 tempfile = "3.14"
-
-[profile.release]
-opt-level = 3
-lto = "thin"
-codegen-units = 1
-strip = "symbols"

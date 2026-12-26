@@ -1,6 +1,70 @@
-//! Shared low-level binary reader/writer matching `src/lib/domain/strokeCodec.ts`.
+//! Shared low-level binary reader/writer and JS-exact rounding helpers
+//! matching `src/lib/domain/strokeCodec.ts`.
 
 use std::fmt;
+
+/// Fast single-instruction `f64.sqrt` Euclidean length for bounded coordinates (`|x|,|y| <= 1e5`),
+/// avoiding slow software `libm::hypot` calls on `wasm32-unknown-unknown`.
+#[inline]
+pub fn hypot2(dx: f64, dy: f64) -> f64 {
+    (dx * dx + dy * dy).sqrt()
+}
+
+/// Exact ECMAScript `Math.round(v)` semantics (ties round toward +Infinity,
+/// without IEEE-754 `(0.5 - eps) + 0.5 == 1.0` carry error).
+#[inline]
+pub fn js_round(v: f64) -> f64 {
+    if !v.is_finite() || v == 0.0 {
+        return 0.0;
+    }
+    let f = v.floor();
+    let res = if v - f >= 0.5 { f + 1.0 } else { f };
+    if res == 0.0 {
+        0.0
+    } else {
+        res
+    }
+}
+
+#[inline]
+pub fn js_round_i32(v: f64) -> i32 {
+    js_round(v) as i32
+}
+
+#[inline]
+pub fn js_round_i64(v: f64) -> i64 {
+    js_round(v) as i64
+}
+
+#[inline]
+pub fn tenth(v: f64) -> f64 {
+    let r = js_round(v * 10.0) / 10.0;
+    if r == 0.0 {
+        0.0
+    } else {
+        r
+    }
+}
+
+#[inline]
+pub fn round3(v: f64) -> f64 {
+    let r = js_round(v * 1000.0) / 1000.0;
+    if r == 0.0 {
+        0.0
+    } else {
+        r
+    }
+}
+
+#[inline]
+pub fn round4(v: f64) -> f64 {
+    let r = js_round(v * 10000.0) / 10000.0;
+    if r == 0.0 {
+        0.0
+    } else {
+        r
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CodecError {
@@ -101,7 +165,9 @@ pub struct ByteWriter {
 
 impl ByteWriter {
     pub fn with_capacity(cap: usize) -> Self {
-        Self { buf: Vec::with_capacity(cap) }
+        Self {
+            buf: Vec::with_capacity(cap),
+        }
     }
 
     pub fn byte(&mut self, b: u8) {

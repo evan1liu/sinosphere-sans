@@ -3,6 +3,12 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "imports": {
+    "#sinosphere-wasm": {
+      "workerd": "./src/lib/server/wasm/workerdWasmLoader.ts",
+      "default": "./src/lib/server/wasm/nodeWasmLoader.ts"
+    }
+  },
   "license": "MIT",
   "description": "Sinosphere Sans (漢字圈共書) — crowdsourced East Asian typeface and stroke-order dataset built with Svelte 5, SvelteKit 2, TypeScript, and Cloudflare Workers + D1.",
   "homepage": "https://sinosphere-sans.com",
@@ -16,6 +22,7 @@
   "scripts": {
     "dev": "vite dev",
     "dev:worker": "vite build && wrangler dev",
+    "build:wasm": "cargo build -p sinosphere-wasm --target wasm32-unknown-unknown --profile wasm-release && cp target/wasm32-unknown-unknown/wasm-release/sinosphere_wasm.wasm src/lib/server/wasm/sinosphere_wasm.wasm",
     "build": "vite build",
     "preview": "vite preview",
     "deploy": "npm run build && npx wrangler deploy",

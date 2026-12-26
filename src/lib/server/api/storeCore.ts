@@ -2,14 +2,13 @@ import {
   ALGO_VERSION,
   POINTS,
   PULL,
-  applyDrawingToGlyph,
   fitBox,
   lineUpWithOrder,
   parseOrderKey,
-  recomputeGlyphFromDrawings,
   resample,
   simplify,
 } from '$lib/domain/averaging';
+import { applyDrawingToGlyphFast, recomputeGlyphFromDrawingsFast } from '$lib/server/wasmCore';
 import {
   groupSupport,
   remapOrderVariantsAndTimeline,
@@ -432,7 +431,7 @@ export function scheduleDeferredGlyphHeal(
       const state = await deserializeGlyphRow(row, meta);
       const rawRows = (rawRes.results || []) as Record<string, unknown>[];
       if (rawRows.length >= 3 && rawRows.length >= Math.min(20, Math.ceil(state.drawingCount * 0.5))) {
-        const healed = recomputeGlyphFromDrawings(meta, [...rawRows].reverse(), { drawingCount: state.drawingCount });
+        const healed = recomputeGlyphFromDrawingsFast(meta, [...rawRows].reverse(), { drawingCount: state.drawingCount });
         if (healed.strokeCount > 0 && healed.meanStrokes.length > 0) {
           const isCompleteHistory = rawRows.length < 200 && rawRows.length >= state.drawingCount;
           const merged = applyHealToGlyphState(state, healed, isCompleteHistory);
@@ -473,7 +472,7 @@ export async function applyDrawingWithCas(
       db.prepare('SELECT * FROM glyphs WHERE glyph_id = ?').bind(meta.id).first<D1GlyphRow>()
     );
     const currentState = existingRow ? await deserializeGlyphRow(existingRow, meta) : emptyGlyphState(meta, null);
-    const applied = applyDrawingToGlyph(currentState, strokes, { region, nowIso });
+    const applied = applyDrawingToGlyphFast(currentState, strokes, { region, nowIso });
     if (!applied.accepted) return { accepted: false, reason: applied.reason };
 
     let nextState = applied.state;
@@ -488,7 +487,7 @@ export async function applyDrawingWithCas(
       const combinedCount = rawRows.length + 1;
       if (combinedCount >= 3 && combinedCount >= Math.min(20, Math.ceil(nextState.drawingCount * 0.5))) {
         const combined = [...rawRows.reverse(), { ownerId, sessionId, region, strokes: applied.summary.drawnNormalized, createdAt: nowIso }];
-        const healed = recomputeGlyphFromDrawings(meta, combined, { drawingCount: nextState.drawingCount });
+        const healed = recomputeGlyphFromDrawingsFast(meta, combined, { drawingCount: nextState.drawingCount });
         if (healed.strokeCount > 0 && healed.meanStrokes.length > 0) {
           const isCompleteHistory = rawRows.length < 200 && combined.length >= nextState.drawingCount;
           nextState = applyHealToGlyphState(nextState, healed, isCompleteHistory);

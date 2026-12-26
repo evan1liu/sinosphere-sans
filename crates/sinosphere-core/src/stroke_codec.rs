@@ -1,7 +1,7 @@
 //! 100% bit-exact `'S2'` Delta2 ZigZag varint stroke codec + legacy JSON fallback.
-//! Matches `src/lib/domain/strokeCodec.ts` bit-for-bit.
+//! Single source of truth shared by `sinosphere-wasm` and `sinosphere-hf-export`.
 
-use crate::binary::{ByteReader, ByteWriter, CodecError};
+use crate::binary::{js_round, ByteReader, ByteWriter, CodecError};
 use std::fmt::Write as _;
 
 pub const STROKES_MAGIC_0: u8 = 0x53; // 'S'
@@ -27,7 +27,7 @@ pub struct ExportedStrokes {
 /// JavaScript-identical `Math.round(v * 10)` quantization (ties round toward +Inf).
 #[inline]
 pub fn q10(v: f64) -> i32 {
-    if !v.is_finite() { 0 } else { (v * 10.0 + 0.5).floor() as i32 }
+    if !v.is_finite() { 0 } else { js_round(v * 10.0) as i32 }
 }
 
 #[inline]
@@ -131,7 +131,7 @@ fn write_tenths(out: &mut String, q: i64) {
 fn write_canonical_coord(out: &mut String, v: f64) {
     if !v.is_finite() || v == 0.0 { out.push('0'); return; }
     let scaled = v * 10.0;
-    let rounded = (scaled + 0.5).floor();
+    let rounded = js_round(scaled);
     if (scaled - rounded).abs() <= 1e-9 && rounded >= (i64::MIN as f64) && rounded <= (i64::MAX as f64) {
         write_tenths(out, rounded as i64);
     } else if v.fract() == 0.0 && v >= (i64::MIN as f64) && v <= (i64::MAX as f64) {
@@ -176,6 +176,17 @@ fn parse_legacy_json(raw: &str) -> Result<Vec<Vec<[f64; 2]>>, CodecError> {
     serde_json::from_str::<Vec<Vec<[f64; 2]>>>(t).map_err(|e| CodecError::InvalidData(e.to_string()))
 }
 
+/// Decode raw `'S2'` binary or UTF-8 JSON bytes into `Vec<Vec<[f64; 2]>>`.
+pub fn decode_strokes_bytes(bytes: &[u8]) -> Result<Vec<Vec<[f64; 2]>>, CodecError> {
+    if bytes.is_empty() { return Ok(Vec::new()); }
+    if is_s2_blob(bytes) { return decode_s2_strokes(bytes); }
+    if bytes[0] == b'[' || bytes[0].is_ascii_whitespace() {
+        let text = std::str::from_utf8(bytes).map_err(|e| CodecError::InvalidData(e.to_string()))?;
+        return parse_legacy_json(text);
+    }
+    Err(CodecError::InvalidMagic)
+}
+
 /// Decode raw `'S2'` binary or UTF-8 JSON bytes into canonical compact JSON.
 pub fn decode_strokes_bytes_for_export(bytes: &[u8]) -> Result<ExportedStrokes, CodecError> {
     if bytes.is_empty() {
@@ -184,32 +195,11 @@ pub fn decode_strokes_bytes_for_export(bytes: &[u8]) -> Result<ExportedStrokes, 
     if is_s2_blob(bytes) {
         let tenths = decode_s2_tenths(bytes)?;
         let stroke_count = tenths.len();
-        return Ok(ExportedStrokes {
-            canonical_json: format_tenths_strokes_json(&tenths),
-            stroke_count,
-            format: StrokePayloadFormat::BinaryS2,
-        });
+        return Ok(ExportedStrokes { canonical_json: format_tenths_strokes_json(&tenths), stroke_count, format: StrokePayloadFormat::BinaryS2 });
     }
     let text = std::str::from_utf8(bytes).map_err(|e| CodecError::InvalidData(e.to_string()))?;
     let strokes = parse_legacy_json(text)?;
     let stroke_count = strokes.len();
-    let format = if stroke_count == 0 && text.trim().is_empty() {
-        StrokePayloadFormat::Empty
-    } else {
-        StrokePayloadFormat::LegacyJson
-    };
+    let format = if stroke_count == 0 && text.trim().is_empty() { StrokePayloadFormat::Empty } else { StrokePayloadFormat::LegacyJson };
     Ok(ExportedStrokes { canonical_json: format_strokes_json(&strokes), stroke_count, format })
-}
-
-/// Decode a SQLite `strokes_json` cell (BLOB or TEXT) for export.
-pub fn decode_strokes_for_export(val: Option<&rusqlite::types::ValueRef<'_>>) -> Result<ExportedStrokes, CodecError> {
-    match val {
-        None | Some(rusqlite::types::ValueRef::Null) => Ok(ExportedStrokes {
-            canonical_json: "[]".into(), stroke_count: 0, format: StrokePayloadFormat::Empty,
-        }),
-        Some(rusqlite::types::ValueRef::Blob(b)) | Some(rusqlite::types::ValueRef::Text(b)) => {
-            decode_strokes_bytes_for_export(b)
-        }
-        Some(_) => Err(CodecError::InvalidData("unsupported SQLite type for strokes_json".into())),
-    }
 }
