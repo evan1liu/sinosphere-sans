@@ -5,7 +5,7 @@ import { BOOTSTRAP_R2_KEY } from '$lib/server/api/routerCache';
 import { handleApiRequest, resetWorkerCachesForTest } from '$lib/server/api/router';
 import { shouldSelfHeal, toPublicGlyph } from '$lib/server/api/storeCore';
 import { queryAtlasBatch, queryBootstrapPayload, queryFontPack } from '$lib/server/api/storeQueries';
-import { OVERFLOW_ORDER_KEY } from '$lib/domain/averagingTypes';
+import { ALGO_VERSION, OVERFLOW_ORDER_KEY } from '$lib/domain/averagingTypes';
 import { fetchAtlasBatch, fetchContributorsPage, fetchHistoryPage } from '$lib/server/upstream';
 import { GET as catalogPageGet } from '../src/routes/api/catalog-page/+server';
 import type { AnalyticsEngineDataPoint, D1Database, D1PreparedStatement, ExecutionCtx, R2Bucket, R2ObjectBody, WorkerEnv } from '$lib/server/api/d1Types';
@@ -419,7 +419,7 @@ describe('P0 D1 overload shield, R2 bootstrap snapshot, batch drawing writes & c
         '0-1-2': { count: 80, weight: 5, regions: {} },
         [OVERFLOW_ORDER_KEY]: { key: OVERFLOW_ORDER_KEY, strokeCount: 3, count: 20, weight: 0, regions: {} },
       },
-      orderTimeline: [], algoVersion: 7, updatedAt: null,
+      orderTimeline: [], algoVersion: ALGO_VERSION, updatedAt: null,
     });
     expect(pubKeep.orderVariants[OVERFLOW_ORDER_KEY]?.count).toBe(20);
   });

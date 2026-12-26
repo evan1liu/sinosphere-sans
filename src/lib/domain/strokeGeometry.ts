@@ -10,7 +10,7 @@ export const MAX_STROKES = 96;
 export const MAX_STROKE_POINTS = 600;
 export const MAX_TOTAL_POINTS = 6000;
 export const MAX_TOTAL_INK = 36000;
-const CLOSED_RATIO = 0.16, MIN_TANGENT_LEN = 95, SHORT_STROKE_TANGENT_MAX_LEN = 225, GRID_SIZE = 16, GRID_MIN = 110, GRID_SPAN = 780;
+const MIN_TANGENT_LEN = 95, SHORT_STROKE_TANGENT_MAX_LEN = 225, GRID_SIZE = 16, GRID_MIN = 110, GRID_SPAN = 780;
 const GEOM_STEP = 24, SHARP_TURN_RAD = 1.75;
 const SCRIBBLE_MAX_SHARP = 5, SCRIBBLE_COMBO_DEG = 1150, SCRIBBLE_COMBO_SHARP = 3, SCRIBBLE_MAX_DEG = 1450;
 const SCRIBBLE_MULTI_MIN_STROKES = 4, SCRIBBLE_MULTI_AVG_DEG = 360, SCRIBBLE_MULTI_TOTAL_SHARP = 6;
@@ -146,20 +146,6 @@ export function resample(line: ReadonlyArray<Point>, count = POINTS): Stroke {
     const t = seg > 0 ? Math.min(1, Math.max(0, (want - walked) / seg)) : 0;
     out[k] = [line[i - 1][0] + dx * t, line[i - 1][1] + dy * t];
   }
-  return out;
-}
-
-export function isClosed(line: ReadonlyArray<Point>): boolean {
-  const total = strokeLength(line);
-  return total > DOT_LEN * 3 && Math.hypot(line[0][0] - line[line.length - 1][0], line[0][1] - line[line.length - 1][1]) < total * CLOSED_RATIO;
-}
-
-export function smoothCloseLoop(line: ReadonlyArray<Point>): Stroke {
-  const n = line.length;
-  if (n < 3) return line.map(([x, y]): Point => [x, y]);
-  const dx = line[0][0] - line[n - 1][0], dy = line[0][1] - line[n - 1][1], inv = 1 / (n - 1);
-  const out: Stroke = Array.from({ length: n }, (_, i): Point => [line[i][0] + dx * (i * inv - 0.5), line[i][1] + dy * (i * inv - 0.5)]);
-  out[n - 1] = [out[0][0], out[0][1]];
   return out;
 }
 

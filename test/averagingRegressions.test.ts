@@ -22,7 +22,7 @@ describe('averaging V7 real D1 regressions (헦, 䑞, 쒈, 又) & modal copy par
     expect(drawings.length).toBe(6);
     const out = recomputeGlyphFromDrawings({ id: 'U+D5E6', char: '헦' }, drawings);
     expect(out.algoVersion).toBe(ALGO_VERSION);
-    expect(ALGO_VERSION).toBe(7);
+    expect(ALGO_VERSION).toBeGreaterThanOrEqual(7);
     expect(out.strokeCount).toBe(8);
     expect(out.dominantGroupKey).toBe('8');
     expect(out.recomputeStats.inlierCount).toBe(3);
@@ -52,7 +52,7 @@ describe('averaging V7 real D1 regressions (헦, 䑞, 쒈, 又) & modal copy par
     const drawings = REAL_GLYPH_DRAWINGS['U+53C8'];
     expect(drawings.length).toBe(32);
     const all = recomputeGlyphFromDrawings({ id: 'U+53C8', char: '又' }, drawings);
-    expect(ALGO_VERSION).toBe(7);
+    expect(all.algoVersion).toBe(ALGO_VERSION);
     expect(all.strokeCount).toBe(2);
     expect(all.consensusOrder).toEqual([0, 1]);
     expect(all.dominantShare).toBe(100);

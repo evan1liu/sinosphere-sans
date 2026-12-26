@@ -1,7 +1,7 @@
 import type { Point, Stroke } from '$lib/types';
 import {
-  DOT_LEN, analyzeStrokeGeometry, inkShareDiff, isClosed, minStrokeTangentCos,
-  simplify, smoothCloseLoop, strokeLength,
+  DOT_LEN, analyzeStrokeGeometry, inkShareDiff, minStrokeTangentCos,
+  simplify, strokeLength,
 } from './strokeGeometry';
 import { lineUpWithOrder } from './averagingAlign';
 import {
@@ -135,16 +135,10 @@ export function dominantGroupKey(groups: Record<string, StrokeGroup> | null | un
 
 export function simplifySumToStrokes(sum: ReadonlyArray<Stroke>, n: number): Stroke[] {
   return sum.map((line) => {
-    let mean: Stroke = line.map(([x, y]): Point => [tenth(x / n), tenth(y / n)]);
+    const mean: Stroke = line.map(([x, y]): Point => [tenth(x / n), tenth(y / n)]);
     if (strokeLength(mean) < DOT_LEN) {
       const [cx, cy] = mean.reduce<[number, number]>(([ax, ay], p) => [ax + p[0] / mean.length, ay + p[1] / mean.length], [0, 0]);
       return [[tenth(cx), tenth(cy)], [tenth(cx + 1.5), tenth(cy + 1.5)]];
-    }
-    if (isClosed(mean)) {
-      mean = smoothCloseLoop(mean).map(([x, y]): Point => [tenth(x), tenth(y)]);
-      const simp: Stroke = simplify(mean, 1.8).map(([x, y]): Point => [tenth(x), tenth(y)]);
-      if (simp.length >= 3) simp[simp.length - 1] = [simp[0][0], simp[0][1]];
-      return simp;
     }
     return simplify(mean, 1.8).map(([x, y]): Point => [tenth(x), tenth(y)]);
   });

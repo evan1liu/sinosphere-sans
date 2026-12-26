@@ -17,7 +17,7 @@ export interface ValidBucketItem {
 
 export interface AlignedBucketEntry {
   item: ValidBucketItem; unwarped: Stroke[]; drawnOrderOfCanonical: number[];
-  canonicalToDrawn: number[]; reversedFlags: boolean[]; dist: number;
+  canonicalToDrawn: number[]; reversedFlags: boolean[]; cyclicFlags: boolean[]; dist: number;
   maxStrokeDist: number; minCos: number; measuredTangentCount: number; shareDiff: number; sim: number;
 }
 
@@ -127,11 +127,11 @@ function evaluateClusterAgainstMedoid(
   const m = pool.length, medoid = pool[medoidLocalIdx];
   const alignedEntries: AlignedBucketEntry[] = pool.map((item, i) => {
     if (i === medoidLocalIdx) {
-      return { item, unwarped: medoid.resampled, drawnOrderOfCanonical: medoid.resampled.map((_, k) => k), canonicalToDrawn: medoid.resampled.map((_, k) => k), reversedFlags: medoid.resampled.map(() => false), dist: 0, maxStrokeDist: 0, minCos: 1, measuredTangentCount: medoid.resampled.length, shareDiff: 0, sim: 1 };
+      return { item, unwarped: medoid.resampled, drawnOrderOfCanonical: medoid.resampled.map((_, k) => k), canonicalToDrawn: medoid.resampled.map((_, k) => k), reversedFlags: medoid.resampled.map(() => false), cyclicFlags: medoid.resampled.map(() => false), dist: 0, maxStrokeDist: 0, minCos: 1, measuredTangentCount: medoid.resampled.length, shareDiff: 0, sim: 1 };
     }
     const match = lineUpWithOrder(item.resampled, medoid.resampled, false, true);
     const { minCos, measuredCount } = strokeTangentStats(match.unwarped, medoid.resampled);
-    return { item, unwarped: match.unwarped, drawnOrderOfCanonical: match.drawnOrderOfCanonical, canonicalToDrawn: match.canonicalToDrawn, reversedFlags: match.reversedFlags, dist: match.costDist, maxStrokeDist: match.maxStrokeCost, minCos, measuredTangentCount: measuredCount, shareDiff: inkShareDiff(match.unwarped, medoid.resampled), sim: gridDot(item.grid, medoid.grid) };
+    return { item, unwarped: match.unwarped, drawnOrderOfCanonical: match.drawnOrderOfCanonical, canonicalToDrawn: match.canonicalToDrawn, reversedFlags: match.reversedFlags, cyclicFlags: match.cyclicFlags, dist: match.costDist, maxStrokeDist: match.maxStrokeCost, minCos, measuredTangentCount: measuredCount, shareDiff: inkShareDiff(match.unwarped, medoid.resampled), sim: gridDot(item.grid, medoid.grid) };
   });
   const allDists = alignedEntries.map((e) => e.dist), medianDist = median(allDists), mad = median(allDists.map((d) => Math.abs(d - medianDist)));
   const farGate = farDistFor(strokeCount), maxStrokeGate = maxStrokeFarFor(strokeCount), batchMaxStroke = batchMaxStrokeFor(strokeCount);

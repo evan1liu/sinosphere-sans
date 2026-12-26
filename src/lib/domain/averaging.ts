@@ -1,5 +1,5 @@
 /**
- * Sinosphere Sans — Point-by-Point Stroke Averaging & Stroke Order Over Time Engine (V7)
+ * Sinosphere Sans — Point-by-Point Stroke Averaging & Stroke Order Over Time Engine (V8)
  */
 export {
   BOX_SIZE, MAX_STROKES, MAX_STROKE_POINTS, MAX_TOTAL_INK, MAX_TOTAL_POINTS, POINTS,

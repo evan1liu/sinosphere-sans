@@ -1,10 +1,11 @@
 import type { OrderVariantEntry, Point, Stroke, TimelinePoint } from '$lib/types';
 
-export const ALGO_VERSION = 7;
+export const ALGO_VERSION = 8;
 export const PULL = 0.2;
 export const BAND = 10;
 export const REV_OPEN_MULT = 1.15;
 export const REV_OPEN_BIAS = 10;
+export const CYCLIC_SEAM_SCALE = 3000;
 export const MIN_STROKE_TANGENT_COS = 0.25;
 export const HIGH_AGREE_SIM = 0.75;
 export const HIGH_AGREE_MIN_COS = 0.5;
@@ -172,6 +173,7 @@ export interface LineUpResult {
   drawnOrderOfCanonical: number[];
   canonicalToDrawn: number[];
   reversedFlags: boolean[];
+  cyclicFlags: boolean[];
   costDist: number;
   maxStrokeCost: number;
 }

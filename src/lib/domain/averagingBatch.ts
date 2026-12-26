@@ -1,7 +1,7 @@
 import type { Point, Stroke } from '$lib/types';
 import {
-  POINTS, buildInkGridUnit, fitBox, gridDot, isClosed, isScribbleGeometry, normalizedStrokeSignature,
-  resample, smoothCloseLoop, validateAndNormalizeStrokes,
+  POINTS, buildInkGridUnit, fitBox, gridDot, isScribbleGeometry, normalizedStrokeSignature,
+  resample, validateAndNormalizeStrokes,
 } from './strokeGeometry';
 import { decodeStrokesPayload } from './strokeCodec';
 import { warp } from './averagingAlign';
@@ -69,10 +69,9 @@ function buildCanonicalGroupFromBucket(bucket: EvaluatedBucket): BuiltCanonicalG
     }
   }
 
-  const medoidTargets = medoid.resampled.map((line) => (isClosed(line) ? smoothCloseLoop(line) : line));
   const inliers = selectedInliers.map((e) => ({
     ...e,
-    aligned: e.item === medoid ? medoidTargets : e.unwarped.map((line, s) => warp(line, medoidTargets[s])),
+    aligned: e.item === medoid ? medoid.resampled : e.unwarped.map((line, s) => warp(line, medoid.resampled[s])),
   }));
 
   const orderTallies = new Map<string, number>();
@@ -89,18 +88,23 @@ function buildCanonicalGroupFromBucket(bucket: EvaluatedBucket): BuiltCanonicalG
     aligned: canonicalPerm.map((oldIdx) => e.aligned[oldIdx]),
     canonicalToDrawn: canonicalPerm.map((oldIdx) => e.canonicalToDrawn[oldIdx]),
     reversedFlags: canonicalPerm.map((oldIdx) => e.reversedFlags[oldIdx]),
+    cyclicFlags: canonicalPerm.map((oldIdx) => e.cyclicFlags[oldIdx]),
     drawnOrderOfCanonical: e.drawnOrderOfCanonical.map((oldIdx) => invPerm[oldIdx]),
     // In a 2-hand cluster, both peers are symmetric (d(A,B) === d(B,A)), so avoid biasing 3:1 toward the arbitrary medoid
     weight: inliers.length <= 2 ? 1 : huberWeight(e.dist),
   }));
 
   for (let s = 0; s < strokeCount; s++) {
-    let fwdW = 0, revW = 0;
-    for (const e of canonicalInliers) { if (e.reversedFlags[s]) revW += e.weight; else fwdW += e.weight; }
+    let fwdW = 0, revW = 0, cycW = 0;
+    for (const e of canonicalInliers) {
+      if (e.reversedFlags[s]) revW += e.weight; else fwdW += e.weight;
+      if (e.cyclicFlags[s]) cycW += e.weight;
+    }
     if (revW > fwdW) for (const e of canonicalInliers) e.aligned[s] = [...e.aligned[s]].reverse();
-    if (isClosed(medoid.resampled[canonicalPerm[s]])) {
-      for (const e of canonicalInliers) e.aligned[s] = smoothCloseLoop(e.aligned[s]);
-      const totalW = fwdW + revW || 1, ringLen = POINTS - 1;
+    const totalW = fwdW + revW || 1;
+    // Rotate to the crowd's circular mean start point only when cyclic alignment actually engaged on this stroke
+    if (cycW >= totalW * 0.15) {
+      const ringLen = POINTS - 1;
       const refLoop: Point[] = Array.from({ length: ringLen }, (_, p) => {
         let sx = 0, sy = 0;
         for (const e of canonicalInliers) { sx += e.aligned[s][p][0] * e.weight; sy += e.aligned[s][p][1] * e.weight; }
