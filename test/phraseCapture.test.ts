@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
-import { analyzePhraseCapture, shrinkEmpiricalKern } from '$lib/domain/phraseAnalysis';
-import { lookupPhrasePrompt, PHRASE_CATALOG, pickPhraseRound } from '$lib/domain/phraseCatalog';
+import { analyzePhraseCapture, buildEmpiricalBayesKerning, getOpticalClass, shrinkEmpiricalKern } from '$lib/domain/phraseAnalysis';
+import { lookupServerPhrase, sampleEverydayPhrases } from '$lib/server/phraseAtlas';
 import {
   decodePhraseMetaBlob, decodePhraseStrokesBlob, encodePhraseMetaBlob, encodePhraseStrokesBlob,
   normalizePhraseStrokes, PHRASE_META_MAGIC_0, PHRASE_META_MAGIC_1,
@@ -145,23 +145,19 @@ describe('Freehand Phrase Capture: K2/S2 codecs, clustering, kerning & catalog (
     expect(shrinkEmpiricalKern(0.9, 100, 3)).toBe(0.16);
   });
 
-  it('selects regional phrases with smooth rising-floor preference & seen deduplication', () => {
-    expect(PHRASE_CATALOG.length).toBeGreaterThanOrEqual(55);
-    expect(lookupPhrasePrompt('ちょっと待って')?.region).toBe('jp');
-    expect(lookupPhrasePrompt('「愛」字')?.chars).toEqual(['「', '愛', '」', '字']);
-
-    const counts: Record<string, number> = {};
-    for (const p of PHRASE_CATALOG) {
-      if (p.region === 'tw') counts[p.phrase] = p.phrase === '台灣加油' ? 0 : 80;
-    }
-    let hitLowCount = 0;
-    for (let i = 0; i < 40; i++) {
-      const round = pickPhraseRound('tw', 3, counts, ['今天天氣真好'], () => (i + 0.1) / 41);
-      expect(round).toHaveLength(3);
-      expect(round.some((p) => p.phrase === '今天天氣真好')).toBe(false);
-      if (round.some((p) => p.phrase === '台灣加油')) hitLowCount++;
-    }
-    expect(hitLowCount).toBeGreaterThanOrEqual(20);
+  it('classifies geometric optical classes and shrinks sparse kerning pairs toward class priors [R268, R492]', () => {
+    expect([getOpticalClass('가'), getOpticalClass('간'), getOpticalClass('っ'), getOpticalClass('あ'), getOpticalClass('。'), getOpticalClass('亠'), getOpticalClass('亻')])
+      .toEqual(['hangul_open', 'hangul_coda', 'kana_small', 'hira', 'punct_low', 'hanzi_flat', 'hanzi_slim']);
+    const eb = buildEmpiricalBayesKerning([
+      { leftChar: '一', rightChar: '個', dir: 'h', sampleCount: 30, sumKernEm: -6.0 },
+      { leftChar: '一', rightChar: '定', dir: 'h', sampleCount: 1, sumKernEm: 0.0 },
+    ], 4, 20);
+    expect(eb.classPriors['hanzi_box|hanzi_box']?.meanEm).toBeLessThan(-0.1);
+    expect(eb.pairs['一|定'].kernEm).toBeLessThan(-0.08);
+    expect(lookupServerPhrase('時間', 'tw')?.region).toBe('tw');
+    const round = sampleEverydayPhrases({ region: 'tw', count: 6, countsByPhrase: { 我們: 500 }, seenPhrases: ['時間'], rng: () => 0.1 });
+    expect(round).toHaveLength(6);
+    expect(round.some((p) => p.phrase === '時間' || p.phrase === '我們')).toBe(false);
   });
 
   it('encodes valid OpenType kern Format 0 binary table with sorted GID pairs and exact SFNT checksum', () => {

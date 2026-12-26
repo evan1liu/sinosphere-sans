@@ -4,19 +4,10 @@ import { fetchEmpiricalKerning, fetchPhraseCounts } from '$lib/server/phraseStor
 
 export const GET: RequestHandler = async ({ url, locals }) => {
   const dir: 'h' | 'v' = url.searchParams.get('dir') === 'v' ? 'v' : 'h';
-  const [{ pairs, list }, { totalPhraseDrawings }] = await Promise.all([
+  const [{ pairs, list, classPriors }, { totalPhraseDrawings }] = await Promise.all([
     fetchEmpiricalKerning(locals.phraseDb, dir),
     fetchPhraseCounts(locals.phraseDb),
   ]);
 
-  return json(
-    {
-      ok: true,
-      dir,
-      pairs,
-      list,
-      totalPhraseDrawings,
-    },
-    { headers: { 'Cache-Control': 'no-store' } }
-  );
+  return json({ ok: true, dir, pairs, list, classPriors, totalPhraseDrawings }, { headers: { 'Cache-Control': 'no-store' } });
 };

@@ -34,57 +34,39 @@ export interface PhraseRecentItem {
 }
 
 export interface PhraseRoundResponse {
-  ok: boolean;
-  region: string;
-  prompts: PhrasePrompt[];
-  counts: Record<string, number>;
-  totalPhraseDrawings: number;
-  kerningCount: number;
+  ok: boolean; region: string; prompts: PhrasePrompt[]; counts: Record<string, number>;
+  totalPhraseDrawings: number; kerningCount: number;
+  corpusStats?: { totalPhrases: number; byRegion: Record<string, { phrases: number; uniqueChars: number; uniqueBigrams: number }> };
 }
 
 export interface PhraseSubmitResponse {
-  ok: boolean;
-  id?: string;
-  analysis?: PhraseAnalysis;
-  kerningPairs?: EmpiricalKerningEntry[];
-  totalPhraseDrawings?: number;
-  error?: string;
+  ok: boolean; id?: string; analysis?: PhraseAnalysis; kerningPairs?: EmpiricalKerningEntry[];
+  totalPhraseDrawings?: number; error?: string;
 }
 
 export interface PhraseRecentResponse {
-  ok: boolean;
-  items: PhraseRecentItem[];
-  totalPhraseDrawings: number;
-  kerningPairs: EmpiricalKerningEntry[];
-  singleCharAtlas: Record<string, AtlasEntry>;
-  singleCharMeta: Record<string, GlyphMeta>;
+  ok: boolean; items: PhraseRecentItem[]; totalPhraseDrawings: number; kerningPairs: EmpiricalKerningEntry[];
+  singleCharAtlas: Record<string, AtlasEntry>; singleCharMeta: Record<string, GlyphMeta>;
 }
 
 export interface PhraseKerningResponse {
-  ok: boolean;
-  dir: 'h' | 'v';
-  pairs: Record<string, EmpiricalKerningEntry>;
-  list: EmpiricalKerningEntry[];
-  totalPhraseDrawings: number;
+  ok: boolean; dir: 'h' | 'v'; pairs: Record<string, EmpiricalKerningEntry>; list: EmpiricalKerningEntry[];
+  classPriors?: Record<string, { meanEm: number; sampleCount: number }>; totalPhraseDrawings: number;
 }
 
 export async function fetchPhraseRoundApi(
-  region: string,
-  count = 3,
-  seen: ReadonlyArray<string> = [],
-  game = false
+  region: string, count = 12, seen: ReadonlyArray<string> = [], game = false, excludeChars: ReadonlyArray<string> = []
 ): Promise<PhraseRoundResponse | null> {
   try {
     const qs = new URLSearchParams({ region, count: String(count) });
     if (seen.length > 0) qs.set('seen', seen.join(','));
     if (game) qs.set('game', '1');
+    if (excludeChars.length > 0) qs.set('exclude', excludeChars.join(','));
     const res = await fetch(`/api/phrases/round?${qs.toString()}`, { cache: 'no-store' });
     if (!res.ok) return null;
     const data = (await res.json()) as PhraseRoundResponse;
     return data?.ok ? data : null;
-  } catch {
-    return null;
-  }
+  } catch { return null; }
 }
 
 export async function submitPhraseDrawingApi(params: {

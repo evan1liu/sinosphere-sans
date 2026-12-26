@@ -12,12 +12,7 @@
   import { trackEvent } from '$lib/utils/telemetry';
   import { getAppState } from '$lib/state/appState.svelte';
   import type { AtlasEntry, GlyphMeta, RegionId, ReplayItem, ReplayPayload, Stroke } from '$lib/types';
-  import {
-    getPhraseTranslation,
-    pickGamePhrase,
-    pickPhraseDirection,
-    type PhrasePrompt,
-  } from '$lib/domain/phraseCatalog';
+  import { fallbackGamePhrase, getPhraseTranslation, pickPhraseDirection, type PhrasePrompt } from '$lib/domain/phraseCatalog';
   import { analyzePhraseCapture, type PhraseAnalysis } from '$lib/domain/phraseAnalysis';
   import type { PhraseStrokeInput } from '$lib/domain/phraseCodec';
   import { fetchPhraseRoundApi, submitPhraseDrawingApi, type PhraseCapturePayload } from '$lib/utils/phraseApi';
@@ -362,13 +357,13 @@
           steps.push({ kind: 'char', glyph: g, charStart: idx + 1, charEnd: idx + 1 });
         });
       } else {
-        // Unified 10-character game: mix 1 freehand phrase (2–4 chars, weighted random H/V)
-        // + (10 - L) single characters = exactly 10 characters total!
-        const pickedPhrase = phraseRes?.prompts?.[0] ?? pickGamePhrase(chosen.id, {}, seenPhrases);
+        // Unified 10-character game: 1 everyday freehand phrase (2–4 chars, weighted random H/V) + non-overlapping single chars
+        const pickedPhrase = phraseRes?.prompts?.[0] ?? fallbackGamePhrase(chosen.id, seenPhrases);
         const phraseLen = Math.max(2, Math.min(4, pickedPhrase.chars.length));
         const phraseDir = pickedPhrase.dir ?? pickPhraseDirection(pickedPhrase.region);
+        const phraseCharSet = new Set(pickedPhrase.chars);
         const singleTarget = Math.max(1, ROUND_TOTAL_CHARS - phraseLen);
-        const singleSlice = verifiedGlyphs.slice(0, singleTarget);
+        const singleSlice = [...verifiedGlyphs.filter((g) => !phraseCharSet.has(g.char)), ...backups.filter((g) => !phraseCharSet.has(g.char)), ...verifiedGlyphs].slice(0, singleTarget);
         const insertAt = Math.min(4, singleSlice.length);
 
         let cursor = 1;
@@ -595,7 +590,6 @@
           phrase={phraseStep.prompt.phrase}
           flags={phraseStep.prompt.flags}
           translation={translationText}
-          sourcePhrase={phraseStep.prompt.isSlice ? (phraseStep.prompt.sourcePhrase || '') : ''}
           dir={phraseStep.dir}
           compact
           hidePromptTitle

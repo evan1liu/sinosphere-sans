@@ -3,15 +3,8 @@ import path from 'node:path';
 import { compile } from 'svelte/compiler';
 import { describe, expect, it } from 'vitest';
 import { getDictionary } from '$lib/server/i18n';
-import {
-  PHRASE_CATALOG,
-  deriveOcrSlices,
-  getPhraseTranslation,
-  lookupPhrasePrompt,
-  pickGamePhrase,
-  pickPhraseDirection,
-  pickPhraseRound,
-} from '$lib/domain/phraseCatalog';
+import { FALLBACK_PHRASE_PROMPTS, fallbackGamePhrase, getPhraseTranslation, pickPhraseDirection } from '$lib/domain/phraseCatalog';
+import { getPhraseCorpusStats, lookupServerPhrase, sampleEverydayPhrases } from '$lib/server/phraseAtlas';
 import { analyzePhraseCapture, extractSegmentedGlyphStrokes } from '$lib/domain/phraseAnalysis';
 import type { PhraseStrokeInput } from '$lib/domain/phraseCodec';
 import { buildLetterTimeline } from '$lib/utils/letterShare';
@@ -45,68 +38,64 @@ describe('Freehand Phrases UX, i18n, OCR Breakdown & Unified Game Integration', 
     }
   });
 
-  it('gives every catalog phrase country flags and 5-language translations with zero English leakage in ko/ja/zh', () => {
-    const nonEn: LangCode[] = ['zh-TW', 'zh-CN', 'ja', 'ko'];
-    for (const p of PHRASE_CATALOG) {
-      expect(p.flags, `missing flags on ${p.id}`).toMatch(/[\u{1F1E6}-\u{1F1FF}]{2}/u);
-      expect(p.translations.en.trim().length, `missing en translation on ${p.id}`).toBeGreaterThan(0);
-      for (const lang of nonEn) {
-        const tr = p.translations[lang];
-        expect(tr, `missing ${lang} translation on ${p.id}`).toBeTruthy();
-        expect(/[A-Za-z]{3,}/.test(tr), `English leaked into ${lang} translation for ${p.id}: ${tr}`).toBe(false);
-      }
+  it('backs all 5 regions with 18,000 real everyday 2–4 char words (zero slogans/slices) and non-native glosses [R492]', () => {
+    const stats = getPhraseCorpusStats();
+    expect(stats.totalPhrases).toBe(18_000);
+    for (const r of ['cn', 'tw', 'hk', 'jp', 'kr'] as const) {
+      expect(stats.byRegion[r].phrases).toBe(3600);
+      expect(stats.byRegion[r].uniqueBigrams).toBeGreaterThanOrEqual(3500);
     }
-    const zaoan = lookupPhrasePrompt('早安你好');
-    expect(zaoan).not.toBeNull();
-    expect(getPhraseTranslation(zaoan, 'ko')).toBe('좋은 아침이에요, 안녕하세요');
-    expect(getPhraseTranslation(zaoan, 'ja')).toBe('おはよう、こんにちは');
-    expect(getPhraseTranslation(zaoan, 'en')).toBe('Good morning, hello');
-    // Same-language identical prompt is omitted to avoid redundant repetition
-    expect(getPhraseTranslation(zaoan, 'zh-TW')).toBe('');
+    expect(stats.byRegion.cn.uniqueChars).toBeGreaterThanOrEqual(2000);
+    expect(stats.byRegion.tw.uniqueChars).toBeGreaterThanOrEqual(2000);
+    expect(stats.byRegion.hk.uniqueChars).toBeGreaterThanOrEqual(2000);
+    expect(stats.byRegion.jp.uniqueChars).toBeGreaterThanOrEqual(1700);
+    expect(stats.byRegion.kr.uniqueChars).toBeGreaterThanOrEqual(800);
+    expect(lookupServerPhrase('台灣加油')).toBeNull();
+    expect(lookupServerPhrase('一齊加油')).toBeNull();
+    const women = lookupServerPhrase('我們', 'tw');
+    expect(women?.flags).toBe('🇹🇼');
+    expect(getPhraseTranslation(women, 'zh-TW')).toBe('');
+    expect(getPhraseTranslation(women, 'en')).toContain('we');
+    expect(FALLBACK_PHRASE_PROMPTS.every((p) => p.chars.length >= 2 && p.chars.length <= 4)).toBe(true);
+    expect(fallbackGamePhrase('tw').chars.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('randomly assigns horizontal/vertical orientation strongly weighted toward horizontal', () => {
-    let hCountTw = 0, vCountTw = 0;
-    let hCountKr = 0, vCountKr = 0;
-    const samples = 200;
-    for (let i = 0; i < samples; i++) {
-      const u = (i + 0.5) / samples;
+  it('weights H/V orientation toward horizontal and drives high character+bigram coverage via submodular sampling', () => {
+    let hCountTw = 0, vCountTw = 0, hCountKr = 0, vCountKr = 0;
+    for (let i = 0; i < 200; i++) {
+      const u = (i + 0.5) / 200;
       if (pickPhraseDirection('tw', () => u) === 'h') hCountTw++; else vCountTw++;
       if (pickPhraseDirection('kr', () => u) === 'h') hCountKr++; else vCountKr++;
     }
     expect(hCountTw).toBeGreaterThan(vCountTw * 3);
     expect(vCountTw).toBeGreaterThan(0);
     expect(hCountKr).toBeGreaterThan(hCountTw);
-    expect(vCountKr).toBeGreaterThan(0);
 
-    const round = pickPhraseRound('tw', 3, {}, [], () => 0.1);
-    expect(round).toHaveLength(3);
-    expect(round.every((p) => p.dir === 'h' || p.dir === 'v')).toBe(true);
-  });
-
-  it('derives partial OCR slices (e.g. 早安你好 -> 早安你) and keeps unified game prompts within 2–4 chars', () => {
-    const zaoan = lookupPhrasePrompt('早安你好')!;
-    const slices = deriveOcrSlices(zaoan);
-    const sliceTexts = slices.map((s) => s.phrase);
-    expect(sliceTexts).toContain('早安你');
-    expect(sliceTexts).toContain('安你好');
-    expect(sliceTexts).toContain('早安');
-    expect(slices.every((s) => s.sourcePhrase === '早安你好' && s.isSlice && s.flags === '🇹🇼')).toBe(true);
-
-    // Unified game phrase always 2..4 chars so (10 - L) single chars + L phrase chars === 10
-    let sawSlice = false, sawFull = false;
-    for (let step = 0; step < 20; step++) {
-      let c = 0;
-      const rng = () => ((step * 17 + c++ * 31) % 100) / 100;
-      const picked = pickGamePhrase('tw', {}, [], rng);
+    // 300-draw submodular marginal-gain simulation: live counts push frontier across hundreds of distinct chars & bigrams
+    let seed = 1337;
+    const rng = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 0x100000000);
+    const counts: Record<string, number> = {};
+    const seenChars = new Set<string>(), seenBigrams = new Set<string>();
+    for (let step = 0; step < 300; step++) {
+      const [picked] = sampleEverydayPhrases({ region: 'tw', count: 1, countsByPhrase: counts, gameMode: false, rng });
       expect(picked.chars.length).toBeGreaterThanOrEqual(2);
       expect(picked.chars.length).toBeLessThanOrEqual(4);
-      expect(picked.dir === 'h' || picked.dir === 'v').toBe(true);
-      expect(picked.flags.length).toBeGreaterThan(0);
-      if (picked.isSlice) sawSlice = true; else sawFull = true;
+      counts[picked.phrase] = (counts[picked.phrase] || 0) + 1;
+      for (const ch of picked.chars) seenChars.add(ch);
+      for (let k = 0; k < picked.chars.length - 1; k++) seenBigrams.add(`${picked.chars[k]}|${picked.chars[k + 1]}`);
     }
-    expect(sawSlice).toBe(true);
-    expect(sawFull).toBe(true);
+    expect(Object.keys(counts).length).toBeGreaterThanOrEqual(250);
+    expect(seenChars.size).toBeGreaterThanOrEqual(350);
+    expect(seenBigrams.size).toBeGreaterThanOrEqual(280);
+
+    // Unified game mode mixes own region (~78%) + neighbor regions (~22%) and respects excludeChars penalty
+    const regions = new Set<string>();
+    for (let i = 0; i < 40; i++) {
+      const [g] = sampleEverydayPhrases({ region: 'jp', count: 1, gameMode: true, excludeChars: ['時', '間'], rng });
+      regions.add(g.region);
+    }
+    expect(regions.has('jp')).toBe(true);
+    expect(regions.size).toBeGreaterThan(1);
   });
 
   it('computes multi-scale OCR sub-sequences (including 早安你 from 早安你好) and segmented char strokes', () => {

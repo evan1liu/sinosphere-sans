@@ -12,7 +12,6 @@
     phrase: string;
     flags?: string;
     translation?: string;
-    sourcePhrase?: string;
     dir: 'h' | 'v';
     compact?: boolean;
     hidePromptTitle?: boolean;
@@ -31,7 +30,6 @@
     phrase,
     flags = '',
     translation = '',
-    sourcePhrase = '',
     dir,
     compact = false,
     hidePromptTitle = false,
@@ -60,14 +58,7 @@
 
   const strokeCount = $derived(strokes.length + (activeStroke ? 1 : 0));
   const inkWidth = $derived(Math.max(4.6, Math.min(8.0, Math.min(canvasW, canvasH) * 0.022)));
-  const displayTranslation = $derived.by(() => {
-    if (sourcePhrase) {
-      return translation
-        ? t(dict, 'phraseSliceFrom', { phrase: sourcePhrase, meaning: translation })
-        : t(dict, 'phraseSliceFromShort', { phrase: sourcePhrase });
-    }
-    return translation;
-  });
+  const displayTranslation = $derived(translation);
 
   function redrawCanvas(): void {
     const canvas = canvasEl;

@@ -1,32 +1,25 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { pickGamePhrase, pickPhraseRound } from '$lib/domain/phraseCatalog';
-import { fetchPhraseCounts, normalizePhraseRegion } from '$lib/server/phraseStore';
+import { fetchPhraseCounts, getPhraseCorpusStats, normalizePhraseRegion, sampleEverydayPhrases } from '$lib/server/phraseStore';
+
+const parseCsv = (raw: string | null): string[] => (raw || '').split(',').map((s) => s.trim()).filter(Boolean);
 
 export const GET: RequestHandler = async ({ url, locals }) => {
   const region = normalizePhraseRegion(url.searchParams.get('region'));
-  const rawCount = Number(url.searchParams.get('count') || 3);
-  const count = Number.isFinite(rawCount) ? Math.max(1, Math.min(12, Math.round(rawCount))) : 3;
+  const rawCount = Number(url.searchParams.get('count') || 12);
+  const count = Number.isFinite(rawCount) ? Math.max(1, Math.min(24, Math.round(rawCount))) : 12;
   const isGame = url.searchParams.get('game') === '1';
-  const seen = (url.searchParams.get('seen') || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const seen = parseCsv(url.searchParams.get('seen'));
+  const excludeChars = parseCsv(url.searchParams.get('exclude'));
 
-  const { counts, totalPhraseDrawings, kerningCount } = await fetchPhraseCounts(locals.phraseDb);
-  const prompts = isGame
-    ? [pickGamePhrase(region, counts, seen)]
-    : pickPhraseRound(region, count, counts, seen);
+  const { counts, bigramCounts, totalPhraseDrawings, kerningCount } = await fetchPhraseCounts(locals.phraseDb);
+  const prompts = sampleEverydayPhrases({
+    region, count: isGame ? 1 : count, countsByPhrase: counts, bigramCounts,
+    seenPhrases: seen, excludeChars, gameMode: isGame,
+  });
 
   return json(
-    {
-      ok: true,
-      region,
-      prompts,
-      counts,
-      totalPhraseDrawings,
-      kerningCount,
-    },
+    { ok: true, region, prompts, counts, totalPhraseDrawings, kerningCount, corpusStats: getPhraseCorpusStats() },
     { headers: { 'Cache-Control': 'no-store' } }
   );
 };

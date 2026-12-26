@@ -5,89 +5,74 @@
  * continuous primary-axis spatial progression and Bayesian empirical kerning shrinkage.
  */
 import { fitBox } from '$lib/domain/strokeGeometry';
+import refEmBoxRaw from '$lib/domain/refEmBoxData.json';
 import type { Stroke } from '$lib/types';
 import type { PhraseStrokeInput } from './phraseCodec';
 
-export interface PhraseCluster {
-  index: number;
-  char: string;
-  strokeStart: number;
-  strokeEnd: number;
-  bbox: [number, number, number, number];
-  width: number;
-  height: number;
-  cx: number;
-  cy: number;
-  entryGapMs: number;
-  relScale: number;
-}
+export type OpticalClassId =
+  | 'punct_open' | 'punct_close' | 'punct_low' | 'punct_narrow'
+  | 'kana_small' | 'kana_bar' | 'hira' | 'kata'
+  | 'hangul_open' | 'hangul_coda' | 'hanzi_flat' | 'hanzi_slim' | 'hanzi_box' | 'other';
 
-export interface PhraseKerningPair {
-  pairKey: string;
-  leftChar: string;
-  rightChar: string;
-  fromIdx: number;
-  toIdx: number;
-  edgeGapPx: number;
-  kernEm: number;
-  pairPct: number;
-}
+export interface PhraseCluster { index: number; char: string; strokeStart: number; strokeEnd: number; bbox: [number, number, number, number]; width: number; height: number; cx: number; cy: number; entryGapMs: number; relScale: number; }
+export interface PhraseKerningPair { pairKey: string; leftChar: string; rightChar: string; fromIdx: number; toIdx: number; edgeGapPx: number; kernEm: number; pairPct: number; }
+export interface PhraseOcrSubsequence { text: string; charStart: number; charEnd: number; charCount: number; strokeStart: number; strokeEnd: number; strokeCount: number; bbox: [number, number, number, number]; kerningPct: number; }
+export interface PhraseAnalysis { phrase: string; chars: string[]; dir: 'h' | 'v'; clusters: PhraseCluster[]; breakIndices: number[]; kerningPairs: PhraseKerningPair[]; ocrSubsequences: PhraseOcrSubsequence[]; emSize: number; thresholdMs: number; kerningPct: number; baselineDeg: number; baselineRmsPx: number; meanInterMs: number; meanIntraMs: number; effectiveHz: number; actualSpan: number; stitchedSpan: number; phraseBox: [number, number, number, number]; }
+export interface EmpiricalKerningEntry { pairKey: string; leftChar: string; rightChar: string; dir: 'h' | 'v'; sampleCount: number; rawKernEm: number; kernEm: number; kernUnits: number; classPairKey?: string; classPriorEm?: number; }
+export interface KerningObservation { leftChar: string; rightChar: string; dir: 'h' | 'v'; sampleCount: number; sumKernEm: number; }
+export interface SegmentedCharStroke { index: number; char: string; strokes: Stroke[]; rawStrokes: Stroke[]; bbox: [number, number, number, number]; }
 
-export interface PhraseOcrSubsequence {
-  text: string;
-  charStart: number;
-  charEnd: number;
-  charCount: number;
-  strokeStart: number;
-  strokeEnd: number;
-  strokeCount: number;
-  bbox: [number, number, number, number];
-  kerningPct: number;
-}
-
-export interface PhraseAnalysis {
-  phrase: string;
-  chars: string[];
-  dir: 'h' | 'v';
-  clusters: PhraseCluster[];
-  breakIndices: number[];
-  kerningPairs: PhraseKerningPair[];
-  ocrSubsequences: PhraseOcrSubsequence[];
-  emSize: number;
-  thresholdMs: number;
-  kerningPct: number;
-  baselineDeg: number;
-  baselineRmsPx: number;
-  meanInterMs: number;
-  meanIntraMs: number;
-  effectiveHz: number;
-  actualSpan: number;
-  stitchedSpan: number;
-  phraseBox: [number, number, number, number];
-}
-
-export interface EmpiricalKerningEntry {
-  pairKey: string;
-  leftChar: string;
-  rightChar: string;
-  dir: 'h' | 'v';
-  sampleCount: number;
-  rawKernEm: number;
-  kernEm: number;
-  kernUnits: number;
-}
-
-export interface SegmentedCharStroke {
-  index: number;
-  char: string;
-  strokes: Stroke[];
-  rawStrokes: Stroke[];
-  bbox: [number, number, number, number];
-}
-
+const REF_EM_BOX = refEmBoxRaw as unknown as Record<string, [number, number, number, number]>;
 const r1 = (v: number): number => Math.round(v * 10) / 10;
 const r3 = (v: number): number => Math.round(v * 1000) / 1000;
 const r4 = (v: number): number => Math.round(v * 10000) / 10000;
+
+/** Pure geometric optical-class classifier from refEmBoxData + Unicode/Hangul structure [R268]. */
+export function getOpticalClass(ch: string): OpticalClassId {
+  const cp = ch.codePointAt(0) ?? 0;
+  if (cp === 0x30fc) return 'kana_bar';
+  if (cp >= 0xac00 && cp <= 0xd7a3) return (cp - 0xac00) % 28 === 0 ? 'hangul_open' : 'hangul_coda';
+  const box = REF_EM_BOX[`U+${cp.toString(16).toUpperCase().padStart(4, '0')}`];
+  if (box) {
+    const w = box[2] - box[0], h = box[3] - box[1], cx = (box[0] + box[2]) * 0.5, cy = (box[1] + box[3]) * 0.5;
+    if (cp >= 0x3041 && cp <= 0x30ff) return h < 580 || w < 560 ? 'kana_small' : cp < 0x30a0 ? 'hira' : 'kata';
+    if (cp >= 0x3400 && cp <= 0x9fff) return h < 420 ? 'hanzi_flat' : w < 460 ? 'hanzi_slim' : 'hanzi_box';
+    if (cy > 620 && h < 340) return 'punct_low';
+    if (w < 340 && cx > 580) return 'punct_open';
+    if (w < 340 && cx < 420) return 'punct_close';
+    if (w < 420) return 'punct_narrow';
+  }
+  if (cp >= 0x3041 && cp <= 0x3096) return 'hira';
+  if (cp >= 0x30a1 && cp <= 0x30fa) return 'kata';
+  if ((cp >= 0x3400 && cp <= 0x9fff) || (cp >= 0x20000 && cp <= 0x3347f)) return 'hanzi_box';
+  return 'other';
+}
+
+export const getOpticalClassPairKey = (left: string, right: string): string => `${getOpticalClass(left)}|${getOpticalClass(right)}`;
+
+export function buildEmpiricalBayesKerning(rows: ReadonlyArray<KerningObservation>, tau = 4, classTau = 20) {
+  const classAgg = new Map<string, { sum: number; n: number }>();
+  for (const row of rows) {
+    if (row.sampleCount <= 0) continue;
+    const ck = getOpticalClassPairKey(row.leftChar, row.rightChar);
+    const cur = classAgg.get(ck) ?? { sum: 0, n: 0 };
+    cur.sum += row.sumKernEm; cur.n += row.sampleCount; classAgg.set(ck, cur);
+  }
+  const classPriors: Record<string, { meanEm: number; sampleCount: number }> = {};
+  for (const [ck, agg] of classAgg.entries()) classPriors[ck] = { meanEm: shrinkEmpiricalKern(agg.sum / agg.n, agg.n, classTau, 0), sampleCount: agg.n };
+  const list: EmpiricalKerningEntry[] = [], pairs: Record<string, EmpiricalKerningEntry> = {};
+  for (const row of rows) {
+    if (row.sampleCount <= 0) continue;
+    const ck = getOpticalClassPairKey(row.leftChar, row.rightChar), agg = classAgg.get(ck), otherN = agg ? agg.n - row.sampleCount : 0;
+    const looPriorEm = otherN > 0 && agg ? shrinkEmpiricalKern((agg.sum - row.sumKernEm) / otherN, otherN, classTau, 0) : 0;
+    const rawKernEm = r4(row.sumKernEm / row.sampleCount);
+    const kernEm = shrinkEmpiricalKern(rawKernEm, row.sampleCount, tau, looPriorEm);
+    const pairKey = `${row.leftChar}|${row.rightChar}`;
+    const entry: EmpiricalKerningEntry = { pairKey, leftChar: row.leftChar, rightChar: row.rightChar, dir: row.dir, sampleCount: row.sampleCount, rawKernEm, kernEm, kernUnits: Math.round(kernEm * 1000), classPairKey: ck, classPriorEm: classPriors[ck]?.meanEm ?? 0 };
+    list.push(entry); pairs[pairKey] = entry;
+  }
+  return { list, pairs, classPriors };
+}
 
 function strokeBbox(pts: ReadonlyArray<[number, number]>): [number, number, number, number] {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -108,12 +93,13 @@ function unionBbox(boxes: ReadonlyArray<[number, number, number, number]>): [num
   return Number.isFinite(minX) ? [minX, minY, maxX, maxY] : [0, 0, 0, 0];
 }
 
-/** Smooth Bayesian shrinkage toward zero: `w = n / (n + priorWeight)`, clamped to `[-0.36, 0.16]` em. */
-export function shrinkEmpiricalKern(rawKernEm: number, sampleCount: number, priorWeight = 3): number {
-  if (!Number.isFinite(rawKernEm) || !Number.isFinite(sampleCount) || sampleCount <= 0) return 0;
+/** Empirical Bayes shrinkage toward learned optical-class prior `priorEm` (default `0`), clamped `[-0.36, 0.16]`. */
+export function shrinkEmpiricalKern(rawKernEm: number, sampleCount: number, priorWeight = 3, priorEm = 0): number {
+  const p = Number.isFinite(priorEm) ? priorEm : 0;
+  if (!Number.isFinite(rawKernEm) || !Number.isFinite(sampleCount) || sampleCount <= 0) return r4(Math.max(-0.36, Math.min(0.16, p)));
   const pw = Number.isFinite(priorWeight) && priorWeight >= 0 ? priorWeight : 3;
   const w = sampleCount / (sampleCount + pw);
-  return r4(Math.max(-0.36, Math.min(0.16, rawKernEm * w)));
+  return r4(Math.max(-0.36, Math.min(0.16, rawKernEm * w + p * (1 - w))));
 }
 
 /**

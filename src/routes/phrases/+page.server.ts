@@ -1,7 +1,8 @@
 import type { PageServerLoad } from './$types';
-import { PHRASE_CATALOG, pickPhraseDirection } from '$lib/domain/phraseCatalog';
+import { FALLBACK_PHRASE_PROMPTS, pickPhraseDirection, type PhrasePrompt } from '$lib/domain/phraseCatalog';
 import type { EmpiricalKerningEntry } from '$lib/domain/phraseAnalysis';
-import type { PhraseRecentItem, PhraseRecentResponse, PhraseRoundResponse } from '$lib/utils/phraseApi';
+import type { PhraseRecentItem, PhraseRecentResponse } from '$lib/utils/phraseApi';
+import { fetchPhraseCounts, lookupServerPhrase, sampleEverydayPhrases } from '$lib/server/phraseStore';
 import { CANONICAL_ORIGIN, SITE_NAME, normalizeRegionId } from '$lib/constants';
 import { getDictionary } from '$lib/server/i18n';
 import { t } from '$lib/i18n';
@@ -51,29 +52,25 @@ export const load: PageServerLoad = async ({ url, locals, fetch }) => {
   const rawRegionParam = url.searchParams.get('region');
   const rawRegion = rawRegionParam ? normalizeRegionId(rawRegionParam) : defaultRegionForLang(locals.lang);
   const initialRegion: RegionId = STUDIO_REGIONS.has(rawRegion) ? rawRegion : defaultRegionForLang(locals.lang);
-  const defaultPrompt = PHRASE_CATALOG.find((p) => p.region === initialRegion) ?? PHRASE_CATALOG[0];
+  const { counts: initialCounts, bigramCounts } = await fetchPhraseCounts(locals.phraseDb);
+  const initialPrompts: PhrasePrompt[] = sampleEverydayPhrases({ region: initialRegion, count: 12, countsByPhrase: initialCounts, bigramCounts, gameMode: false });
+  const defaultPrompt = initialPrompts[0] ?? FALLBACK_PHRASE_PROMPTS[0];
   const rawPhrase = url.searchParams.get('phrase')?.trim();
   const initialPhrase = rawPhrase && Array.from(rawPhrase).length >= 2 ? Array.from(rawPhrase).slice(0, 12).join('') : defaultPrompt.phrase;
+  if (rawPhrase && !initialPrompts.some((p) => p.phrase === initialPhrase)) {
+    const lookedUp = lookupServerPhrase(initialPhrase, initialRegion);
+    if (lookedUp) initialPrompts.unshift(lookedUp);
+  }
   const dirParam = url.searchParams.get('dir');
-  const initialDir: 'h' | 'v' =
-    dirParam === 'v' ? 'v' : dirParam === 'h' ? 'h' : pickPhraseDirection(initialRegion);
+  const initialDir: 'h' | 'v' = dirParam === 'v' ? 'v' : dirParam === 'h' ? 'h' : pickPhraseDirection(initialRegion);
   const initialTab: 'pad' | 'lab' = url.searchParams.get('tab') === 'lab' ? 'lab' : 'pad';
 
-  let initialRecent: PhraseRecentItem[] = [];
-  let initialKerning: EmpiricalKerningEntry[] = [];
-  let initialSingleAtlas: Record<string, AtlasEntry> = {};
-  let initialSingleMeta: Record<string, GlyphMeta> = {};
-  let initialCounts: Record<string, number> = {};
+  let initialRecent: PhraseRecentItem[] = [], initialKerning: EmpiricalKerningEntry[] = [];
+  let initialSingleAtlas: Record<string, AtlasEntry> = {}, initialSingleMeta: Record<string, GlyphMeta> = {};
 
   try {
-    const [recentRes, roundRes] = await Promise.all([
-      fetch(`/api/phrases/recent?phrase=${encodeURIComponent(initialPhrase)}&dir=${initialDir}&limit=24`).then((r) =>
-        r.ok ? (r.json() as Promise<PhraseRecentResponse>) : null
-      ),
-      fetch(`/api/phrases/round?region=${initialRegion}&count=3`).then((r) =>
-        r.ok ? (r.json() as Promise<PhraseRoundResponse>) : null
-      ),
-    ]);
+    const recentRes = await fetch(`/api/phrases/recent?phrase=${encodeURIComponent(initialPhrase)}&dir=${initialDir}&limit=24`)
+      .then((r) => (r.ok ? (r.json() as Promise<PhraseRecentResponse>) : null));
     if (recentRes?.ok) {
       initialRecent = recentRes.items || [];
       initialKerning = recentRes.kerningPairs || [];
@@ -86,23 +83,11 @@ export const load: PageServerLoad = async ({ url, locals, fetch }) => {
         if (broad?.ok && broad.items?.length) initialRecent = broad.items;
       }
     }
-    if (roundRes?.ok && roundRes.counts) {
-      initialCounts = roundRes.counts;
-    }
-  } catch {
-    // Graceful empty fallback if staging phrase DB is unavailable locally
-  }
+  } catch { /* Graceful empty fallback if staging phrase DB is unavailable locally */ }
 
   return {
     seo: buildPhrasesSeo(origin, locals.lang),
-    initialRegion,
-    initialPhrase,
-    initialDir,
-    initialTab,
-    initialRecent,
-    initialKerning,
-    initialSingleAtlas,
-    initialSingleMeta,
-    initialCounts,
+    initialRegion, initialPhrase, initialPrompts, initialDir, initialTab,
+    initialRecent, initialKerning, initialSingleAtlas, initialSingleMeta, initialCounts,
   };
 };

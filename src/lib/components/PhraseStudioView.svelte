@@ -1,15 +1,8 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import {
-    PHRASE_CATALOG,
-    getPhraseTranslation,
-    lookupPhrasePrompt,
-    pickPhraseDirection,
-  } from '$lib/domain/phraseCatalog';
+  import { FALLBACK_PHRASE_PROMPTS, getPhraseTranslation, pickPhraseDirection, type PhrasePrompt } from '$lib/domain/phraseCatalog';
   import { analyzePhraseCapture, type EmpiricalKerningEntry } from '$lib/domain/phraseAnalysis';
-  import {
-    fetchPhraseRecentApi, submitPhraseDrawingApi, type PhraseCapturePayload, type PhraseRecentItem,
-  } from '$lib/utils/phraseApi';
+  import { fetchPhraseRecentApi, fetchPhraseRoundApi, submitPhraseDrawingApi, type PhraseCapturePayload, type PhraseRecentItem } from '$lib/utils/phraseApi';
   import { REGION_FLAG_MAP, SHORT_TAB_EN } from '$lib/constants';
   import { getAnonIdSync } from '$lib/utils/identity';
   import { getAppState } from '$lib/state/appState.svelte';
@@ -24,17 +17,14 @@
   const appState = getAppState();
 
   interface Props {
-    lang: LangCode; dict: Dict; initialRegion: RegionId; initialPhrase: string;
+    lang: LangCode; dict: Dict; initialRegion: RegionId; initialPhrase: string; initialPrompts: PhrasePrompt[];
     initialDir: 'h' | 'v'; initialTab: 'pad' | 'lab';
     initialRecent: PhraseRecentItem[]; initialKerning: EmpiricalKerningEntry[];
     initialSingleAtlas: Record<string, AtlasEntry>; initialSingleMeta: Record<string, GlyphMeta>;
     initialCounts: Record<string, number>;
   }
 
-  let {
-    lang, dict, initialRegion, initialPhrase, initialDir, initialTab,
-    initialRecent, initialKerning, initialSingleAtlas, initialSingleMeta, initialCounts,
-  }: Props = $props();
+  let { lang, dict, initialRegion, initialPhrase, initialPrompts, initialDir, initialTab, initialRecent, initialKerning, initialSingleAtlas, initialSingleMeta, initialCounts }: Props = $props();
 
   const toSpecimen = (it: PhraseRecentItem): ActivePhraseSpecimen => ({
     id: it.id, phrase: it.phrase, dir: it.dir, strokes: it.strokes, gapsMs: it.gapsMs,
@@ -54,10 +44,10 @@
   let singleCharAtlas = $state<Record<string, AtlasEntry>>({ ...untrack(() => initialSingleAtlas) });
   let singleCharMeta = $state<Record<string, GlyphMeta>>({ ...untrack(() => initialSingleMeta) });
   let counts = $state<Record<string, number>>({ ...untrack(() => initialCounts) });
+  let regionPrompts = $state<PhrasePrompt[]>(untrack(() => (initialPrompts?.length ? [...initialPrompts] : FALLBACK_PHRASE_PROMPTS.filter((p) => p.region === initialRegion))));
   let activeSpecimen = $state<ActivePhraseSpecimen | null>(initRec[0] ? toSpecimen(initRec[0]) : null);
 
-  const regionPrompts = $derived(PHRASE_CATALOG.filter((p) => p.region === region));
-  const currentPrompt = $derived(lookupPhrasePrompt(phrase));
+  const currentPrompt = $derived(regionPrompts.find((p) => p.phrase === phrase) ?? null);
   const currentFlags = $derived(currentPrompt?.flags || REGION_FLAG_MAP[region] || '🌐');
   const currentTranslation = $derived(getPhraseTranslation(currentPrompt, lang));
 
@@ -105,15 +95,22 @@
     }
   }
 
-  function selectRegion(nextRegion: RegionId): void {
-    region = nextRegion;
-    appState.selectedOriginId = nextRegion;
-    const first = PHRASE_CATALOG.find((p) => p.region === nextRegion);
-    if (first) phrase = first.phrase;
-    dir = pickPhraseDirection(nextRegion);
-    saveError = '';
-    syncUrl();
-    void refreshPhraseData(phrase, dir, false);
+  let regionSeq = 0;
+  async function selectRegion(nextRegion: RegionId): Promise<void> {
+    region = nextRegion; appState.selectedOriginId = nextRegion; saveError = '';
+    const seq = ++regionSeq;
+    const res = await fetchPhraseRoundApi(nextRegion, 12);
+    if (seq !== regionSeq) return;
+    if (res?.prompts?.length) {
+      regionPrompts = res.prompts;
+      if (res.counts) counts = { ...counts, ...res.counts };
+      phrase = res.prompts[0].phrase; dir = res.prompts[0].dir ?? pickPhraseDirection(nextRegion);
+    } else {
+      const fb = FALLBACK_PHRASE_PROMPTS.filter((p) => p.region === nextRegion);
+      if (fb.length) { regionPrompts = fb; phrase = fb[0].phrase; }
+      dir = pickPhraseDirection(nextRegion);
+    }
+    syncUrl(); void refreshPhraseData(phrase, dir, false);
   }
 
   function selectPhrase(nextPhrase: string): void {
@@ -225,17 +222,7 @@
   </div>
 
   {#if tab === 'pad'}
-    <PhraseDrawPad
-      {dict}
-      {phrase}
-      flags={currentFlags}
-      translation={currentTranslation}
-      {dir}
-      {saving}
-      errorText={saveError}
-      submitLabel={t(dict, 'phraseSaveInspect')}
-      onSubmit={handleSaveCapture}
-    />
+    <PhraseDrawPad {dict} {phrase} flags={currentFlags} translation={currentTranslation} {dir} {saving} errorText={saveError} submitLabel={t(dict, 'phraseSaveInspect')} onSubmit={handleSaveCapture} />
   {:else}
     <PhraseSpecimenLab
       {dict} {phrase} {dir} {activeSpecimen} {recentItems} {kerningPairs}

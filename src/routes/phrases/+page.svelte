@@ -11,15 +11,10 @@
 <SeoHead seo={data.seo} />
 
 <PhraseStudioView
-  lang={appState.lang}
-  dict={appState.dict}
-  initialRegion={data.initialRegion}
-  initialPhrase={data.initialPhrase}
-  initialDir={data.initialDir}
-  initialTab={data.initialTab}
-  initialRecent={data.initialRecent}
-  initialKerning={data.initialKerning}
-  initialSingleAtlas={data.initialSingleAtlas}
-  initialSingleMeta={data.initialSingleMeta}
+  lang={appState.lang} dict={appState.dict}
+  initialRegion={data.initialRegion} initialPhrase={data.initialPhrase} initialPrompts={data.initialPrompts}
+  initialDir={data.initialDir} initialTab={data.initialTab}
+  initialRecent={data.initialRecent} initialKerning={data.initialKerning}
+  initialSingleAtlas={data.initialSingleAtlas} initialSingleMeta={data.initialSingleMeta}
   initialCounts={data.initialCounts}
 />

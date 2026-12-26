@@ -3,7 +3,7 @@ import type { FontGlyphEntry, FontKerningPair } from '$lib/domain/fontBuilder';
 import { fetchEmpiricalKerning, fetchSingleCharCrowdData } from '$lib/server/phraseStore';
 import { buildTrueTypeFontFast } from '$lib/server/wasmCore';
 
-const FALLBACK_SAMPLE_CHARS = Array.from('ちょっと待って台灣加油一路平安사랑해요多謝晒「愛」字');
+const FALLBACK_SAMPLE_CHARS = Array.from('我們時間沒有知道可以ありがとう思うコーヒー사람시간點解唔該');
 
 export const GET: RequestHandler = async ({ url, locals }) => {
   const rawPhrase = (url.searchParams.get('phrase') || '').trim();

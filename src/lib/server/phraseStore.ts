@@ -2,10 +2,7 @@
  * Isolated D1 persistence for Freehand Phrase Capture.
  * Writes strictly to `locals.phraseDb` (`PHRASE_DB` staging binding); never touches production `DB`.
  */
-import {
-  analyzePhraseCapture, buildOcrSubsequences, shrinkEmpiricalKern,
-  type EmpiricalKerningEntry, type PhraseAnalysis,
-} from '$lib/domain/phraseAnalysis';
+import { analyzePhraseCapture, buildEmpiricalBayesKerning, buildOcrSubsequences, type EmpiricalKerningEntry, type KerningObservation, type PhraseAnalysis } from '$lib/domain/phraseAnalysis';
 import {
   decodePhraseMetaBlob, decodePhraseStrokesBlob, encodePhraseMetaBlob, encodePhraseStrokesBlob,
   normalizePhraseStrokes, type PhraseMetaPayload, type PhraseStrokeInput,
@@ -15,7 +12,7 @@ import type { BinaryOrTextPayload } from '$lib/domain/strokeCodec';
 import { readDb, type D1Database } from '$lib/server/api/d1Types';
 import type { RegionId, Stroke } from '$lib/types';
 
-export { fetchSingleCharCrowdData, normalizePhraseRegion, sanitizePhraseStrokes } from './phraseAtlas';
+export { fetchSingleCharCrowdData, getPhraseCorpusStats, lookupServerPhrase, normalizePhraseRegion, sampleEverydayPhrases, sanitizePhraseStrokes, type PhraseCorpusStats, type SampleEverydayOptions } from './phraseAtlas';
 
 export interface D1PhraseDrawingRow {
   id: string; phrase: string; region: string; dir: string;
@@ -45,47 +42,42 @@ export interface SavePhraseInput {
 
 export async function fetchPhraseCounts(
   db: D1Database | null
-): Promise<{ counts: Record<string, number>; totalPhraseDrawings: number; kerningCount: number }> {
-  if (!db) return { counts: {}, totalPhraseDrawings: 0, kerningCount: 0 };
+): Promise<{ counts: Record<string, number>; bigramCounts: Record<string, number>; totalPhraseDrawings: number; kerningCount: number }> {
+  if (!db) return { counts: {}, bigramCounts: {}, totalPhraseDrawings: 0, kerningCount: 0 };
   try {
     const rdb = readDb(db);
-    const [grouped, kRow] = await Promise.all([
+    const [grouped, kPairs] = await Promise.all([
       rdb.prepare('SELECT phrase, COUNT(*) AS cnt FROM phrase_drawings GROUP BY phrase').all<{ phrase: string; cnt: number }>(),
-      rdb.prepare('SELECT COUNT(*) AS cnt FROM phrase_kerning_pairs').first<{ cnt: number }>(),
+      rdb.prepare('SELECT left_char, right_char, SUM(sample_count) AS cnt FROM phrase_kerning_pairs GROUP BY left_char, right_char').all<{ left_char: string; right_char: string; cnt: number }>(),
     ]);
     const counts: Record<string, number> = {};
-    let total = 0;
+    const bigramCounts: Record<string, number> = {};
+    let total = 0, kerningCount = 0;
     for (const row of grouped.results || []) { const n = Number(row.cnt) || 0; counts[row.phrase] = n; total += n; }
-    return { counts, totalPhraseDrawings: total, kerningCount: Number(kRow?.cnt) || 0 };
-  } catch { return { counts: {}, totalPhraseDrawings: 0, kerningCount: 0 }; }
+    for (const row of kPairs.results || []) {
+      const n = Number(row.cnt) || 0;
+      if (row.left_char && row.right_char && n > 0) { bigramCounts[`${row.left_char}|${row.right_char}`] = n; kerningCount += 1; }
+    }
+    return { counts, bigramCounts, totalPhraseDrawings: total, kerningCount };
+  } catch { return { counts: {}, bigramCounts: {}, totalPhraseDrawings: 0, kerningCount: 0 }; }
 }
 
 export async function fetchEmpiricalKerning(
   db: D1Database | null,
   dir: 'h' | 'v'
-): Promise<{ list: EmpiricalKerningEntry[]; pairs: Record<string, EmpiricalKerningEntry> }> {
-  if (!db) return { list: [], pairs: {} };
+): Promise<{ list: EmpiricalKerningEntry[]; pairs: Record<string, EmpiricalKerningEntry>; classPriors: Record<string, { meanEm: number; sampleCount: number }> }> {
+  if (!db) return { list: [], pairs: {}, classPriors: {} };
   try {
     const res = await readDb(db)
       .prepare('SELECT pair_key, left_char, right_char, dir, sample_count, sum_kern_em, sum_edge_gap_em, updated_at FROM phrase_kerning_pairs WHERE dir = ? ORDER BY sample_count DESC, updated_at DESC LIMIT 2000')
       .bind(dir).all<D1KerningPairRow>();
-    const list: EmpiricalKerningEntry[] = [];
-    const pairs: Record<string, EmpiricalKerningEntry> = {};
+    const observations: KerningObservation[] = [];
     for (const row of res.results || []) {
       const sampleCount = Math.max(0, Number(row.sample_count) || 0);
-      if (sampleCount <= 0) continue;
-      const rawKernEm = Math.round(((Number(row.sum_kern_em) || 0) / sampleCount) * 10000) / 10000;
-      const kernEm = shrinkEmpiricalKern(rawKernEm, sampleCount);
-      const pairKey = `${row.left_char}|${row.right_char}`;
-      const entry: EmpiricalKerningEntry = {
-        pairKey, leftChar: row.left_char, rightChar: row.right_char,
-        dir: row.dir === 'v' ? 'v' : 'h', sampleCount, rawKernEm, kernEm, kernUnits: Math.round(kernEm * 1000),
-      };
-      list.push(entry);
-      pairs[pairKey] = entry;
+      if (sampleCount > 0) observations.push({ leftChar: row.left_char, rightChar: row.right_char, dir: row.dir === 'v' ? 'v' : 'h', sampleCount, sumKernEm: Number(row.sum_kern_em) || 0 });
     }
-    return { list, pairs };
-  } catch { return { list: [], pairs: {} }; }
+    return buildEmpiricalBayesKerning(observations, 4, 20);
+  } catch { return { list: [], pairs: {}, classPriors: {} }; }
 }
 
 export async function savePhraseDrawing(
