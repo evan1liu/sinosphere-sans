@@ -55,6 +55,7 @@
   let strokes = $state.raw<Stroke[]>([]);
   let error = $state('');
   let submitting = $state(false);
+  let showTraceGuide = $state(false);
   let padEl = $state<HTMLDivElement | null>(null);
   let canvasEl = $state<HTMLCanvasElement | null>(null);
 
@@ -65,7 +66,7 @@
   const capture = new StrokeCaptureSession();
   const guard = new StylusPointerGuard();
   const redraw = () =>
-    paintDrawingPad(canvasEl, cssSize, glyphMeta.char, strokes, capture.activeStroke, expectedStrokeCount ?? 0, appState.isDark);
+    paintDrawingPad(canvasEl, cssSize, glyphMeta.char, strokes, capture.activeStroke, expectedStrokeCount ?? 0, appState.isDark, showTraceGuide);
 
   function cancelPendingFrame(): void {
     if (pendingRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(pendingRaf);
@@ -114,12 +115,13 @@
 
   $effect(() => {
     void glyphMeta.id;
+    showTraceGuide = false;
     cancelPendingFrame();
     guard.resetActive();
     activeRect = null;
     capture.reset(null);
   });
-  $effect(() => { void strokes; void glyphMeta.char; void expectedStrokeCount; void appState.isDark; redraw(); });
+  $effect(() => { void strokes; void glyphMeta.char; void expectedStrokeCount; void appState.isDark; void showTraceGuide; redraw(); });
 
   $effect(() => {
     const ch = glyphMeta.char;
@@ -317,6 +319,17 @@
         </button>
         <button type="button" class="btn-ghost" disabled={strokes.length === 0 || submitting} onclick={handleClear}>
           <Icon name="trash-2" size={14} /><span>{t(dict, 'clear')}</span>
+        </button>
+        <button
+          type="button"
+          class="btn-ghost trace-guide-toggle {showTraceGuide ? 'active' : ''}"
+          aria-pressed={showTraceGuide}
+          aria-label="Trace guide"
+          title="Trace guide"
+          disabled={submitting}
+          onclick={() => (showTraceGuide = !showTraceGuide)}
+        >
+          <Icon name={showTraceGuide ? 'eye' : 'eye-off'} size={15} />
         </button>
       </div>
 

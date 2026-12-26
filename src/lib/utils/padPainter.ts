@@ -10,7 +10,8 @@ export function paintDrawingPad(
   committed: Stroke[],
   live: Stroke | null,
   expectedStrokeCount = 0,
-  darkMode = false
+  darkMode = false,
+  showGhost = true
 ): void {
   const ctx = canvas?.getContext('2d');
   if (!canvas || !ctx) return;
@@ -45,17 +46,19 @@ export function paintDrawingPad(
   ctx.stroke();
   ctx.setLineDash([]);
 
-  ctx.textAlign = 'center';
   let ghostEstimatedStrokes = 0;
   if (ghostChar) {
     const fontFamily = resolveGhostFontFamily(ghostChar);
     const fit = measureGhostOpticalFit(ghostChar, fontFamily);
     ghostEstimatedStrokes = fit.estimatedStrokeCount;
-    const fontPx = Math.max(12, Math.round(size * fit.fontSizeRatio * 10) / 10);
-    ctx.fillStyle = darkMode ? 'rgba(241, 236, 226, 0.11)' : 'rgba(22, 22, 20, 0.085)';
-    ctx.textBaseline = fit.measured ? 'alphabetic' : 'middle';
-    ctx.font = `400 ${fontPx}px ${fontFamily}`;
-    ctx.fillText(ghostChar, fit.drawXRatio * size, fit.drawYRatio * size);
+    if (showGhost) {
+      const fontPx = Math.max(12, Math.round(size * fit.fontSizeRatio * 10) / 10);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = darkMode ? 'rgba(241, 236, 226, 0.11)' : 'rgba(22, 22, 20, 0.085)';
+      ctx.textBaseline = fit.measured ? 'alphabetic' : 'middle';
+      ctx.font = `400 ${fontPx}px ${fontFamily}`;
+      ctx.fillText(ghostChar, fit.drawXRatio * size, fit.drawYRatio * size);
+    }
   }
 
   const all = live ? [...committed, live] : committed;

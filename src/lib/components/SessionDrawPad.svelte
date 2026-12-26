@@ -50,6 +50,7 @@
   const appState = getAppState();
   let canvasEl = $state<HTMLDivElement | null>(null);
   let activeStroke = $state.raw<Stroke | null>(null);
+  let showTraceGuide = $state(false);
   let reportedPointer = false;
   let syncedStepKey = '';
   let activeRect: DOMRect | null = null;
@@ -106,6 +107,7 @@
     const key = `${stepIdx}:${glyph.id}`;
     if (key === syncedStepKey) return;
     syncedStepKey = key;
+    showTraceGuide = false;
     cancelPendingFrame();
     guard.resetActive();
     activeStroke = null;
@@ -208,11 +210,11 @@
   <div class="session-progress-fill" style="width:{fillPct}%;"></div>
 </div>
 
-<div class="modal-header" style="padding:12px 16px;">
+<div class="modal-header" style="padding:10px 16px;">
   <span class="session-step-badge">{badgeText}</span>
   <div style="display:flex;align-items:center;gap:8px;">
     <span style="font-size:13px;letter-spacing:0.5px;">{glyph.flags}</span>
-    <span style="font-family:var(--font-cjk);font-size:26px;font-weight:600;line-height:1;">{glyph.char}</span>
+    <span class="session-prompt-char">{glyph.char}</span>
   </div>
   <button type="button" class="menu-trigger" onclick={onClose} aria-label={t(dict, 'close')}>
     <Icon name="x" size={20} />
@@ -242,6 +244,7 @@
       darkMode={appState.isDark}
       showGrid="tian"
       ghostChar={glyph.char}
+      showGhost={showTraceGuide}
       class="canvas-ink-svg"
     />
   </div>
@@ -253,6 +256,17 @@
       </button>
       <button type="button" class="btn-ghost" id="session-clear-btn" style="flex:1;padding:8px 12px;" disabled={strokes.length === 0} onclick={handleClear}>
         <Icon name="trash-2" size={14} /><span>{t(dict, 'clear')}</span>
+      </button>
+      <button
+        type="button"
+        class="btn-ghost trace-guide-toggle {showTraceGuide ? 'active' : ''}"
+        id="session-guide-btn"
+        aria-pressed={showTraceGuide}
+        aria-label="Trace guide"
+        title="Trace guide"
+        onclick={() => (showTraceGuide = !showTraceGuide)}
+      >
+        <Icon name={showTraceGuide ? 'eye' : 'eye-off'} size={15} />
       </button>
     </div>
 

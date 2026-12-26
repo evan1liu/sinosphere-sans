@@ -36,6 +36,7 @@
     waveOffsetSec?: number;
     showGrid?: 'none' | 'tian' | 'mi';
     ghostChar?: string;
+    showGhost?: boolean;
     autoFit?: boolean;
     glyphId?: string | null;
     crowdRawBbox?: EmBox | null;
@@ -63,6 +64,7 @@
     waveOffsetSec = 0,
     showGrid = 'none',
     ghostChar = '',
+    showGhost = true,
     autoFit = false,
     glyphId = null,
     crowdRawBbox = null,
@@ -179,7 +181,7 @@
     </g>
   {/if}
 
-  {#if ghostChar && ghostFit}
+  {#if ghostChar && ghostFit && showGhost}
     {#key `${ghostChar}-${extGhostRev}`}
       <text
         x={Math.round(ghostFit.drawXRatio * 10000) / 10}

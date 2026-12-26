@@ -18,9 +18,9 @@
 
 .quick-draw-char {
   font-family: var(--font-cjk);
-  font-size: 28px;
+  font-size: 36px;
   font-weight: 600;
-  line-height: 1;
+  line-height: 1.05;
 }
 
 .quick-draw-flags {
@@ -120,7 +120,7 @@
 .quick-draw-tools {
   width: min(340px, 100%);
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr 1fr auto;
   gap: 8px;
 }
 
