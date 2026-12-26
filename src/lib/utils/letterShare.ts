@@ -100,11 +100,13 @@ export function buildLetterUrl(payload: Partial<LetterData>): string {
 }
 
 export interface OrderedStrokeInfo { canonicalIdx: number; stepIdx: number; pts: Stroke; len: number; }
+export interface LetterKerningEntry { kernEm: number; sampleCount?: number; }
 export interface LetterToken {
   idx: number; ch: string; kind: 'space' | 'glyph' | 'latin' | 'emoji' | 'fallback';
   narrow: boolean; meta: GlyphMeta | null; entry: AtlasEntry | null;
   latin?: LatinGlyph; ordered: OrderedStrokeInfo[]; startStep: number; stepCount: number;
   emBox?: EmBox | null; projectedStrokes?: Stroke[]; viewBox?: string; advance?: number; strokeScale?: number;
+  kernEm?: number;
 }
 export interface LetterStep { drawMs: number; gapMs: number; }
 export interface LetterTimeline {
@@ -160,17 +162,20 @@ export function findPendingLookupChars(
 export function buildLetterTimeline(
   text: string,
   atlas: Record<string, AtlasEntry> = {},
-  metaByChar: Record<string, GlyphMeta | null | undefined> = {}
+  metaByChar: Record<string, GlyphMeta | null | undefined> = {},
+  kerningMap?: Record<string, LetterKerningEntry>
 ): LetterTimeline {
   const lines: LetterToken[][] = [[]];
   const steps: LetterStep[] = [];
   const seenIds = new Set<string>();
   let totalHands = 0, drawnFlags = '', allFlags = '';
+  let prevLineChar: string | null = null;
 
   splitGraphemes(normText(text)).forEach((ch, idx) => {
-    if (ch === '\n') { lines.push([]); return; }
+    if (ch === '\n') { lines.push([]); prevLineChar = null; return; }
     if (/^\s+$/.test(ch)) {
       lines[lines.length - 1].push({ idx, ch, kind: 'space', narrow: true, meta: null, entry: null, ordered: [], startStep: steps.length, stepCount: 0 });
+      prevLineChar = null;
       return;
     }
     const directMeta = metaByChar[ch] ?? null;
@@ -184,6 +189,9 @@ export function buildLetterTimeline(
     const layout = computeLetterBoxLayout(emBox);
     const strokeScale = emBoxOpticalStrokeScale(emBox);
     const narrow = isNarrowPunct(ch) || Boolean(aliased);
+    const kernPair = prevLineChar && kerningMap ? kerningMap[`${prevLineChar}|${ch}`] : undefined;
+    const rawKern = kernPair && Number.isFinite(kernPair.kernEm) ? clamp(kernPair.kernEm, -0.32, 0.14) : 0;
+    const kernEm = Math.abs(rawKern) >= 0.005 ? Math.round(rawKern * 1000) / 1000 : undefined;
     if (meta && !seenIds.has(meta.id)) {
       seenIds.add(meta.id);
       allFlags += meta.flags || '';
@@ -197,7 +205,9 @@ export function buildLetterTimeline(
       lines[lines.length - 1].push({
         idx, ch, kind: 'glyph', narrow, meta, entry, ordered, startStep, stepCount: ordered.length,
         emBox, projectedStrokes, viewBox: layout.viewBox, advance: layout.advance, strokeScale,
+        ...(kernEm !== undefined ? { kernEm } : {}),
       });
+      prevLineChar = ch;
     } else if (!meta || aliased) {
       const latin = getLatinGlyph(ch);
       if (latin) {
@@ -205,16 +215,20 @@ export function buildLetterTimeline(
           steps.push({ drawMs: Math.round(clamp(90 + (strokeLength(pts) / 1000) * 210, 100, 270)), gapMs: sIdx === latin.strokes.length - 1 ? 105 : 55 });
         });
         lines[lines.length - 1].push({ idx, ch, kind: 'latin', latin, narrow: latin.advance < 0.36, meta: aliased || null, entry: null, ordered: [], startStep, stepCount: latin.strokes.length });
+        prevLineChar = ch;
       } else if (EMOJI_RE.test(ch)) {
         steps.push({ drawMs: 145, gapMs: 115 });
         lines[lines.length - 1].push({ idx, ch, kind: 'emoji', narrow: false, meta: null, entry: null, ordered: [], startStep, stepCount: 1 });
+        prevLineChar = null;
       } else {
         steps.push({ drawMs: 150, gapMs: 110 });
-        lines[lines.length - 1].push({ idx, ch, kind: 'fallback', narrow: narrow || /^[\x21-\x7e\u00c0-\u024f]$/.test(ch), meta: null, entry: null, ordered: [], startStep, stepCount: 1 });
+        lines[lines.length - 1].push({ idx, ch, kind: 'fallback', narrow: narrow || /^[\x21-\x7e\u00c0-\u024f]$/.test(ch), meta: null, entry: null, ordered: [], startStep, stepCount: 1, ...(kernEm !== undefined ? { kernEm } : {}) });
+        prevLineChar = ch;
       }
     } else {
       steps.push({ drawMs: 180, gapMs: 140 });
-      lines[lines.length - 1].push({ idx, ch, kind: 'fallback', narrow, meta, entry, ordered: [], startStep, stepCount: 1 });
+      lines[lines.length - 1].push({ idx, ch, kind: 'fallback', narrow, meta, entry, ordered: [], startStep, stepCount: 1, ...(kernEm !== undefined ? { kernEm } : {}) });
+      prevLineChar = ch;
     }
   });
   return { lines, steps, totalSteps: steps.length, totalHands, uniqueFlags: sortFlagsByPopulation(drawnFlags || allFlags) };

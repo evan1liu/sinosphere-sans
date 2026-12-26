@@ -4,7 +4,10 @@ use super::glyph_box::{em_box_optical_stroke_scale, project_strokes_to_em_box, r
 use super::metrics::{add_cjk_compat_aliases, apply_optical_metrics, default_advance_width, expand_glyph_strokes, record_unicode_range};
 use super::outline::{DEFAULT_HALF_WIDTH, FONT_ASCENDER, FONT_DESCENDER, FONT_UNITS_PER_EM};
 use super::sfnt::{pack_sfnt, SfntWriter};
-use super::sfnt_tables::{build_cmap_table, build_metric_tables, build_name_table, FontMetricInputs, FontNameOptions, MappedGlyph};
+use super::sfnt_tables::{
+    build_cmap_table, build_kern_table, build_metric_tables, build_name_table, FontMetricInputs,
+    FontNameOptions, GidKerningPair, MappedGlyph,
+};
 use crate::binary::{js_round, js_round_i32};
 use crate::geometry::{simplify, Stroke};
 use serde::{Deserialize, Serialize};
@@ -24,6 +27,14 @@ pub struct FontGlyphEntry {
     pub k1_count: Option<f64>,
 }
 
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FontKerningPair {
+    pub left_cp: u32,
+    pub right_cp: u32,
+    pub value: f64,
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FontBuildOptions {
@@ -35,6 +46,8 @@ pub struct FontBuildOptions {
     pub half_width: Option<f64>,
     pub timestamp: Option<f64>,
     pub part_id: Option<String>,
+    #[serde(default)]
+    pub kerning_pairs: Option<Vec<FontKerningPair>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -246,11 +259,24 @@ pub fn build_true_type_font(entries: &[FontGlyphEntry], opts: &FontBuildOptions)
         first_char_index: mapped.first().map_or(0, |m| m.cp.min(0xffff) as u16), last_char_index: last_cp.min(0xffff) as u16,
         unicode_range: ur, code_page_1: cp1,
     });
-    Ok(pack_sfnt(&[
+    let mut tables = vec![
         (*b"OS/2", fixed.os2), (*b"cmap", build_cmap_table(&mapped)), (*b"glyf", glyf.finish()),
         (*b"head", fixed.head), (*b"hhea", fixed.hhea), (*b"hmtx", hmtx.finish()),
         (*b"loca", loca.finish()), (*b"maxp", fixed.maxp), (*b"name", build_name_table(&opts.name)), (*b"post", fixed.post),
-    ]))
+    ];
+    if let Some(pairs) = opts.kerning_pairs.as_deref().filter(|p| !p.is_empty()) {
+        let gid_by_cp: BTreeMap<u32, u16> = mapped.iter().map(|m| (m.cp, m.gid)).collect();
+        let mut gid_pairs = Vec::with_capacity(pairs.len());
+        for p in pairs {
+            if let (Some(&left_gid), Some(&right_gid)) = (gid_by_cp.get(&p.left_cp), gid_by_cp.get(&p.right_cp)) {
+                gid_pairs.push(GidKerningPair { left_gid, right_gid, value: p.value });
+            }
+        }
+        if let Some(kern_bytes) = build_kern_table(&gid_pairs) {
+            tables.push((*b"kern", kern_bytes));
+        }
+    }
+    Ok(pack_sfnt(&tables))
 }
 
 fn expand_glyph_strokes_for_codepoint(

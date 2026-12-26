@@ -12,4 +12,5 @@ pub mod binary;
 pub mod font;
 pub mod geometry;
 pub mod meta_codec;
+pub mod phrase_codec;
 pub mod stroke_codec;

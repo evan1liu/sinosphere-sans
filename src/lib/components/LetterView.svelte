@@ -3,8 +3,9 @@
   import { goto } from '$app/navigation';
   import { getPaperTheme, getSealTheme, resolveInkStyle, formatLetterDate } from '$lib/domain/letterThemes';
   import {
-    buildLetterTimeline, buildLetterUrl, decodeLetterPayload, findPendingLookupChars,
+    buildLetterTimeline, buildLetterUrl, decodeLetterPayload, findPendingLookupChars, type LetterKerningEntry,
   } from '$lib/utils/letterShare';
+  import { fetchPhraseKerningApi } from '$lib/utils/phraseApi';
   import { getAnonIdSync } from '$lib/utils/identity';
   import { submitDrawingApi } from '$lib/utils/drawApi';
   import { trackEvent } from '$lib/utils/telemetry';
@@ -76,10 +77,11 @@
   let drawMissingMeta = $state<GlyphMeta | null>(null);
   let QuickDrawComp = $state<typeof import('./QuickDrawGlyphModal.svelte').default | null>(null);
   let savedShare = { sig: '', url: '' };
+  let kerningMap = $state<Record<string, LetterKerningEntry>>({});
   const inFlightChars = new Set<string>();
   const retriedIncompleteChars = new Set<string>();
 
-  const timeline = $derived(buildLetterTimeline(text, atlas, metaByChar));
+  const timeline = $derived(buildLetterTimeline(text, atlas, metaByChar, kerningMap));
   const paperTheme = $derived(getPaperTheme(paper));
   const sealTheme = $derived(getSealTheme(seal));
   const inkStyle = $derived(resolveInkStyle(paper, ink));
@@ -100,7 +102,24 @@
         from = decoded.from || ''; paper = decoded.paper || 'washi'; ink = decoded.ink || 'sumi';
         dir = decoded.dir || 'h'; seal = decoded.seal || 'gong';
       }
+    } else if (!initialLetter) {
+      const sp = new URLSearchParams(window.location.search);
+      const qText = sp.get('text')?.trim();
+      if (qText) {
+        text = qText;
+        if (sp.get('dir') === 'v') dir = 'v';
+        restartPlayback();
+      }
     }
+  });
+
+  $effect(() => {
+    const activeDir = dir;
+    let cancelled = false;
+    fetchPhraseKerningApi(activeDir)
+      .then((res) => { if (!cancelled && res?.ok && res.pairs) kerningMap = res.pairs; })
+      .catch(() => { /* ignore when kerning API is empty or unavailable */ });
+    return () => { cancelled = true; };
   });
 
   $effect(() => {

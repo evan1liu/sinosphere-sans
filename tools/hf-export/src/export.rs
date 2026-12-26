@@ -3,6 +3,7 @@
 use crate::anonymize::WriterHasher;
 use crate::meta_codec::{decode_k1_meta, DecodedDrawingMeta};
 use crate::parquet_sink::{writer_props, DrawingExportRow, ShardedDrawingsWriter};
+use crate::phrase_export::export_phrases_if_present;
 use crate::schema::{glyphs_schema, GlyphBatchBuilder};
 use crate::stats::{DrawingStatSample, ExportStats, StatsAccumulator};
 use crate::stroke_codec::{decode_strokes_bytes_for_export, ExportedStrokes, StrokePayloadFormat};
@@ -123,9 +124,24 @@ pub fn export_sqlite_to_parquet(cfg: &ExportConfig) -> Result<ExportStats> {
     let props = writer_props(cfg.zstd_level, cfg.batch_rows)?;
     let mut acc = StatsAccumulator::default();
 
-    let shards = export_drawings(&conn, cfg, &hasher, props.clone(), &mut acc)?;
-    let glyph_rows = export_glyphs(&conn, cfg, props)?;
-    let stats = acc.finalize(glyph_rows, shards);
+    let drawing_cols = table_columns(&conn, "drawings")?;
+    let phrase_cols = table_columns(&conn, "phrase_drawings")?;
+    if drawing_cols.is_empty() && phrase_cols.is_empty() {
+        bail!("SQLite database has neither `drawings` nor `phrase_drawings` table");
+    }
+
+    let (shards, glyph_rows) = if !drawing_cols.is_empty() {
+        let s = export_drawings(&conn, cfg, &hasher, props.clone(), &mut acc)?;
+        let g = export_glyphs(&conn, cfg, props.clone())?;
+        (s, g)
+    } else {
+        (Vec::new(), 0)
+    };
+    let phrase_summary = export_phrases_if_present(&conn, cfg, &hasher, props, &phrase_cols)?;
+    let mut stats = acc.finalize(glyph_rows, shards);
+    stats.total_phrase_drawings = phrase_summary.total_phrase_drawings;
+    stats.kinematics_k2_decode_count = phrase_summary.kinematics_k2_decode_count;
+    stats.phrase_shards = phrase_summary.phrase_shards;
 
     fs::write(cfg.output_dir.join("stats.json"), serde_json::to_vec_pretty(&stats)?)?;
     Ok(stats)

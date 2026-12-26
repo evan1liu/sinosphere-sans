@@ -61,11 +61,11 @@ pub struct DrawingMeta {
 }
 
 #[inline]
-fn lookup_index(list: &[&str], value: &str) -> u8 {
+pub(crate) fn lookup_index(list: &[&str], value: &str) -> u8 {
     list.iter().position(|&v| v == value).unwrap_or(0) as u8
 }
 
-fn normalize_cf_country(v: &str) -> Option<[u8; 2]> {
+pub(crate) fn normalize_cf_country(v: &str) -> Option<[u8; 2]> {
     let b = v.trim().as_bytes();
     if b.len() == 2 && b[0].is_ascii_alphabetic() && b[1].is_ascii_alphabetic() {
         Some([b[0].to_ascii_uppercase(), b[1].to_ascii_uppercase()])
@@ -95,7 +95,7 @@ fn write_signed_rle(w: &mut ByteWriter, deltas: &[i32]) {
     }
 }
 
-fn write_delta1_rle(w: &mut ByteWriter, values: &[i32]) {
+pub(crate) fn write_delta1_rle(w: &mut ByteWriter, values: &[i32]) {
     if values.is_empty() { return; }
     w.var_sint(values[0]);
     if values.len() == 1 { return; }
@@ -103,7 +103,7 @@ fn write_delta1_rle(w: &mut ByteWriter, values: &[i32]) {
     write_signed_rle(w, &d);
 }
 
-fn write_delta2_rle(w: &mut ByteWriter, values: &[i32]) {
+pub(crate) fn write_delta2_rle(w: &mut ByteWriter, values: &[i32]) {
     if values.is_empty() { return; }
     let p0 = values[0];
     w.var_sint(p0);
@@ -121,7 +121,7 @@ fn write_delta2_rle(w: &mut ByteWriter, values: &[i32]) {
     write_signed_rle(w, &d);
 }
 
-fn write_mask(w: &mut ByteWriter, flags: &[bool]) {
+pub(crate) fn write_mask(w: &mut ByteWriter, flags: &[bool]) {
     for b in 0..((flags.len() + 7) >> 3) {
         let mut m = 0u8;
         for bit in 0..8 {

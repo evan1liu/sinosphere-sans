@@ -3,6 +3,10 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
+fn is_zero(v: &u64) -> bool {
+    *v == 0
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ExportStats {
     pub total_drawings: u64,
@@ -19,6 +23,12 @@ pub struct ExportStats {
     pub region_breakdown: BTreeMap<String, u64>,
     pub stroke_count_histogram: BTreeMap<u32, u64>,
     pub pointer_type_breakdown: BTreeMap<String, u64>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub total_phrase_drawings: u64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub kinematics_k2_decode_count: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub phrase_shards: Vec<String>,
 }
 
 /// Incremental stats accumulator during streaming SQLite -> Parquet export.

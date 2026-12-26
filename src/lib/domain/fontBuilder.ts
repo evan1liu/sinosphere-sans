@@ -11,8 +11,8 @@ import {
   emBoxOpticalStrokeScale, projectStrokesToEmBox, resolveGlyphEmBox, type EmBox,
 } from './glyphBox';
 import {
-  ByteWriter, calcTableChecksum, buildCmapTable, buildNameTable, buildMetricTables, packSfnt,
-  type FontNameOptions, type MappedGlyph,
+  ByteWriter, calcTableChecksum, buildCmapTable, buildKernTable, buildNameTable, buildMetricTables, packSfnt,
+  type FontNameOptions, type GidKerningPair, type MappedGlyph,
 } from './sfntTables';
 
 import {
@@ -66,6 +66,12 @@ export interface FontGlyphEntry {
   k1Count?: number;
 }
 
+export interface FontKerningPair {
+  leftCp: number;
+  rightCp: number;
+  value: number;
+}
+
 export interface FontBuildOptions extends FontNameOptions {
   unitsPerEm?: number;
   ascender?: number;
@@ -74,6 +80,7 @@ export interface FontBuildOptions extends FontNameOptions {
   timestamp?: Date | number;
   maxGlyphsPerFont?: number;
   partId?: FontPartId;
+  kerningPairs?: ReadonlyArray<FontKerningPair>;
 }
 
 export interface FontBundlePart {
@@ -464,11 +471,27 @@ export function buildTrueTypeFont(glyphEntries: Iterable<FontGlyphEntry> = [], o
     lastCharIndex: Math.min(lastMappedCp, 0xffff), unicodeRange, codePage1: cpState.cp1,
   });
 
-  return packSfnt([
+  const tables: Array<[string, Uint8Array]> = [
     ['OS/2', fixed['OS/2']], ['cmap', buildCmapTable(mappedGlyphs)], ['glyf', glyf.toUint8Array()],
     ['head', fixed.head], ['hhea', fixed.hhea], ['hmtx', hmtx.toUint8Array()],
     ['loca', loca.toUint8Array()], ['maxp', fixed.maxp], ['name', buildNameTable(opts)], ['post', fixed.post],
-  ]);
+  ];
+  if (Array.isArray(opts.kerningPairs) && opts.kerningPairs.length > 0) {
+    const gidByCp = new Map<number, number>(mappedGlyphs.map((m) => [m.cp, m.gid]));
+    const gidPairs: GidKerningPair[] = [];
+    for (let i = 0; i < opts.kerningPairs.length; i++) {
+      const p = opts.kerningPairs[i];
+      if (!p) continue;
+      const leftGid = gidByCp.get(p.leftCp);
+      const rightGid = gidByCp.get(p.rightCp);
+      if (leftGid !== undefined && rightGid !== undefined) {
+        gidPairs.push({ leftGid, rightGid, value: p.value });
+      }
+    }
+    const kernBytes = buildKernTable(gidPairs);
+    if (kernBytes) tables.push(['kern', kernBytes]);
+  }
+  return packSfnt(tables);
 }
 
 export function buildFontBundle(glyphEntries: Iterable<FontGlyphEntry> = [], opts: FontBuildOptions = {}): FontBundlePart[] {

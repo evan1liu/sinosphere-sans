@@ -9,6 +9,7 @@ declare global {
       canonicalOrigin: string;
       isProductionHost: boolean;
       db: D1Database | null;
+      phraseDb: D1Database | null;
       bucket?: R2Bucket | null;
       ctx: ExecutionCtx | null;
       binaryWrites?: boolean;
@@ -27,6 +28,7 @@ declare global {
     interface Platform {
       env?: {
         DB?: D1Database;
+        PHRASE_DB?: D1Database;
         AE?: AnalyticsEngineDataset;
         FONT_BUCKET?: R2Bucket;
         ADMIN_IMPORT_TOKEN?: string;

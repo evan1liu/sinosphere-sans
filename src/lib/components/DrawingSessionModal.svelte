@@ -12,9 +12,15 @@
   import { trackEvent } from '$lib/utils/telemetry';
   import { getAppState } from '$lib/state/appState.svelte';
   import type { AtlasEntry, GlyphMeta, RegionId, ReplayItem, ReplayPayload, Stroke } from '$lib/types';
+  import { pickPhraseRound, type PhrasePrompt } from '$lib/domain/phraseCatalog';
+  import { analyzePhraseCapture } from '$lib/domain/phraseAnalysis';
+  import { fetchPhraseRoundApi, submitPhraseDrawingApi, type PhraseCapturePayload } from '$lib/utils/phraseApi';
   import SessionDrawPad from './SessionDrawPad.svelte';
   import SessionResultsView from './SessionResultsView.svelte';
+  import PhraseDrawPad from './PhraseDrawPad.svelte';
+  import PhraseSessionResults, { type PhraseSessionItem } from './PhraseSessionResults.svelte';
   import Icon from './Icon.svelte';
+  import '$lib/styles/phrases.css';
 
   interface SessionDraftItem extends ReplayItem {
     drawingMeta?: ClientDrawingMetaPayload;
@@ -35,7 +41,14 @@
 
   const initReplay = untrack(() => initialReplay);
   const activeScript = untrack(() => initialScript);
-  let phase = $state<'origin' | 'draw' | 'results' | 'replay'>(initReplay ? 'replay' : 'origin');
+  let phase = $state<'origin' | 'draw' | 'results' | 'replay' | 'phrase_draw' | 'phrase_results'>(initReplay ? 'replay' : 'origin');
+  let sessionMode = $state<'chars' | 'phrases'>('chars');
+  let phrasePrompts = $state<PhrasePrompt[]>([]);
+  let phraseIdx = $state(0);
+  let phraseDir = $state<'h' | 'v'>('h');
+  let phraseSaving = $state(false);
+  let phraseError = $state('');
+  let phraseResults = $state<PhraseSessionItem[]>([]);
   let originId = $state<RegionId>(initReplay?.originId || appState.selectedOriginId || 'cn');
   let nickname = $state<string>(initReplay?.nickname || appState.contributorName || '');
   let loadingRound = $state(false);
@@ -211,6 +224,49 @@
     onClose();
   }
 
+  async function startPhraseRound(chosen: (typeof ORIGIN_CHOICES)[number]): Promise<void> {
+    let seenPhrases: string[] = [];
+    try { seenPhrases = JSON.parse(window.localStorage.getItem('sinosphere_seen_phrases') || '[]'); } catch { seenPhrases = []; }
+    const apiRes = await fetchPhraseRoundApi(chosen.id, 3, seenPhrases);
+    const prompts = apiRes?.prompts?.length ? apiRes.prompts : pickPhraseRound(chosen.id, 3, {}, seenPhrases);
+    if (prompts.length === 0) return;
+    phrasePrompts = prompts;
+    phraseIdx = 0;
+    phraseDir = 'h';
+    phraseSaving = false;
+    phraseError = '';
+    phraseResults = [];
+    phase = 'phrase_draw';
+  }
+
+  async function handlePhraseSubmit(payload: PhraseCapturePayload): Promise<void> {
+    const prompt = phrasePrompts[phraseIdx];
+    if (!prompt || phraseSaving) return;
+    phraseSaving = true;
+    phraseError = '';
+    const chosen = ORIGIN_BY_ID[originId] || ORIGIN_BY_ID.other;
+    try {
+      const res = await submitPhraseDrawingApi({
+        phrase: payload.phrase, region: chosen.backendRegion, dir: payload.dir, strokes: payload.strokes,
+        canvasW: payload.canvasW, canvasH: payload.canvasH,
+        undoCount: payload.undoCount, clearCount: payload.clearCount, durationMs: payload.durationMs,
+        sessionId, ownerId: getAnonIdSync(), displayName: nickname.trim() || undefined, uiLang: appState.lang,
+      });
+      if (!res.ok) { phraseError = res.error || 'Could not save phrase'; return; }
+      const rawStrokes = payload.strokes.map((s) => s.pts);
+      const analysis = res.analysis ?? analyzePhraseCapture(payload.phrase, payload.strokes, payload.dir);
+      phraseResults = [...phraseResults, { id: res.id || `p-${Date.now()}`, phrase: payload.phrase, dir: payload.dir, strokes: rawStrokes, analysis }];
+      try {
+        const prev = JSON.parse(window.localStorage.getItem('sinosphere_seen_phrases') || '[]') as string[];
+        window.localStorage.setItem('sinosphere_seen_phrases', JSON.stringify([...prev.filter((p) => p !== payload.phrase), payload.phrase].slice(-80)));
+      } catch { /* ignore */ }
+      if (phraseIdx + 1 >= phrasePrompts.length) phase = 'phrase_results';
+      else phraseIdx += 1;
+    } finally {
+      phraseSaving = false;
+    }
+  }
+
   async function startRoundWithOrigin(chosenId: RegionId): Promise<void> {
     if (loadingRound) return;
     const chosen = ORIGIN_BY_ID[chosenId] || ORIGIN_BY_ID.other;
@@ -222,6 +278,10 @@
     roundStartMs = Date.now();
     roundCompletedFired = false;
     abandonedFired = false;
+    if (!activeScript && sessionMode === 'phrases') {
+      try { await startPhraseRound(chosen); } finally { loadingRound = false; }
+      return;
+    }
     let seenIds: string[] = [];
     try { seenIds = JSON.parse(window.localStorage.getItem('sinosphere_seen_glyphs') || '[]'); } catch { seenIds = []; }
     try {
@@ -319,6 +379,18 @@
         <button type="button" class="menu-trigger" onclick={onClose} aria-label={t(dict, 'close')}><Icon name="x" size={20} /></button>
       </div>
       <div class="modal-body" style="padding:18px 20px 22px;">
+        {#if !activeScript}
+          <div class="session-mode-switch">
+            <div class="phrase-seg" role="group">
+              <button type="button" class="phrase-seg-btn {sessionMode === 'chars' ? 'active' : ''}" onclick={() => (sessionMode = 'chars')}>
+                {t(dict, 'modeTenChars')}
+              </button>
+              <button type="button" class="phrase-seg-btn {sessionMode === 'phrases' ? 'active' : ''}" onclick={() => (sessionMode = 'phrases')}>
+                {t(dict, 'modeThreePhrases')}
+              </button>
+            </div>
+          </div>
+        {/if}
         <div class="origin-picker-grid">
           {#each ORIGIN_CHOICES as opt (opt.id)}
             {const locLabel = $derived(t(dict, `region_${opt.id}`))}
@@ -336,6 +408,31 @@
         captureState={draftCaptures[currentIdx] ?? null}
         onStrokesChange={handleStrokesChange}
         onBack={handleBackCharacter} onNext={handleAdvanceCharacter} onClose={handleCloseModal}
+      />
+    {:else if phase === 'phrase_draw' && phrasePrompts[phraseIdx]}
+      <div class="modal-header">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <strong style="font-size:15px;">{t(dict, 'phrasesTitle')}</strong>
+          <span class="session-step-badge">{phraseIdx + 1} / {phrasePrompts.length}</span>
+        </div>
+        <button type="button" class="menu-trigger" onclick={handleCloseModal} aria-label={t(dict, 'close')}><Icon name="x" size={20} /></button>
+      </div>
+      <div class="modal-body" style="padding:16px 20px 20px;">
+        <div class="session-progress-bar" style="margin-bottom:12px;">
+          <div class="session-progress-fill" style="width:{((phraseIdx + 1) / Math.max(1, phrasePrompts.length)) * 100}%;"></div>
+        </div>
+        <PhraseDrawPad
+          {dict} phrase={phrasePrompts[phraseIdx].phrase}
+          gloss={phrasePrompts[phraseIdx].hint} dir={phraseDir} compact saving={phraseSaving} errorText={phraseError}
+          submitLabel={phraseIdx + 1 < phrasePrompts.length ? t(dict, 'phraseSaveNext') : t(dict, 'phraseSaveInspect')}
+          onDirChange={(d) => (phraseDir = d)} onSubmit={handlePhraseSubmit}
+        />
+      </div>
+    {:else if phase === 'phrase_results'}
+      <PhraseSessionResults
+        {dict} {originId} items={phraseResults}
+        onWriteAnother={() => startRoundWithOrigin(originId)}
+        {onClose}
       />
     {:else}
       <SessionResultsView

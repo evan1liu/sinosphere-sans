@@ -237,5 +237,25 @@ describe('Shared Rust WASM Core vs TypeScript bit-exact / 0.1px parity', () => {
         .toEqual([info.empty, fitted.advanceWidth, info.xMin, info.yMin, info.xMax, info.yMax, info.numPoints, info.numContours]);
       expect(Buffer.from(wasmEnc.glyfBytes).equals(Buffer.from(glyf.toUint8Array()))).toBe(true);
     }
+
+    // OpenType kern Format 0 byte-for-byte parity between TS, WASM-BIN, and WASM-JSON
+    const kernOpts = {
+      ...opts,
+      kerningPairs: [
+        { leftCp: '愛'.codePointAt(0)!, rightCp: '一'.codePointAt(0)!, value: -82.4 },
+        { leftCp: 'っ'.codePointAt(0)!, rightCp: 'ょ'.codePointAt(0)!, value: -165.6 },
+        { leftCp: 'っ'.codePointAt(0)!, rightCp: 'ょ'.codePointAt(0)!, value: -148.2 },
+        { leftCp: '一'.codePointAt(0)!, rightCp: '串'.codePointAt(0)!, value: 36.5 },
+        { leftCp: '。'.codePointAt(0)!, rightCp: '，'.codePointAt(0)!, value: 0.1 },
+        { leftCp: 0x9999, rightCp: '愛'.codePointAt(0)!, value: -120 },
+      ],
+    };
+    const tsKernTtf = buildTrueTypeFont(entries, kernOpts);
+    const wasmKernBin = buildTrueTypeFontFast(entries, kernOpts);
+    const wasmKernJson = buildTrueTypeFontJsonWasm(entries, kernOpts);
+    expect(calcTableChecksum(wasmKernBin)).toBe(0xb1b0afba);
+    expect(parseSfntSummary(wasmKernBin).tags).toContain('kern');
+    expect(Buffer.from(wasmKernBin).equals(Buffer.from(tsKernTtf))).toBe(true);
+    expect(Buffer.from(wasmKernJson).equals(Buffer.from(tsKernTtf))).toBe(true);
   });
 });

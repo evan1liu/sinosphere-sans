@@ -187,6 +187,22 @@
           <span>{t(dict, 'startAnotherTen')}</span>
         </button>
       </div>
+      <div style="display:flex;justify-content:center;">
+        <a
+          href={`/phrases?region=${encodeURIComponent(originId === 'other' ? 'jp' : originId)}`}
+          class="btn-ghost"
+          style="font-size:12.5px;padding:6px 13px;border-radius:999px;"
+          onclick={(e) => {
+            if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+              e.preventDefault();
+              onClose();
+              void goto(`/phrases?region=${encodeURIComponent(originId === 'other' ? 'jp' : originId)}`);
+            }
+          }}
+        >
+          <span>{t(dict, 'phraseWriteCta')}</span><Icon name="arrow-right" size={13} />
+        </a>
+      </div>
 
       {#if stripeUrl}
         <div class="post-round-donation" id="post-round-donation-bar">

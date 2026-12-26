@@ -1,0 +1,196 @@
+/**
+ * Isolated D1 persistence for Freehand Phrase Capture (#2870).
+ * Writes strictly to `locals.phraseDb` (`PHRASE_DB` staging binding); never touches production `DB`.
+ */
+import {
+  analyzePhraseCapture, shrinkEmpiricalKern,
+  type EmpiricalKerningEntry, type PhraseAnalysis,
+} from '$lib/domain/phraseAnalysis';
+import {
+  decodePhraseMetaBlob, decodePhraseStrokesBlob, encodePhraseMetaBlob, encodePhraseStrokesBlob,
+  normalizePhraseStrokes, type PhraseMetaPayload, type PhraseStrokeInput,
+} from '$lib/domain/phraseCodec';
+import type { PointerTypeCode } from '$lib/domain/drawingMetaCodec';
+import type { BinaryOrTextPayload } from '$lib/domain/strokeCodec';
+import { readDb, type D1Database } from '$lib/server/api/d1Types';
+import type { RegionId, Stroke } from '$lib/types';
+
+export { fetchSingleCharCrowdData, normalizePhraseRegion, sanitizePhraseStrokes } from './phraseAtlas';
+
+export interface D1PhraseDrawingRow {
+  id: string; phrase: string; region: string; dir: string;
+  stroke_count: number; char_count: number; display_name?: string | null;
+  strokes_blob: BinaryOrTextPayload; meta_blob?: BinaryOrTextPayload;
+  kerning_json?: string | null; created_at: string;
+}
+
+export interface D1KerningPairRow {
+  pair_key: string; left_char: string; right_char: string; dir: string;
+  sample_count: number; sum_kern_em: number; sum_edge_gap_em: number; updated_at: string;
+}
+
+export interface PhraseRecentItem {
+  id: string; phrase: string; region: string; dir: 'h' | 'v';
+  strokeCount: number; charCount: number; displayName: string; createdAt: string;
+  strokes: Stroke[]; gapsMs: number[]; pointerType: string;
+  meta: PhraseMetaPayload | null; analysis: PhraseAnalysis;
+}
+
+export interface SavePhraseInput {
+  phrase: string; region: RegionId; dir: 'h' | 'v'; strokes: PhraseStrokeInput[];
+  canvasW: number; canvasH: number; undoCount?: number; clearCount?: number; durationMs?: number;
+  sessionId?: string | null; ownerId?: string | null; displayName?: string | null;
+  osFamily?: string; uiLang?: string; cfCountry?: string;
+}
+
+export async function fetchPhraseCounts(
+  db: D1Database | null
+): Promise<{ counts: Record<string, number>; totalPhraseDrawings: number; kerningCount: number }> {
+  if (!db) return { counts: {}, totalPhraseDrawings: 0, kerningCount: 0 };
+  try {
+    const rdb = readDb(db);
+    const [grouped, kRow] = await Promise.all([
+      rdb.prepare('SELECT phrase, COUNT(*) AS cnt FROM phrase_drawings GROUP BY phrase').all<{ phrase: string; cnt: number }>(),
+      rdb.prepare('SELECT COUNT(*) AS cnt FROM phrase_kerning_pairs').first<{ cnt: number }>(),
+    ]);
+    const counts: Record<string, number> = {};
+    let total = 0;
+    for (const row of grouped.results || []) { const n = Number(row.cnt) || 0; counts[row.phrase] = n; total += n; }
+    return { counts, totalPhraseDrawings: total, kerningCount: Number(kRow?.cnt) || 0 };
+  } catch { return { counts: {}, totalPhraseDrawings: 0, kerningCount: 0 }; }
+}
+
+export async function fetchEmpiricalKerning(
+  db: D1Database | null,
+  dir: 'h' | 'v'
+): Promise<{ list: EmpiricalKerningEntry[]; pairs: Record<string, EmpiricalKerningEntry> }> {
+  if (!db) return { list: [], pairs: {} };
+  try {
+    const res = await readDb(db)
+      .prepare('SELECT pair_key, left_char, right_char, dir, sample_count, sum_kern_em, sum_edge_gap_em, updated_at FROM phrase_kerning_pairs WHERE dir = ? ORDER BY sample_count DESC, updated_at DESC LIMIT 2000')
+      .bind(dir).all<D1KerningPairRow>();
+    const list: EmpiricalKerningEntry[] = [];
+    const pairs: Record<string, EmpiricalKerningEntry> = {};
+    for (const row of res.results || []) {
+      const sampleCount = Math.max(0, Number(row.sample_count) || 0);
+      if (sampleCount <= 0) continue;
+      const rawKernEm = Math.round(((Number(row.sum_kern_em) || 0) / sampleCount) * 10000) / 10000;
+      const kernEm = shrinkEmpiricalKern(rawKernEm, sampleCount);
+      const pairKey = `${row.left_char}|${row.right_char}`;
+      const entry: EmpiricalKerningEntry = {
+        pairKey, leftChar: row.left_char, rightChar: row.right_char,
+        dir: row.dir === 'v' ? 'v' : 'h', sampleCount, rawKernEm, kernEm, kernUnits: Math.round(kernEm * 1000),
+      };
+      list.push(entry);
+      pairs[pairKey] = entry;
+    }
+    return { list, pairs };
+  } catch { return { list: [], pairs: {} }; }
+}
+
+export async function savePhraseDrawing(
+  db: D1Database,
+  input: SavePhraseInput
+): Promise<{ id: string; analysis: PhraseAnalysis; kerningPairs: EmpiricalKerningEntry[]; totalPhraseDrawings: number }> {
+  const analysis = analyzePhraseCapture(input.phrase, input.strokes, input.dir);
+  const { strokes: normStrokes, rawBbox } = normalizePhraseStrokes(input.strokes.map((s) => s.pts), input.canvasW, input.canvasH);
+  const normInputs: PhraseStrokeInput[] = input.strokes.map((s, i) => ({ ...s, pts: normStrokes[i] ?? s.pts }));
+  const storedAnalysis = analyzePhraseCapture(input.phrase, normInputs, input.dir);
+
+  const ptr: PointerTypeCode = input.strokes.find((s) => s.pointerType && s.pointerType !== 'unknown')?.pointerType ?? 'unknown';
+  const hasDt = input.strokes.some((s) => Array.isArray(s.dt) && s.dt.length > 0);
+  const hasP = input.strokes.some((s) => Array.isArray(s.p) && s.p.length > 0);
+  const hasT = input.strokes.some((s) => Array.isArray(s.tx) && Array.isArray(s.ty) && s.tx.length > 0);
+  const metaPayload: PhraseMetaPayload = {
+    dir: input.dir, pointerType: ptr,
+    canvasW: Math.max(1, Math.min(65_535, Math.round(input.canvasW || 1000))),
+    canvasH: Math.max(1, Math.min(65_535, Math.round(input.canvasH || 500))),
+    rawBbox, strokeGapsMs: input.strokes.map((s, i) => (i === 0 ? 0 : Math.max(0, Math.round(s.gapMs || 0)))),
+    ...(hasDt ? { dt: input.strokes.map((s) => s.dt ?? []) } : {}),
+    ...(hasP ? { pressure: input.strokes.map((s) => s.p ?? []) } : {}),
+    ...(hasT ? { tiltX: input.strokes.map((s) => s.tx ?? []), tiltY: input.strokes.map((s) => s.ty ?? []) } : {}),
+    undoCount: input.undoCount ?? 0, clearCount: input.clearCount ?? 0, durationMs: input.durationMs ?? 0,
+    osFamily: input.osFamily || 'unknown', uiLang: input.uiLang || 'unknown', cfCountry: input.cfCountry || '',
+  };
+
+  const id = crypto.randomUUID(), nowIso = new Date().toISOString();
+  const strokesBlob = encodePhraseStrokesBlob(normStrokes), metaBlob = encodePhraseMetaBlob(metaPayload);
+  const cleanName = String(input.displayName || '').trim().slice(0, 48) || null;
+  const cleanOwner = String(input.ownerId || '').trim().slice(0, 96) || null;
+  const cleanSession = String(input.sessionId || '').trim().slice(0, 96) || null;
+
+  const stmts = [
+    db.prepare(
+      `INSERT INTO phrase_drawings
+       (id, phrase, region, dir, stroke_count, char_count, owner_id, display_name, session_id, strokes_blob, meta_blob, kerning_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      id, analysis.phrase, input.region, input.dir, normStrokes.length, analysis.chars.length,
+      cleanOwner, cleanName, cleanSession, strokesBlob, metaBlob, JSON.stringify(storedAnalysis), nowIso
+    ),
+  ];
+
+  const emDenom = Math.max(1, analysis.emSize);
+  for (const kp of analysis.kerningPairs) {
+    const dbPairKey = `${input.dir}:${kp.leftChar}|${kp.rightChar}`;
+    const edgeGapEm = Math.max(-1, Math.min(2, kp.edgeGapPx / emDenom));
+    stmts.push(
+      db.prepare(
+        `INSERT INTO phrase_kerning_pairs (pair_key, left_char, right_char, dir, sample_count, sum_kern_em, sum_edge_gap_em, updated_at)
+         VALUES (?, ?, ?, ?, 1, ?, ?, ?)
+         ON CONFLICT(pair_key) DO UPDATE SET
+           sample_count = phrase_kerning_pairs.sample_count + 1,
+           sum_kern_em = phrase_kerning_pairs.sum_kern_em + excluded.sum_kern_em,
+           sum_edge_gap_em = phrase_kerning_pairs.sum_edge_gap_em + excluded.sum_edge_gap_em,
+           updated_at = excluded.updated_at`
+      ).bind(dbPairKey, kp.leftChar, kp.rightChar, input.dir, kp.kernEm, edgeGapEm, nowIso)
+    );
+  }
+  await db.batch(stmts);
+
+  const [{ list: kerningPairs }, { totalPhraseDrawings }] = await Promise.all([
+    fetchEmpiricalKerning(db, input.dir), fetchPhraseCounts(db),
+  ]);
+  return { id, analysis, kerningPairs, totalPhraseDrawings };
+}
+
+export async function fetchRecentPhrases(
+  db: D1Database | null,
+  opts: { phrase?: string; region?: string; dir?: string; limit?: number } = {}
+): Promise<PhraseRecentItem[]> {
+  if (!db) return [];
+  try {
+    const where: string[] = [], binds: unknown[] = [];
+    if (opts.phrase) { where.push('phrase = ?'); binds.push(opts.phrase); }
+    if (opts.region && opts.region !== 'all') { where.push('region = ?'); binds.push(opts.region); }
+    if (opts.dir === 'h' || opts.dir === 'v') { where.push('dir = ?'); binds.push(opts.dir); }
+    const limit = Math.max(1, Math.min(60, Math.round(opts.limit || 24)));
+    // Privacy [R290]: intentionally never select owner_id or session_id.
+    const sql =
+      `SELECT id, phrase, region, dir, stroke_count, char_count, display_name, strokes_blob, meta_blob, kerning_json, created_at
+       FROM phrase_drawings ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC LIMIT ?`;
+    const res = await readDb(db).prepare(sql).bind(...binds, limit).all<D1PhraseDrawingRow>();
+    const items: PhraseRecentItem[] = [];
+    for (const row of res.results || []) {
+      const strokes = decodePhraseStrokesBlob(row.strokes_blob);
+      if (!strokes || strokes.length === 0) continue;
+      const meta = decodePhraseMetaBlob(row.meta_blob);
+      const dir: 'h' | 'v' = row.dir === 'v' ? 'v' : 'h';
+      const gapsMs = meta?.strokeGapsMs ?? strokes.map(() => 0);
+      let analysis: PhraseAnalysis | null = null;
+      if (row.kerning_json) {
+        try { analysis = JSON.parse(row.kerning_json) as PhraseAnalysis; } catch { analysis = null; }
+      }
+      if (!analysis) {
+        analysis = analyzePhraseCapture(row.phrase, strokes.map((pts, idx) => ({ pts, gapMs: gapsMs[idx] ?? 0, dt: meta?.dt?.[idx] })), dir);
+      }
+      items.push({
+        id: row.id, phrase: row.phrase, region: row.region || 'other', dir,
+        strokeCount: Number(row.stroke_count) || strokes.length, charCount: Number(row.char_count) || analysis.chars.length,
+        displayName: String(row.display_name || '').trim(), createdAt: row.created_at,
+        strokes, gapsMs, pointerType: meta?.pointerType || 'unknown', meta, analysis,
+      });
+    }
+    return items;
+  } catch { return []; }
+}

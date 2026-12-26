@@ -12,7 +12,8 @@ pub mod stroke_path;
 
 pub use builder::{
     build_true_type_font, build_true_type_font_from_bin, encode_streaming_glyph,
-    encode_streaming_glyph_with_box, FontBuildOptions, FontGlyphEntry, StreamingGlyphResult,
+    encode_streaming_glyph_with_box, FontBuildOptions, FontGlyphEntry, FontKerningPair,
+    StreamingGlyphResult,
 };
 pub use crc32::{crc32_bytes, crc32_combine, crc32_update};
 pub use glyph_box::{

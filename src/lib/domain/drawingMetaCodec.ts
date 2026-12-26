@@ -41,7 +41,7 @@ const fromQ10 = (q: number): number => (q === 0 ? 0 : q / 10);
 
 const RLE_SHORT_MAX = 16;
 
-function writeSignedRle(w: ByteWriter, deltas: ReadonlyArray<number>): void {
+export function writeSignedRle(w: ByteWriter, deltas: ReadonlyArray<number>): void {
   for (let i = 0, n = deltas.length; i < n;) {
     const d = deltas[i] | 0;
     if (d === 0) {
@@ -54,7 +54,7 @@ function writeSignedRle(w: ByteWriter, deltas: ReadonlyArray<number>): void {
   }
 }
 
-function readSignedRle(r: ByteReader, n: number): number[] {
+export function readSignedRle(r: ByteReader, n: number): number[] {
   const out = new Array<number>(n);
   for (let i = 0; i < n;) {
     const code = readVarUint(r);
@@ -71,7 +71,7 @@ function readSignedRle(r: ByteReader, n: number): number[] {
   return out;
 }
 
-function writeDelta1Rle(w: ByteWriter, values: ReadonlyArray<number>): void {
+export function writeDelta1Rle(w: ByteWriter, values: ReadonlyArray<number>): void {
   const n = values.length;
   if (n === 0) return;
   w.varSint(values[0] | 0);
@@ -81,7 +81,7 @@ function writeDelta1Rle(w: ByteWriter, values: ReadonlyArray<number>): void {
   writeSignedRle(w, d);
 }
 
-function readDelta1Rle(r: ByteReader, n: number): number[] {
+export function readDelta1Rle(r: ByteReader, n: number): number[] {
   const out = new Array<number>(n);
   if (n === 0) return out;
   out[0] = readVarSint(r);
@@ -91,7 +91,7 @@ function readDelta1Rle(r: ByteReader, n: number): number[] {
   return out;
 }
 
-function writeDelta2Rle(w: ByteWriter, values: ReadonlyArray<number>): void {
+export function writeDelta2Rle(w: ByteWriter, values: ReadonlyArray<number>): void {
   const n = values.length;
   if (n === 0) return;
   const p0 = values[0] | 0;
@@ -106,7 +106,7 @@ function writeDelta2Rle(w: ByteWriter, values: ReadonlyArray<number>): void {
   writeSignedRle(w, d);
 }
 
-function readDelta2Rle(r: ByteReader, n: number): number[] {
+export function readDelta2Rle(r: ByteReader, n: number): number[] {
   const out = new Array<number>(n);
   if (n === 0) return out;
   out[0] = readVarSint(r);
@@ -180,7 +180,7 @@ export function hasNonTrivialPressure(pressures: ReadonlyArray<ReadonlyArray<num
 export const hasNonZeroTilt = (txs: ReadonlyArray<ReadonlyArray<number> | undefined>, tys: ReadonlyArray<ReadonlyArray<number> | undefined>): boolean =>
   txs.some((tx, s) => Boolean(tx?.some((v) => v !== 0) || tys[s]?.some((v) => v !== 0)));
 export const isDrawingMetaBlob = (raw: unknown): boolean => { const b = toByteArray(raw); return Boolean(b && b.length >= 5 && b[0] === DRAWING_META_MAGIC_0 && b[1] === DRAWING_META_MAGIC_1); };
-function writeMask(w: ByteWriter, flags: ReadonlyArray<boolean>): void {
+export function writeBitMask(w: ByteWriter, flags: ReadonlyArray<boolean>): void {
   for (let b = 0; b < (flags.length + 7) >> 3; b++) { let m = 0; for (let bit = 0; bit < 8; bit++) if ((b << 3) + bit < flags.length && flags[(b << 3) + bit]) m |= 1 << bit; w.byte(m); }
 }
 
@@ -210,8 +210,8 @@ export function encodeDrawingMeta(meta: DrawingMeta): Uint8Array {
   if (flags & FLAG_TIMING) {
     w.varUint(timing.length);
     for (const st of timing) { const dt = Array.isArray(st?.dt) ? st.dt : []; w.varUint(clampInt(st?.gapMs, 0, MAX_DUR)); w.varUint(dt.length); for (let i = 1; i < dt.length; i++) w.varUint(clampInt(dt[i], 0, MAX_DT)); }
-    if (hasP) { writeMask(w, pMask); for (let s = 0; s < timing.length; s++) if (pMask[s]) writeDelta2Rle(w, timing[s].pressure!.map((v) => clampInt(v, 0, 1000))); }
-    if (hasT) { writeMask(w, tMask); for (let s = 0; s < timing.length; s++) if (tMask[s]) { writeDelta1Rle(w, timing[s].tiltX!.map((v) => clampInt(v, -90, 90))); writeDelta1Rle(w, timing[s].tiltY!.map((v) => clampInt(v, -90, 90))); } }
+    if (hasP) { writeBitMask(w, pMask); for (let s = 0; s < timing.length; s++) if (pMask[s]) writeDelta2Rle(w, timing[s].pressure!.map((v) => clampInt(v, 0, 1000))); }
+    if (hasT) { writeBitMask(w, tMask); for (let s = 0; s < timing.length; s++) if (tMask[s]) { writeDelta1Rle(w, timing[s].tiltX!.map((v) => clampInt(v, -90, 90))); writeDelta1Rle(w, timing[s].tiltY!.map((v) => clampInt(v, -90, 90))); } }
   }
   return w.finish();
 }

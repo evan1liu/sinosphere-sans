@@ -1,7 +1,7 @@
 //! 100% bit-exact `'K1'` binary drawing telemetry metadata codec,
 //! matching `src/lib/domain/drawingMetaCodec.ts`.
 
-mod encode;
+pub(crate) mod encode;
 pub use encode::{decode_k1_drawing_meta, encode_k1_drawing_meta, DrawingMeta, StrokeTimingMeta};
 
 use crate::binary::{ByteReader, CodecError};
@@ -97,7 +97,7 @@ fn read_signed_rle(r: &mut ByteReader<'_>, n: usize) -> Result<Vec<i32>, CodecEr
     Ok(out)
 }
 
-fn read_delta1_rle(r: &mut ByteReader<'_>, n: usize) -> Result<Vec<i32>, CodecError> {
+pub(crate) fn read_delta1_rle(r: &mut ByteReader<'_>, n: usize) -> Result<Vec<i32>, CodecError> {
     let mut out = Vec::with_capacity(n);
     if n == 0 { return Ok(out); }
     out.push(r.read_var_sint()?);
@@ -107,7 +107,7 @@ fn read_delta1_rle(r: &mut ByteReader<'_>, n: usize) -> Result<Vec<i32>, CodecEr
     Ok(out)
 }
 
-fn read_delta2_rle(r: &mut ByteReader<'_>, n: usize) -> Result<Vec<i32>, CodecError> {
+pub(crate) fn read_delta2_rle(r: &mut ByteReader<'_>, n: usize) -> Result<Vec<i32>, CodecError> {
     let mut out = Vec::with_capacity(n);
     if n == 0 { return Ok(out); }
     out.push(r.read_var_sint()?);
@@ -123,7 +123,7 @@ fn read_delta2_rle(r: &mut ByteReader<'_>, n: usize) -> Result<Vec<i32>, CodecEr
     Ok(out)
 }
 
-fn format_bbox_tenths(b: [i64; 4]) -> String {
+pub(crate) fn format_bbox_tenths(b: [i64; 4]) -> String {
     let mut out = String::with_capacity(32);
     out.push('[');
     for (i, q) in b.into_iter().enumerate() {

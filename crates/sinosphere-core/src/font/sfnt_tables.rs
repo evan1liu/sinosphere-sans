@@ -12,6 +12,13 @@ pub struct MappedGlyph {
     pub gid: u16,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct GidKerningPair {
+    pub left_gid: u16,
+    pub right_gid: u16,
+    pub value: f64,
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FontNameOptions {
@@ -243,4 +250,48 @@ pub fn build_metric_tables(m: &FontMetricInputs<'_>) -> MetricTables {
     for _ in 0..5 { post.u32(0); }
 
     MetricTables { head: head.finish(), hhea: hhea.finish(), maxp: maxp.finish(), os2: os2.finish(), post: post.finish() }
+}
+
+/// Build OpenType TrueType `kern` table v0 with 1 Format 0 horizontal subtable (`0x0001`).
+/// Matches `buildKernTable` in `src/lib/domain/sfntTables.ts` byte-for-byte.
+pub fn build_kern_table(pairs: &[GidKerningPair]) -> Option<Vec<u8>> {
+    if pairs.is_empty() {
+        return None;
+    }
+    let mut dedup: std::collections::BTreeMap<u32, i16> = std::collections::BTreeMap::new();
+    for p in pairs {
+        if !p.value.is_finite() {
+            continue;
+        }
+        let val = js_round_i32(p.value).clamp(-32768, 32767) as i16;
+        if val == 0 {
+            continue;
+        }
+        let key = ((p.left_gid as u32) << 16) | (p.right_gid as u32);
+        dedup.insert(key, val);
+    }
+    if dedup.is_empty() {
+        return None;
+    }
+
+    let n_pairs = dedup.len().min(10920) as u16;
+    let (mut max_pow2, mut entry_selector) = (1u16, 0u16);
+    while max_pow2 * 2 <= n_pairs {
+        max_pow2 *= 2;
+        entry_selector += 1;
+    }
+    let search_range = max_pow2 * 6;
+    let range_shift = n_pairs * 6 - search_range;
+    let subtable_len = 14 + n_pairs * 6;
+
+    let mut w = SfntWriter::with_capacity(4 + subtable_len as usize);
+    w.u16s(&[0, 1]);
+    w.u16s(&[0, subtable_len, 0x0001]);
+    w.u16s(&[n_pairs, search_range, entry_selector, range_shift]);
+    for (&key, &val) in dedup.iter().take(n_pairs as usize) {
+        w.u16((key >> 16) as u16);
+        w.u16((key & 0xffff) as u16);
+        w.i16(val);
+    }
+    Some(w.finish())
 }

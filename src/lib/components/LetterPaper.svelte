@@ -54,13 +54,16 @@
                 {const isUndrawn = $derived(tok.kind === 'fallback' && Boolean(tok.meta))}
                 {const isLatinCell = $derived(tok.kind === 'latin' && paper !== 'genko' && dir !== 'v')}
                 {const isPropGlyph = $derived(tok.kind === 'glyph' && paper !== 'genko' && dir !== 'v' && typeof tok.advance === 'number' && tok.advance < 0.99)}
+                {const kernStyle = $derived(paper !== 'genko' && typeof tok.kernEm === 'number' && tok.kernEm !== 0 ? `${dir === 'v' ? 'margin-block-start' : 'margin-inline-start'}:${tok.kernEm}em;` : '')}
+                {const metaCellStyle = $derived(`${isPropGlyph ? `--char-w:${tok.advance};` : ''}${kernStyle}` || undefined)}
+                {const spanCellStyle = $derived(`${isLatinCell && tok.latin ? `--char-w:${tok.latin.advance};` : ''}${kernStyle}` || undefined)}
                 {const cls = $derived(`letter-glyph-cell ${isLatinCell ? 'is-latin' : isPropGlyph ? 'is-prop' : tok.kind === 'emoji' && paper !== 'genko' ? 'is-emoji' : tok.kind !== 'glyph' && tok.narrow && paper !== 'genko' ? 'is-narrow' : ''} ${started ? '' : 'is-pending'} ${isUndrawn ? 'is-drawable-missing' : ''}`)}
                 {#if isUndrawn && tok.meta}
-                  <button type="button" class="{cls} is-clickable" title={t(dict, 'drawMissingChar', { char: tok.meta.char })} onclick={() => onDrawMissing(tok.meta!)}>
+                  <button type="button" class="{cls} is-clickable" style={kernStyle || undefined} title={t(dict, 'drawMissingChar', { char: tok.meta.char })} onclick={() => onDrawMissing(tok.meta!)}>
                     <span class="letter-fallback is-undrawn {isCurrent ? 'is-entering' : ''}">{tok.ch}</span>
                   </button>
                 {:else if tok.meta}
-                  <a href={`/char/${encodeURIComponent(tok.meta.char)}`} class="{cls} is-clickable" style={isPropGlyph ? `--char-w:${tok.advance};` : undefined} title={`${tok.meta.char} ${tok.meta.flags}`}>
+                  <a href={`/char/${encodeURIComponent(tok.meta.char)}`} class="{cls} is-clickable" style={metaCellStyle} title={`${tok.meta.char} ${tok.meta.flags}`}>
                     {#if tok.kind === 'glyph' && tok.entry?.s}
                       {#key `${tok.idx}-${replayNonce}`}
                         <GlyphSvg strokes={tok.projectedStrokes ?? tok.entry.s} order={tok.entry.o ?? null} viewBox={paper === 'genko' || dir === 'v' ? '85 85 830 830' : (tok.viewBox ?? '85 85 830 830')} strokeWidth={STROKE_WIDTH.COMPACT * (tok.strokeScale ?? 1)} color={inkStyle.strokeColor} activeColor={inkStyle.activeColor} colorByOrder={inkStyle.colorByOrder} darkMode={inkStyle.darkMode} showUpcomingGhost={false} visibleCount={localVisible} {activeStep} activeDurationSec={activeDurSec} />
@@ -72,7 +75,7 @@
                     {/if}
                   </a>
                 {:else}
-                  <span class={cls} style={isLatinCell && tok.latin ? `--char-w:${tok.latin.advance};` : undefined}>
+                  <span class={cls} style={spanCellStyle}>
                     {#if tok.kind === 'latin' && tok.latin}
                       <GlyphSvg strokes={tok.latin.strokes} order={tok.latin.order} viewBox={paper === 'genko' || dir === 'v' ? tok.latin.genkoViewBox : tok.latin.viewBox} strokeWidth={STROKE_WIDTH.SMALL} color={inkStyle.strokeColor} activeColor={inkStyle.activeColor} colorByOrder={inkStyle.colorByOrder} darkMode={inkStyle.darkMode} showUpcomingGhost={false} visibleCount={localVisible} {activeStep} activeDurationSec={activeDurSec} />
                     {:else if tok.kind === 'emoji'}

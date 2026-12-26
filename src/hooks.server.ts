@@ -139,6 +139,7 @@ export const handle: Handle = async ({ event, resolve }) => {
   event.locals.upstreamOrigin = upstreamOrigin;
   event.locals.canonicalOrigin = canonicalOrigin;
   event.locals.db = db;
+  event.locals.phraseDb = platform?.env?.PHRASE_DB ?? db;
   event.locals.bucket = platform?.env?.FONT_BUCKET ?? null;
   event.locals.ctx = platform?.context ?? null;
   const binaryWrites = isBinaryWriteEnabled(platform?.env);
@@ -152,7 +153,8 @@ export const handle: Handle = async ({ event, resolve }) => {
     !LOCAL_API_PATHS.has(url.pathname) &&
     !url.pathname.startsWith('/api/font/') &&
     !url.pathname.startsWith('/api/ext-font/') &&
-    !url.pathname.startsWith('/api/meta/')
+    !url.pathname.startsWith('/api/meta/') &&
+    !url.pathname.startsWith('/api/phrases/')
   ) {
     if (db || (url.pathname === '/api/telemetry' && platform?.env?.AE)) {
       const res = await handleApiRequest(request, platform?.env || {}, platform?.context ?? null);

@@ -5,6 +5,7 @@
 const MAC_EPOCH_SEC = 2082844800;
 
 export interface MappedGlyph { cp: number; gid: number; }
+export interface GidKerningPair { leftGid: number; rightGid: number; value: number; }
 export interface FontNameOptions {
   familyName?: string; subfamilyName?: string; fullName?: string; version?: string;
   vendorId?: string; url?: string; copyright?: string; manufacturer?: string;
@@ -217,6 +218,49 @@ export interface SfntTableRecord {
   checksum: number;
   offset: number;
   length: number;
+}
+
+export function buildKernTable(pairs: ReadonlyArray<GidKerningPair>): Uint8Array | null {
+  if (!pairs || pairs.length === 0) return null;
+  const dedup = new Map<number, number>();
+  for (let i = 0; i < pairs.length; i++) {
+    const p = pairs[i];
+    if (!p || !Number.isFinite(p.value)) continue;
+    const lg = p.leftGid & 0xffff;
+    const rg = p.rightGid & 0xffff;
+    const val = Math.max(-32768, Math.min(32767, Math.round(p.value)));
+    if (val === 0) continue;
+    dedup.set(((lg << 16) | rg) >>> 0, val);
+  }
+  if (dedup.size === 0) return null;
+
+  const sortedKeys = Array.from(dedup.keys()).sort((a, b) => a - b);
+  // OpenType kern Format 0 subtable length is uint16 (14 + nPairs * 6 <= 65535 => max 10,920 pairs)
+  const nPairs = Math.min(sortedKeys.length, 10920);
+  let maxPow2 = 1;
+  let entrySelector = 0;
+  while (maxPow2 * 2 <= nPairs) {
+    maxPow2 *= 2;
+    entrySelector++;
+  }
+  const searchRange = maxPow2 * 6;
+  const rangeShift = nPairs * 6 - searchRange;
+  const subtableLen = 14 + nPairs * 6;
+
+  const w = new ByteWriter(4 + subtableLen);
+  // Table header: version 0, nTables 1
+  w.u16s([0, 1]);
+  // Subtable header: version 0, length, coverage 0x0001 (Format 0 horizontal)
+  w.u16s([0, subtableLen, 0x0001]);
+  // Format 0 binary search header
+  w.u16s([nPairs, searchRange, entrySelector, rangeShift]);
+  for (let i = 0; i < nPairs; i++) {
+    const key = sortedKeys[i];
+    w.u16((key >>> 16) & 0xffff);
+    w.u16(key & 0xffff);
+    w.i16(dedup.get(key)!);
+  }
+  return w.toUint8Array();
 }
 
 export function buildSfntDirectoryHeader(records: ReadonlyArray<SfntTableRecord>): { header: Uint8Array; totalChecksum: number } {

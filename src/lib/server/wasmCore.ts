@@ -197,6 +197,15 @@ export function applyDrawingToGlyphFast(
   return JSON.parse(textDecoder.decode(out)) as ApplyDrawingResult;
 }
 
+function sanitizeFontBuildOpts(opts: FontBuildOptions, timestamp: number): Record<string, unknown> {
+  const kerningPairs = Array.isArray(opts.kerningPairs)
+    ? opts.kerningPairs.filter(
+        (p) => p && Number.isInteger(p.leftCp) && Number.isInteger(p.rightCp) && Number.isFinite(p.value)
+      )
+    : undefined;
+  return { ...opts, timestamp, ...(kerningPairs ? { kerningPairs } : {}) };
+}
+
 export function buildTrueTypeFontJsonWasm(
   glyphEntries: Iterable<FontGlyphEntry> = [],
   opts: FontBuildOptions = {}
@@ -210,7 +219,11 @@ export function buildTrueTypeFontJsonWasm(
       : typeof opts.timestamp === 'number' && Number.isFinite(opts.timestamp)
         ? opts.timestamp
         : Date.now();
-  return callWasm(exp, exp.build_ttf_from_json, textEncoder.encode(JSON.stringify({ entries, opts: { ...opts, timestamp } })));
+  return callWasm(
+    exp,
+    exp.build_ttf_from_json,
+    textEncoder.encode(JSON.stringify({ entries, opts: sanitizeFontBuildOpts(opts, timestamp) }))
+  );
 }
 
 export function buildTrueTypeFontFast(
@@ -226,7 +239,7 @@ export function buildTrueTypeFontFast(
       : typeof opts.timestamp === 'number' && Number.isFinite(opts.timestamp)
         ? opts.timestamp
         : Date.now();
-  const optsBytes = textEncoder.encode(JSON.stringify({ ...opts, timestamp }));
+  const optsBytes = textEncoder.encode(JSON.stringify(sanitizeFontBuildOpts(opts, timestamp)));
   let totalBytes = 4 + optsBytes.byteLength + 4;
   const parsed: Array<{
     cp: number; flags: number; adv: number; lines: ReadonlyArray<Stroke>;
