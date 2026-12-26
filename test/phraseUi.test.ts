@@ -11,7 +11,7 @@ import { buildLetterTimeline } from '$lib/utils/letterShare';
 import { buildThumbnailSvg, renderWashiBackdrop } from '$lib/utils/phraseInk';
 import type { AtlasEntry, GlyphMeta, LangCode } from '$lib/types';
 
-const PHRASE_I18N_KEYS = ['phraseSaving', 'phraseRotatePhoneTip'] as const;
+const PHRASE_I18N_KEYS = ['phraseSaving', 'phraseWriteVertically'] as const;
 
 describe('Freehand Phrases UX, i18n, OCR Breakdown & Unified Game Integration', () => {
   it('provides all 5 languages for phrase UI keys with zero middle-dot separators [R316]', () => {
@@ -24,6 +24,11 @@ describe('Freehand Phrases UX, i18n, OCR Breakdown & Unified Game Integration', 
         expect(val, `middle dot found in ${lang}.${key}`).not.toContain('·');
       }
     }
+    expect(getDictionary('en').phraseWriteVertically).toBe('Write vertically');
+    expect(getDictionary('zh-CN').phraseWriteVertically).toBe('竖排书写');
+    expect(getDictionary('zh-TW').phraseWriteVertically).toBe('直排書寫');
+    expect(getDictionary('ja').phraseWriteVertically).toBe('縦書き');
+    expect(getDictionary('ko').phraseWriteVertically).toBe('세로쓰기');
   });
 
   it('backs all 5 regions with 18,000 real everyday 2–4 char words (zero slogans/slices) and non-native glosses [R492]', () => {
@@ -169,26 +174,86 @@ describe('Freehand Phrases UX, i18n, OCR Breakdown & Unified Game Integration', 
     expect(padSrc).not.toContain('onDirChange');
     expect(padSrc).not.toContain('phraseDrawHint');
     expect(padSrc).not.toContain('phrase-paper-hint');
-    expect(padSrc).not.toContain('phrase-dir-pill');
-    expect(padSrc).toContain('phraseRotatePhoneTip');
+    expect(padSrc).not.toContain('phraseRotatePhoneTip');
+    expect(padSrc).not.toContain('isPortraitPhone');
+    expect(padSrc).not.toContain('phrase-rotate-tip');
+    expect(padSrc).toContain('phrase-dir-pill');
+    expect(padSrc).toContain('phraseWriteVertically');
+    expect(padSrc).toMatch(/\{#if\s+dir\s*===\s*'v'\}[\s\S]*phrase-dir-pill[\s\S]*phraseWriteVertically/);
+
+    const cssSrc = fs.readFileSync(path.join(root, 'src/lib/styles/phrases.css'), 'utf8');
+    expect(cssSrc).not.toContain('phrase-rotate-tip');
+    expect(cssSrc).not.toContain('phrase-rotate-icon');
+    expect(cssSrc).toContain('.phrase-dir-pill');
 
     const modalSrc = fs.readFileSync(path.join(root, 'src/lib/components/DrawingSessionModal.svelte'), 'utf8');
     expect(['modeTenChars', 'modeThreePhrases', 'session-mode-switch', 'phrase-dir-pill', 'charStart}–{phraseStep.charEnd'].every((s) => !modalSrc.includes(s))).toBe(true);
     expect(modalSrc).toContain('fetchPhraseRoundApi(chosen.id, 2, seenPhrases, true)');
 
-    // Keep portrait rotate tip ultra-short across all 5 languages
-    for (const lang of ['en', 'zh-TW', 'zh-CN', 'ja', 'ko'] as LangCode[]) {
-      const tip = getDictionary(lang).phraseRotatePhoneTip;
-      expect(tip.length, `rotate tip too verbose in ${lang}: ${tip}`).toBeLessThanOrEqual(32);
-    }
+    // Clean directional flow guides (dot -> dashed axis -> chevron arrowhead) with ZERO ghost-character fillText [R491]
+    const probeBackdrop = (dir: 'h' | 'v', w: number, h: number, isDark?: boolean) => {
+      let textFills = 0, strokes = 0, fills = 0;
+      const arcs: Array<[number, number, number]> = [];
+      const dashes: number[][] = [];
+      const strokeColors: string[] = [];
+      const paths: Array<Array<[number, number]>> = [];
+      let curPath: Array<[number, number]> = [];
+      const ctx = {
+        fillStyle: '',
+        strokeStyle: '',
+        lineWidth: 1,
+        lineCap: 'butt',
+        lineJoin: 'miter',
+        clearRect: () => {},
+        fillRect: () => {},
+        save: () => {},
+        restore: () => {},
+        setLineDash: (d: number[]) => { dashes.push([...d]); },
+        beginPath: () => { curPath = []; },
+        moveTo: (x: number, y: number) => { curPath.push([x, y]); },
+        lineTo: (x: number, y: number) => { curPath.push([x, y]); },
+        arc: (x: number, y: number, r: number) => { arcs.push([x, y, r]); },
+        fill: () => { fills++; },
+        stroke: () => { strokes++; strokeColors.push(ctx.strokeStyle); paths.push(curPath); },
+        fillText: () => { textFills++; },
+      };
+      if (isDark === undefined) {
+        renderWashiBackdrop(ctx as unknown as CanvasRenderingContext2D, w, h, dir);
+      } else {
+        renderWashiBackdrop(ctx as unknown as CanvasRenderingContext2D, w, h, dir, isDark);
+      }
+      return { textFills, strokes, fills, arcs, dashes, strokeColors, paths };
+    };
 
-    // Clean baseline only with ZERO ghost-character fillText overlay on multi-character phrases [R491]
-    for (const dir of ['h', 'v'] as const) {
-      let fills = 0, strokes = 0;
-      const noop = () => {};
-      renderWashiBackdrop({ clearRect: noop, fillRect: noop, save: noop, restore: noop, setLineDash: noop, beginPath: noop, moveTo: noop, lineTo: noop, stroke: () => { strokes++; }, fillText: () => { fills++; }, fillStyle: '', strokeStyle: '', lineWidth: 1 } as unknown as CanvasRenderingContext2D, 760, 260, dir);
-      expect(strokes).toBe(1); expect(fills).toBe(0);
-    }
+    const hLight = probeBackdrop('h', 760, 260);
+    expect(hLight.textFills).toBe(0);
+    expect(hLight.strokes).toBe(2);
+    expect(hLight.fills).toBe(1);
+    expect(hLight.arcs).toHaveLength(1);
+    expect(hLight.dashes).toEqual([[5, 6], []]);
+    // Left start dot -> horizontal baseline -> rightward arrowhead chevron
+    expect(hLight.arcs[0][0]).toBeLessThan(30);
+    expect(hLight.paths[1]).toHaveLength(3);
+    expect(hLight.paths[1][1][0]).toBeGreaterThan(730);
+    expect(hLight.paths[1][0][0]).toBeLessThan(hLight.paths[1][1][0]);
+    expect(hLight.paths[1][2][0]).toBeLessThan(hLight.paths[1][1][0]);
+
+    const vLight = probeBackdrop('v', 390, 480, false);
+    const vDark = probeBackdrop('v', 390, 480, true);
+    expect(vLight.textFills).toBe(0);
+    expect(vLight.strokes).toBe(2);
+    expect(vLight.fills).toBe(1);
+    expect(vLight.arcs).toHaveLength(1);
+    expect(vLight.dashes).toEqual([[5, 6], []]);
+    // Top start dot -> vertical spine at center -> downward arrowhead chevron
+    expect(vLight.arcs[0][0]).toBeCloseTo(195.5, 1);
+    expect(vLight.arcs[0][1]).toBeLessThan(30);
+    expect(vLight.paths[1]).toHaveLength(3);
+    expect(vLight.paths[1][1][1]).toBeGreaterThan(450);
+    expect(vLight.paths[1][0][1]).toBeLessThan(vLight.paths[1][1][1]);
+    expect(vLight.paths[1][2][1]).toBeLessThan(vLight.paths[1][1][1]);
+    expect(vDark.strokeColors[0]).not.toBe(vLight.strokeColors[0]);
+    expect(vDark.strokeColors[1]).not.toBe(vLight.strokeColors[1]);
 
     const i18nApiSrc = fs.readFileSync(path.join(root, 'src/routes/api/i18n/+server.ts'), 'utf8');
     expect(i18nApiSrc).toContain("'no-store'");

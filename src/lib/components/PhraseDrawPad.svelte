@@ -56,7 +56,6 @@
   let activeStroke = $state.raw<PhraseStrokeInput | null>(null);
   let canvasW = $state(760);
   let canvasH = $state(330);
-  let isPortraitPhone = $state(false);
 
   const guard = new StylusPointerGuard();
   let lastPtMs = 0, lastStrokeEndMs = 0, firstStrokeStartMs = 0, prevFirstStrokeStartMs = 0;
@@ -96,8 +95,9 @@
     const dpr = Math.min(2.5, window.devicePixelRatio || 1);
     const needW = Math.max(1, Math.round(canvasW * dpr)), needH = Math.max(1, Math.round(canvasH * dpr));
     if (canvas.width !== needW || canvas.height !== needH) { canvas.width = needW; canvas.height = needH; }
-    const inkCol = appState.isDark ? '#f1ece2' : '#161614';
-    const layerKey = `${needW}x${needH}|${dir}|${inkCol}|${inkWidth}`;
+    const isDark = appState.isDark;
+    const inkCol = isDark ? '#f1ece2' : '#161614';
+    const layerKey = `${needW}x${needH}|${dir}|${isDark ? 1 : 0}|${inkCol}|${inkWidth}`;
 
     if (typeof document !== 'undefined' && (committedLayerStrokes !== strokes || committedLayerKey !== layerKey)) {
       if (!committedLayer) committedLayer = document.createElement('canvas');
@@ -108,8 +108,8 @@
       const lctx = committedLayer.getContext('2d');
       if (lctx) {
         lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        // Clean subtle baseline guide only — no ghost-character overlay on multi-character phrases [R491]
-        renderWashiBackdrop(lctx, canvasW, canvasH, dir);
+        // Clean directional flow guide only — no ghost-character overlay on multi-character phrases [R491]
+        renderWashiBackdrop(lctx, canvasW, canvasH, dir, isDark);
         for (let i = 0; i < strokes.length; i++) drawCalligraphyStroke(lctx, strokes[i], inkCol, inkWidth);
         committedLayerKey = layerKey;
         committedLayerStrokes = strokes;
@@ -123,7 +123,7 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     } else {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      renderWashiBackdrop(ctx, canvasW, canvasH, dir);
+      renderWashiBackdrop(ctx, canvasW, canvasH, dir, isDark);
       for (let i = 0; i < strokes.length; i++) drawCalligraphyStroke(ctx, strokes[i], inkCol, inkWidth);
     }
     if (activeStroke) drawCalligraphyStroke(ctx, activeStroke, inkCol, inkWidth);
@@ -178,14 +178,10 @@
   });
 
   onMount(() => {
-    const updateViewport = () => {
-      activeRect = null;
-      isPortraitPhone = window.innerWidth <= 640 && window.innerHeight > window.innerWidth;
-    };
+    const updateViewport = () => { activeRect = null; };
     const onWinUp = (e: PointerEvent) => handlePointerEnd(e, 'up');
     const onWinCancel = (e: PointerEvent) => handlePointerEnd(e, 'cancel');
     const onWinBlur = () => handleWindowBlur();
-    updateViewport();
     window.addEventListener('resize', updateViewport);
     window.addEventListener('orientationchange', updateViewport);
     window.addEventListener('pointerup', onWinUp);
@@ -344,7 +340,7 @@
 </script>
 
 <div class="phrase-pad-shell">
-  {#if !hidePromptTitle || displayTranslation}
+  {#if !hidePromptTitle || displayTranslation || dir === 'v'}
     <div class="phrase-pad-head">
       <div class="phrase-pad-prompt-wrap">
         {#if !hidePromptTitle}
@@ -353,6 +349,14 @@
         {/if}
         {#if displayTranslation}
           <span class="phrase-pad-gloss">{displayTranslation}</span>
+        {/if}
+        {#if dir === 'v'}
+          <span class="phrase-dir-pill">
+            <svg class="phrase-dir-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 5v14" /><path d="m19 12-7 7-7-7" />
+            </svg>
+            <span>{t(dict, 'phraseWriteVertically')}</span>
+          </span>
         {/if}
       </div>
       <span class="phrase-pad-counter">{strokeCount} {strokeCount === 1 ? t(dict, 'strokeWordSingular') : t(dict, 'strokeWordPlural')}</span>
@@ -396,11 +400,5 @@
       </button>
     </div>
   </div>
-  {#if dir === 'h' && isPortraitPhone}
-    <div class="phrase-rotate-tip" role="note">
-      <span class="phrase-rotate-icon" aria-hidden="true"><Icon name="smartphone" size={13} /></span>
-      <span>{t(dict, 'phraseRotatePhoneTip')}</span>
-    </div>
-  {/if}
   {#if errorText}<p class="phrase-error-note">{errorText}</p>{/if}
 </div>

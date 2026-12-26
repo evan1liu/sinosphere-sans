@@ -114,18 +114,19 @@ export function drawCalligraphyStroke(
 }
 
 /**
- * Renders warm Xuan paper fiber texture with an always-on subtle baseline guide
- * (horizontal baseline for 'h', vertical flow axis for 'v') and zero ghost-character
- * watermark so multi-character writers produce authentic natural spacing & kerning [R491].
+ * Renders warm Xuan paper fiber texture with an always-on subtle directional flow guide
+ * (horizontal left→right baseline for 'h', vertical top→bottom spine for 'v') and zero
+ * ghost-character watermark so multi-character writers produce authentic natural spacing & kerning [R491].
  */
 export function renderWashiBackdrop(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
-  dir: 'h' | 'v'
+  dir: 'h' | 'v',
+  isDark = false
 ): void {
   ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = 'rgba(155, 134, 98, 0.09)';
+  ctx.fillStyle = isDark ? 'rgba(210, 194, 165, 0.06)' : 'rgba(155, 134, 98, 0.09)';
   for (let i = 0; i < 20; i++) {
     const fx = (((i * 197 + 41) % 98) / 100) * w;
     const fy = (((i * 131 + 29) % 92 + 4) / 100) * h;
@@ -133,21 +134,63 @@ export function renderWashiBackdrop(
   }
 
   const pad = Math.max(8, Math.min(16, Math.round((dir === 'h' ? w : h) * 0.025)));
-  const baseY = Math.round(h * 0.80) + 0.5;
-  const axisX = Math.round(w * 0.5) + 0.5;
+  const lineCol = isDark ? 'rgba(224, 112, 98, 0.34)' : 'rgba(184, 55, 44, 0.28)';
+  const cueCol = isDark ? 'rgba(224, 112, 98, 0.52)' : 'rgba(184, 55, 44, 0.44)';
+  const dotR = 2.3;
+  const arrowLen = 5.5;
+  const arrowHalf = 4.8;
 
   ctx.save();
-  ctx.strokeStyle = 'rgba(184, 55, 44, 0.24)';
+  ctx.strokeStyle = lineCol;
   ctx.lineWidth = 1;
   ctx.setLineDash([5, 6]);
   ctx.beginPath();
   if (dir === 'h') {
-    ctx.moveTo(pad, baseY);
-    ctx.lineTo(w - pad, baseY);
+    const baseY = Math.round(h * 0.80) + 0.5;
+    const startX = pad + 2;
+    const endX = w - pad - 2;
+    ctx.moveTo(Math.min(startX + 5, endX - 2), baseY);
+    ctx.lineTo(endX - 2, baseY);
+    ctx.stroke();
+
+    ctx.setLineDash([]);
+    ctx.fillStyle = cueCol;
+    ctx.beginPath();
+    ctx.arc(startX, baseY, dotR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = cueCol;
+    ctx.lineWidth = 1.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(endX - arrowLen, baseY - arrowHalf);
+    ctx.lineTo(endX, baseY);
+    ctx.lineTo(endX - arrowLen, baseY + arrowHalf);
+    ctx.stroke();
   } else {
-    ctx.moveTo(axisX, pad);
-    ctx.lineTo(axisX, h - pad);
+    const axisX = Math.round(w * 0.5) + 0.5;
+    const startY = pad + 2;
+    const endY = h - pad - 2;
+    ctx.moveTo(axisX, Math.min(startY + 5, endY - 2));
+    ctx.lineTo(axisX, endY - 2);
+    ctx.stroke();
+
+    ctx.setLineDash([]);
+    ctx.fillStyle = cueCol;
+    ctx.beginPath();
+    ctx.arc(axisX, startY, dotR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = cueCol;
+    ctx.lineWidth = 1.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(axisX - arrowHalf, endY - arrowLen);
+    ctx.lineTo(axisX, endY);
+    ctx.lineTo(axisX + arrowHalf, endY - arrowLen);
+    ctx.stroke();
   }
-  ctx.stroke();
   ctx.restore();
 }
