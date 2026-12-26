@@ -47,6 +47,14 @@ export function isSmoothTurn(prev: Point, cur: Point, next: Point): boolean {
   return (ax * bx + ay * by) / (la * lb) >= 0.25;
 }
 
+export function isPeriodicSmooth(pts: ReadonlyArray<Point>): boolean {
+  const n = pts.length;
+  if (n < 4) return false;
+  const last = pts[n - 1];
+  if (Math.hypot(pts[0][0] - last[0], pts[0][1] - last[1]) > 1.5) return false;
+  return isSmoothTurn(pts[n - 2], pts[0], pts[1]);
+}
+
 const r1 = (n: number): number => Math.round(n * 10) / 10;
 
 export function pointsToSmoothPath(pts: ReadonlyArray<Point> | null | undefined): string {
@@ -57,6 +65,25 @@ export function pointsToSmoothPath(pts: ReadonlyArray<Point> | null | undefined)
   }
   if (pts.length === 2) {
     return `M ${r1(pts[0][0])} ${r1(pts[0][1])} L ${r1(pts[1][0])} ${r1(pts[1][1])}`;
+  }
+  if (isPeriodicSmooth(pts)) {
+    const m = pts.length - 1;
+    const startX = (pts[m - 1][0] + pts[0][0]) * 0.5;
+    const startY = (pts[m - 1][1] + pts[0][1]) * 0.5;
+    let d = `M ${r1(startX)} ${r1(startY)}`;
+    for (let i = 0; i < m; i++) {
+      const prev = i === 0 ? pts[m - 1] : pts[i - 1];
+      const cur = pts[i];
+      const next = i === m - 1 ? pts[0] : pts[i + 1];
+      if (isSmoothTurn(prev, cur, next)) {
+        const mx = (cur[0] + next[0]) * 0.5;
+        const my = (cur[1] + next[1]) * 0.5;
+        d += ` Q ${r1(cur[0])} ${r1(cur[1])} ${r1(mx)} ${r1(my)}`;
+      } else {
+        d += ` L ${r1(cur[0])} ${r1(cur[1])}`;
+      }
+    }
+    return `${d} Z`;
   }
   let d = `M ${r1(pts[0][0])} ${r1(pts[0][1])}`;
   for (let i = 1; i < pts.length - 1; i++) {
@@ -91,11 +118,42 @@ export function traceSmoothStroke(
 ): void {
   if (!pts || pts.length === 0) return;
   ctx.beginPath();
-  ctx.moveTo(mapX(pts[0][0]), mapY(pts[0][1]));
+  if (pts.length === 1) {
+    ctx.moveTo(mapX(pts[0][0]), mapY(pts[0][1]));
+    return;
+  }
   if (pts.length === 2) {
+    ctx.moveTo(mapX(pts[0][0]), mapY(pts[0][1]));
     ctx.lineTo(mapX(pts[1][0]), mapY(pts[1][1]));
     return;
   }
+  if (isPeriodicSmooth(pts)) {
+    const m = pts.length - 1;
+    const startX = (pts[m - 1][0] + pts[0][0]) * 0.5;
+    const startY = (pts[m - 1][1] + pts[0][1]) * 0.5;
+    ctx.moveTo(mapX(startX), mapY(startY));
+    let lastWasSmooth = false;
+    for (let i = 0; i < m; i++) {
+      const prev = i === 0 ? pts[m - 1] : pts[i - 1];
+      const cur = pts[i];
+      const next = i === m - 1 ? pts[0] : pts[i + 1];
+      if (isSmoothTurn(prev, cur, next)) {
+        ctx.quadraticCurveTo(
+          mapX(cur[0]),
+          mapY(cur[1]),
+          mapX((cur[0] + next[0]) * 0.5),
+          mapY((cur[1] + next[1]) * 0.5)
+        );
+        lastWasSmooth = true;
+      } else {
+        ctx.lineTo(mapX(cur[0]), mapY(cur[1]));
+        lastWasSmooth = false;
+      }
+    }
+    if (!lastWasSmooth) ctx.lineTo(mapX(startX), mapY(startY));
+    return;
+  }
+  ctx.moveTo(mapX(pts[0][0]), mapY(pts[0][1]));
   for (let i = 1; i < pts.length - 1; i++) {
     const prev = pts[i - 1];
     const cur = pts[i];

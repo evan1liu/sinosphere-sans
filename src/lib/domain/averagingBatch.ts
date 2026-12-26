@@ -35,6 +35,18 @@ interface BuiltCanonicalGroup {
   meanStrokes: Stroke[];
 }
 
+function reconcilePeriodicSeam(line: ReadonlyArray<Point>): Stroke {
+  const n = line.length;
+  if (n < 3) return line.map(([x, y]): Point => [x, y]);
+  const dx = line[0][0] - line[n - 1][0], dy = line[0][1] - line[n - 1][1], inv = 1 / (n - 1);
+  const out: Stroke = Array.from({ length: n }, (_, i): Point => [
+    line[i][0] + dx * (i * inv - 0.5),
+    line[i][1] + dy * (i * inv - 0.5),
+  ]);
+  out[n - 1] = [out[0][0], out[0][1]];
+  return out;
+}
+
 function buildCanonicalGroupFromBucket(bucket: EvaluatedBucket): BuiltCanonicalGroup {
   const { m, strokeCount, medoid, alignedEntries, distCutoff, batchMaxStroke, tightInliers } = bucket;
   let selectedInliers = tightInliers;
@@ -69,9 +81,31 @@ function buildCanonicalGroupFromBucket(bucket: EvaluatedBucket): BuiltCanonicalG
     }
   }
 
-  const inliers = selectedInliers.map((e) => ({
+  // Detect which strokes actually engaged cyclic phase alignment across the selected inliers
+  // (purely data-driven from continuous alignment — zero binary shape classifier)
+  const rawWeights = selectedInliers.map((e) => (selectedInliers.length <= 2 ? 1 : huberWeight(e.dist)));
+  const totalRawW = rawWeights.reduce((a, b) => a + b, 0) || 1;
+  const cyclicOldStroke = Array.from({ length: strokeCount }, (_, s) => {
+    let cycW = 0;
+    for (let i = 0; i < selectedInliers.length; i++) {
+      if (selectedInliers[i].cyclicFlags[s]) cycW += rawWeights[i];
+    }
+    return cycW >= totalRawW * 0.15;
+  });
+
+  // For strokes that aligned cyclically, build a seam-reconciled, uniformly-spaced periodic target
+  // so open-end DTW does not drag every inlier into the medoid's accidental start/end gap or overshoot
+  const warpTargets = medoid.resampled.map((line, s) => {
+    if (!cyclicOldStroke[s]) return line;
+    const periodic = resample(reconcilePeriodicSeam(line), POINTS);
+    periodic[POINTS - 1] = [periodic[0][0], periodic[0][1]];
+    return periodic;
+  });
+
+  const inliers = selectedInliers.map((e, i) => ({
     ...e,
-    aligned: e.item === medoid ? medoid.resampled : e.unwarped.map((line, s) => warp(line, medoid.resampled[s])),
+    aligned: e.item === medoid ? warpTargets : e.unwarped.map((line, s) => warp(line, warpTargets[s])),
+    weight: rawWeights[i],
   }));
 
   const orderTallies = new Map<string, number>();
@@ -90,10 +124,9 @@ function buildCanonicalGroupFromBucket(bucket: EvaluatedBucket): BuiltCanonicalG
     reversedFlags: canonicalPerm.map((oldIdx) => e.reversedFlags[oldIdx]),
     cyclicFlags: canonicalPerm.map((oldIdx) => e.cyclicFlags[oldIdx]),
     drawnOrderOfCanonical: e.drawnOrderOfCanonical.map((oldIdx) => invPerm[oldIdx]),
-    // In a 2-hand cluster, both peers are symmetric (d(A,B) === d(B,A)), so avoid biasing 3:1 toward the arbitrary medoid
-    weight: inliers.length <= 2 ? 1 : huberWeight(e.dist),
   }));
 
+  const isCyclicCanonical = new Array<boolean>(strokeCount).fill(false);
   for (let s = 0; s < strokeCount; s++) {
     let fwdW = 0, revW = 0, cycW = 0;
     for (const e of canonicalInliers) {
@@ -102,8 +135,11 @@ function buildCanonicalGroupFromBucket(bucket: EvaluatedBucket): BuiltCanonicalG
     }
     if (revW > fwdW) for (const e of canonicalInliers) e.aligned[s] = [...e.aligned[s]].reverse();
     const totalW = fwdW + revW || 1;
-    // Rotate to the crowd's circular mean start point only when cyclic alignment actually engaged on this stroke
+    // Reconcile branch-cut jump before rotating to crowd's circular mean start point so
+    // rotating by shift never splices an open endpoint discontinuity into the interior
     if (cycW >= totalW * 0.15) {
+      isCyclicCanonical[s] = true;
+      for (const e of canonicalInliers) e.aligned[s] = reconcilePeriodicSeam(e.aligned[s]);
       const ringLen = POINTS - 1;
       const refLoop: Point[] = Array.from({ length: ringLen }, (_, p) => {
         let sx = 0, sy = 0;
@@ -139,6 +175,21 @@ function buildCanonicalGroupFromBucket(bucket: EvaluatedBucket): BuiltCanonicalG
       }
     }
     finalN = Math.round((finalN + w) * 10000) / 10000;
+  }
+
+  // Reparameterize periodic strokes uniformly by arc length after weighted averaging
+  // so no uneven step bunching survives around the rotated branch cut
+  if (finalN > 0) {
+    for (let s = 0; s < strokeCount; s++) {
+      if (!isCyclicCanonical[s]) continue;
+      const meanLine: Stroke = finalSum[s].map(([x, y]): Point => [x / finalN, y / finalN]);
+      const uniform = resample(meanLine, POINTS);
+      uniform[POINTS - 1] = [uniform[0][0], uniform[0][1]];
+      for (let p = 0; p < POINTS; p++) {
+        finalSum[s][p][0] = uniform[p][0] * finalN;
+        finalSum[s][p][1] = uniform[p][1] * finalN;
+      }
+    }
   }
 
   let storedN = finalN;

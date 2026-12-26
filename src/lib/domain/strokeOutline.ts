@@ -3,7 +3,7 @@
  * for TrueType (.ttf) glyph generation.
  */
 import type { Point, Stroke } from '$lib/types';
-import { isSmoothTurn } from './strokePath';
+import { isPeriodicSmooth, isSmoothTurn } from './strokePath';
 
 export const FONT_UNITS_PER_EM = 1000;
 export const FONT_ASCENDER = 880;
@@ -30,6 +30,34 @@ export function smoothStrokePoints(rawPts: ReadonlyArray<Point> | null | undefin
     pts.push([cx, cy]);
   }
   if (pts.length <= 2) return pts;
+
+  if (isPeriodicSmooth(pts)) {
+    const m = pts.length - 1;
+    const startX = (pts[m - 1][0] + pts[0][0]) * 0.5;
+    const startY = (pts[m - 1][1] + pts[0][1]) * 0.5;
+    const out: Stroke = [[startX, startY]];
+    let cx = startX, cy = startY;
+    for (let i = 0; i < m; i++) {
+      const prev = i === 0 ? pts[m - 1] : pts[i - 1];
+      const cur = pts[i];
+      const next = i === m - 1 ? pts[0] : pts[i + 1];
+      if (isSmoothTurn(prev, cur, next)) {
+        const mx = (cur[0] + next[0]) * 0.5, my = (cur[1] + next[1]) * 0.5;
+        const dev = Math.hypot(cur[0] - (cx + mx) * 0.5, cur[1] - (cy + my) * 0.5);
+        const steps = dev < 1.5 ? 1 : Math.min(6, Math.max(2, Math.ceil(Math.sqrt(dev / 3))));
+        for (let k = 1; k <= steps; k++) {
+          const t = k / steps, mt = 1 - t;
+          out.push([mt * mt * cx + 2 * mt * t * cur[0] + t * t * mx, mt * mt * cy + 2 * mt * t * cur[1] + t * t * my]);
+        }
+        cx = mx; cy = my;
+      } else {
+        out.push([cur[0], cur[1]]);
+        cx = cur[0]; cy = cur[1];
+      }
+    }
+    if (Math.hypot(startX - cx, startY - cy) >= 0.25) out.push([startX, startY]);
+    return out;
+  }
 
   const out: Stroke = [pts[0]];
   let cx = pts[0][0], cy = pts[0][1];

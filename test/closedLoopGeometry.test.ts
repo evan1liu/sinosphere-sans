@@ -5,6 +5,8 @@ import {
 } from '$lib/domain/averaging';
 import { pointGap, pointGapReversed } from '$lib/domain/averagingAlign';
 import { CYCLIC_SEAM_SCALE, REV_OPEN_BIAS, REV_OPEN_MULT } from '$lib/domain/averagingTypes';
+import { expandStrokesToContours, smoothStrokePoints } from '$lib/domain/strokeOutline';
+import { isPeriodicSmooth, pointsToSmoothPath, traceSmoothStroke } from '$lib/domain/strokePath';
 import * as strokeGeometry from '$lib/domain/strokeGeometry';
 import type { Point, Stroke } from '$lib/types';
 
@@ -24,8 +26,8 @@ const emptyState = (glyphId: string, char: string): GlyphState => ({
 });
 
 describe('V8 Bitter Lesson continuous seam-penalized cyclic alignment (zero binary loop classifiers)', () => {
-  it('removes binary isClosed / smoothCloseLoop helpers and bumps ALGO_VERSION to 8', () => {
-    expect(ALGO_VERSION).toBe(8);
+  it('removes binary isClosed / smoothCloseLoop helpers and bumps ALGO_VERSION to 9', () => {
+    expect(ALGO_VERSION).toBe(9);
     expect('isClosed' in strokeGeometry).toBe(false);
     expect('smoothCloseLoop' in strokeGeometry).toBe(false);
   });
@@ -194,5 +196,76 @@ describe('V8 Bitter Lesson continuous seam-penalized cyclic alignment (zero bina
     expect(shapeSimilarity(oOut.meanStrokes, [oRef])).toBeGreaterThan(0.92);
     expect(oOut.meanStrokes[0][0][1]).toBeLessThan(260);
     expect(endGap(oOut.meanStrokes[0])).toBeLessThan(15);
+  });
+
+  it('eliminates hard seam-splice kinks during cyclic phase rotation without circularizing organic corners', () => {
+    // Medoid starts at 6 o'clock with a 75px open gap/overshoot while majority start at 12 o'clock (like 인 / 영)
+    const wideGapMedoid = makeArc(500, 500, 260, 220, 90, 325, 40); // ~75px gap at bottom
+    const overshotMedoid = makeArc(500, 500, 260, 220, 90, 385, 44); // ~70px overshoot at bottom
+    for (const first of [wideGapMedoid, overshotMedoid]) {
+      const out = recomputeGlyphFromDrawings({ id: 'U+C778', char: '인' }, [
+        { strokes: [first], region: 'kr', createdAt: '2026-12-26T00:00:00Z' },
+        { strokes: [makeArc(500, 500, 260, 220, -90, -356, 40)], region: 'kr', createdAt: '2026-12-26T00:01:00Z' },
+        { strokes: [makeArc(498, 502, 258, 222, -88, -358, 40)], region: 'kr', createdAt: '2026-12-26T00:02:00Z' },
+        { strokes: [makeArc(502, 498, 262, 218, -92, -354, 40)], region: 'kr', createdAt: '2026-12-26T00:03:00Z' },
+        { strokes: [makeArc(500, 500, 260, 220, -90, 355, 40)], region: 'kr', createdAt: '2026-12-26T00:04:00Z' },
+      ]);
+      const grp = out.groups[out.dominantGroupKey!]!;
+      const mean48 = grp.sum[0].map(([x, y]): Point => [x / grp.n, y / grp.n]);
+      let maxTurnDeg = 0;
+      const lens: number[] = [];
+      for (let i = 1; i < mean48.length; i++) lens.push(Math.hypot(mean48[i][0] - mean48[i - 1][0], mean48[i][1] - mean48[i - 1][1]));
+      for (let i = 1; i < mean48.length - 1; i++) {
+        const ax = mean48[i][0] - mean48[i - 1][0], ay = mean48[i][1] - mean48[i - 1][1];
+        const bx = mean48[i + 1][0] - mean48[i][0], by = mean48[i + 1][1] - mean48[i][1];
+        const deg = (Math.acos(Math.max(-1, Math.min(1, (ax * bx + ay * by) / (Math.hypot(ax, ay) * Math.hypot(bx, by))))) * 180) / Math.PI;
+        if (deg > maxTurnDeg) maxTurnDeg = deg;
+      }
+      expect(maxTurnDeg).toBeLessThan(20);
+      expect(Math.max(...lens) / Math.min(...lens)).toBeLessThan(1.15);
+    }
+  });
+
+  it('wraps periodic quadratic Bézier splines across coinciding smooth endpoints in SVG, Canvas, and TTF contours while preserving sharp corners', () => {
+    const loop = makeArc(500, 500, 260, 260, -90, 360, 17);
+    loop[loop.length - 1] = [loop[0][0], loop[0][1]];
+    expect(isPeriodicSmooth(loop)).toBe(true);
+
+    // 1. SVG path starts at midpoint before pts[0], curves smoothly through pts[0], and closes with Z
+    const d = pointsToSmoothPath(loop);
+    const midStartX = Math.round(((loop[loop.length - 2][0] + loop[0][0]) * 0.5) * 10) / 10;
+    const midStartY = Math.round(((loop[loop.length - 2][1] + loop[0][1]) * 0.5) * 10) / 10;
+    expect(d.startsWith(`M ${midStartX} ${midStartY} Q `)).toBe(true);
+    expect(d.endsWith(' Z')).toBe(true);
+
+    // 2. Canvas tracer starts and ends at the same smooth midpoint with quadraticCurveTo across pts[0]
+    const ops: string[] = [];
+    let endPt: Point = [0, 0];
+    traceSmoothStroke({
+      beginPath: () => ops.push('B'),
+      moveTo: (x, y) => { ops.push('M'); endPt = [x, y]; },
+      lineTo: (x, y) => { ops.push('L'); endPt = [x, y]; },
+      quadraticCurveTo: (_cx, _cy, x, y) => { ops.push('Q'); endPt = [x, y]; },
+    }, loop, (x) => x, (y) => y);
+    expect(ops[1]).toBe('M');
+    expect(ops[2]).toBe('Q');
+    expect(Math.hypot(endPt[0] - midStartX, endPt[1] - midStartY)).toBeLessThan(0.5);
+
+    // 3. TTF smoothStrokePoints wraps C1-smoothly across pts[0] and expands to a valid CW contour
+    const sm = smoothStrokePoints(loop);
+    expect(Math.hypot(sm[0][0] - midStartX, sm[0][1] - midStartY)).toBeLessThan(0.5);
+    expect(Math.hypot(sm[0][0] - sm[sm.length - 1][0], sm[0][1] - sm[sm.length - 1][1])).toBeLessThan(0.5);
+    const contours = expandStrokesToContours([loop]);
+    expect(contours.length).toBe(1);
+    expect(contours[0].length).toBeGreaterThan(20);
+
+    // 4. Crisp 90° closed square & open strokes MUST NOT wrap smoothly across vertex 0
+    const sharpSquare: Stroke = [[200, 200], [800, 200], [800, 800], [200, 800], [200, 200]];
+    expect(isPeriodicSmooth(sharpSquare)).toBe(false);
+    expect(pointsToSmoothPath(sharpSquare)).toBe('M 200 200 L 800 200 L 800 800 L 200 800 L 200 200');
+
+    const openCurve: Stroke = [[200, 200], [350, 500], [500, 750], [700, 800]];
+    expect(isPeriodicSmooth(openCurve)).toBe(false);
+    expect(pointsToSmoothPath(openCurve).endsWith(' Z')).toBe(false);
   });
 });
