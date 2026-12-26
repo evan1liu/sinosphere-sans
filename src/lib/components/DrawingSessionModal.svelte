@@ -22,7 +22,8 @@
   import Icon from './Icon.svelte';
   import '$lib/styles/phrases.css';
 
-  const ROUND_TOTAL_CHARS = 10;
+  const ROUND_TOTAL_STEPS = 10;
+  const PHRASE_SLOT_INDICES = new Set([3, 7]);
 
   interface SessionDraftItem extends ReplayItem {
     drawingMeta?: ClientDrawingMetaPayload;
@@ -37,8 +38,8 @@
   }
 
   type RoundStep =
-    | { kind: 'char'; glyph: GlyphMeta; charStart: number; charEnd: number }
-    | { kind: 'phrase'; prompt: PhrasePrompt; dir: 'h' | 'v'; charStart: number; charEnd: number };
+    | { kind: 'char'; glyph: GlyphMeta }
+    | { kind: 'phrase'; prompt: PhrasePrompt; dir: 'h' | 'v' };
 
   const appState = getAppState();
 
@@ -59,7 +60,7 @@
   let nickname = $state<string>(initReplay?.nickname || appState.contributorName || '');
   let loadingRound = $state(false);
   let roundSteps = $state<RoundStep[]>([]);
-  let totalRoundChars = $state<number>(ROUND_TOTAL_CHARS);
+  let totalRoundSteps = $state<number>(ROUND_TOTAL_STEPS);
   let currentStepIdx = $state(0);
 
   // Per-step draft state (unified across single-char and freehand phrase steps)
@@ -84,9 +85,7 @@
   const currentStep = $derived(roundSteps[currentStepIdx] || null);
   const displayCharItems = $derived(phase === 'replay' ? initialReplay?.items || [] : completedCharItems);
   const displayPhraseItems = $derived(phase === 'replay' ? [] : completedPhraseItems);
-  const failedTotalChars = $derived(
-    failedCharItems.length + failedPhraseItems.reduce((sum, p) => sum + p.prompt.chars.length, 0)
-  );
+  const failedTotalSteps = $derived(failedCharItems.length + failedPhraseItems.length);
 
   const toBatchItem = (it: SessionDraftItem, sendNowMs: number) => ({
     glyphId: it.glyphId,
@@ -202,7 +201,7 @@
             uiLang: appState.lang,
           });
           if (res.ok) {
-            savedCount += p.prompt.chars.length;
+            savedCount += 1;
             if (res.id || res.analysis) {
               completedPhraseItems = completedPhraseItems.map((item) =>
                 item.phrase === p.prompt.phrase && item.dir === p.dir
@@ -232,19 +231,16 @@
     saveState = 'done';
   }
 
-  function countDoneChars(): number {
+  function countDoneSteps(): number {
     const singleDone = draftCharItems.filter((it) => Boolean(it && (it.rawStrokes?.length || it.strokes.length))).length;
-    const phraseDone = draftPhraseItems.reduce(
-      (sum, it) => (it && it.payload.strokes.length > 0 ? sum + it.prompt.chars.length : sum),
-      0
-    );
+    const phraseDone = draftPhraseItems.filter((it) => Boolean(it && it.payload.strokes.length > 0)).length;
     return singleDone + phraseDone;
   }
 
   function trackAbandonIfMidRound(): void {
     if (abandonedFired || phase !== 'draw') return;
-    const doneCount = countDoneChars();
-    if (doneCount > 0 && doneCount < totalRoundChars) {
+    const doneCount = countDoneSteps();
+    if (doneCount > 0 && doneCount < totalRoundSteps) {
       abandonedFired = true;
       trackEvent('round_abandoned', { dim: String(doneCount), val: doneCount, lang: appState.lang });
     }
@@ -341,7 +337,7 @@
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ origin: chosen.id, seenIds, ...(activeScript ? { script: activeScript } : {}) }),
         }).then((r) => r.json()) as Promise<{ ok?: boolean; glyphs?: GlyphMeta[]; backups?: GlyphMeta[] }>,
-        activeScript ? Promise.resolve(null) : fetchPhraseRoundApi(chosen.id, 1, seenPhrases, true),
+        activeScript ? Promise.resolve(null) : fetchPhraseRoundApi(chosen.id, 2, seenPhrases, true),
       ]);
 
       const glyphs = charRes.glyphs || [];
@@ -352,46 +348,37 @@
 
       const steps: RoundStep[] = [];
       if (activeScript) {
-        // Historical script rounds remain 10 single historical characters [R437]
-        verifiedGlyphs.forEach((g, idx) => {
-          steps.push({ kind: 'char', glyph: g, charStart: idx + 1, charEnd: idx + 1 });
-        });
+        verifiedGlyphs.forEach((g) => steps.push({ kind: 'char', glyph: g }));
       } else {
-        // Unified 10-character game: 1 everyday freehand phrase (2–4 chars, weighted random H/V) + non-overlapping single chars
-        const pickedPhrase = phraseRes?.prompts?.[0] ?? fallbackGamePhrase(chosen.id, seenPhrases);
-        const phraseLen = Math.max(2, Math.min(4, pickedPhrase.chars.length));
-        const phraseDir = pickedPhrase.dir ?? pickPhraseDirection(pickedPhrase.region);
-        const phraseCharSet = new Set(pickedPhrase.chars);
-        const singleTarget = Math.max(1, ROUND_TOTAL_CHARS - phraseLen);
-        const singleSlice = [...verifiedGlyphs.filter((g) => !phraseCharSet.has(g.char)), ...backups.filter((g) => !phraseCharSet.has(g.char)), ...verifiedGlyphs].slice(0, singleTarget);
-        const insertAt = Math.min(4, singleSlice.length);
+        // Unified 10-step game [R493]: 8 single chars + 2 everyday multi-char phrases (each counts as 1 step)
+        const pickedPhrases: PhrasePrompt[] = [...(phraseRes?.prompts ?? [])].slice(0, 2);
+        while (pickedPhrases.length < 2) {
+          pickedPhrases.push(fallbackGamePhrase(chosen.id, [...seenPhrases, ...pickedPhrases.map((p) => p.phrase)]));
+        }
+        const phraseCharSet = new Set(pickedPhrases.flatMap((p) => p.chars));
+        const singleTarget = ROUND_TOTAL_STEPS - pickedPhrases.length;
+        const singleSlice = [
+          ...verifiedGlyphs.filter((g) => !phraseCharSet.has(g.char)),
+          ...backups.filter((g) => !phraseCharSet.has(g.char)),
+          ...verifiedGlyphs,
+        ].slice(0, singleTarget);
 
-        let cursor = 1;
-        for (let i = 0; i <= singleSlice.length; i++) {
-          if (i === insertAt) {
-            steps.push({
-              kind: 'phrase',
-              prompt: pickedPhrase,
-              dir: phraseDir,
-              charStart: cursor,
-              charEnd: cursor + phraseLen - 1,
-            });
-            cursor += phraseLen;
-          }
-          if (i < singleSlice.length) {
-            steps.push({
-              kind: 'char',
-              glyph: singleSlice[i],
-              charStart: cursor,
-              charEnd: cursor,
-            });
-            cursor += 1;
+        let singleIdx = 0, phraseIdx = 0;
+        for (let slot = 0; slot < singleSlice.length + pickedPhrases.length; slot++) {
+          if (PHRASE_SLOT_INDICES.has(slot) && phraseIdx < pickedPhrases.length) {
+            const p = pickedPhrases[phraseIdx++];
+            steps.push({ kind: 'phrase', prompt: p, dir: p.dir ?? pickPhraseDirection(p.region) });
+          } else if (singleIdx < singleSlice.length) {
+            steps.push({ kind: 'char', glyph: singleSlice[singleIdx++] });
+          } else if (phraseIdx < pickedPhrases.length) {
+            const p = pickedPhrases[phraseIdx++];
+            steps.push({ kind: 'phrase', prompt: p, dir: p.dir ?? pickPhraseDirection(p.region) });
           }
         }
       }
 
       roundSteps = steps;
-      totalRoundChars = steps.length > 0 ? steps[steps.length - 1].charEnd : ROUND_TOTAL_CHARS;
+      totalRoundSteps = steps.length || ROUND_TOTAL_STEPS;
       draftCharItems = new Array(steps.length).fill(null);
       draftCaptures = new Array(steps.length).fill(null);
       draftCompletedAt = new Array(steps.length).fill(null);
@@ -503,7 +490,7 @@
     const completedAt = draftCompletedAt[currentStepIdx] ?? draftCharItems[currentStepIdx]?.completedAtMs ?? Date.now();
     nextChars[currentStepIdx] = buildDraftItem(step.glyph, strokes, draftCaptures[currentStepIdx], completedAt);
     draftCharItems = nextChars;
-    trackEvent('char_submitted', { dim: originId, val: step.charEnd, lang: appState.lang });
+    trackEvent('char_submitted', { dim: originId, val: currentStepIdx + 1, lang: appState.lang });
     if (currentStepIdx + 1 >= roundSteps.length) {
       finishRound(nextChars, draftPhraseItems);
     } else {
@@ -521,7 +508,7 @@
     const nextRaw = [...draftPhraseRawStrokes];
     nextRaw[currentStepIdx] = payload.strokes;
     draftPhraseRawStrokes = nextRaw;
-    trackEvent('char_submitted', { dim: originId, val: step.charEnd, lang: appState.lang });
+    trackEvent('char_submitted', { dim: originId, val: currentStepIdx + 1, lang: appState.lang });
     if (currentStepIdx + 1 >= roundSteps.length) {
       finishRound(draftCharItems, nextPhrases);
     } else {
@@ -560,8 +547,8 @@
         glyph={currentStep.glyph}
         stepIdx={currentStepIdx}
         totalSteps={roundSteps.length}
-        stepBadgeText={`${currentStep.charStart} / ${totalRoundChars}`}
-        progressPct={(currentStep.charEnd / Math.max(1, totalRoundChars)) * 100}
+        stepBadgeText={`${currentStepIdx + 1} / ${totalRoundSteps}`}
+        progressPct={((currentStepIdx + 1) / Math.max(1, totalRoundSteps)) * 100}
         isLastStep={currentStepIdx + 1 >= roundSteps.length}
         {strokes}
         captureState={draftCaptures[currentStepIdx] ?? null}
@@ -574,10 +561,10 @@
       {const phraseStep = $derived(currentStep)}
       {const translationText = $derived(getPhraseTranslation(phraseStep.prompt, appState.lang))}
       <div class="session-progress-bar" aria-hidden="true">
-        <div class="session-progress-fill" style="width:{(phraseStep.charEnd / Math.max(1, totalRoundChars)) * 100}%;"></div>
+        <div class="session-progress-fill" style="width:{((currentStepIdx + 1) / Math.max(1, totalRoundSteps)) * 100}%;"></div>
       </div>
       <div class="modal-header phrase-modal-header">
-        <span class="session-step-badge">{phraseStep.charStart}–{phraseStep.charEnd} / {totalRoundChars}</span>
+        <span class="session-step-badge">{currentStepIdx + 1} / {totalRoundSteps}</span>
         <div class="phrase-modal-head-center">
           <span class="phrase-flags" aria-hidden="true">{phraseStep.prompt.flags}</span>
           <span class="phrase-modal-prompt-text">{phraseStep.prompt.phrase}</span>
@@ -612,7 +599,7 @@
         phraseItems={displayPhraseItems}
         {saveState}
         {savedCount}
-        failedCount={failedTotalChars}
+        failedCount={failedTotalSteps}
         onSyncNickname={() => {
           const clean = nickname.trim();
           if (clean) { appState.contributorName = clean; void saveContributorNameApi(clean); }

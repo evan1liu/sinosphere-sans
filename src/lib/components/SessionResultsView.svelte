@@ -69,9 +69,7 @@
   const currentOrigin = $derived(ORIGIN_BY_ID[originId] || ORIGIN_BY_ID.other);
   const currentOriginLabel = $derived(t(dict, `region_${currentOrigin.id}`));
   const cleanNickname = $derived(nickname.trim());
-  const totalCharCount = $derived(
-    items.length + phraseItems.reduce((sum, p) => sum + p.charCount, 0)
-  );
+  const totalCharCount = $derived(items.length + phraseItems.length);
   const maxStrokeCount = $derived(
     Math.max(
       1,

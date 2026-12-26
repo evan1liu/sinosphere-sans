@@ -14,7 +14,7 @@ export const GET: RequestHandler = async ({ url, locals }) => {
 
   const { counts, bigramCounts, totalPhraseDrawings, kerningCount } = await fetchPhraseCounts(locals.phraseDb);
   const prompts = sampleEverydayPhrases({
-    region, count: isGame ? 1 : count, countsByPhrase: counts, bigramCounts,
+    region, count: isGame ? Math.min(4, count) : count, countsByPhrase: counts, bigramCounts,
     seenPhrases: seen, excludeChars, gameMode: isGame,
   });
 

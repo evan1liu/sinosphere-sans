@@ -203,10 +203,8 @@ describe('Freehand Phrases UX, i18n, OCR Breakdown & Unified Game Integration', 
     expect(padSrc).toContain('phraseRotatePhoneTip');
 
     const modalSrc = fs.readFileSync(path.join(root, 'src/lib/components/DrawingSessionModal.svelte'), 'utf8');
-    expect(modalSrc).not.toContain('modeTenChars');
-    expect(modalSrc).not.toContain('modeThreePhrases');
-    expect(modalSrc).not.toContain('session-mode-switch');
-    expect(modalSrc).not.toContain('phrase-dir-pill');
+    expect(['modeTenChars', 'modeThreePhrases', 'session-mode-switch', 'phrase-dir-pill', 'charStart}–{phraseStep.charEnd'].every((s) => !modalSrc.includes(s))).toBe(true);
+    expect(modalSrc).toContain('fetchPhraseRoundApi(chosen.id, 2, seenPhrases, true)');
 
     // Keep portrait rotate tip ultra-short across all 5 languages
     for (const lang of ['en', 'zh-TW', 'zh-CN', 'ja', 'ko'] as LangCode[]) {
