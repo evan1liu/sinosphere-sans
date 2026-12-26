@@ -1,6 +1,13 @@
 import type { PageServerLoad } from './$types';
-import { fetchGlyphDetail, getRequestBootstrap } from '$lib/server/upstream';
-import { clampSearchQuery, compactMeta, normalizeGroup, queryCatalogPage, resolveGlyphParam } from '$lib/server/catalogQuery';
+import { fetchAtlasBatch, fetchGlyphDetail, getRequestBootstrap } from '$lib/server/upstream';
+import {
+  clampSearchQuery,
+  compactMeta,
+  getRelatedGlyphs,
+  normalizeGroup,
+  queryCatalogPage,
+  resolveGlyphParam,
+} from '$lib/server/catalogQuery';
 import { getRegionalReadings } from '$lib/server/regionalReadings';
 import { buildCharSeo, buildHomeSeo } from '$lib/server/seo';
 import { CANONICAL_ORIGIN, VALID_SHOWDOWN_REGIONS } from '$lib/constants';
@@ -33,6 +40,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
   let modalGlyph: GlyphMeta | null = null;
   let modalDetail: GlyphDetail | null = null;
   let modalReadings: RegionalReading[] = [];
+  let modalRelated: GlyphMeta[] = [];
   let modalRegion: string | null = null;
 
   if (rawChar) {
@@ -40,9 +48,27 @@ export const load: PageServerLoad = async ({ url, locals }) => {
     if (resolved) {
       modalGlyph = compactMeta(resolved);
       modalReadings = getRegionalReadings(resolved);
+      modalRelated = getRelatedGlyphs(resolved, bootstrap.counts || {}, 12);
       modalRegion = VALID_SHOWDOWN_REGIONS.has(rawRegion) ? rawRegion : null;
-      const detailRes = await fetchGlyphDetail(locals.upstreamOrigin, resolved.id, locals.db, locals.ctx);
+      const missingRelIds: string[] = [];
+      for (const rel of modalRelated) {
+        if (initialPage.atlas[rel.id]?.s?.length) continue;
+        const hit = bootstrap.atlas?.[rel.id];
+        const cnt = bootstrap.counts?.[rel.id] ?? hit?.n ?? 0;
+        if (hit?.s?.length) initialPage.atlas[rel.id] = hit;
+        else if (cnt > 0) {
+          initialPage.atlas[rel.id] = { n: cnt };
+          missingRelIds.push(rel.id);
+        }
+      }
+      const [detailRes, relAtlasFetched] = await Promise.all([
+        fetchGlyphDetail(locals.upstreamOrigin, resolved.id, locals.db, locals.ctx),
+        missingRelIds.length > 0
+          ? fetchAtlasBatch(locals.upstreamOrigin, missingRelIds, locals.db, locals.ctx)
+          : Promise.resolve({}),
+      ]);
       modalDetail = detailRes.glyph;
+      Object.assign(initialPage.atlas, relAtlasFetched);
     }
   }
 
@@ -63,6 +89,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
     modalGlyph,
     modalDetail,
     modalReadings,
+    modalRelated,
     modalRegion,
     homeTitle: homeSeo.title,
     seo,

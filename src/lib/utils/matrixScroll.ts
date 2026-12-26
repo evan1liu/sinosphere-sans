@@ -17,16 +17,17 @@ export const ATLAS_BATCH_SIZE = 120;
 export const ATLAS_MAX_CONCURRENT_BATCHES = 2;
 export const ATLAS_RETRY_DELAY_MS = 900;
 export const ATLAS_MAX_ATTEMPTS = 2;
-export const INITIAL_WAVE_MAX_IDX = 48;
-export const INITIAL_WAVE_SCROLL_Y_MAX = 80;
 
 /**
- * Only initial above-the-fold cards on load/reload (before scrolling past the hero) play the
- * 1x stroke-draw wave. All scrolled-down cards render complete strokes on frame 1.
+ * Every homepage card plays a 1x stroke-by-stroke write-from-scratch wave on viewport entry,
+ * regardless of card index or scroll position.
  */
-export function shouldAnimateInitialWave(idx: number, scrollY: number, hasScrolledPastTop = false): boolean {
-  return !hasScrolledPastTop && scrollY <= INITIAL_WAVE_SCROLL_Y_MAX && idx >= 0 && idx < INITIAL_WAVE_MAX_IDX;
+export function shouldAnimateCardOnReveal(idx: number, _scrollY = 0, _hasScrolledPastTop = false): boolean {
+  return Number.isFinite(idx) && idx >= 0;
 }
+
+/** Compatibility alias for `shouldAnimateCardOnReveal` (all cards animate at any scroll depth). */
+export const shouldAnimateInitialWave = shouldAnimateCardOnReveal;
 
 export function computeWaveDelaySec(col: number, rowOffset: number): number {
   return Math.round(Math.max(0, col) * 75 + Math.min(4, Math.max(0, rowOffset)) * 55) / 1000;

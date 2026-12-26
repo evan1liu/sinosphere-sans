@@ -7,11 +7,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   ATLAS_BATCH_SIZE, ATLAS_MAX_CONCURRENT_BATCHES, ATLAS_RETRY_DELAY_MS,
   CATALOG_APPEND_LIMIT, CATALOG_INITIAL_LIMIT, CATALOG_PAGE_MAX_LIMIT,
-  IDLE_PREWARM_PAGES, INITIAL_WAVE_MAX_IDX, INITIAL_WAVE_SCROLL_Y_MAX,
-  LOAD_AHEAD_MARGIN_PX, MAX_CONCURRENT_CATALOG_PAGES, OVERSCAN_PX,
-  OVERSCAN_STROKE_LOOKAHEAD, RUNWAY_ROWS_THRESHOLD,
+  IDLE_PREWARM_PAGES, LOAD_AHEAD_MARGIN_PX, MAX_CONCURRENT_CATALOG_PAGES,
+  OVERSCAN_PX, OVERSCAN_STROKE_LOOKAHEAD, RUNWAY_ROWS_THRESHOLD,
   computeVirtualWindowMetrics, computeWaveDelaySec, createAtlasBatchScheduler,
-  createCatalogPagePump, shouldAnimateInitialWave,
+  createCatalogPagePump, shouldAnimateCardOnReveal, shouldAnimateInitialWave,
 } from '$lib/utils/matrixScroll';
 import { resetWorkerCachesForTest } from '$lib/server/api/routerCache';
 import { GET as catalogPageGet } from '../src/routes/api/catalog-page/+server';
@@ -67,8 +66,8 @@ function createMockD1(seededIds: string[]): { db: D1Database; maxInParams: () =>
 
 afterEach(() => resetWorkerCachesForTest());
 
-describe('MatrixGrid fast-scroll pipeline, zero Loading text, instant scrolled strokes & 240-page pump (#2812)', () => {
-  it('compiles MatrixGrid & +page cleanly (SSR + client, 0 warnings) and enforces fast-scroll structural invariants', () => {
+describe('MatrixGrid fast-scroll pipeline, zero Loading text, scrolled-card stroke animations & 240-page pump (#2812, #2830)', () => {
+  it('compiles MatrixGrid & +page cleanly (SSR + client, 0 warnings) and enforces fast-scroll + viewport-reveal invariants', () => {
     const matrixSrc = fs.readFileSync(path.join(ROOT, 'src/lib/components/MatrixGrid.svelte'), 'utf8');
     const pageSrc = fs.readFileSync(path.join(ROOT, 'src/routes/+page.svelte'), 'utf8');
     for (const [name, src] of [['MatrixGrid.svelte', matrixSrc], ['+page.svelte', pageSrc]] as const) {
@@ -76,23 +75,33 @@ describe('MatrixGrid fast-scroll pipeline, zero Loading text, instant scrolled s
       expect(compile(src, { filename: name, generate: 'client' }).warnings, `${name} client`).toEqual([]);
     }
 
-    // MatrixGrid: SvelteMap (no O(N) spread), zero visible Loading... text, generous overscan & lookahead, proactive stroke prefetch
-    expect(matrixSrc).toContain("import { SvelteMap } from 'svelte/reactivity'");
+    // MatrixGrid: SvelteMap/SvelteSet (no O(N) spread), zero visible Loading... text, generous overscan & lookahead,
+    // proactive stroke prefetch, and universal viewport-entry stroke animation (never gated off on scroll!)
+    expect(matrixSrc).toContain("import { SvelteMap, SvelteSet } from 'svelte/reactivity'");
     expect(matrixSrc).toContain('new SvelteMap<string, number>()');
+    expect(matrixSrc).toContain('new SvelteSet<string>()');
     expect(matrixSrc).not.toMatch(/\.\.\.revealedMap\b/);
     expect(matrixSrc).not.toContain("t(dict, 'loading')");
     expect(matrixSrc).not.toContain('feed-load-more-status');
     expect(matrixSrc).toContain('aria-hidden="true"');
     expect(matrixSrc).toContain('onEnsureBuffer');
     expect(matrixSrc).toContain('OVERSCAN_STROKE_LOOKAHEAD');
-    expect(matrixSrc).toContain('shouldAnimateInitialWave');
+    expect(matrixSrc).toContain('shouldAnimateCardOnReveal');
+    expect(matrixSrc).not.toContain('INITIAL_WAVE_MAX_IDX');
+    expect(matrixSrc).not.toContain('hasScrolledPastTop');
+    expect(matrixSrc).toContain('threshold: 0.01');
+    expect(matrixSrc).toContain('showStrokes');
     expect(matrixSrc).toContain('animateWave={liveTick > 0 || waveDelay !== undefined}');
+    const registerBody = matrixSrc.match(/function registerCard\([\s\S]*?\n  \}/)?.[0] ?? '';
+    expect(registerBody).toContain('sharedCardObs?.observe(node)');
+    expect(registerBody).not.toMatch(/if\s*\([^)]*(?:idx|scroll)/i);
     expect(OVERSCAN_PX).toBeGreaterThanOrEqual(2400);
     expect(LOAD_AHEAD_MARGIN_PX).toBeGreaterThanOrEqual(5000);
     expect(RUNWAY_ROWS_THRESHOLD).toBeGreaterThanOrEqual(60);
     expect(OVERSCAN_STROKE_LOOKAHEAD).toBeGreaterThanOrEqual(120);
 
-    // +page.svelte: sliceGen + concurrent pump + idle pre-warm + zero 450ms artificial delay + clean aborts
+    // +page.svelte: $state.raw + sliceGen + concurrent pump + idle pre-warm + zero 450ms artificial delay + clean aborts
+    expect(pageSrc).toContain('$state.raw');
     expect(pageSrc).toContain('createCatalogPagePump');
     expect(pageSrc).toContain('createAtlasBatchScheduler');
     expect(pageSrc).toContain('sliceGen');
@@ -103,14 +112,22 @@ describe('MatrixGrid fast-scroll pipeline, zero Loading text, instant scrolled s
     expect([IDLE_PREWARM_PAGES, MAX_CONCURRENT_CATALOG_PAGES]).toEqual([2, 3]);
   });
 
-  it('animates ONLY initial above-the-fold top cards on reload and renders ALL scrolled-down cards complete on frame 1', () => {
-    expect(shouldAnimateInitialWave(0, 0, false)).toBe(true);
-    expect(shouldAnimateInitialWave(INITIAL_WAVE_MAX_IDX - 1, INITIAL_WAVE_SCROLL_Y_MAX, false)).toBe(true);
-    expect(shouldAnimateInitialWave(INITIAL_WAVE_MAX_IDX, 0, false)).toBe(false);
-    expect(shouldAnimateInitialWave(0, INITIAL_WAVE_SCROLL_Y_MAX + 1, false)).toBe(false);
-    expect(shouldAnimateInitialWave(4, 0, true)).toBe(false);
+  it('animates EVERY homepage card stroke-by-stroke on viewport entry at ANY scroll position and computes virtual runway metrics', () => {
+    // Top-of-page AND deeply scrolled cards (idx = 120, 500, 2000 at scrollY = 3000, 12000) all animate on entry
+    expect(shouldAnimateCardOnReveal(0, 0, false)).toBe(true);
+    expect(shouldAnimateCardOnReveal(47, 80, false)).toBe(true);
+    expect(shouldAnimateCardOnReveal(48, 0, false)).toBe(true);
+    expect(shouldAnimateCardOnReveal(120, 3000, true)).toBe(true);
+    expect(shouldAnimateCardOnReveal(500, 3000, true)).toBe(true);
+    expect(shouldAnimateCardOnReveal(2000, 12000, true)).toBe(true);
+    expect(shouldAnimateInitialWave(120, 3000, true)).toBe(true);
+    expect(shouldAnimateInitialWave(500, 12000, true)).toBe(true);
+    expect(shouldAnimateInitialWave(2000, 12000, true)).toBe(true);
+    expect(shouldAnimateCardOnReveal(-1, 0, false)).toBe(false);
+    expect(shouldAnimateCardOnReveal(Number.NaN, 0, false)).toBe(false);
     expect(computeWaveDelaySec(0, 0)).toBe(0);
     expect(computeWaveDelaySec(3, 2)).toBeCloseTo(0.335, 3);
+    expect(computeWaveDelaySec(6, 10)).toBeCloseTo(0.67, 3);
 
     const lowRunway = computeVirtualWindowMetrics({ itemCount: 552, cols: 7, cardH: 146, gap: 14, gridRectTop: -5000, viewportHeight: 900 });
     expect(lowRunway.remainingRows).toBeLessThan(60);

@@ -4,13 +4,11 @@
   import { page } from '$app/state';
   import type { PageData } from './$types';
   import { getAppState } from '$lib/state/appState.svelte';
-  import { STROKE_WIDTH } from '$lib/domain/strokePath';
   import { recordShallowNavigation } from '$lib/utils/navigation';
-  import { t } from '$lib/i18n';
   import type { GlyphDetail } from '$lib/types';
   import BackButton from '$lib/components/BackButton.svelte';
   import CharDetailPanel from '$lib/components/CharDetailPanel.svelte';
-  import GlyphSvg from '$lib/components/GlyphSvg.svelte';
+  import RelatedCharactersGrid from '$lib/components/RelatedCharactersGrid.svelte';
   import SeoHead from '$lib/components/SeoHead.svelte';
 
   let { data }: { data: PageData } = $props();
@@ -85,25 +83,9 @@
     onGlyphUpdated={handleGlyphUpdated}
   />
 
-  {#if data.related.length > 0}
-    <section class="related-chars-section" aria-label={t(appState.dict, 'relatedCharacters')}>
-      <h2 class="related-chars-title">{t(appState.dict, 'relatedCharacters')}</h2>
-      <div class="related-chars-grid">
-        {#each data.related as rel (rel.id)}
-          {const entry = $derived(data.relatedAtlas[rel.id])}
-          <a href={`/char/${encodeURIComponent(rel.char)}`} class="related-char-card">
-            <span class="cell-flags">{rel.flags}</span>
-            <div class="related-char-glyph">
-              {#if entry?.s?.length}
-                <GlyphSvg strokes={entry.s} order={entry.o ?? null} strokeWidth={STROKE_WIDTH.STANDARD} autoFit />
-              {:else}
-                <span class="cell-ghost-char" style="font-size:44px;">{rel.char}</span>
-              {/if}
-            </div>
-            <span class="cell-count-bottom">{entry?.n ? entry.n.toLocaleString() : rel.char}</span>
-          </a>
-        {/each}
-      </div>
-    </section>
-  {/if}
+  <RelatedCharactersGrid
+    dict={appState.dict}
+    related={data.related}
+    relatedAtlas={data.relatedAtlas}
+  />
 </main>

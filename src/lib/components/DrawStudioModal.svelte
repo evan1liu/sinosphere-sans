@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { t, type Dict } from '$lib/i18n';
   import { trackEvent } from '$lib/utils/telemetry';
   import { getAppState } from '$lib/state/appState.svelte';
   import type { AtlasEntry, GlyphDetail, GlyphMeta, LangCode, RegionalReading } from '$lib/types';
   import CharDetailPanel from './CharDetailPanel.svelte';
+  import RelatedCharactersGrid from './RelatedCharactersGrid.svelte';
   import Icon from './Icon.svelte';
 
   const appState = getAppState();
@@ -13,10 +15,14 @@
     dict: Dict;
     glyphMeta: GlyphMeta;
     atlasEntry?: AtlasEntry | null;
+    atlasMap?: Record<string, AtlasEntry>;
     initialGlyphDetail?: GlyphDetail | null;
     initialReadings?: RegionalReading[];
+    initialRelated?: GlyphMeta[];
     selectedRegion?: string | null;
     onSelectRegion?: (region: string | null) => void;
+    onSelectGlyph?: (meta: GlyphMeta) => void;
+    onAtlasMerge?: (incoming: Record<string, AtlasEntry>) => void;
     onGlyphLoaded?: (glyph: GlyphDetail, atlasEntry?: AtlasEntry) => void;
     onClose: () => void;
   }
@@ -26,59 +32,104 @@
     dict,
     glyphMeta,
     atlasEntry = null,
+    atlasMap = {},
     initialGlyphDetail = null,
     initialReadings = [],
+    initialRelated = [],
     selectedRegion = null,
     onSelectRegion,
+    onSelectGlyph,
+    onAtlasMerge,
     onGlyphLoaded,
     onClose,
   }: Props = $props();
 
   let fullGlyph = $state<GlyphDetail | null>(null);
   let readings = $state<RegionalReading[]>([]);
+  let related = $state<GlyphMeta[]>([]);
+  let fetchedRelatedAtlas = $state.raw<Record<string, AtlasEntry>>({});
   let loadingFull = $state(false);
   let quickDrawOpen = $state(false);
   let reloadNonce = $state(0);
+  let lastGlyphId = '';
+  let modalBodyEl: HTMLDivElement | null = null;
+
+  const mergedRelatedAtlas = $derived.by(() => {
+    const out: Record<string, AtlasEntry> = {};
+    for (const rel of related) {
+      const fromFetch = fetchedRelatedAtlas[rel.id];
+      const fromParent = atlasMap[rel.id];
+      if (fromFetch?.s?.length) out[rel.id] = fromFetch;
+      else if (fromParent?.s?.length) out[rel.id] = fromParent;
+      else if (fromFetch || fromParent) out[rel.id] = (fromFetch || fromParent)!;
+    }
+    return out;
+  });
 
   $effect(() => {
     const id = glyphMeta?.id;
     const nonce = reloadNonce;
     if (!id) return;
-    if (nonce === 0 && initialGlyphDetail && initialGlyphDetail.glyphId === id) {
+    const switchedGlyph = id !== lastGlyphId;
+    if (switchedGlyph) {
+      lastGlyphId = id;
+      if (modalBodyEl) modalBodyEl.scrollTop = 0;
+      if (nonce !== 0) {
+        reloadNonce = 0;
+        return;
+      }
+    }
+    const isInitialHit = nonce === 0 && initialGlyphDetail && initialGlyphDetail.glyphId === id;
+    if (isInitialHit && initialRelated.length > 0) {
       fullGlyph = initialGlyphDetail;
       readings = initialReadings;
+      related = initialRelated;
       loadingFull = false;
       return;
     }
 
     let cancelled = false;
     if (nonce === 0) {
-      fullGlyph = null;
-      readings = [];
+      fullGlyph = isInitialHit ? initialGlyphDetail : null;
+      readings = isInitialHit ? initialReadings : [];
+      related = isInitialHit ? initialRelated : [];
+      fetchedRelatedAtlas = {};
       trackEvent('modal_open', { dim: 'glyph_studio', lang });
     }
-    loadingFull = true;
+    loadingFull = !isInitialHit;
 
-    const glyphFetch = fetch(`/api/glyphs/${encodeURIComponent(id)}`, nonce > 0 ? { cache: 'no-store' } : undefined)
-      .then((r) => r.json())
-      .catch(() => null);
+    const glyphFetch = isInitialHit
+      ? Promise.resolve(null)
+      : fetch(`/api/glyphs/${encodeURIComponent(id)}`, nonce > 0 ? { cache: 'no-store' } : undefined)
+          .then((r) => r.json())
+          .catch(() => null);
     const metaFetch =
       nonce === 0
-        ? fetch(`/api/glyph-meta?ids=${encodeURIComponent(id)}&readings=1`).then((r) => r.json()).catch(() => null)
+        ? fetch(`/api/glyph-meta?ids=${encodeURIComponent(id)}&readings=1&related=1`)
+            .then((r) => r.json())
+            .catch(() => null)
         : Promise.resolve(null);
 
     Promise.all([glyphFetch, metaFetch]).then(([glyphRes, metaRes]) => {
       if (cancelled) return;
       if (glyphRes?.ok && glyphRes.glyph) {
         const next = glyphRes.glyph as GlyphDetail;
+        const prev = untrack(() => fullGlyph);
         fullGlyph =
-          fullGlyph?.glyphId === next.glyphId && fullGlyph.regionalShowdown && !next.regionalShowdown
-            ? { ...next, regionalShowdown: fullGlyph.regionalShowdown }
+          prev?.glyphId === next.glyphId && prev.regionalShowdown && !next.regionalShowdown
+            ? { ...next, regionalShowdown: prev.regionalShowdown }
             : next;
         onGlyphLoaded?.(fullGlyph);
       }
       const list = metaRes?.readingsById?.[id];
       if (Array.isArray(list)) readings = list as RegionalReading[];
+      const relList = metaRes?.relatedById?.[id];
+      if (Array.isArray(relList)) related = relList as GlyphMeta[];
+      if (metaRes?.relatedAtlas && typeof metaRes.relatedAtlas === 'object') {
+        const incoming = metaRes.relatedAtlas as Record<string, AtlasEntry>;
+        fetchedRelatedAtlas = incoming;
+        onAtlasMerge?.(incoming);
+      }
       loadingFull = false;
     });
 
@@ -154,7 +205,7 @@
       </div>
     </div>
 
-    <div class="modal-body">
+    <div class="modal-body" bind:this={modalBodyEl}>
       <CharDetailPanel
         {lang}
         {dict}
@@ -169,6 +220,14 @@
         onQuickDrawChange={(open) => (quickDrawOpen = open)}
         {onSelectRegion}
         onGlyphUpdated={handleGlyphUpdated}
+      />
+
+      <RelatedCharactersGrid
+        {dict}
+        {related}
+        relatedAtlas={mergedRelatedAtlas}
+        compact
+        onSelect={onSelectGlyph}
       />
     </div>
   </div>

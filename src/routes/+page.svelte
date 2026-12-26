@@ -47,6 +47,7 @@
   let initialModalGlyph = $state<GlyphMeta | null>(init.modalGlyph);
   let studioDetail = $state<GlyphDetail | null>(init.modalDetail);
   let studioReadings = $state<RegionalReading[]>(init.modalReadings);
+  let studioRelated = $state<GlyphMeta[]>(init.modalRelated || []);
   let initialModalRegion = $state<string | null>(init.modalRegion);
   let DesktopQrComp = $state<typeof import('$lib/components/DesktopQrDialog.svelte').default | null>(null);
   let qrDismissed = $state(false);
@@ -151,6 +152,7 @@
         initialModalGlyph = currentData.modalGlyph;
         studioDetail = currentData.modalDetail;
         studioReadings = currentData.modalReadings;
+        studioRelated = currentData.modalRelated || [];
         initialModalRegion = currentData.modalRegion;
         loadedSliceKey = `${currentData.activeGroup}|${currentData.activeScript}|${currentData.searchQuery.trim()}`;
         scheduleIdlePrewarm();
@@ -361,16 +363,19 @@
 
   function handleOpenGlyph(meta: GlyphMeta): void {
     const plainMeta = $state.snapshot(meta);
+    const nextDepth = (studioGlyph ? (page.state.modalDepth ?? (page.state.modalPushed ? 1 : 0)) : 0) + 1;
     initialModalGlyph = null;
     studioDetail = null;
     studioReadings = [];
+    studioRelated = [];
     initialModalRegion = null;
-    const homeUrl = buildHomeQueryUrl(activeGroup, searchQuery, activeScript);
+    const homeUrl = page.state.homeUrl || buildHomeQueryUrl(activeGroup, searchQuery, activeScript);
     const targetUrl = `/char/${encodeURIComponent(plainMeta.char)}`;
     pushState(targetUrl, {
       modalGlyph: plainMeta,
       modalRegion: null,
       modalPushed: true,
+      modalDepth: nextDepth,
       homeUrl,
       homeGroup: activeGroup,
       homeScript: activeScript,
@@ -408,16 +413,20 @@
   function handleCloseGlyph(): void {
     studioDetail = null;
     studioReadings = [];
+    studioRelated = [];
     initialModalGlyph = null;
     initialModalRegion = null;
     if (page.state.modalPushed) {
-      window.history.back();
+      const depth = page.state.modalDepth ?? 1;
+      if (depth <= 1) window.history.back();
+      else window.history.go(-depth);
     } else {
       const homeUrl = buildHomeQueryUrl(activeGroup, searchQuery, activeScript);
       replaceState(homeUrl, {
         modalGlyph: null,
         modalRegion: null,
         modalPushed: false,
+        modalDepth: 0,
         homeGroup: activeGroup,
         homeScript: activeScript,
         homeQuery: searchQuery.trim(),
@@ -537,8 +546,11 @@
     <DrawStudioModal
       lang={appState.lang} dict={appState.dict} glyphMeta={studioGlyph}
       atlasEntry={atlas[studioGlyph.id] ?? null}
-      initialGlyphDetail={studioDetail} initialReadings={studioReadings} selectedRegion={studioRegion}
+      atlasMap={atlas}
+      initialGlyphDetail={studioDetail} initialReadings={studioReadings} initialRelated={studioRelated} selectedRegion={studioRegion}
       onSelectRegion={handleSelectModalRegion}
+      onSelectGlyph={handleOpenGlyph}
+      onAtlasMerge={(incoming) => (atlas = mergeAtlasSafe(atlas, incoming))}
       onGlyphLoaded={handleGlyphLoaded} onClose={handleCloseGlyph}
     />
   {/if}

@@ -1,18 +1,16 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { SvelteMap } from 'svelte/reactivity';
+  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
   import { t, type Dict } from '$lib/i18n';
   import {
-    INITIAL_WAVE_MAX_IDX,
-    INITIAL_WAVE_SCROLL_Y_MAX,
     LOAD_AHEAD_MARGIN_PX,
     OVERSCAN_PX,
     OVERSCAN_STROKE_LOOKAHEAD,
     VIRTUALIZE_MIN_ITEMS,
     computeVirtualWindowMetrics,
     computeWaveDelaySec,
-    shouldAnimateInitialWave,
+    shouldAnimateCardOnReveal,
   } from '$lib/utils/matrixScroll';
   import type { AtlasEntry, GlyphMeta, GroupId } from '$lib/types';
   import GlyphSvg from './GlyphSvg.svelte';
@@ -52,7 +50,6 @@
   let startRow = $state(0);
   let endRow = $state(24);
   let hasScrolled = false;
-  let hasScrolledPastTop = false;
   const waveDelayMap = new SvelteMap<string, number>();
 
   function measureGrid(): void {
@@ -79,7 +76,6 @@
     if (!gridEl || typeof window === 'undefined' || cols <= 0) return;
     const scrollY = window.scrollY || 0;
     if (fromScroll) hasScrolled = true;
-    if (scrollY > INITIAL_WAVE_SCROLL_Y_MAX) hasScrolledPastTop = true;
 
     const metrics = computeVirtualWindowMetrics({
       itemCount: items.length,
@@ -112,7 +108,6 @@
     let rafId = 0;
     const onScroll = () => {
       hasScrolled = true;
-      if (window.scrollY > INITIAL_WAVE_SCROLL_Y_MAX) hasScrolledPastTop = true;
       if (!rafId) rafId = requestAnimationFrame(() => { rafId = 0; syncVirtualWindow(true); });
     };
     const onResize = () => {
@@ -149,18 +144,19 @@
     return () => obs.disconnect();
   });
 
-  // Initial above-the-fold wave observer (ONLY top cards idx < 48 before scrolling past hero;
-  // scrolled-down cards render 100% complete strokes immediately on frame 1).
+  // Single shared viewport observer so EVERY card (at any scroll position) animates smoothly
+  // stroke-by-stroke from scratch once on viewport entry, while SSR HTML stays complete and
+  // offscreen overscan cards defer SVG mount until reveal so scrolled cards never flicker.
   const cardNodes = new Map<string, HTMLElement>();
   const inViewIds = new Set<string>();
-  const revealedIds = new Set<string>();
+  const revealedIds = new SvelteSet<string>();
+  let observerReady = $state(false);
   let sharedCardObs: IntersectionObserver | null = null;
 
   function flushReveals(): void {
     if (inViewIds.size === 0) return;
     const c = cols > 0 ? cols : 6;
     const scrollY = typeof window !== 'undefined' ? window.scrollY || 0 : 0;
-    if (scrollY > INITIAL_WAVE_SCROLL_Y_MAX) hasScrolledPastTop = true;
     const ready: Array<{ id: string; idx: number }> = [];
     const missing: string[] = [];
 
@@ -176,7 +172,7 @@
       }
       const el = cardNodes.get(id);
       const idx = Number(el?.dataset.gridIdx) || 0;
-      if (!shouldAnimateInitialWave(idx, scrollY, hasScrolledPastTop)) {
+      if (!shouldAnimateCardOnReveal(idx, scrollY)) {
         revealedIds.add(id);
         inViewIds.delete(id);
         if (el) sharedCardObs?.unobserve(el);
@@ -206,44 +202,56 @@
 
   $effect(() => {
     void activeGroup;
-    revealedIds.clear();
-    inViewIds.clear();
-    waveDelayMap.clear();
-    hasScrolledPastTop = typeof window !== 'undefined' && (window.scrollY || 0) > INITIAL_WAVE_SCROLL_Y_MAX;
-    if (typeof IntersectionObserver === 'undefined') return;
+    let obs: IntersectionObserver | null = null;
+    untrack(() => {
+      revealedIds.clear();
+      inViewIds.clear();
+      waveDelayMap.clear();
+      if (typeof IntersectionObserver === 'undefined') {
+        observerReady = false;
+        return;
+      }
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const obs = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          const id = (entry.target as HTMLElement).dataset.glyphId || '';
-          if (!id || revealedIds.has(id)) continue;
-          if (entry.isIntersecting) inViewIds.add(id);
-          else inViewIds.delete(id);
-        }
-        flushReveals();
-      },
-      { threshold: 0.01 }
-    );
-    sharedCardObs = obs;
-    for (const node of cardNodes.values()) obs.observe(node);
+      obs = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            const id = (entry.target as HTMLElement).dataset.glyphId || '';
+            if (!id || revealedIds.has(id)) continue;
+            if (entry.isIntersecting) inViewIds.add(id);
+            else inViewIds.delete(id);
+          }
+          flushReveals();
+        },
+        { threshold: 0.01 }
+      );
+      sharedCardObs = obs;
+      observerReady = !prefersReducedMotion;
+      for (const node of cardNodes.values()) obs.observe(node);
+    });
 
     return () => {
-      obs.disconnect();
-      if (sharedCardObs === obs) sharedCardObs = null;
+      obs?.disconnect();
+      if (obs && sharedCardObs === obs) {
+        sharedCardObs = null;
+        observerReady = false;
+      }
     };
   });
 
-  // Trigger initial wave cleanly when async strokes arrive for top-of-page cards already in viewport
+  // Trigger wave cleanly when async strokes arrive for cards already in the viewport
   $effect(() => {
     void atlas;
     untrack(() => flushReveals());
   });
 
-  function registerCard(id: string, idx: number) {
+  function registerCard(id: string) {
     return (node: HTMLElement) => {
-      if (idx >= INITIAL_WAVE_MAX_IDX || hasScrolledPastTop) return;
       cardNodes.set(id, node);
-      if (!revealedIds.has(id)) sharedCardObs?.observe(node);
+      if (!untrack(() => revealedIds.has(id))) sharedCardObs?.observe(node);
       return () => {
         if (cardNodes.get(id) === node) cardNodes.delete(id);
         inViewIds.delete(id);
@@ -300,8 +308,10 @@
       {const count = $derived(entry?.n || 0)}
       {const liveTick = $derived(liveUpdateNonce[g.id] || 0)}
       {const waveDelay = $derived(waveDelayMap.get(g.id))}
+      {const isRevealed = $derived(revealedIds.has(g.id))}
+      {const showStrokes = $derived(!observerReady || liveTick > 0 || waveDelay !== undefined || isRevealed)}
       <a
-        {@attach registerCard(g.id, idx)}
+        {@attach registerCard(g.id)}
         href={`/char/${encodeURIComponent(g.char)}`}
         data-glyph-id={g.id}
         data-grid-idx={idx}
@@ -312,16 +322,18 @@
         <div class="cell-flags-top"><span class="cell-flags">{g.flags}</span></div>
         <div class="cell-glyph-wrap">
           {#if hasStrokes(entry)}
-            {#key `${g.id}-${liveTick}`}
-              <GlyphSvg
-                strokes={entry.s}
-                order={entry.o ?? null}
-                strokeWidth={STROKE_WIDTH.STANDARD}
-                autoFit
-                animateWave={liveTick > 0 || waveDelay !== undefined}
-                waveOffsetSec={liveTick > 0 ? 0 : waveDelay ?? 0}
-              />
-            {/key}
+            {#if showStrokes}
+              {#key `${g.id}-${liveTick}`}
+                <GlyphSvg
+                  strokes={entry.s}
+                  order={entry.o ?? null}
+                  strokeWidth={STROKE_WIDTH.STANDARD}
+                  autoFit
+                  animateWave={liveTick > 0 || waveDelay !== undefined}
+                  waveOffsetSec={liveTick > 0 ? 0 : waveDelay ?? 0}
+                />
+              {/key}
+            {/if}
           {:else}
             <span class="cell-ghost-char">{g.char}</span>
           {/if}

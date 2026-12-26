@@ -18,6 +18,7 @@ declare global {
       modalGlyph?: import('$lib/types').GlyphMeta | null;
       modalRegion?: string | null;
       modalPushed?: boolean;
+      modalDepth?: number;
       homeUrl?: string;
       homeGroup?: import('$lib/types').GroupId;
       homeScript?: import('$lib/domain/catalogRanges').HistoricalScriptId;

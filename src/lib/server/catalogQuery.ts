@@ -8,6 +8,14 @@ import {
   rankCatalogForView,
 } from '$lib/server/catalog';
 import {
+  getBopomofoRelatedChars,
+  getEmbeddedHanziNeighbors,
+  getHangulJamoRelatedChars,
+  getHangulSyllableRelatedChars,
+  getKanaRelatedChars,
+  getPunctuationRelatedChars,
+} from '$lib/server/relatedIndex';
+import {
   foldReadingToken,
   searchRegionalReadingCodepoints,
   segmentPinyinCompound,
@@ -542,8 +550,13 @@ export async function queryCatalogPage(
 export function getRelatedGlyphs(meta: GlyphMeta, counts: Record<string, number>, maxCount = 12): GlyphMeta[] {
   const seen = new Set<string>([meta.id]);
   const results: GlyphMeta[] = [];
+  const pushGlyph = (m: GlyphMeta | undefined): void => {
+    if (!m || seen.has(m.id) || results.length >= maxCount) return;
+    seen.add(m.id);
+    results.push(compactMeta(m));
+  };
 
-  // Historical scripts: return crisp neighboring glyphs from the same script
+  // Historical scripts (tier 4): return crisp neighboring glyphs from the same script
   const cp = meta.char.codePointAt(0) ?? -1;
   const extBlock = lookupExtendedRange(cp);
   if (extBlock?.historicalScript && extBlock.tier === 4) {
@@ -551,26 +564,60 @@ export function getRelatedGlyphs(meta: GlyphMeta, counts: Record<string, number>
       for (const candCp of [cp + delta, cp - delta]) {
         if (results.length >= maxCount) break;
         if (isKnownMissingV2Glyph(candCp) || !matchesHistoricalScript(candCp, extBlock.historicalScript)) continue;
-        const m = lookupGlyphById('U+' + candCp.toString(16).toUpperCase().padStart(4, '0'));
-        if (m && !seen.has(m.id)) {
-          seen.add(m.id);
-          results.push(compactMeta(m));
-        }
+        pushGlyph(lookupGlyphById('U+' + candCp.toString(16).toUpperCase().padStart(4, '0')));
       }
     }
     return results;
   }
 
-  // 1. Cognates first (e.g., 愛 ↔ 爱, 學 ↔ 学, 樂 ↔ 楽 ↔ 乐)
+  // 1. Curated cognates first (e.g., 愛 ↔ 爱, 學 ↔ 学, 樂 ↔ 楽 ↔ 乐)
   for (const cog of meta.cognates || []) {
-    const m = CATALOG_BY_CHAR[cog];
-    if (m && !seen.has(m.id)) {
-      seen.add(m.id);
-      results.push(compactMeta(m));
-    }
+    pushGlyph(CATALOG_BY_CHAR[cog]);
   }
 
-  // 2. Popular characters in the primary group / same script
+  // 2. Precomputed multilingual embedding neighbors (Qwen3-Embedding-0.6B, all 9,530 Tier-1 Hanzi)
+  // Prefer drawn candidates (counts[id] > 0) first within the top-16 semantic list, preserving semantic order.
+  let embeddedChars = getEmbeddedHanziNeighbors(meta.char);
+  if (!embeddedChars && ((cp >= 0xf900 && cp <= 0xfaff) || (cp >= 0x2f800 && cp <= 0x2fa1f))) {
+    const norm = meta.char.normalize('NFKC');
+    if (norm && norm !== meta.char && Array.from(norm).length === 1) {
+      pushGlyph(CATALOG_BY_CHAR[norm]);
+      embeddedChars = getEmbeddedHanziNeighbors(norm);
+    }
+  }
+  if (embeddedChars && embeddedChars.length > 0) {
+    const drawnCands: GlyphMeta[] = [];
+    const undrawnCands: GlyphMeta[] = [];
+    for (const ch of embeddedChars) {
+      const m = CATALOG_BY_CHAR[ch];
+      if (!m || seen.has(m.id)) continue;
+      if ((counts[m.id] || 0) > 0) drawnCands.push(m);
+      else undrawnCands.push(m);
+    }
+    for (const m of drawnCands) pushGlyph(m);
+    for (const m of undrawnCands) pushGlyph(m);
+    if (results.length >= maxCount) return results;
+  }
+
+  // 3. Structural / phonetic neighbors for Kana, Hangul, Bopomofo, and Punctuation
+  let structuredChars: string[] | null = null;
+  if (meta.scriptType === 'hiragana' || meta.scriptType === 'katakana') {
+    structuredChars = getKanaRelatedChars(meta, maxCount);
+  } else if (meta.scriptType === 'hangul_syllable') {
+    structuredChars = getHangulSyllableRelatedChars(meta, counts, maxCount);
+  } else if (meta.scriptType === 'hangul_jamo') {
+    structuredChars = getHangulJamoRelatedChars(meta, counts, maxCount);
+  } else if (meta.scriptType === 'bopomofo') {
+    structuredChars = getBopomofoRelatedChars(meta, maxCount);
+  } else if (meta.scriptType === 'punctuation') {
+    structuredChars = getPunctuationRelatedChars(meta, maxCount);
+  }
+  if (structuredChars) {
+    for (const ch of structuredChars) pushGlyph(CATALOG_BY_CHAR[ch]);
+    if (results.length >= maxCount) return results;
+  }
+
+  // 4. Fallback for rare Ext B–J (tier 3) & unembedded BMP Tier-2 CJK
   const primaryGroup = meta.groups?.[0] || 'all';
   const pool = getCatalogByGroup(primaryGroup);
   const scored = pool
@@ -584,17 +631,13 @@ export function getRelatedGlyphs(meta: GlyphMeta, counts: Record<string, number>
 
   for (const item of scored) {
     if (results.length >= maxCount) break;
-    seen.add(item.id);
-    results.push(compactMeta(item));
+    pushGlyph(item);
   }
 
-  // Fallback from CATALOG if needed
+  // Final safety fallback from CATALOG if needed
   for (const item of CATALOG) {
     if (results.length >= maxCount) break;
-    if (!seen.has(item.id)) {
-      seen.add(item.id);
-      results.push(compactMeta(item));
-    }
+    pushGlyph(item);
   }
   return results;
 }
