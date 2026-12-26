@@ -48,12 +48,7 @@
 .phrase-pad-head.is-counter-only { justify-content: flex-end; }
 .phrase-pad-prompt-wrap { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .phrase-flags { font-size: 15px; line-height: 1; letter-spacing: 0.5px; flex-shrink: 0; }
-.phrase-pad-prompt { font-family: var(--font-serif); font-size: 26px; font-weight: 500; letter-spacing: 0.04em; color: var(--ink); line-height: 1.25; }
-.phrase-dir-pill {
-  display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border-radius: 999px;
-  background: var(--paper-deep); border: 1px solid var(--hairline); font-size: 11.5px; font-weight: 500;
-  color: var(--ink-soft); white-space: nowrap;
-}
+.phrase-pad-prompt { font-family: var(--font-serif); font-size: 28px; font-weight: 500; letter-spacing: 0.05em; color: var(--ink); line-height: 1.25; }
 .phrase-pad-gloss { font-size: 13px; color: var(--ink-soft); text-wrap: balance; }
 .phrase-pad-counter { font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
@@ -90,7 +85,7 @@
 .modal-sheet-phrase { max-width: 780px; width: min(780px, 100%); }
 .phrase-modal-header { padding: 12px 16px; }
 .phrase-modal-head-center { display: flex; align-items: center; gap: 7px; min-width: 0; flex-wrap: wrap; justify-content: center; }
-.phrase-modal-prompt-text { font-family: var(--font-cjk); font-size: 23px; font-weight: 600; line-height: 1.1; color: var(--ink); letter-spacing: 0.04em; }
+.phrase-modal-prompt-text { font-family: var(--font-cjk); font-size: 26px; font-weight: 600; line-height: 1.1; color: var(--ink); letter-spacing: 0.05em; }
 .phrase-modal-body { padding: 14px 16px 18px; }
 
 /* Dark Sumi Specimen & Kerning Lab */
@@ -217,8 +212,8 @@
   .phrase-modal-body { padding: 10px 8px 14px; }
   .phrase-pad-shell { gap: 8px; }
   .phrase-metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .phrase-pad-prompt { font-size: 22px; }
-  .phrase-modal-prompt-text { font-size: 21px; }
+  .phrase-pad-prompt { font-size: 24px; }
+  .phrase-modal-prompt-text { font-size: 24px; }
   .phrase-paper-frame.is-h,
   .phrase-paper-frame.is-h.is-compact { aspect-ratio: 16 / 10.5; min-height: 225px; max-height: 290px; }
   .phrase-paper-frame.is-v,

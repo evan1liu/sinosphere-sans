@@ -78,8 +78,8 @@
     const needW = Math.max(1, Math.round(canvasW * dpr)), needH = Math.max(1, Math.round(canvasH * dpr));
     if (canvas.width !== needW || canvas.height !== needH) { canvas.width = needW; canvas.height = needH; }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    // Always draw faint baseline guide (blank-paper toggle removed)
-    renderWashiBackdrop(ctx, canvasW, canvasH, dir, phrase, strokes.length === 0 && !activeStroke);
+    // Clean subtle baseline guide only — no ghost-character overlay on multi-character phrases [R491]
+    renderWashiBackdrop(ctx, canvasW, canvasH, dir);
     for (let i = 0; i < strokes.length; i++) {
       drawCalligraphyStroke(ctx, strokes[i], '#161614', inkWidth);
     }

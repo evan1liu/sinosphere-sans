@@ -15,7 +15,7 @@ import {
 import { analyzePhraseCapture, extractSegmentedGlyphStrokes } from '$lib/domain/phraseAnalysis';
 import type { PhraseStrokeInput } from '$lib/domain/phraseCodec';
 import { buildLetterTimeline } from '$lib/utils/letterShare';
-import { computeGhostWatermarkSize } from '$lib/utils/phraseInk';
+import { renderWashiBackdrop } from '$lib/utils/phraseInk';
 import { buildRowALayout, buildRowBLayout, buildThumbnailSvg } from '$lib/utils/phraseLabSvg';
 import type { AtlasEntry, GlyphMeta, LangCode } from '$lib/types';
 
@@ -225,13 +225,13 @@ describe('Freehand Phrases UX, i18n, OCR Breakdown & Unified Game Integration', 
       expect(tip.length, `rotate tip too verbose in ${lang}: ${tip}`).toBeLessThanOrEqual(32);
     }
 
-    // Ghost watermark scales generously without artificial 76px/54px caps
-    const landscape4 = computeGhostWatermarkSize(790, 225, 'h', 4, 330, 88, 100);
-    expect(landscape4.fontSize).toBeGreaterThanOrEqual(160);
-    const portrait4 = computeGhostWatermarkSize(366, 235, 'h', 4, 330, 88, 100);
-    expect(portrait4.fontSize).toBeGreaterThanOrEqual(95);
-    const vertical4 = computeGhostWatermarkSize(366, 440, 'v', 4);
-    expect(vertical4.fontSize).toBeGreaterThanOrEqual(90);
+    // Clean baseline only with ZERO ghost-character fillText overlay on multi-character phrases [R491]
+    for (const dir of ['h', 'v'] as const) {
+      let fills = 0, strokes = 0;
+      const noop = () => {};
+      renderWashiBackdrop({ clearRect: noop, fillRect: noop, save: noop, restore: noop, setLineDash: noop, beginPath: noop, moveTo: noop, lineTo: noop, stroke: () => { strokes++; }, fillText: () => { fills++; }, fillStyle: '', strokeStyle: '', lineWidth: 1 } as unknown as CanvasRenderingContext2D, 760, 260, dir);
+      expect(strokes).toBe(1); expect(fills).toBe(0);
+    }
 
     const i18nApiSrc = fs.readFileSync(path.join(root, 'src/routes/api/i18n/+server.ts'), 'utf8');
     expect(i18nApiSrc).toContain("'no-store'");
