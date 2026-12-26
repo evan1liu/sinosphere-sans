@@ -128,6 +128,7 @@ export interface R2Bucket {
 
 export interface WorkerEnv {
   DB?: D1Database;
+  PHRASE_DB?: D1Database;
   AE?: AnalyticsEngineDataset;
   FONT_BUCKET?: R2Bucket;
   ADMIN_IMPORT_TOKEN?: string;

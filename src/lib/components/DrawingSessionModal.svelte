@@ -4,7 +4,7 @@
   import type { ClientDrawingMetaPayload } from '$lib/domain/drawingMetaCodec';
   import { ensureExtGlyphRenderable } from '$lib/domain/tofuGuard';
   import type { HistoricalScriptId } from '$lib/domain/catalogRanges';
-  import { ORIGIN_CHOICES, ORIGIN_BY_ID } from '$lib/constants';
+  import { normalizeRegionId, ORIGIN_CHOICES, ORIGIN_BY_ID, REGION_FLAG_MAP } from '$lib/constants';
   import { t, type Dict } from '$lib/i18n';
   import { getAnonIdSync } from '$lib/utils/identity';
   import { saveContributorNameApi, submitDrawingApi, submitDrawingsBatchApi } from '$lib/utils/drawApi';
@@ -84,7 +84,20 @@
 
   const currentStep = $derived(roundSteps[currentStepIdx] || null);
   const displayCharItems = $derived(phase === 'replay' ? initialReplay?.items || [] : completedCharItems);
-  const displayPhraseItems = $derived(phase === 'replay' ? [] : completedPhraseItems);
+  const displayPhraseItems = $derived<SessionPhraseResult[]>(
+    phase === 'replay'
+      ? (initialReplay?.phrases || []).map((p) => ({
+          id: p.id,
+          phrase: p.phrase,
+          flags: p.flags || REGION_FLAG_MAP[p.region] || '🌐',
+          region: normalizeRegionId(p.region),
+          dir: p.dir === 'v' ? 'v' : 'h',
+          charCount: Array.from(p.phrase).length,
+          strokes: p.strokes,
+          analysis: null,
+        }))
+      : completedPhraseItems
+  );
   const failedTotalSteps = $derived(failedCharItems.length + failedPhraseItems.length);
 
   const toBatchItem = (it: SessionDraftItem, sendNowMs: number) => ({

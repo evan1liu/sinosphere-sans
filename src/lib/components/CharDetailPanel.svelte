@@ -7,6 +7,7 @@
   import { ensureExtFontLoaded } from '$lib/domain/tofuGuard';
   import { t, type Dict } from '$lib/i18n';
   import { submitDrawingApi } from '$lib/utils/drawApi';
+  import { resolveSpeechTarget, speakRegionalReading, stopPronunciationSpeech } from '$lib/utils/pronunciationAudio';
   import { trackEvent } from '$lib/utils/telemetry';
   import {
     cleanVisibleUcdText,
@@ -94,6 +95,7 @@
   let QuickDrawComp = $state<typeof import('./QuickDrawGlyphModal.svelte').default | null>(null);
   let ucdMeta = $state<UcdGlyphMeta | null>(null);
   let sealAncestor = $state<SmallSealAncestor | null>(null);
+  let speakingIdx = $state<number | null>(null);
 
   const quickDrawOpen = $derived(externalQuickDrawOpen || internalQuickDraw);
   const activeRegion = $derived(onSelectRegion ? (selectedRegion ?? null) : internalRegion);
@@ -320,6 +322,16 @@
   });
 
   $effect(() => {
+    void glyphMeta.id;
+    speakingIdx = null;
+    stopPronunciationSpeech();
+    return () => {
+      speakingIdx = null;
+      stopPronunciationSpeech();
+    };
+  });
+
+  $effect(() => {
     void glyphMeta.id; void activeRegion;
     selectedOrderKey = null;
     selectedDrawing = null;
@@ -454,6 +466,24 @@
     }
   }
 
+  function readingAudioLabel(item: RegionalReading): string {
+    const { lang: speechLang } = resolveSpeechTarget(item, glyphMeta.char, lang);
+    return `Play ${glyphMeta.char} (${item.reading}, ${speechLang})`;
+  }
+
+  function handleSpeakReading(item: RegionalReading, idx: number): void {
+    let ended = false;
+    speakingIdx = idx;
+    const started = speakRegionalReading(item, glyphMeta.char, lang, {
+      onStart: () => { if (!ended) speakingIdx = idx; },
+      onEnd: () => {
+        ended = true;
+        if (speakingIdx === idx) speakingIdx = null;
+      },
+    });
+    if (!started && speakingIdx === idx) speakingIdx = null;
+  }
+
   async function openQuickDraw(): Promise<void> {
     if (!QuickDrawComp) QuickDrawComp = (await import('./QuickDrawGlyphModal.svelte')).default;
     trackEvent('quick_draw_opened', { dim: appState.selectedOriginId || 'other', lang });
@@ -484,10 +514,17 @@
 {#if regionalReadings.length > 0}
   <div class="regional-readings-bar" id="modal-regional-readings" aria-label="Pronunciation by region">
     {#each regionalReadings as item, idx (`${item.flags}-${idx}`)}
-      <span class="regional-reading-chip">
+      <button
+        type="button"
+        class="regional-reading-chip regional-reading-btn {speakingIdx === idx ? 'is-speaking' : ''}"
+        onclick={() => handleSpeakReading(item, idx)}
+        aria-label={readingAudioLabel(item)}
+        title={readingAudioLabel(item)}
+      >
         <span class="regional-reading-flags">{item.flags}</span>
         <span class="regional-reading-text">{item.reading}</span>
-      </span>
+        <Icon name="volume-2" size={12} class="regional-reading-audio-icon" />
+      </button>
     {/each}
   </div>
 {/if}
@@ -705,6 +742,88 @@
 {/if}
 
 <style>
+  .regional-reading-btn {
+    appearance: none;
+    cursor: pointer;
+    line-height: 1.35;
+    transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+  }
+
+  .regional-reading-btn:hover {
+    background: var(--surface);
+    border-color: var(--hairline-strong);
+  }
+
+  .regional-reading-btn:hover .regional-reading-text {
+    color: var(--ink);
+  }
+
+  .regional-reading-btn:active {
+    transform: scale(0.97);
+  }
+
+  .regional-reading-btn:focus-visible {
+    outline: 2px solid var(--seal);
+    outline-offset: 2px;
+  }
+
+  .regional-reading-btn :global(.regional-reading-audio-icon) {
+    color: var(--ink-muted);
+    opacity: 0.55;
+    flex-shrink: 0;
+    margin-left: 1px;
+    transition: opacity 0.14s ease, color 0.14s ease;
+  }
+
+  .regional-reading-btn:hover :global(.regional-reading-audio-icon) {
+    opacity: 1;
+    color: var(--ink);
+  }
+
+  .regional-reading-btn.is-speaking {
+    background: var(--seal-soft);
+    border-color: var(--seal);
+    color: var(--seal);
+    animation: readingSpeakPulse 1.15s ease-in-out infinite;
+  }
+
+  .regional-reading-btn.is-speaking .regional-reading-text,
+  .regional-reading-btn.is-speaking :global(.regional-reading-audio-icon) {
+    color: var(--seal);
+    opacity: 1;
+  }
+
+  :global(:root[data-theme='dark']) .regional-reading-btn.is-speaking {
+    background: rgba(196, 75, 62, 0.22);
+    color: #f5978b;
+  }
+
+  :global(:root[data-theme='dark']) .regional-reading-btn.is-speaking .regional-reading-text,
+  :global(:root[data-theme='dark']) .regional-reading-btn.is-speaking :global(.regional-reading-audio-icon) {
+    color: #f5978b;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme='light'])) .regional-reading-btn.is-speaking {
+      background: rgba(196, 75, 62, 0.22);
+      color: #f5978b;
+    }
+
+    :global(:root:not([data-theme='light'])) .regional-reading-btn.is-speaking .regional-reading-text,
+    :global(:root:not([data-theme='light'])) .regional-reading-btn.is-speaking :global(.regional-reading-audio-icon) {
+      color: #f5978b;
+    }
+  }
+
+  @keyframes readingSpeakPulse {
+    0%, 100% { box-shadow: 0 0 0 0 var(--seal-soft); }
+    50% { box-shadow: 0 0 0 3px var(--seal-soft); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .regional-reading-btn.is-speaking { animation: none; }
+  }
+
   .char-right-panel {
     padding: 16px;
     display: flex;

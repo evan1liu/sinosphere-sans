@@ -125,6 +125,7 @@ async function routeApiRequest(
   if (pathname === '/api/telemetry' && method === 'POST') return await handleTelemetryBatch(request, env, ctx);
   const db = env.DB;
   if (!db) return jsonRes({ ok: false, error: 'Database unavailable.' }, 503);
+  const phraseDb = env.PHRASE_DB ?? db;
   const binaryWrites = isBinaryWriteEnabled(env);
   setDbBinaryWrites(db, binaryWrites);
 
@@ -274,11 +275,11 @@ async function routeApiRequest(
   }
   if (pathname === '/api/history' && isRead) {
     const rawCursor = url.searchParams.get('cursor'), rawLimit = url.searchParams.get('limit');
-    if (!rawCursor && !rawLimit) return await cachedJson('/api/history', { isoTtlMs: 25000, edgeTtlSec: 30, swrSec: 120 }, ctx, () => queryHistoryPayload(db));
+    if (!rawCursor && !rawLimit) return await cachedJson('/api/history', { isoTtlMs: 25000, edgeTtlSec: 30, swrSec: 120 }, ctx, () => queryHistoryPayload(db, { phraseDb }));
     const cursor = rawCursor ? parseDrawingsCursor(rawCursor) : null;
     if (rawCursor && !cursor) return jsonRes({ ok: false, error: 'Invalid cursor.' }, 400);
     const parsedLimit = rawLimit ? Number.parseInt(rawLimit, 10) : 25;
-    return jsonRes(await queryHistoryPayload(db, { cursor, limit: Number.isFinite(parsedLimit) ? Math.max(1, Math.min(40, parsedLimit)) : 25 }), 200, { 'Cache-Control': 'private, no-cache' });
+    return jsonRes(await queryHistoryPayload(db, { cursor, limit: Number.isFinite(parsedLimit) ? Math.max(1, Math.min(40, parsedLimit)) : 25, phraseDb }), 200, { 'Cache-Control': 'private, no-cache' });
   }
   if (pathname === '/api/contributors' && isRead) {
     const rawCursor = url.searchParams.get('cursor'), rawLimit = url.searchParams.get('limit');
@@ -314,7 +315,7 @@ async function routeApiRequest(
     if (rawCursor && !cursor) return jsonRes({ ok: false, error: 'Invalid cursor.' }, 400);
     const rawLimit = url.searchParams.get('limit');
     const parsedLimit = rawLimit ? Number.parseInt(rawLimit, 10) : 20;
-    const data = await queryContributorRuns(db, ownerId, { cursor, limit: Number.isFinite(parsedLimit) ? Math.max(1, Math.min(40, parsedLimit)) : 20 });
+    const data = await queryContributorRuns(db, ownerId, { cursor, limit: Number.isFinite(parsedLimit) ? Math.max(1, Math.min(40, parsedLimit)) : 20, phraseDb });
     if (!data) return jsonRes({ ok: false, error: 'Contributor not found.' }, 404);
     return jsonRes(data, 200, { 'Cache-Control': 'private, no-cache' });
   }

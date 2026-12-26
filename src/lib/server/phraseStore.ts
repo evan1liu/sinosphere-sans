@@ -2,6 +2,8 @@
  * Isolated D1 persistence for Freehand Phrase Capture.
  * Writes strictly to `locals.phraseDb` (`PHRASE_DB` staging binding); never touches production `DB`.
  */
+import { REGION_FLAG_MAP } from '$lib/constants';
+import { simplify } from '$lib/domain/averaging';
 import { analyzePhraseCapture, buildEmpiricalBayesKerning, buildOcrSubsequences, type EmpiricalKerningEntry, type KerningObservation, type PhraseAnalysis } from '$lib/domain/phraseAnalysis';
 import {
   decodePhraseMetaBlob, decodePhraseStrokesBlob, encodePhraseMetaBlob, encodePhraseStrokesBlob,
@@ -10,7 +12,8 @@ import {
 import type { PointerTypeCode } from '$lib/domain/drawingMetaCodec';
 import type { BinaryOrTextPayload } from '$lib/domain/strokeCodec';
 import { readDb, type D1Database } from '$lib/server/api/d1Types';
-import type { RegionId, Stroke } from '$lib/types';
+import type { Point, RegionId, RunPhraseItem, Stroke } from '$lib/types';
+import { lookupServerPhrase } from './phraseAtlas';
 
 export { getPhraseCorpusStats, lookupServerPhrase, normalizePhraseRegion, sampleEverydayPhrases, sanitizePhraseStrokes, type PhraseCorpusStats, type SampleEverydayOptions } from './phraseAtlas';
 
@@ -190,4 +193,76 @@ export async function fetchRecentPhrases(
     }
     return items;
   } catch { return []; }
+}
+
+const compactPhraseStrokesForFeed = (strokes: Stroke[]): Stroke[] =>
+  strokes
+    .slice(0, 160)
+    .map((s) => simplify(s, 3.5).map(([x, y]): Point => [Math.round(x), Math.round(y)]))
+    .filter((s) => s.length > 0);
+
+export async function fetchPhrasesBySessionIds(
+  db: D1Database | null | undefined,
+  sessionIds: ReadonlyArray<string>
+): Promise<Map<string, RunPhraseItem[]>> {
+  const out = new Map<string, RunPhraseItem[]>();
+  if (!db || !Array.isArray(sessionIds) || sessionIds.length === 0) return out;
+  const uniqueIds = Array.from(new Set(sessionIds.map((s) => String(s || '').trim()).filter(Boolean)));
+  if (uniqueIds.length === 0) return out;
+
+  try {
+    const rdb = readDb(db);
+    for (let i = 0; i < uniqueIds.length; i += 40) {
+      const chunk = uniqueIds.slice(i, i + 40);
+      const placeholders = chunk.map(() => '?').join(', ');
+      // Privacy [R290]: intentionally never select owner_id.
+      const res = await rdb
+        .prepare(
+          `SELECT id, session_id, phrase, region, dir, strokes_blob, created_at
+           FROM phrase_drawings
+           WHERE session_id IN (${placeholders})
+           ORDER BY created_at ASC`
+        )
+        .bind(...chunk)
+        .all<{
+          id: string;
+          session_id: string | null;
+          phrase: string;
+          region: string | null;
+          dir: string | null;
+          strokes_blob: BinaryOrTextPayload;
+          created_at: string | null;
+        }>();
+
+      for (const row of res.results || []) {
+        const sid = String(row.session_id || '').trim();
+        if (!sid) continue;
+        const decoded = decodePhraseStrokesBlob(row.strokes_blob);
+        if (!decoded || decoded.length === 0) continue;
+        const strokes = compactPhraseStrokesForFeed(decoded);
+        if (strokes.length === 0) continue;
+        const region = String(row.region || 'other').trim() || 'other';
+        const dir: 'h' | 'v' = row.dir === 'v' ? 'v' : 'h';
+        const flags =
+          (region !== 'other' ? REGION_FLAG_MAP[region] : undefined) ||
+          lookupServerPhrase(row.phrase)?.flags ||
+          REGION_FLAG_MAP[region] ||
+          '🌐';
+        const list = out.get(sid) ?? [];
+        list.push({
+          id: row.id,
+          phrase: row.phrase,
+          flags,
+          region,
+          dir,
+          strokes,
+          createdAt: row.created_at || null,
+        });
+        out.set(sid, list);
+      }
+    }
+  } catch {
+    return new Map<string, RunPhraseItem[]>();
+  }
+  return out;
 }

@@ -406,7 +406,8 @@ export async function fetchHistoryPage(
   origin: string,
   cursor?: string | null,
   db?: D1Database | null,
-  ctx?: ExecutionCtx | null
+  ctx?: ExecutionCtx | null,
+  phraseDb?: D1Database | null
 ): Promise<HistoryPayload> {
   if (db) {
     const parsed = cursor ? parseDrawingsCursor(cursor) : null;
@@ -430,7 +431,7 @@ export async function fetchHistoryPage(
       const refresh = () =>
         runWithRefreshLease<HistoryPayload>(leaseKey, async () => {
           try {
-            const fresh = await runWithD1Retry(() => queryHistoryPayload(db, { cursor: null }), 2, 140);
+            const fresh = await runWithD1Retry(() => queryHistoryPayload(db, { cursor: null, phraseDb }), 2, 140);
             const body = JSON.stringify(fresh);
             setIsoCacheEntry(path, body, 25000);
             if (edge && ctx?.waitUntil) {
@@ -459,7 +460,7 @@ export async function fetchHistoryPage(
       return refresh();
     }
     try {
-      return await runWithD1Retry(() => queryHistoryPayload(db, { cursor: parsed }), 2, 140);
+      return await runWithD1Retry(() => queryHistoryPayload(db, { cursor: parsed, phraseDb }), 2, 140);
     } catch {
       return { ok: false, runs: [], nextCursor: null, hasMore: false };
     }
@@ -540,13 +541,14 @@ export async function fetchContributorRunsPage(
   origin: string,
   ownerId: string,
   cursor?: string | null,
-  db?: D1Database | null
+  db?: D1Database | null,
+  phraseDb?: D1Database | null
 ): Promise<{ status: number; payload: ContributorRunsPayload | null }> {
   if (db) {
     const parsed = cursor ? parseDrawingsCursor(cursor) : null;
     if (cursor && !parsed) return { status: 400, payload: null };
     try {
-      const data = await runWithD1Retry(() => queryContributorRuns(db, ownerId, { cursor: parsed }), 2, 140);
+      const data = await runWithD1Retry(() => queryContributorRuns(db, ownerId, { cursor: parsed, phraseDb }), 2, 140);
       if (!data) return { status: 404, payload: null };
       return { status: 200, payload: { ok: true, contributor: data.contributor ?? null, runs: data.runs, nextCursor: data.nextCursor, hasMore: data.hasMore } };
     } catch {

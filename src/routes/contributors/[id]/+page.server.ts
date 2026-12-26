@@ -11,7 +11,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
     throw error(404, 'Contributor not found');
   }
 
-  const res = await fetchContributorRunsPage(locals.upstreamOrigin, ownerId, null, locals.db);
+  const res = await fetchContributorRunsPage(locals.upstreamOrigin, ownerId, null, locals.db, locals.phraseDb);
   if (!res.payload || !res.payload.contributor) {
     throw error(404, 'Contributor not found');
   }

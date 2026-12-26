@@ -22,7 +22,7 @@
     dir: 'h' | 'v';
     charCount: number;
     strokes: Stroke[];
-    analysis: PhraseAnalysis;
+    analysis?: PhraseAnalysis | null;
   }
 
   interface Props {
@@ -102,6 +102,7 @@
   function buildShareCardItems(): ReplayItem[] {
     const all: ReplayItem[] = [...items];
     for (const p of phraseItems) {
+      if (!p.analysis) continue;
       const segs = extractSegmentedGlyphStrokes(p.strokes, p.analysis);
       for (const seg of segs) {
         const cp = seg.char.codePointAt(0);

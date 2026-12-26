@@ -8,10 +8,12 @@ import {
   hasNonTrivialPressure, hasNonZeroTilt, normalizePointerType, normalizeUiLang,
   type ClientDrawingMetaPayload, type ClientStrokeTimingPayload, type DrawingSurface, type PointerTypeCode, type UiLangMeta,
 } from '$lib/domain/drawingMetaCodec';
+import { extractCoalescedPointerEvents } from '$lib/utils/stylusGuard';
 import type { LangCode, Point, Stroke } from '$lib/types';
 
 export const MAX_CAPTURE_STROKE_POINTS = 580;
 export const MIN_CAPTURE_POINT_STEP = 6;
+const MIN_FINAL_UP_POINT_STEP = 2;
 const MAX_DUR = 600_000, MAX_DT = 60_000;
 
 export interface CaptureRect { left: number; top: number; width: number; height: number; }
@@ -24,7 +26,13 @@ export interface PointerSampleEvent {
   pressure?: number;
   tiltX?: number;
   tiltY?: number;
+  type?: string;
   getCoalescedEvents?: () => ReadonlyArray<PointerSampleEvent>;
+}
+export interface EndStrokeOptions {
+  rect?: CaptureRect | null;
+  appendFinalPoint?: boolean;
+  force?: boolean;
 }
 export interface CapturedStrokeRecord {
   startMs: number;
@@ -74,10 +82,7 @@ export function clientToBoxPoint(clientX: number, clientY: number, rect: Capture
 }
 
 function getCoalescedSamples(e: PointerSampleEvent): ReadonlyArray<PointerSampleEvent> {
-  if (typeof e.getCoalescedEvents === 'function') {
-    try { const list = e.getCoalescedEvents(); if (list && list.length > 0) return list; } catch { /* ignore */ }
-  }
-  return [e];
+  return extractCoalescedPointerEvents(e);
 }
 
 const cloneRec = (r: CapturedStrokeRecord): CapturedStrokeRecord => ({
@@ -100,6 +105,7 @@ export class StrokeCaptureSession {
 
   private activePointerId: number | null = null;
   private activePoints: Stroke | null = null;
+  private activeRect: CaptureRect | null = null;
   private activeTimes: number[] = [];
   private activePressures: number[] = [];
   private activeTiltXs: number[] = [];
@@ -108,14 +114,17 @@ export class StrokeCaptureSession {
   private activeStartMs = 0;
   private activeLastMs = 0;
   private activeGapMs = 0;
+  private prevVisitFirstDownMs: number | null = null;
+  private prevPointerType: PointerTypeCode = 'unknown';
 
   get activeStroke(): Stroke | null { return this.activePoints; }
   get isDrawing(): boolean { return this.activePointerId !== null; }
 
   private clearActive(): void {
-    this.activePointerId = null; this.activePoints = null;
+    this.activePointerId = null; this.activePoints = null; this.activeRect = null;
     this.activeTimes = []; this.activePressures = []; this.activeTiltXs = []; this.activeTiltYs = [];
     this.activePointerType = 'unknown'; this.activeStartMs = 0; this.activeLastMs = 0; this.activeGapMs = 0;
+    this.prevVisitFirstDownMs = null; this.prevPointerType = 'unknown';
   }
 
   reset(snapshot?: CaptureStateSnapshot | null): void {
@@ -137,6 +146,8 @@ export class StrokeCaptureSession {
   beginStroke(e: PointerSampleEvent, rect: CaptureRect, dpr?: number): Stroke | null {
     if (this.activePointerId !== null) return null;
     const t = eventTs(e), ptr = normalizePointerType(e.pointerType);
+    this.prevVisitFirstDownMs = this.visitFirstDownMs;
+    this.prevPointerType = this.pointerType;
     if (rect.width > 0) this.canvasCssW = clampInt(rect.width, 0, 65_535);
     const resolvedDpr = typeof dpr === 'number' && Number.isFinite(dpr) && dpr > 0 ? dpr
       : typeof window !== 'undefined' && typeof window.devicePixelRatio === 'number' ? window.devicePixelRatio : 0;
@@ -146,6 +157,7 @@ export class StrokeCaptureSession {
     if (this.visitFirstDownMs === null) this.visitFirstDownMs = t;
 
     this.activePointerId = typeof e.pointerId === 'number' ? e.pointerId : 0;
+    this.activeRect = rect;
     this.activePoints = [clientToBoxPoint(e.clientX, e.clientY, rect)];
     this.activeTimes = [t];
     this.activePressures = [qPressure(e.pressure)];
@@ -160,6 +172,7 @@ export class StrokeCaptureSession {
   moveStroke(e: PointerSampleEvent, rect: CaptureRect): boolean {
     if (this.activePointerId === null || !this.activePoints) return false;
     if ((typeof e.pointerId === 'number' ? e.pointerId : 0) !== this.activePointerId) return false;
+    this.activeRect = rect;
     let changed = false;
     for (const ev of getCoalescedSamples(e)) {
       if (this.activePoints.length >= MAX_CAPTURE_STROKE_POINTS) break;
@@ -177,9 +190,57 @@ export class StrokeCaptureSession {
     return changed;
   }
 
-  endStroke(e?: PointerSampleEvent | null): { stroke: Stroke; snapshot: CaptureStateSnapshot } | null {
+  discardActiveStroke(): boolean {
+    if (this.activePointerId === null && this.activePoints === null) return false;
+    if (this.committed.length === 0) {
+      this.visitFirstDownMs = this.prevVisitFirstDownMs;
+      this.pointerType = this.prevPointerType;
+    }
+    this.clearActive();
+    return true;
+  }
+
+  endStroke(
+    e?: PointerSampleEvent | null,
+    opts?: EndStrokeOptions
+  ): { stroke: Stroke; snapshot: CaptureStateSnapshot } | null {
     if (this.activePointerId === null || !this.activePoints) return null;
-    if (e && typeof e.pointerId === 'number' && e.pointerId !== this.activePointerId) return null;
+    if (!opts?.force && e && typeof e.pointerId === 'number' && e.pointerId !== this.activePointerId) return null;
+
+    const shouldAppendFinal =
+      opts?.appendFinalPoint ??
+      Boolean(e && e.type !== 'pointercancel' && e.type !== 'lostpointercapture');
+    const finalRect = opts?.rect ?? this.activeRect;
+    if (
+      shouldAppendFinal &&
+      e &&
+      finalRect &&
+      this.activePoints.length < MAX_CAPTURE_STROKE_POINTS &&
+      typeof e.clientX === 'number' &&
+      Number.isFinite(e.clientX) &&
+      typeof e.clientY === 'number' &&
+      Number.isFinite(e.clientY)
+    ) {
+      const pt = clientToBoxPoint(e.clientX, e.clientY, finalRect);
+      const last = this.activePoints[this.activePoints.length - 1];
+      const minStep = this.activePoints.length === 1 ? MIN_FINAL_UP_POINT_STEP : MIN_CAPTURE_POINT_STEP;
+      if (Math.hypot(pt[0] - last[0], pt[1] - last[1]) >= minStep) {
+        const t = Math.max(this.activeLastMs, eventTs(e));
+        const prevP = this.activePressures.length > 0 ? this.activePressures[this.activePressures.length - 1] : 0;
+        const prevTx = this.activeTiltXs.length > 0 ? this.activeTiltXs[this.activeTiltXs.length - 1] : 0;
+        const prevTy = this.activeTiltYs.length > 0 ? this.activeTiltYs[this.activeTiltYs.length - 1] : 0;
+        const finalP = typeof e.pressure === 'number' && Number.isFinite(e.pressure) && e.pressure > 0 ? qPressure(e.pressure) : prevP;
+        const finalTx = typeof e.tiltX === 'number' && Number.isFinite(e.tiltX) && (e.tiltX !== 0 || prevTx === 0) ? qTilt(e.tiltX) : prevTx;
+        const finalTy = typeof e.tiltY === 'number' && Number.isFinite(e.tiltY) && (e.tiltY !== 0 || prevTy === 0) ? qTilt(e.tiltY) : prevTy;
+        this.activePoints.push(pt);
+        this.activeTimes.push(t);
+        this.activePressures.push(finalP);
+        this.activeTiltXs.push(finalTx);
+        this.activeTiltYs.push(finalTy);
+        this.activeLastMs = t;
+      }
+    }
+
     const endMs = Math.max(this.activeLastMs, e ? eventTs(e) : this.activeLastMs);
     const n = this.activeTimes.length, dt = new Array<number>(n);
     if (n > 0) { dt[0] = 0; for (let i = 1; i < n; i++) dt[i] = clampInt(this.activeTimes[i] - this.activeTimes[i - 1], 0, MAX_DT); }

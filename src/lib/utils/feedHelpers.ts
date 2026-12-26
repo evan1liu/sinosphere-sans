@@ -42,10 +42,22 @@ export function mergeRuns(prev: DrawingRun[], incoming: DrawingRun[]): DrawingRu
     } else {
       const existing = next[idx];
       const seenItems = new Set((existing.items || []).map((it) => it.id));
-      const extra = (run.items || []).filter((it) => it?.id && !seenItems.has(it.id));
-      if (extra.length > 0 && (existing.items?.length || 0) < 10) {
-        const merged = [...extra, ...(existing.items || [])].slice(0, 10);
-        next[idx] = { ...existing, items: merged, charCount: merged.length };
+      const extraItems = (run.items || []).filter((it) => it?.id && !seenItems.has(it.id));
+      const mergedItems =
+        extraItems.length > 0 && (existing.items?.length || 0) < 10
+          ? [...extraItems, ...(existing.items || [])].slice(0, 10)
+          : existing.items || [];
+      const existingPhrases = existing.phrases || [];
+      const seenPhrases = new Set(existingPhrases.map((p) => p.id));
+      const extraPhrases = (run.phrases || []).filter((p) => p?.id && !seenPhrases.has(p.id));
+      const mergedPhrases = extraPhrases.length > 0 ? [...existingPhrases, ...extraPhrases] : existingPhrases;
+      if (mergedItems !== existing.items || extraPhrases.length > 0) {
+        next[idx] = {
+          ...existing,
+          items: mergedItems,
+          ...(mergedPhrases.length > 0 ? { phrases: mergedPhrases } : {}),
+          charCount: mergedItems.length + mergedPhrases.length,
+        };
       }
     }
   }
@@ -79,12 +91,14 @@ export function buildReplayFromRun(
       },
       strokes: it.strokes!,
     }));
-  if (items.length === 0) return null;
+  const phrases = (run.phrases || []).filter((p) => Array.isArray(p.strokes) && p.strokes.length > 0);
+  if (items.length === 0 && phrases.length === 0) return null;
   const originKey: RegionId = ORIGIN_BY_ID[run.region] ? (run.region as RegionId) : 'other';
   return {
     originId: originKey,
     origin: ORIGIN_BY_ID[originKey],
     nickname: run.contributorName || '',
     items,
+    ...(phrases.length > 0 ? { phrases } : {}),
   };
 }

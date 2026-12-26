@@ -1,6 +1,7 @@
 import { normalizeRegionId } from '$lib/constants';
 import { simplify } from '$lib/domain/averaging';
 import { decodeStrokesPayload } from '$lib/domain/strokeCodec';
+import { fetchPhrasesBySessionIds } from '$lib/server/phraseStore';
 import type { ContributorEntry, DrawingRun, GlyphDrawingItem, GlyphDrawingsResponse, Point, RegionId, Stroke } from '$lib/types';
 import { readDb, type D1CreditRow, type D1Database, type D1DrawingRow } from './d1Types';
 import {
@@ -107,10 +108,30 @@ export async function queryContributorRank(db: D1Database, ownerId: string) {
   };
 }
 
+async function attachPhrasesToRuns(
+  runs: DrawingRun[],
+  phraseDb?: D1Database | null
+): Promise<DrawingRun[]> {
+  if (!phraseDb || runs.length === 0) return runs;
+  const sessionIds = runs.map((r) => r.sessionId).filter((sid): sid is string => Boolean(sid));
+  if (sessionIds.length === 0) return runs;
+  const phraseMap = await fetchPhrasesBySessionIds(phraseDb, sessionIds);
+  if (phraseMap.size === 0) return runs;
+  return runs.map((run) => {
+    const phrases = run.sessionId ? phraseMap.get(run.sessionId) : undefined;
+    if (!phrases || phrases.length === 0) return run;
+    return {
+      ...run,
+      phrases,
+      charCount: run.items.length + phrases.length,
+    };
+  });
+}
+
 export async function queryContributorRuns(
   db: D1Database,
   ownerId: string,
-  { cursor = null, limit = DEFAULT_CONTRIBUTOR_RUNS_LIMIT }: { cursor?: DrawingsCursor | null; limit?: number } = {}
+  { cursor = null, limit = DEFAULT_CONTRIBUTOR_RUNS_LIMIT, phraseDb = null }: { cursor?: DrawingsCursor | null; limit?: number; phraseDb?: D1Database | null } = {}
 ): Promise<{
   ok: true;
   contributor?: ContributorEntry & { totalRanked: number; recordedCount: number };
@@ -126,7 +147,8 @@ export async function queryContributorRuns(
     const rawRows = ((await drawingsStmt.all()).results || []) as unknown as D1DrawingRow[];
     const hasMoreRows = rawRows.length > fetchLimit;
     const page = paginateDrawingsIntoRuns(hasMoreRows ? rawRows.slice(0, fetchLimit) : rawRows, { pageSize, hasMoreRows });
-    return { ok: true, runs: page.runs, nextCursor: page.nextCursor, hasMore: page.hasMore };
+    const runs = await attachPhrasesToRuns(page.runs, phraseDb);
+    return { ok: true, runs, nextCursor: page.nextCursor, hasMore: page.hasMore };
   }
   const [creditRow, drawingsRes, totalRes] = await rdb.batch([
     rdb.prepare(`SELECT ${CREDIT_COLS} FROM wall_credits WHERE id = ?`).bind(ownerId),
@@ -146,6 +168,7 @@ export async function queryContributorRuns(
   const hasMoreRows = rawRows.length > fetchLimit;
   const windowRows = hasMoreRows ? rawRows.slice(0, fetchLimit) : rawRows;
   const page = paginateDrawingsIntoRuns(windowRows, { pageSize, hasMoreRows });
+  const runs = await attachPhrasesToRuns(page.runs, phraseDb);
   const first = windowRows[0];
   return {
     ok: true,
@@ -154,13 +177,13 @@ export async function queryContributorRuns(
       isAnonymous: c ? Boolean(c.is_anonymous) : true, region: (c?.region === 'tw_hk' ? 'tw' : c?.region) || first?.region || 'other',
       drawingCount: creditCount || windowRows.length, recordedCount: windowRows.length, updatedAt: c?.updated_at || first?.created_at || null,
     },
-    runs: page.runs, nextCursor: page.nextCursor, hasMore: page.hasMore,
+    runs, nextCursor: page.nextCursor, hasMore: page.hasMore,
   };
 }
 
 export async function queryHistoryPayload(
   db: D1Database,
-  { cursor = null, limit = DEFAULT_HISTORY_LIMIT }: { cursor?: DrawingsCursor | null; limit?: number } = {}
+  { cursor = null, limit = DEFAULT_HISTORY_LIMIT, phraseDb = null }: { cursor?: DrawingsCursor | null; limit?: number; phraseDb?: D1Database | null } = {}
 ) {
   const rdb = readDb(db);
   const pageSize = Math.max(1, Math.min(40, Number(limit) || DEFAULT_HISTORY_LIMIT));
@@ -169,8 +192,9 @@ export async function queryHistoryPayload(
   const hasMoreRows = rawRows.length > fetchLimit;
   const windowRows = hasMoreRows ? rawRows.slice(0, fetchLimit) : rawRows;
   const page = paginateDrawingsIntoRuns(windowRows, { pageSize, hasMoreRows });
+  const runs = await attachPhrasesToRuns(page.runs, phraseDb);
   return {
-    ok: true as const, runs: page.runs, nextCursor: page.nextCursor, hasMore: page.hasMore,
+    ok: true as const, runs, nextCursor: page.nextCursor, hasMore: page.hasMore,
     ...(!cursor ? {
       recentActivity: windowRows.slice(0, 30).map((d) => ({
         id: d.id, glyphId: d.glyph_id, char: d.char, region: d.region || 'other',

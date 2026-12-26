@@ -3,6 +3,10 @@
   import type { PhraseStrokeInput } from '$lib/domain/phraseCodec';
   import { drawCalligraphyStroke, renderWashiBackdrop } from '$lib/utils/phraseInk';
   import type { PhraseCapturePayload } from '$lib/utils/phraseApi';
+  import {
+    StylusPointerGuard, attachDrawingSurfaceGuards, extractCoalescedPointerEvents,
+    getEventTimestamp, normalizeStylusPointerType, tryReleasePointerCapture, trySetPointerCapture,
+  } from '$lib/utils/stylusGuard';
   import { t, type Dict } from '$lib/i18n';
   import { getAppState } from '$lib/state/appState.svelte';
   import type { Point } from '$lib/types';
@@ -48,20 +52,41 @@
 
   let frameEl = $state<HTMLDivElement | null>(null);
   let canvasEl = $state<HTMLCanvasElement | null>(null);
-  let strokes = $state<PhraseStrokeInput[]>(untrack(() => (initialStrokes ? [...initialStrokes] : [])));
-  let activeStroke = $state<PhraseStrokeInput | null>(null);
+  let strokes = $state.raw<PhraseStrokeInput[]>(untrack(() => (initialStrokes ? [...initialStrokes] : [])));
+  let activeStroke = $state.raw<PhraseStrokeInput | null>(null);
   let canvasW = $state(760);
   let canvasH = $state(330);
   let isPortraitPhone = $state(false);
 
-  let activePtrId: number | null = null, lastPtMs = 0, lastStrokeEndMs = 0, firstStrokeStartMs = 0;
+  const guard = new StylusPointerGuard();
+  let lastPtMs = 0, lastStrokeEndMs = 0, firstStrokeStartMs = 0, prevFirstStrokeStartMs = 0;
   let undoCount = 0, clearCount = 0;
   let lastPointerType: 'mouse' | 'touch' | 'pen' | 'unknown' = 'unknown';
+  let prevLastPointerType: 'mouse' | 'touch' | 'pen' | 'unknown' = 'unknown';
   let prevResetKey = untrack(() => `${phrase}|${dir}`);
+  let activeRect: DOMRect | null = null;
+  let pendingRaf = 0;
+  let committedLayer: HTMLCanvasElement | null = null;
+  let committedLayerKey = '';
+  let committedLayerStrokes: PhraseStrokeInput[] | null = null;
 
   const strokeCount = $derived(strokes.length + (activeStroke ? 1 : 0));
   const inkWidth = $derived(Math.max(4.6, Math.min(8.0, Math.min(canvasW, canvasH) * 0.022)));
   const displayTranslation = $derived(translation);
+
+  function cancelPendingFrame(): void {
+    if (pendingRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(pendingRaf);
+    pendingRaf = 0;
+  }
+
+  function scheduleRedraw(): void {
+    if (typeof requestAnimationFrame !== 'function') { redrawCanvas(); return; }
+    if (pendingRaf) return;
+    pendingRaf = requestAnimationFrame(() => {
+      pendingRaf = 0;
+      redrawCanvas();
+    });
+  }
 
   function redrawCanvas(): void {
     const canvas = canvasEl;
@@ -71,21 +96,46 @@
     const dpr = Math.min(2.5, window.devicePixelRatio || 1);
     const needW = Math.max(1, Math.round(canvasW * dpr)), needH = Math.max(1, Math.round(canvasH * dpr));
     if (canvas.width !== needW || canvas.height !== needH) { canvas.width = needW; canvas.height = needH; }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const inkCol = appState.isDark ? '#f1ece2' : '#161614';
-    // Clean subtle baseline guide only — no ghost-character overlay on multi-character phrases [R491]
-    renderWashiBackdrop(ctx, canvasW, canvasH, dir);
-    for (let i = 0; i < strokes.length; i++) {
-      drawCalligraphyStroke(ctx, strokes[i], inkCol, inkWidth);
+    const layerKey = `${needW}x${needH}|${dir}|${inkCol}|${inkWidth}`;
+
+    if (typeof document !== 'undefined' && (committedLayerStrokes !== strokes || committedLayerKey !== layerKey)) {
+      if (!committedLayer) committedLayer = document.createElement('canvas');
+      if (committedLayer.width !== needW || committedLayer.height !== needH) {
+        committedLayer.width = needW;
+        committedLayer.height = needH;
+      }
+      const lctx = committedLayer.getContext('2d');
+      if (lctx) {
+        lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        // Clean subtle baseline guide only — no ghost-character overlay on multi-character phrases [R491]
+        renderWashiBackdrop(lctx, canvasW, canvasH, dir);
+        for (let i = 0; i < strokes.length; i++) drawCalligraphyStroke(lctx, strokes[i], inkCol, inkWidth);
+        committedLayerKey = layerKey;
+        committedLayerStrokes = strokes;
+      }
+    }
+
+    if (committedLayer && committedLayerStrokes === strokes && committedLayerKey === layerKey) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, needW, needH);
+      ctx.drawImage(committedLayer, 0, 0);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    } else {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      renderWashiBackdrop(ctx, canvasW, canvasH, dir);
+      for (let i = 0; i < strokes.length; i++) drawCalligraphyStroke(ctx, strokes[i], inkCol, inkWidth);
     }
     if (activeStroke) drawCalligraphyStroke(ctx, activeStroke, inkCol, inkWidth);
   }
 
   function resetPadState(countClear = false, nextInitial: PhraseStrokeInput[] = []): void {
+    cancelPendingFrame();
+    guard.resetActive();
     if (countClear && strokes.length > 0) clearCount += 1;
     strokes = nextInitial.length > 0 ? [...nextInitial] : [];
     activeStroke = null;
-    activePtrId = null;
+    activeRect = null;
     lastStrokeEndMs = 0;
     firstStrokeStartMs = 0;
     if (!countClear) { undoCount = 0; clearCount = 0; }
@@ -102,88 +152,179 @@
 
   $effect(() => {
     const el = frameEl;
-    if (!el || typeof ResizeObserver === 'undefined') return;
+    const detachFrame = attachDrawingSurfaceGuards(el);
+    const detachCanvas = attachDrawingSurfaceGuards(canvasEl);
+    if (!el || typeof ResizeObserver === 'undefined') {
+      return () => { detachFrame(); detachCanvas(); };
+    }
     const measure = () => {
+      activeRect = null;
       const rect = el.getBoundingClientRect();
       if (rect.width > 40 && rect.height > 40) { canvasW = Math.round(rect.width); canvasH = Math.round(rect.height); }
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      detachFrame();
+      detachCanvas();
+      ro.disconnect();
+    };
   });
 
   $effect(() => {
-    void strokes; void activeStroke; void phrase; void dir; void canvasW; void canvasH; void appState.isDark;
+    void strokes; void phrase; void dir; void canvasW; void canvasH; void appState.isDark;
     redrawCanvas();
   });
 
   onMount(() => {
     const updateViewport = () => {
+      activeRect = null;
       isPortraitPhone = window.innerWidth <= 640 && window.innerHeight > window.innerWidth;
     };
+    const onWinUp = (e: PointerEvent) => handlePointerEnd(e, 'up');
+    const onWinCancel = (e: PointerEvent) => handlePointerEnd(e, 'cancel');
+    const onWinBlur = () => handleWindowBlur();
     updateViewport();
     window.addEventListener('resize', updateViewport);
     window.addEventListener('orientationchange', updateViewport);
+    window.addEventListener('pointerup', onWinUp);
+    window.addEventListener('pointercancel', onWinCancel);
+    window.addEventListener('blur', onWinBlur);
     window.visualViewport?.addEventListener('resize', updateViewport);
     return () => {
+      cancelPendingFrame();
       window.removeEventListener('resize', updateViewport);
       window.removeEventListener('orientationchange', updateViewport);
+      window.removeEventListener('pointerup', onWinUp);
+      window.removeEventListener('pointercancel', onWinCancel);
+      window.removeEventListener('blur', onWinBlur);
       window.visualViewport?.removeEventListener('resize', updateViewport);
     };
   });
 
-  const normPtrType = (raw: string): 'mouse' | 'touch' | 'pen' | 'unknown' =>
-    raw === 'mouse' || raw === 'touch' || raw === 'pen' ? raw : 'unknown';
-
-  function pushSample(st: PhraseStrokeInput, ev: PointerEvent, rect: DOMRect): void {
-    const x = Math.round((ev.clientX - rect.left) * (rect.width > 0 ? canvasW / rect.width : 1) * 10) / 10;
-    const y = Math.round((ev.clientY - rect.top) * (rect.height > 0 ? canvasH / rect.height : 1) * 10) / 10;
+  function pushSample(
+    st: PhraseStrokeInput,
+    ev: PointerEvent,
+    rect: DOMRect,
+    minDist = 1.2,
+    fallbackFromPrev = false
+  ): boolean {
+    if (!Number.isFinite(ev.clientX) || !Number.isFinite(ev.clientY)) return false;
+    const rawX = (ev.clientX - rect.left) * (rect.width > 0 ? canvasW / rect.width : 1);
+    const rawY = (ev.clientY - rect.top) * (rect.height > 0 ? canvasH / rect.height : 1);
+    const x = Math.round(Math.max(0, Math.min(canvasW, rawX)) * 10) / 10;
+    const y = Math.round(Math.max(0, Math.min(canvasH, rawY)) * 10) / 10;
     const pts = st.pts;
-    if (pts.length > 0 && Math.hypot(x - pts[pts.length - 1][0], y - pts[pts.length - 1][1]) < 1.2) return;
-    const now = ev.timeStamp || performance.now();
+    if (pts.length > 0 && Math.hypot(x - pts[pts.length - 1][0], y - pts[pts.length - 1][1]) < minDist) return false;
+    const now = getEventTimestamp(ev);
     const dt = pts.length === 0 ? 0 : Math.max(1, Math.min(2000, Math.round(now - lastPtMs)));
-    lastPtMs = now;
+    lastPtMs = pts.length === 0 ? now : Math.max(lastPtMs, now);
     pts.push([x, y] as Point); st.dt?.push(dt);
-    st.p?.push(Math.round(Math.max(0, Math.min(1, ev.pressure || 0.5)) * 1000));
-    st.tx?.push(Math.round(ev.tiltX || 0)); st.ty?.push(Math.round(ev.tiltY || 0));
+    const prevP = st.p && st.p.length > 0 ? st.p[st.p.length - 1] : 500;
+    const hasLiveP = typeof ev.pressure === 'number' && Number.isFinite(ev.pressure) && ev.pressure > 0;
+    st.p?.push(hasLiveP ? Math.round(Math.max(0, Math.min(1, ev.pressure)) * 1000) : (fallbackFromPrev ? prevP : 500));
+    const prevTx = st.tx && st.tx.length > 0 ? st.tx[st.tx.length - 1] : 0;
+    const prevTy = st.ty && st.ty.length > 0 ? st.ty[st.ty.length - 1] : 0;
+    const txVal = typeof ev.tiltX === 'number' && Number.isFinite(ev.tiltX) && (ev.tiltX !== 0 || !fallbackFromPrev)
+      ? Math.round(ev.tiltX) : prevTx;
+    const tyVal = typeof ev.tiltY === 'number' && Number.isFinite(ev.tiltY) && (ev.tiltY !== 0 || !fallbackFromPrev)
+      ? Math.round(ev.tiltY) : prevTy;
+    st.tx?.push(txVal); st.ty?.push(tyVal);
+    return true;
+  }
+
+  function commitActiveStroke(e?: PointerEvent | null, appendFinalPoint = false): void {
+    cancelPendingFrame();
+    const finished = activeStroke;
+    if (finished && appendFinalPoint && e && canvasEl) {
+      const rect = activeRect ?? canvasEl.getBoundingClientRect();
+      pushSample(finished, e, rect, finished.pts.length === 1 ? 0.5 : 1.2, true);
+    }
+    activeStroke = null;
+    activeRect = null;
+    if (!finished) return;
+    lastStrokeEndMs = e ? getEventTimestamp(e) : lastPtMs || performance.now();
+    if (finished.pts.length > 0) {
+      const next = [...strokes, finished];
+      strokes = next;
+      onStrokesChange?.(next);
+    }
+    redrawCanvas();
+  }
+
+  function discardActiveStroke(): void {
+    cancelPendingFrame();
+    if (strokes.length === 0) {
+      firstStrokeStartMs = prevFirstStrokeStartMs;
+      lastPointerType = prevLastPointerType;
+    }
+    activeStroke = null;
+    activeRect = null;
+    redrawCanvas();
   }
 
   function handlePointerDown(e: PointerEvent): void {
-    if ((e.button !== 0 && e.pointerType === 'mouse') || activePtrId !== null || !canvasEl) return;
-    e.preventDefault(); canvasEl.setPointerCapture(e.pointerId); activePtrId = e.pointerId;
+    if (!canvasEl) return;
+    const decision = guard.onPointerDown(e);
+    if (decision.action === 'ignore') {
+      if (decision.reason === 'palm_suppressed') e.preventDefault();
+      return;
+    }
+    e.preventDefault();
+    window.getSelection?.()?.removeAllRanges?.();
+    if (decision.priorPointerId !== null && decision.priorPointerId !== decision.pointerId) {
+      tryReleasePointerCapture(canvasEl, decision.priorPointerId);
+    }
+    if (decision.prior === 'commit') commitActiveStroke(null, false);
+    else if (decision.prior === 'discard') discardActiveStroke();
+    trySetPointerCapture(canvasEl, decision.pointerId);
+
     const rect = canvasEl.getBoundingClientRect();
-    if (rect.width > 40 && rect.height > 40 && (Math.abs(rect.width - canvasW) > 1 || Math.abs(rect.height - canvasH) > 1)) { canvasW = Math.round(rect.width); canvasH = Math.round(rect.height); }
-    const now = e.timeStamp || performance.now();
+    activeRect = rect;
+    if (rect.width > 40 && rect.height > 40 && (Math.abs(rect.width - canvasW) > 1 || Math.abs(rect.height - canvasH) > 1)) {
+      canvasW = Math.round(rect.width);
+      canvasH = Math.round(rect.height);
+    }
+    const now = getEventTimestamp(e);
+    prevFirstStrokeStartMs = firstStrokeStartMs;
+    prevLastPointerType = lastPointerType;
     if (firstStrokeStartMs === 0) firstStrokeStartMs = now;
     const gapMs = strokes.length > 0 && lastStrokeEndMs > 0 ? Math.max(0, Math.round(now - lastStrokeEndMs)) : 0;
-    lastPointerType = normPtrType(e.pointerType); lastPtMs = now;
-    const st: PhraseStrokeInput = { pts: [], dt: [], p: [], tx: [], ty: [], gapMs, pointerType: lastPointerType };
+    const ptr = normalizeStylusPointerType(e.pointerType);
+    if (ptr === 'pen' || lastPointerType !== 'pen') lastPointerType = ptr;
+    lastPtMs = now;
+    const st: PhraseStrokeInput = { pts: [], dt: [], p: [], tx: [], ty: [], gapMs, pointerType: ptr };
     pushSample(st, e, rect);
     activeStroke = st;
     redrawCanvas();
   }
 
   function handlePointerMove(e: PointerEvent): void {
-    if (activePtrId !== e.pointerId || !activeStroke || !canvasEl) return;
+    if (!guard.onPointerMove(e) || !activeStroke || !canvasEl) return;
     e.preventDefault();
-    const rect = canvasEl.getBoundingClientRect();
-    const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
-    for (const ev of events.length > 0 ? events : [e]) pushSample(activeStroke, ev, rect);
-    redrawCanvas();
+    const rect = activeRect ?? (activeRect = canvasEl.getBoundingClientRect());
+    const events = extractCoalescedPointerEvents(e);
+    let added = false;
+    for (let i = 0; i < events.length; i++) {
+      if (pushSample(activeStroke, events[i], rect)) added = true;
+    }
+    if (added) scheduleRedraw();
   }
 
-  function finishStroke(e: PointerEvent): void {
-    if (activePtrId !== e.pointerId || !activeStroke) return;
-    const finished = activeStroke;
-    activeStroke = null;
-    activePtrId = null;
-    lastStrokeEndMs = e.timeStamp || performance.now();
-    if (finished.pts.length > 0) {
-      const next = [...strokes, finished];
-      strokes = next;
-      onStrokesChange?.(next);
-    }
+  function handlePointerEnd(e: PointerEvent, kind: 'up' | 'cancel' | 'lostcapture'): void {
+    const decision = guard.onPointerEnd(e, kind);
+    if (decision.action === 'ignore') return;
+    if (kind === 'up' || kind === 'cancel') e.preventDefault();
+    if (decision.action === 'discard') { discardActiveStroke(); return; }
+    commitActiveStroke(e, decision.appendFinalPoint);
+  }
+
+  function handleWindowBlur(): void {
+    const decision = guard.onPointerEnd(null, 'blur');
+    if (decision.action === 'ignore') return;
+    if (decision.action === 'discard') { discardActiveStroke(); return; }
+    commitActiveStroke(null, false);
   }
 
   function handleUndo(): void {
@@ -225,8 +366,11 @@
   <div class="phrase-paper-frame is-{dir} {compact ? 'is-compact' : ''}" bind:this={frameEl}>
     <canvas
       bind:this={canvasEl} class="phrase-paper-canvas" aria-label={phrase}
+      onpointerenter={(e) => guard.recordPenActivity(e.pointerType, getEventTimestamp(e))}
       onpointerdown={handlePointerDown} onpointermove={handlePointerMove}
-      onpointerup={finishStroke} onpointercancel={finishStroke}
+      onpointerup={(e) => handlePointerEnd(e, 'up')} onpointercancel={(e) => handlePointerEnd(e, 'cancel')}
+      onlostpointercapture={(e) => handlePointerEnd(e, 'lostcapture')}
+      oncontextmenu={(e) => e.preventDefault()}
     ></canvas>
   </div>
 

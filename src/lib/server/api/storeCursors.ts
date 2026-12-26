@@ -130,7 +130,7 @@ const compactStrokesForFeed = (strokes: Stroke[]): Stroke[] =>
   Array.isArray(strokes) ? strokes.slice(0, 24).map((s) => simplify(s, 14).map(([x, y]): Point => [Math.round(x), Math.round(y)])) : [];
 
 interface BoundedRun {
-  id: string; ownerId: string; region: string; contributorName: string;
+  id: string; ownerId: string; sessionId: string | null; region: string; contributorName: string;
   startedAt: string | null; endedAt: string | null; lastTs: number; minIdx: number; maxIdx: number;
   items: Array<{ id: string; glyphId: string; char: string; strokes: Stroke[]; matchedOrder: string; createdAt: string | null }>;
 }
@@ -149,7 +149,7 @@ function buildRunsWithBounds(rows: D1DrawingRow[]): BoundedRun[] {
     if (sid) {
       run = bySession.get(sid);
       if (!run) {
-        run = { id: sid, ownerId: d.owner_id, region: d.region || 'other', contributorName: name, startedAt: d.created_at || null, endedAt: d.created_at || null, lastTs: ts, minIdx: idx, maxIdx: idx, items: [] };
+        run = { id: sid, ownerId: d.owner_id, sessionId: sid || null, region: d.region || 'other', contributorName: name, startedAt: d.created_at || null, endedAt: d.created_at || null, lastTs: ts, minIdx: idx, maxIdx: idx, items: [] };
         bySession.set(sid, run); allRuns.push(run);
       }
     } else {
@@ -157,7 +157,7 @@ function buildRunsWithBounds(rows: D1DrawingRow[]): BoundedRun[] {
       if (open && open.items.length < 10 && Math.abs(ts - open.lastTs) <= SESSION_GAP_MS) {
         run = open;
       } else {
-        run = { id: `run_${d.id}`, ownerId: d.owner_id, region: d.region || 'other', contributorName: name, startedAt: d.created_at || null, endedAt: d.created_at || null, lastTs: ts, minIdx: idx, maxIdx: idx, items: [] };
+        run = { id: `run_${d.id}`, ownerId: d.owner_id, sessionId: null, region: d.region || 'other', contributorName: name, startedAt: d.created_at || null, endedAt: d.created_at || null, lastTs: ts, minIdx: idx, maxIdx: idx, items: [] };
         anonOpenByOwner.set(d.owner_id, run); allRuns.push(run);
       }
     }

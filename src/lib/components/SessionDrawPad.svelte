@@ -2,6 +2,10 @@
   import { untrack } from 'svelte';
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
   import { StrokeCaptureSession, type CaptureStateSnapshot } from '$lib/utils/strokeCapture';
+  import {
+    StylusPointerGuard, attachDrawingSurfaceGuards, getEventTimestamp,
+    tryReleasePointerCapture, trySetPointerCapture,
+  } from '$lib/utils/stylusGuard';
   import { trackEvent } from '$lib/utils/telemetry';
   import { getAppState } from '$lib/state/appState.svelte';
   import { t, type Dict } from '$lib/i18n';
@@ -45,51 +49,142 @@
 
   const appState = getAppState();
   let canvasEl = $state<HTMLDivElement | null>(null);
-  let activeStroke = $state<Stroke | null>(null);
+  let activeStroke = $state.raw<Stroke | null>(null);
   let reportedPointer = false;
   let syncedStepKey = '';
+  let activeRect: DOMRect | null = null;
+  let pendingRaf = 0;
   const capture = new StrokeCaptureSession();
+  const guard = new StylusPointerGuard();
   const previewStrokes = $derived(activeStroke ? [...strokes, activeStroke] : strokes);
   const badgeText = $derived(stepBadgeText ?? `${stepIdx + 1} / ${totalSteps}`);
   const fillPct = $derived(progressPct ?? ((stepIdx + 1) / Math.max(1, totalSteps)) * 100);
   const finalStep = $derived(isLastStep ?? stepIdx + 1 >= totalSteps);
 
+  function cancelPendingFrame(): void {
+    if (pendingRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(pendingRaf);
+    pendingRaf = 0;
+  }
+
+  function scheduleActivePreview(): void {
+    if (typeof requestAnimationFrame !== 'function') {
+      if (capture.activeStroke) activeStroke = [...capture.activeStroke];
+      return;
+    }
+    if (pendingRaf) return;
+    pendingRaf = requestAnimationFrame(() => {
+      pendingRaf = 0;
+      if (capture.activeStroke) activeStroke = [...capture.activeStroke];
+    });
+  }
+
+  function commitCapturedStroke(
+    e?: PointerEvent | null,
+    opts?: { appendFinalPoint?: boolean; force?: boolean }
+  ): void {
+    cancelPendingFrame();
+    const rect = activeRect ?? canvasEl?.getBoundingClientRect() ?? null;
+    const finished = capture.endStroke(e, {
+      rect,
+      appendFinalPoint: opts?.appendFinalPoint,
+      force: opts?.force,
+    });
+    activeStroke = null;
+    activeRect = null;
+    if (!finished) return;
+    onStrokesChange([...strokes, finished.stroke], finished.snapshot);
+  }
+
+  function discardActiveStroke(): void {
+    cancelPendingFrame();
+    capture.discardActiveStroke();
+    activeStroke = null;
+    activeRect = null;
+  }
+
   $effect(() => {
     const key = `${stepIdx}:${glyph.id}`;
     if (key === syncedStepKey) return;
     syncedStepKey = key;
+    cancelPendingFrame();
+    guard.resetActive();
     activeStroke = null;
+    activeRect = null;
     capture.reset(untrack(() => captureState ?? null));
   });
 
+  $effect(() => {
+    const el = canvasEl;
+    if (!el) return;
+    const detachSurface = attachDrawingSurfaceGuards(el);
+    const invalidateRect = () => { activeRect = null; };
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(invalidateRect) : null;
+    ro?.observe(el);
+    const onWinUp = (e: PointerEvent) => handlePointerEnd(e, 'up');
+    const onWinCancel = (e: PointerEvent) => handlePointerEnd(e, 'cancel');
+    const onWinBlur = () => handleWindowBlur();
+    window.addEventListener('pointerup', onWinUp);
+    window.addEventListener('pointercancel', onWinCancel);
+    window.addEventListener('blur', onWinBlur);
+    window.addEventListener('resize', invalidateRect);
+    window.addEventListener('orientationchange', invalidateRect);
+    return () => {
+      cancelPendingFrame();
+      detachSurface();
+      ro?.disconnect();
+      window.removeEventListener('pointerup', onWinUp);
+      window.removeEventListener('pointercancel', onWinCancel);
+      window.removeEventListener('blur', onWinBlur);
+      window.removeEventListener('resize', invalidateRect);
+      window.removeEventListener('orientationchange', invalidateRect);
+    };
+  });
+
   function handlePointerDown(e: PointerEvent): void {
-    if (capture.isDrawing || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (!canvasEl) return;
+    const decision = guard.onPointerDown(e);
+    if (decision.action === 'ignore') {
+      if (decision.reason === 'palm_suppressed') e.preventDefault();
+      return;
+    }
     e.preventDefault();
     window.getSelection?.()?.removeAllRanges?.();
-    try { (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); } catch { /* ignore */ }
+    if (decision.priorPointerId !== null && decision.priorPointerId !== decision.pointerId) {
+      tryReleasePointerCapture(canvasEl, decision.priorPointerId);
+    }
+    if (decision.prior === 'commit') commitCapturedStroke(null, { force: true, appendFinalPoint: false });
+    else if (decision.prior === 'discard') discardActiveStroke();
+    trySetPointerCapture(canvasEl, decision.pointerId);
     if (!reportedPointer) {
       reportedPointer = true;
       trackEvent('drawing_input', { dim: 'session', ptr: e.pointerType || 'unknown', lang });
     }
-    const pts = capture.beginStroke(e, canvasEl!.getBoundingClientRect(), window.devicePixelRatio);
+    const rect = canvasEl.getBoundingClientRect();
+    activeRect = rect;
+    const pts = capture.beginStroke(e, rect, window.devicePixelRatio);
     if (pts) activeStroke = [...pts];
   }
 
   function handlePointerMove(e: PointerEvent): void {
-    if (!capture.isDrawing) return;
+    if (!guard.onPointerMove(e) || !capture.isDrawing || !canvasEl) return;
     e.preventDefault();
-    if (capture.moveStroke(e, canvasEl!.getBoundingClientRect()) && capture.activeStroke) {
-      activeStroke = [...capture.activeStroke];
-    }
+    const rect = activeRect ?? (activeRect = canvasEl.getBoundingClientRect());
+    if (capture.moveStroke(e, rect)) scheduleActivePreview();
   }
 
-  function handlePointerUp(e: PointerEvent): void {
-    if (!capture.isDrawing) return;
-    const finished = capture.endStroke(e);
-    if (!finished) return;
-    e.preventDefault();
-    activeStroke = null;
-    onStrokesChange([...strokes, finished.stroke], finished.snapshot);
+  function handlePointerEnd(e: PointerEvent, kind: 'up' | 'cancel' | 'lostcapture'): void {
+    const decision = guard.onPointerEnd(e, kind);
+    if (decision.action === 'ignore') return;
+    if (kind === 'up' || kind === 'cancel') e.preventDefault();
+    if (decision.action === 'discard') { discardActiveStroke(); return; }
+    commitCapturedStroke(e, { appendFinalPoint: decision.appendFinalPoint });
+  }
+
+  function handleWindowBlur(): void {
+    const decision = guard.onPointerEnd(null, 'blur');
+    if (decision.action === 'ignore') return;
+    if (decision.action === 'discard') { discardActiveStroke(); return; }
+    commitCapturedStroke(null, { force: true, appendFinalPoint: false });
   }
 
   function handleUndo(): void {
@@ -100,7 +195,10 @@
 
   function handleClear(): void {
     if (strokes.length === 0 && !activeStroke) return;
+    cancelPendingFrame();
+    guard.resetActive();
     activeStroke = null;
+    activeRect = null;
     const snap = capture.clear();
     onStrokesChange([], snap);
   }
@@ -128,11 +226,12 @@
     id="session-draw-canvas"
     role="application"
     aria-label={glyph.char}
+    onpointerenter={(e) => guard.recordPenActivity(e.pointerType, getEventTimestamp(e))}
     onpointerdown={handlePointerDown}
     onpointermove={handlePointerMove}
-    onpointerup={handlePointerUp}
-    onpointercancel={handlePointerUp}
-    onlostpointercapture={handlePointerUp}
+    onpointerup={(e) => handlePointerEnd(e, 'up')}
+    onpointercancel={(e) => handlePointerEnd(e, 'cancel')}
+    onlostpointercapture={(e) => handlePointerEnd(e, 'lostcapture')}
     oncontextmenu={(e) => e.preventDefault()}
   >
     <GlyphSvg

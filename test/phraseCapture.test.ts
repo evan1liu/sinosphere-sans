@@ -9,13 +9,15 @@ import {
   type PhraseMetaPayload, type PhraseStrokeInput,
 } from '$lib/domain/phraseCodec';
 import { buildTrueTypeFont, calcTableChecksum, type FontGlyphEntry, type FontKerningPair } from '$lib/domain/fontBuilder';
-import { fetchEmpiricalKerning, fetchPhraseCounts, fetchRecentPhrases, savePhraseDrawing } from '$lib/server/phraseStore';
+import { fetchEmpiricalKerning, fetchPhraseCounts, fetchPhrasesBySessionIds, fetchRecentPhrases, savePhraseDrawing } from '$lib/server/phraseStore';
+import { buildReplayFromRun, mergeRuns } from '$lib/utils/feedHelpers';
 import type { D1Database, D1PreparedStatement } from '$lib/server/api/d1Types';
-import type { Stroke } from '$lib/types';
+import type { DrawingRun, Stroke } from '$lib/types';
 
 function createPhraseD1() {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec(fs.readFileSync(new URL('../migrations/0009_phrase_drawings.sql', import.meta.url), 'utf8'));
+  sqlite.exec(fs.readFileSync(new URL('../migrations/0010_phrase_session_idx.sql', import.meta.url), 'utf8'));
   const makeStmt = (sql: string, params: unknown[] = []): D1PreparedStatement & { _sql: string } => ({
     bind: (...args: unknown[]) => makeStmt(sql, args),
     first: async <T>() => { const r = sqlite.prepare(sql).get(...(params as never[])); return (r === undefined ? null : r) as T | null; },
@@ -237,5 +239,69 @@ describe('Freehand Phrase Capture: K2/S2 codecs, clustering, kerning & catalog (
     expect(recent[0].meta?.cfCountry).toBe('TW');
     expect(JSON.stringify(recent)).not.toContain('secret_owner_1');
     expect(JSON.stringify(recent)).not.toContain('secret_sess_1');
+  });
+
+  it('joins session phrases cleanly by session_id without leaking owner_id and forwards phrases into feed merge & replay', async () => {
+    const db = createPhraseD1();
+    await savePhraseDrawing(db, {
+      phrase: '一點點', region: 'tw', dir: 'h', strokes: makeHorizontalPhraseStrokes(),
+      canvasW: 800, canvasH: 400, ownerId: 'secret_owner_join', sessionId: 'sess_join_1',
+    });
+    await savePhraseDrawing(db, {
+      phrase: '大丈夫', region: 'jp', dir: 'v', strokes: makeVerticalPhraseStrokes(),
+      canvasW: 400, canvasH: 500, ownerId: 'secret_owner_join', sessionId: 'sess_join_1',
+    });
+    await savePhraseDrawing(db, {
+      phrase: '我們', region: 'cn', dir: 'h', strokes: makeHorizontalPhraseStrokes(),
+      canvasW: 800, canvasH: 400, ownerId: 'secret_owner_other', sessionId: 'sess_join_2',
+    });
+
+    const bySession = await fetchPhrasesBySessionIds(db, ['sess_join_1', 'sess_join_1', '', 'sess_missing', 'sess_join_2']);
+    expect(bySession.size).toBe(2);
+    expect(bySession.has('sess_missing')).toBe(false);
+
+    const s1Phrases = bySession.get('sess_join_1')!;
+    expect(s1Phrases.map((p) => p.phrase)).toEqual(['一點點', '大丈夫']);
+    expect(s1Phrases.map((p) => p.dir)).toEqual(['h', 'v']);
+    expect(s1Phrases.map((p) => p.flags)).toEqual(['🇹🇼', '🇯🇵']);
+    expect(s1Phrases[0].strokes).toHaveLength(5);
+    expect(s1Phrases[1].strokes).toHaveLength(6);
+    expect(s1Phrases[0].strokes.every((st) => st.every(([x, y]) => Number.isInteger(x) && Number.isInteger(y)))).toBe(true);
+    expect(JSON.stringify(Array.from(bySession.values()))).not.toContain('secret_owner_join');
+
+    // Graceful fallback on null DB or missing phrase_drawings table
+    expect((await fetchPhrasesBySessionIds(null, ['sess_join_1'])).size).toBe(0);
+    const emptySqlite = new DatabaseSync(':memory:');
+    const emptyStmt = (sql: string): D1PreparedStatement => ({
+      bind: () => emptyStmt(sql),
+      first: async () => null,
+      all: async <T>() => ({ results: emptySqlite.prepare(sql).all() as T[], success: true }),
+      run: async () => ({ success: true }),
+    });
+    const emptyDb: D1Database = {
+      prepare: (sql: string) => emptyStmt(sql),
+      batch: async () => [],
+    };
+    expect((await fetchPhrasesBySessionIds(emptyDb, ['sess_join_1'])).size).toBe(0);
+
+    // Feed merge & replay forwarding preserve both single chars and phrases
+    const baseRun: DrawingRun = {
+      id: 'sess_join_1',
+      sessionId: 'sess_join_1',
+      region: 'tw',
+      contributorName: 'Evan',
+      charCount: 8,
+      items: Array.from({ length: 8 }, (_, i) => ({
+        id: `d_${i}`, glyphId: 'U+4E00', char: '一', strokes: [[[100, 500], [900, 500]]],
+      })),
+    };
+    const merged = mergeRuns([baseRun], [{ ...baseRun, items: [], phrases: s1Phrases, charCount: 10 }]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].phrases?.map((p) => p.phrase)).toEqual(['一點點', '大丈夫']);
+    expect(merged[0].charCount).toBe(10);
+
+    const replay = buildReplayFromRun(merged[0], {});
+    expect(replay?.items).toHaveLength(8);
+    expect(replay?.phrases?.map((p) => p.phrase)).toEqual(['一點點', '大丈夫']);
   });
 });

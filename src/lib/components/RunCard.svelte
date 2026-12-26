@@ -4,8 +4,9 @@
 
 <script lang="ts">
   import { ORIGIN_BY_ID, REGION_FLAG_MAP } from '$lib/constants';
-  import { STROKE_WIDTH } from '$lib/domain/strokePath';
+  import { orderStepColor, STROKE_WIDTH } from '$lib/domain/strokePath';
   import { t, type Dict } from '$lib/i18n';
+  import { buildThumbnailSvg } from '$lib/utils/phraseInk';
   import { formatRelativeTime } from '$lib/utils/timeAgo';
   import { getAppState } from '$lib/state/appState.svelte';
   import type { DrawingRun, GlyphMeta } from '$lib/types';
@@ -25,7 +26,10 @@
   const appState = getAppState();
 
   const regionKey = $derived(ORIGIN_BY_ID[run.region] ? run.region : 'other');
-  const hasReplayable = $derived(run.items.some((it) => it.strokes && it.strokes.length > 0));
+  const hasReplayable = $derived(
+    run.items.some((it) => it.strokes && it.strokes.length > 0) ||
+    Boolean(run.phrases?.some((p) => p.strokes.length > 0))
+  );
   const charLabel = $derived(
     run.charCount === 1 ? t(dict, 'charWrittenSingular') : t(dict, 'charsWritten', { n: run.charCount })
   );
@@ -90,4 +94,34 @@
       </a>
     {/each}
   </div>
+
+  {#if run.phrases && run.phrases.length > 0}
+    <div class="run-phrases-strip">
+      {#each run.phrases as p, pIdx (`${run.id}-p-${p.id || pIdx}`)}
+        {const thumb = $derived(buildThumbnailSvg(p.strokes, p.dir === 'v' ? 110 : 320, p.dir === 'v' ? 96 : 74))}
+        {const flag = $derived(p.flags || REGION_FLAG_MAP[p.region] || '🌐')}
+        <div class="run-phrase-tile" title={`${p.phrase} ${flag}`}>
+          <div class="run-phrase-head">
+            <div class="run-phrase-title">
+              <span class="run-phrase-flag" aria-hidden="true">{flag}</span>
+              <span class="run-phrase-text">{p.phrase}</span>
+            </div>
+            <span class="run-phrase-strokes">{p.strokes.length}</span>
+          </div>
+          <svg class="run-phrase-svg is-{p.dir}" viewBox={thumb.viewBox} role="img" aria-label={p.phrase}>
+            {#each thumb.paths as d, sIdx (sIdx)}
+              <path
+                {d}
+                fill="none"
+                stroke={orderStepColor(sIdx, thumb.paths.length, appState.isDark)}
+                stroke-width={thumb.strokeWidth}
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            {/each}
+          </svg>
+        </div>
+      {/each}
+    </div>
+  {/if}
 </article>

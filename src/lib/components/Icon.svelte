@@ -27,7 +27,8 @@
     | 'github'
     | 'sun'
     | 'moon'
-    | 'monitor';
+    | 'monitor'
+    | 'volume-2';
 
   let { name, size = 16, class: className = '' }: { name: IconName; size?: number; class?: string } = $props();
 </script>
@@ -103,6 +104,8 @@
     <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
   {:else if name === 'monitor'}
     <rect width="20" height="14" x="2" y="3" rx="2" /><line x1="8" x2="16" y1="21" y2="21" /><line x1="12" x2="12" y1="17" y2="21" />
+  {:else if name === 'volume-2'}
+    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" /><path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
   {:else if name === 'github'}
     <path
       fill="currentColor"

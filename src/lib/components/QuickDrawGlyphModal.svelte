@@ -7,7 +7,11 @@
   import { t, type Dict } from '$lib/i18n';
   import { paintDrawingPad } from '$lib/utils/padPainter';
   import { invalidateGhostOpticalCache } from '$lib/utils/ghostOpticalFit';
-  import { buildClientDrawingMeta, StrokeCaptureSession } from '$lib/utils/strokeCapture';
+  import { buildClientDrawingMeta, StrokeCaptureSession, type CaptureRect } from '$lib/utils/strokeCapture';
+  import {
+    StylusPointerGuard, attachDrawingSurfaceGuards, getEventTimestamp,
+    tryReleasePointerCapture, trySetPointerCapture,
+  } from '$lib/utils/stylusGuard';
   import { trackEvent } from '$lib/utils/telemetry';
   import { getAppState } from '$lib/state/appState.svelte';
   import Icon from './Icon.svelte';
@@ -48,7 +52,7 @@
   const saveRegion = (id: RegionId) => { try { window.localStorage.setItem(REGION_KEY, id); } catch { /* ignore */ } };
 
   let region = $state<RegionId>(resolveInitialRegion());
-  let strokes = $state<Stroke[]>([]);
+  let strokes = $state.raw<Stroke[]>([]);
   let error = $state('');
   let submitting = $state(false);
   let padEl = $state<HTMLDivElement | null>(null);
@@ -56,11 +60,65 @@
 
   const appState = getAppState();
   let cssSize = 340, insideSheet = false, reportedPtr = false;
+  let activeRect: CaptureRect | null = null;
+  let pendingRaf = 0;
   const capture = new StrokeCaptureSession();
+  const guard = new StylusPointerGuard();
   const redraw = () =>
     paintDrawingPad(canvasEl, cssSize, glyphMeta.char, strokes, capture.activeStroke, expectedStrokeCount ?? 0, appState.isDark);
 
-  $effect(() => { void glyphMeta.id; capture.reset(null); });
+  function cancelPendingFrame(): void {
+    if (pendingRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(pendingRaf);
+    pendingRaf = 0;
+  }
+
+  function scheduleRedraw(): void {
+    if (typeof requestAnimationFrame !== 'function') { redraw(); return; }
+    if (pendingRaf) return;
+    pendingRaf = requestAnimationFrame(() => {
+      pendingRaf = 0;
+      redraw();
+    });
+  }
+
+  function resolveLiveRect(): CaptureRect | null {
+    if (!canvasEl) return null;
+    const r = canvasEl.getBoundingClientRect();
+    const liveSide = Math.round(Math.min(r.width, r.height || r.width));
+    if (liveSide > 0 && Math.abs(liveSide - cssSize) > 1) cssSize = liveSide;
+    return r.width > 0 ? r : { left: r.left, top: r.top, width: cssSize, height: cssSize };
+  }
+
+  function commitCapturedStroke(
+    e?: PointerEvent | null,
+    opts?: { appendFinalPoint?: boolean; force?: boolean }
+  ): void {
+    cancelPendingFrame();
+    const rect = activeRect ?? resolveLiveRect();
+    const finished = capture.endStroke(e, {
+      rect,
+      appendFinalPoint: opts?.appendFinalPoint,
+      force: opts?.force,
+    });
+    activeRect = null;
+    if (!finished) { redraw(); return; }
+    strokes = [...strokes, finished.stroke];
+  }
+
+  function discardActiveStroke(): void {
+    cancelPendingFrame();
+    capture.discardActiveStroke();
+    activeRect = null;
+    redraw();
+  }
+
+  $effect(() => {
+    void glyphMeta.id;
+    cancelPendingFrame();
+    guard.resetActive();
+    activeRect = null;
+    capture.reset(null);
+  });
   $effect(() => { void strokes; void glyphMeta.char; void expectedStrokeCount; void appState.isDark; redraw(); });
 
   $effect(() => {
@@ -79,7 +137,10 @@
 
   $effect(() => {
     if (!padEl) return;
+    const detachPad = attachDrawingSurfaceGuards(padEl);
+    const detachCanvas = attachDrawingSurfaceGuards(canvasEl);
     const sync = () => {
+      activeRect = null;
       if (!padEl) return;
       const side = Math.round(Math.min(padEl.clientWidth, padEl.clientHeight || padEl.clientWidth));
       if (side > 0) { cssSize = side; redraw(); }
@@ -87,8 +148,23 @@
     sync();
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null;
     ro?.observe(padEl);
+    const onWinUp = (e: PointerEvent) => handlePointerEnd(e, 'up');
+    const onWinCancel = (e: PointerEvent) => handlePointerEnd(e, 'cancel');
+    const onWinBlur = () => handleWindowBlur();
+    window.addEventListener('pointerup', onWinUp);
+    window.addEventListener('pointercancel', onWinCancel);
+    window.addEventListener('blur', onWinBlur);
     window.addEventListener('orientationchange', sync);
-    return () => { ro?.disconnect(); window.removeEventListener('orientationchange', sync); };
+    return () => {
+      cancelPendingFrame();
+      detachPad();
+      detachCanvas();
+      ro?.disconnect();
+      window.removeEventListener('pointerup', onWinUp);
+      window.removeEventListener('pointercancel', onWinCancel);
+      window.removeEventListener('blur', onWinBlur);
+      window.removeEventListener('orientationchange', sync);
+    };
   });
 
   $effect(() => {
@@ -103,38 +179,65 @@
   });
 
   function onPointerDown(e: PointerEvent): void {
-    if (submitting || capture.isDrawing || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (submitting || !canvasEl) return;
+    const decision = guard.onPointerDown(e);
+    if (decision.action === 'ignore') {
+      if (decision.reason === 'palm_suppressed') e.preventDefault();
+      return;
+    }
     e.preventDefault();
     window.getSelection?.()?.removeAllRanges?.();
-    try { (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); } catch { /* ignore */ }
+    if (decision.priorPointerId !== null && decision.priorPointerId !== decision.pointerId) {
+      tryReleasePointerCapture(canvasEl, decision.priorPointerId);
+    }
+    if (decision.prior === 'commit') commitCapturedStroke(null, { force: true, appendFinalPoint: false });
+    else if (decision.prior === 'discard') discardActiveStroke();
+    trySetPointerCapture(canvasEl, decision.pointerId);
     if (!reportedPtr) {
       reportedPtr = true;
       trackEvent('drawing_input', { dim: surface === 'letter' ? 'letter' : 'quick_draw', ptr: e.pointerType || 'unknown', lang });
     }
-    const r = canvasEl!.getBoundingClientRect();
-    const liveSide = Math.round(Math.min(r.width, r.height || r.width));
-    if (liveSide > 0 && Math.abs(liveSide - cssSize) > 1) cssSize = liveSide;
-    capture.beginStroke(e, r.width > 0 ? r : { left: r.left, top: r.top, width: cssSize, height: cssSize }, window.devicePixelRatio);
+    const rect = resolveLiveRect()!;
+    activeRect = rect;
+    capture.beginStroke(e, rect, window.devicePixelRatio);
     if (error) error = '';
     redraw();
   }
 
   function onPointerMove(e: PointerEvent): void {
-    if (!capture.isDrawing) return;
+    if (!guard.onPointerMove(e) || !capture.isDrawing || !canvasEl) return;
     e.preventDefault();
-    if (capture.moveStroke(e, canvasEl!.getBoundingClientRect())) redraw();
+    const rect = activeRect ?? (activeRect = resolveLiveRect());
+    if (rect && capture.moveStroke(e, rect)) scheduleRedraw();
   }
 
-  function finishStroke(e?: PointerEvent): void {
-    if (!capture.isDrawing) return;
-    const finished = capture.endStroke(e);
-    if (!finished) return;
-    e?.preventDefault?.();
-    strokes = [...strokes, finished.stroke];
+  function handlePointerEnd(e: PointerEvent, kind: 'up' | 'cancel' | 'lostcapture'): void {
+    const decision = guard.onPointerEnd(e, kind);
+    if (decision.action === 'ignore') return;
+    if (kind === 'up' || kind === 'cancel') e.preventDefault();
+    if (decision.action === 'discard') { discardActiveStroke(); return; }
+    commitCapturedStroke(e, { appendFinalPoint: decision.appendFinalPoint });
+  }
+
+  function handleWindowBlur(): void {
+    const decision = guard.onPointerEnd(null, 'blur');
+    if (decision.action === 'ignore') return;
+    if (decision.action === 'discard') { discardActiveStroke(); return; }
+    commitCapturedStroke(null, { force: true, appendFinalPoint: false });
   }
 
   const handleUndo = () => { if (!submitting && strokes.length) { error = ''; capture.undo(); strokes = strokes.slice(0, -1); } };
-  const handleClear = () => { if (!submitting) { capture.clear(); strokes = []; error = ''; redraw(); } };
+  const handleClear = () => {
+    if (!submitting) {
+      cancelPendingFrame();
+      guard.resetActive();
+      activeRect = null;
+      capture.clear();
+      strokes = [];
+      error = '';
+      redraw();
+    }
+  };
 
   async function handleSubmit(): Promise<void> {
     if (submitting || strokes.length === 0) return;
@@ -194,8 +297,12 @@
       <div bind:this={padEl} class="canvas-frame quick-draw-pad">
         <canvas
           bind:this={canvasEl} class="quick-draw-canvas" aria-label={glyphMeta.char}
-          onpointerdown={onPointerDown} onpointermove={onPointerMove} onpointerup={finishStroke}
-          onpointercancel={finishStroke} onlostpointercapture={finishStroke} oncontextmenu={(e) => e.preventDefault()}
+          onpointerenter={(e) => guard.recordPenActivity(e.pointerType, getEventTimestamp(e))}
+          onpointerdown={onPointerDown} onpointermove={onPointerMove}
+          onpointerup={(e) => handlePointerEnd(e, 'up')}
+          onpointercancel={(e) => handlePointerEnd(e, 'cancel')}
+          onlostpointercapture={(e) => handlePointerEnd(e, 'lostcapture')}
+          oncontextmenu={(e) => e.preventDefault()}
         ></canvas>
         {#if strokes.length > 0}
           <span class="quick-draw-stroke-badge" aria-hidden="true">{t(dict, 'strokesUnit', { n: strokes.length })}</span>

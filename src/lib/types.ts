@@ -172,6 +172,16 @@ export interface RunItem {
   createdAt?: string | null;
 }
 
+export interface RunPhraseItem {
+  id: string;
+  phrase: string;
+  flags?: string;
+  region: string;
+  dir: 'h' | 'v';
+  strokes: Stroke[];
+  createdAt?: string | null;
+}
+
 export interface DrawingRun {
   id: string;
   ownerId?: string;
@@ -182,6 +192,7 @@ export interface DrawingRun {
   startedAt?: string | null;
   endedAt?: string | null;
   items: RunItem[];
+  phrases?: RunPhraseItem[];
 }
 
 export interface ContributorEntry {
@@ -241,6 +252,7 @@ export interface ReplayPayload {
   origin: OriginChoice;
   nickname: string;
   items: ReplayItem[];
+  phrases?: RunPhraseItem[];
 }
 
 export interface SubmitDrawingParams {

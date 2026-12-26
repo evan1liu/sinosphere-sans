@@ -6,7 +6,7 @@ import { CANONICAL_ORIGIN } from '$lib/constants';
 
 export const load: PageServerLoad = async ({ url, locals, parent }) => {
   const [history, contributorsPage, parentData] = await Promise.all([
-    fetchHistoryPage(locals.upstreamOrigin, null, locals.db, locals.ctx),
+    fetchHistoryPage(locals.upstreamOrigin, null, locals.db, locals.ctx, locals.phraseDb),
     fetchContributorsPage(locals.upstreamOrigin, null, locals.db, locals.ctx),
     parent(),
   ]);
