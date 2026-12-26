@@ -119,14 +119,13 @@
   </button>
 </div>
 
-<div class="modal-body" style="display:flex;flex-direction:column;align-items:center;gap:16px;padding:18px 16px 22px;">
+<div class="modal-body session-draw-body">
   <div
     bind:this={canvasEl}
-    class="canvas-frame"
+    class="canvas-frame session-draw-canvas"
     id="session-draw-canvas"
     role="application"
     aria-label={glyph.char}
-    style="max-width:360px;"
     onpointerdown={handlePointerDown}
     onpointermove={handlePointerMove}
     onpointerup={handlePointerUp}
@@ -145,24 +144,26 @@
     />
   </div>
 
-  <div style="display:flex;gap:8px;width:min(360px, 100%);">
-    <button type="button" class="btn-ghost" id="session-undo-btn" style="flex:1;padding:8px 12px;" disabled={strokes.length === 0} onclick={handleUndo}>
-      <Icon name="undo-2" size={14} /><span>{t(dict, 'undo')}</span>
-    </button>
-    <button type="button" class="btn-ghost" id="session-clear-btn" style="flex:1;padding:8px 12px;" disabled={strokes.length === 0} onclick={handleClear}>
-      <Icon name="trash-2" size={14} /><span>{t(dict, 'clear')}</span>
-    </button>
-  </div>
-
-  <div style="display:flex;gap:8px;width:min(360px, 100%);">
-    {#if stepIdx > 0}
-      <button type="button" class="btn-ghost" id="session-back-btn" style="padding:12px 16px;border-radius:999px;font-size:15px;" onclick={onBack}>
-        <Icon name="arrow-left" size={16} /><span>{t(dict, 'back')}</span>
+  <div class="session-draw-controls">
+    <div class="session-draw-tools">
+      <button type="button" class="btn-ghost" id="session-undo-btn" style="flex:1;padding:8px 12px;" disabled={strokes.length === 0} onclick={handleUndo}>
+        <Icon name="undo-2" size={14} /><span>{t(dict, 'undo')}</span>
       </button>
-    {/if}
-    <button type="button" class="btn-start-drawing" id="session-next-btn" style="flex:1;width:auto;padding:13px 22px;font-size:16px;" disabled={strokes.length === 0} onclick={onNext}>
-      <span>{finalStep ? t(dict, 'seeMyResults') : t(dict, 'next')}</span>
-      <Icon name="arrow-right" size={17} />
-    </button>
+      <button type="button" class="btn-ghost" id="session-clear-btn" style="flex:1;padding:8px 12px;" disabled={strokes.length === 0} onclick={handleClear}>
+        <Icon name="trash-2" size={14} /><span>{t(dict, 'clear')}</span>
+      </button>
+    </div>
+
+    <div class="session-draw-nav">
+      {#if stepIdx > 0}
+        <button type="button" class="btn-ghost" id="session-back-btn" style="padding:12px 16px;border-radius:999px;font-size:15px;" onclick={onBack}>
+          <Icon name="arrow-left" size={16} /><span>{t(dict, 'back')}</span>
+        </button>
+      {/if}
+      <button type="button" class="btn-start-drawing" id="session-next-btn" style="flex:1;width:auto;padding:13px 22px;font-size:16px;" disabled={strokes.length === 0} onclick={onNext}>
+        <span>{finalStep ? t(dict, 'seeMyResults') : t(dict, 'next')}</span>
+        <Icon name="arrow-right" size={17} />
+      </button>
+    </div>
   </div>
 </div>

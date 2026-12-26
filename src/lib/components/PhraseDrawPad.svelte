@@ -142,32 +142,29 @@
     raw === 'mouse' || raw === 'touch' || raw === 'pen' ? raw : 'unknown';
 
   function pushSample(st: PhraseStrokeInput, ev: PointerEvent, rect: DOMRect): void {
-    const x = Math.round((ev.clientX - rect.left) * 10) / 10;
-    const y = Math.round((ev.clientY - rect.top) * 10) / 10;
+    const x = Math.round((ev.clientX - rect.left) * (rect.width > 0 ? canvasW / rect.width : 1) * 10) / 10;
+    const y = Math.round((ev.clientY - rect.top) * (rect.height > 0 ? canvasH / rect.height : 1) * 10) / 10;
     const pts = st.pts;
     if (pts.length > 0 && Math.hypot(x - pts[pts.length - 1][0], y - pts[pts.length - 1][1]) < 1.2) return;
     const now = ev.timeStamp || performance.now();
     const dt = pts.length === 0 ? 0 : Math.max(1, Math.min(2000, Math.round(now - lastPtMs)));
     lastPtMs = now;
-    pts.push([x, y] as Point);
-    st.dt?.push(dt);
+    pts.push([x, y] as Point); st.dt?.push(dt);
     st.p?.push(Math.round(Math.max(0, Math.min(1, ev.pressure || 0.5)) * 1000));
-    st.tx?.push(Math.round(ev.tiltX || 0));
-    st.ty?.push(Math.round(ev.tiltY || 0));
+    st.tx?.push(Math.round(ev.tiltX || 0)); st.ty?.push(Math.round(ev.tiltY || 0));
   }
 
   function handlePointerDown(e: PointerEvent): void {
     if ((e.button !== 0 && e.pointerType === 'mouse') || activePtrId !== null || !canvasEl) return;
-    e.preventDefault();
-    canvasEl.setPointerCapture(e.pointerId);
-    activePtrId = e.pointerId;
+    e.preventDefault(); canvasEl.setPointerCapture(e.pointerId); activePtrId = e.pointerId;
+    const rect = canvasEl.getBoundingClientRect();
+    if (rect.width > 40 && rect.height > 40 && (Math.abs(rect.width - canvasW) > 1 || Math.abs(rect.height - canvasH) > 1)) { canvasW = Math.round(rect.width); canvasH = Math.round(rect.height); }
     const now = e.timeStamp || performance.now();
     if (firstStrokeStartMs === 0) firstStrokeStartMs = now;
     const gapMs = strokes.length > 0 && lastStrokeEndMs > 0 ? Math.max(0, Math.round(now - lastStrokeEndMs)) : 0;
-    lastPointerType = normPtrType(e.pointerType);
-    lastPtMs = now;
+    lastPointerType = normPtrType(e.pointerType); lastPtMs = now;
     const st: PhraseStrokeInput = { pts: [], dt: [], p: [], tx: [], ty: [], gapMs, pointerType: lastPointerType };
-    pushSample(st, e, canvasEl.getBoundingClientRect());
+    pushSample(st, e, rect);
     activeStroke = st;
     redrawCanvas();
   }

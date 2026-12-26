@@ -11,7 +11,7 @@ import {
   invertFitBox, isDrawingMetaBlob, parseOsFamily, parseUiLangFromHeaders, sanitizeDrawingMeta,
   type DrawingMeta, type StrokeTimingMeta,
 } from '$lib/domain/drawingMetaCodec';
-import { MAX_CAPTURE_STROKE_POINTS, StrokeCaptureSession, buildClientDrawingMeta } from '$lib/utils/strokeCapture';
+import { MAX_CAPTURE_STROKE_POINTS, StrokeCaptureSession, buildClientDrawingMeta, clientToBoxPoint, resolveSquareMeetRect } from '$lib/utils/strokeCapture';
 import { handleApiRequest, resetWorkerCachesForTest } from '$lib/server/api/router';
 import type { D1Database, D1PreparedStatement, WorkerEnv } from '$lib/server/api/d1Types';
 import type { Point, Stroke } from '$lib/types';
@@ -153,6 +153,14 @@ describe('Rich Drawing Telemetry Codec (K1), fitBox Invertibility, StrokeCapture
     const burst = Array.from({ length: 700 }, (_, i) => ({ clientX: i % 2 === 0 ? 10 : 120, clientY: (i * 0.5) % 360, timeStamp: 14 + i * 4, pressure: 0.5 }));
     cap580.moveStroke({ clientX: 120, clientY: 300, pointerId: 9, timeStamp: 2900, pointerType: 'pen', getCoalescedEvents: () => burst }, rect);
     expect(cap580.endStroke({ clientX: 120, clientY: 300, pointerId: 9, timeStamp: 2904 })!.stroke.length).toBe(MAX_CAPTURE_STROKE_POINTS);
+
+    // Landscape letterbox protection: non-square rect maps cleanly onto centered SVG 1:1 meet square (#3010)
+    const squashed = { left: 100, top: 20, width: 360, height: 100 };
+    expect(resolveSquareMeetRect(squashed)).toEqual({ left: 230, top: 20, width: 100, height: 100 });
+    expect(clientToBoxPoint(230, 20, squashed)).toEqual([0, 0]);
+    expect(clientToBoxPoint(280, 70, squashed)).toEqual([500, 500]);
+    expect(clientToBoxPoint(330, 120, squashed)).toEqual([1000, 1000]);
+    expect(fs.readFileSync(path.join(ROOT, 'src/lib/styles/index.css'), 'utf8')).toMatch(/\.canvas-frame\s*\{[^}]*flex-shrink:\s*0/);
 
     for (const rel of ['src/lib/components/SessionDrawPad.svelte', 'src/lib/components/QuickDrawGlyphModal.svelte', 'src/lib/components/DrawingSessionModal.svelte']) {
       const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
