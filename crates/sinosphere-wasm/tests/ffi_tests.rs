@@ -40,13 +40,13 @@ fn wasm_ffi_entrypoints_round_trip() {
     let recompute_req = r#"{"meta":{"id":"U+4E00","char":"一"},"rawDrawings":[{"strokes":[[[150,500],[850,500]]],"region":"tw","createdAt":"2026-12-26T00:00:00Z"}],"opts":{}}"#.as_bytes();
     let recomputed: serde_json::Value = serde_json::from_slice(&call_ffi(recompute_glyph_json, recompute_req)).unwrap();
     assert_eq!(recomputed["strokeCount"], 1);
-    assert_eq!(recomputed["algoVersion"], 9);
+    assert_eq!(recomputed["algoVersion"], sinosphere_core::averaging::ALGO_VERSION);
 
     let apply_req = serde_json::json!({
         "state": {
             "glyphId": "U+4E00", "char": "一", "drawingCount": 0, "strokeCount": 0,
             "dominantGroupKey": null, "groups": {}, "meanStrokes": [], "consensusOrder": [],
-            "dominantShare": 100, "orderVariants": {}, "orderTimeline": [], "algoVersion": 9, "updatedAt": null
+            "dominantShare": 100, "orderVariants": {}, "orderTimeline": [], "algoVersion": sinosphere_core::averaging::ALGO_VERSION, "updatedAt": null
         },
         "rawStrokes": [[[150, 500], [850, 500]]],
         "opts": { "region": "jp", "nowIso": "2026-12-26T00:01:00Z" }

@@ -1,7 +1,7 @@
 import type { Point, Stroke } from '$lib/types';
 import {
-  POINTS, buildInkGridUnit, fitBox, gridDot, isScribbleGeometry, normalizedStrokeSignature,
-  resample, validateAndNormalizeStrokes,
+  POINTS, buildInkGridUnit, fitBox, gridDot, isScribbleGeometry,
+  resample, validateAndNormalizeStrokes, type NormalizedGeometrySummary,
 } from './strokeGeometry';
 import { decodeStrokesPayload } from './strokeCodec';
 import { warp } from './averagingAlign';
@@ -256,8 +256,22 @@ export function recomputeGlyphFromDrawings(
   const refGrid = refStrokes ? buildInkGridUnit(fitBox(refStrokes)) : null;
   const refStrokeCount = refStrokes ? refStrokes.length : 0;
 
-  const valid: ValidBucketItem[] = [];
-  const seenOwnerStrokes = new Set<string>(), seenOwnerSession = new Set<string>();
+  interface CandidateDrawing {
+    idx: number;
+    normalized: Stroke[];
+    geom: NormalizedGeometrySummary;
+    region: string;
+    createdAt: string | null;
+  }
+  const isNewerCandidate = (a: CandidateDrawing, b: CandidateDrawing): boolean => {
+    if (a.createdAt && b.createdAt && a.createdAt !== b.createdAt) return a.createdAt > b.createdAt;
+    if (a.createdAt && !b.createdAt) return true;
+    if (!a.createdAt && b.createdAt) return false;
+    return a.idx > b.idx;
+  };
+
+  const unowned: CandidateDrawing[] = [];
+  const newestByOwner = new Map<string, CandidateDrawing>();
   let duplicatesRemoved = 0, latestIso: string | null = null;
   for (let idx = 0; idx < rawList.length; idx++) {
     const rec = rawList[idx];
@@ -267,23 +281,53 @@ export function recomputeGlyphFromDrawings(
     if (!strokes && rawPayload != null) {
       strokes = decodeStrokesPayload(rawPayload);
     }
-    const createdAt = rec.createdAt || rec.created_at || null;
-    if (createdAt && (!latestIso || String(createdAt) > String(latestIso))) latestIso = String(createdAt);
+    const createdAtRaw = rec.createdAt || rec.created_at || null;
+    const createdAt = createdAtRaw ? String(createdAtRaw) : null;
+    if (createdAt && (!latestIso || createdAt > latestIso)) latestIso = createdAt;
     const checked = validateAndNormalizeStrokes(strokes);
     if (!checked.ok) continue;
     const { normalized, geom } = checked;
-    const ownerId = String(rec.ownerId || rec.owner_id || '').trim(), sessionId = String(rec.sessionId || rec.session_id || '').trim();
-    if (ownerId) {
-      const sigKey = `${ownerId}|${normalizedStrokeSignature(normalized)}`, sessKey = sessionId ? `${ownerId}|${sessionId}` : null;
-      if (seenOwnerStrokes.has(sigKey) || (sessKey && seenOwnerSession.has(sessKey))) { duplicatesRemoved++; continue; }
-      seenOwnerStrokes.add(sigKey);
-      if (sessKey) seenOwnerSession.add(sessKey);
+    const ownerId = String(rec.ownerId || rec.owner_id || '').trim();
+    const cand: CandidateDrawing = {
+      idx,
+      normalized,
+      geom,
+      region: rec.region && VALID_ORDER_REGIONS.has(rec.region) ? rec.region : 'other',
+      createdAt,
+    };
+    if (ownerId && ownerId !== 'migrated') {
+      const prev = newestByOwner.get(ownerId);
+      if (prev) {
+        duplicatesRemoved++;
+        if (isNewerCandidate(cand, prev)) newestByOwner.set(ownerId, cand);
+      } else {
+        newestByOwner.set(ownerId, cand);
+      }
+    } else {
+      unowned.push(cand);
     }
-    const resampled = normalized.map((s) => resample(s, POINTS)), grid = buildInkGridUnit(resampled, true);
-    valid.push({ idx, normalized, resampled, grid, strokeCount: resampled.length, scribbleScore: geom.scribbleScore, maxSharp: geom.maxSharp, refSim: refGrid ? gridDot(grid, refGrid) : null, region: rec.region && VALID_ORDER_REGIONS.has(rec.region) ? rec.region : 'other', createdAt: createdAt ? String(createdAt) : null, isScribble: isScribbleGeometry(geom, resampled.length) });
   }
 
-  const preservedCount = hasExplicitCount ? opts.drawingCount! : Math.max(0, rawList.length - duplicatesRemoved);
+  const surviving = [...unowned, ...newestByOwner.values()];
+  const valid: ValidBucketItem[] = surviving.map((c) => {
+    const resampled = c.normalized.map((s) => resample(s, POINTS));
+    const grid = buildInkGridUnit(resampled, true);
+    return {
+      idx: c.idx,
+      normalized: c.normalized,
+      resampled,
+      grid,
+      strokeCount: resampled.length,
+      scribbleScore: c.geom.scribbleScore,
+      maxSharp: c.geom.maxSharp,
+      refSim: refGrid ? gridDot(grid, refGrid) : null,
+      region: c.region,
+      createdAt: c.createdAt,
+      isScribble: isScribbleGeometry(c.geom, resampled.length),
+    };
+  });
+
+  const preservedCount = hasExplicitCount ? opts.drawingCount! : valid.length;
   const fallbackNow = latestIso || new Date().toISOString();
   if (valid.length === 0) {
     return {

@@ -80,6 +80,9 @@ const refreshLeases = new Map<string, number>();
 export const STALE_MAJORITY_COOLDOWN_MS = 10 * 60 * 1000;
 const STALE_MAJORITY_CHECK_MAX = 500;
 export const staleMajorityCheckAt = new Map<string, number>();
+export const REPEAT_OWNER_HEAL_COOLDOWN_MS = 15_000;
+const REPEAT_OWNER_HEAL_MAX = 500;
+export const repeatOwnerHealAt = new Map<string, number>();
 const atlasEntryCache = new Map<string, CachedAtlasItem>();
 const anonHitsByIp = new Map<string, number[]>();
 const donateHitsByIp = new Map<string, number[]>();
@@ -182,11 +185,25 @@ export function getCachedAtlasEntry(id: string, allowStale = false): AtlasEntry 
   return null;
 }
 
-export function setCachedAtlasEntry(id: string, entry: AtlasEntry | null | undefined): void {
+export function markRepeatOwnerHeal(glyphId: string, now = Date.now()): void {
+  if (repeatOwnerHealAt.size >= REPEAT_OWNER_HEAL_MAX && !repeatOwnerHealAt.has(glyphId)) {
+    for (const [k, ts] of repeatOwnerHealAt.entries()) {
+      if (now - ts >= REPEAT_OWNER_HEAL_COOLDOWN_MS) repeatOwnerHealAt.delete(k);
+    }
+    if (repeatOwnerHealAt.size >= REPEAT_OWNER_HEAL_MAX) {
+      const oldest = repeatOwnerHealAt.keys().next().value;
+      if (oldest !== undefined) repeatOwnerHealAt.delete(oldest);
+    }
+  }
+  repeatOwnerHealAt.delete(glyphId);
+  repeatOwnerHealAt.set(glyphId, now);
+}
+
+export function setCachedAtlasEntry(id: string, entry: AtlasEntry | null | undefined, force = false): void {
   if (!id || !entry || !Array.isArray(entry.s) || entry.s.length === 0) return;
   const ts = Date.now();
   const existing = atlasEntryCache.get(id);
-  if (existing && ts < existing.staleUntil && (entry.n || 0) < (existing.entry.n || 0)) {
+  if (!force && existing && ts < existing.staleUntil && (entry.n || 0) < (existing.entry.n || 0)) {
     return;
   }
   if (atlasEntryCache.size >= ATLAS_ENTRY_CACHE_MAX && !atlasEntryCache.has(id)) {
@@ -510,6 +527,7 @@ export function resetWorkerCachesForTest(): void {
   isoCache.clear();
   refreshLeases.clear();
   staleMajorityCheckAt.clear();
+  repeatOwnerHealAt.clear();
   atlasEntryCache.clear();
   anonHitsByIp.clear();
   donateHitsByIp.clear();

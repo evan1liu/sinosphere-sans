@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-pub const ALGO_VERSION: u32 = 9;
+pub const ALGO_VERSION: u32 = 10;
 pub const PULL: f64 = 0.2;
 pub const BAND: usize = 10;
 pub const REV_OPEN_MULT: f64 = 1.15;

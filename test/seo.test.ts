@@ -142,7 +142,18 @@ describe('SEO builders, sitemaps, llms.txt & hooks.server.ts 301/noindex rules',
     expect(home.canonical).toBe(`${ORIGIN}/`);
     expect(home.description).toContain('25,000 drawings');
     const homeLd = parseJsonLd(home.jsonLdScript);
-    expect(homeLd['@graph'].some((n: { '@type': string }) => n['@type'] === 'Dataset')).toBe(true);
+    const datasetNode = homeLd['@graph'].find((n: { '@type': string }) => n['@type'] === 'Dataset');
+    expect(datasetNode).toBeTruthy();
+    expect(datasetNode.creator).toEqual({
+      '@type': 'Person',
+      name: 'Evan Liu',
+      url: 'https://github.com/evan1liu',
+      sameAs: ['https://github.com/evan1liu', 'https://x.com/evan123liu'],
+    });
+    expect(datasetNode.distribution?.map((d: { encodingFormat: string }) => d.encodingFormat)).toEqual([
+      'font/ttf',
+      'application/json',
+    ]);
 
     const ji = CATALOG_BY_ID['U+4EBD']!;
     const jiReadings = getRegionalReadings(ji);

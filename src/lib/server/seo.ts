@@ -5,6 +5,12 @@ export type { SeoMeta };
 
 const DEFAULT_ORIGIN = 'https://sinosphere-sans.com';
 const REPO_URL = 'https://github.com/evan1liu/sinosphere-sans';
+const CREATOR = {
+  '@type': 'Person',
+  name: 'Evan Liu',
+  url: 'https://github.com/evan1liu',
+  sameAs: ['https://github.com/evan1liu', 'https://x.com/evan123liu'],
+};
 const CC0_URL = 'https://creativecommons.org/publicdomain/zero/1.0/';
 const MIT_URL = 'https://opensource.org/licenses/MIT';
 const SITE = 'Sinosphere Sans · 漢字圈共書';
@@ -159,11 +165,15 @@ export function buildHomeSeo(origin = DEFAULT_ORIGIN, stats?: SiteStats | null):
   const jsonLd = {
     '@context': 'https://schema.org',
     '@graph': [
-      { '@type': 'WebApplication', '@id': `${base}/#app`, name: SITE, url: canonical, description, image: imageMeta.ogImage, applicationCategory: 'DesignApplication', operatingSystem: 'Any', isAccessibleForFree: true, license: MIT_URL, codeRepository: REPO_URL, inLanguage: ['en', 'zh-Hant', 'zh-Hans', 'ja', 'ko'] },
+      { '@type': 'WebApplication', '@id': `${base}/#app`, name: SITE, url: canonical, description, image: imageMeta.ogImage, creator: CREATOR, applicationCategory: 'DesignApplication', operatingSystem: 'Any', isAccessibleForFree: true, license: MIT_URL, codeRepository: REPO_URL, inLanguage: ['en', 'zh-Hant', 'zh-Hans', 'ja', 'ko'] },
       {
         '@type': 'Dataset', '@id': `${base}/#dataset`, name: 'Sinosphere Sans Crowd-Drawn CJKV Typeface & Stroke-Order Dataset',
-        alternateName: ['漢字圈共書', '汉字圈共书', '漢字圏共書', '한자권 공서'], url: canonical, description, license: CC0_URL, isAccessibleForFree: true,
+        alternateName: ['漢字圈共書', '汉字圈共书', '漢字圏共書', '한자권 공서'], url: canonical, description, creator: CREATOR, license: CC0_URL, isAccessibleForFree: true,
         inLanguage: ['en', 'zh-Hant', 'zh-Hans', 'ja', 'ko'], sameAs: [REPO_URL],
+        distribution: [
+          { '@type': 'DataDownload', encodingFormat: 'font/ttf', contentUrl: `${base}/api/font.ttf` },
+          { '@type': 'DataDownload', encodingFormat: 'application/json', contentUrl: `${base}/api/font-pack` },
+        ],
         keywords: ['Sinosphere Sans', 'CJKV typeface', 'stroke order', 'crowdsourced font', 'CC0 dataset', '漢字圈共書', '筆順', '笔顺', '書き順', '획순'],
         additionalProperty: [pv('Catalog Size', TOTAL_CATALOG_COUNT), ...(drawings > 0 ? [pv('Total Drawings', drawings), pv('Total Contributors', contributors), pv('Unique Characters Drawn', unique)] : [])],
       },

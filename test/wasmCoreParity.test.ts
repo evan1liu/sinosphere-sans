@@ -152,6 +152,24 @@ describe('Shared Rust WASM Core vs TypeScript bit-exact / 0.1px parity', () => {
       { id: 'U+445E', char: '䑞', drawings: REAL_GLYPH_DRAWINGS['U+445E'] },
       { id: 'U+C488', char: '쒈', drawings: REAL_GLYPH_DRAWINGS['U+C488'] },
       { id: 'U+53C8', char: '又', drawings: REAL_GLYPH_DRAWINGS['U+53C8'] },
+      {
+        id: 'U+C5C4',
+        char: '엄',
+        drawings: [
+          ...Array.from({ length: 12 }, (_, i) => ({
+            ownerId: 'anon_spam_1',
+            strokes: jitter(makeDenseGlyph(9, 7), i * 2 - 10, 0),
+            region: 'kr',
+            createdAt: `2026-12-26T07:00:${String(i).padStart(2, '0')}Z`,
+          })),
+          ...Array.from({ length: 5 }, (_, i) => ({
+            ownerId: `anon_honest_${i}`,
+            strokes: jitter(makeDenseGlyph(6, 2), i * 3 - 6, i * 2 - 4),
+            region: 'kr',
+            createdAt: `2026-12-25T07:00:${String(i).padStart(2, '0')}Z`,
+          })),
+        ],
+      },
     ];
 
     for (const c of cases) {
