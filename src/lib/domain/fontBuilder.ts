@@ -8,6 +8,9 @@ import {
 } from './strokeOutline';
 import { adaptiveStrokeWidth } from './strokePath';
 import {
+  emBoxOpticalStrokeScale, projectStrokesToEmBox, resolveGlyphEmBox, type EmBox,
+} from './glyphBox';
+import {
   ByteWriter, calcTableChecksum, buildCmapTable, buildNameTable, buildMetricTables, packSfnt,
   type FontNameOptions, type MappedGlyph,
 } from './sfntTables';
@@ -40,12 +43,27 @@ export function expandGlyphStrokes(
   return expandStrokesToContours(strokes, adaptiveStrokeWidth(baseHalfWidth, strokeCount), opts);
 }
 
+export function expandGlyphStrokesForCodepoint(
+  cp: number,
+  strokes: ReadonlyArray<Stroke> | null | undefined,
+  baseHalfWidth = DEFAULT_HALF_WIDTH,
+  opts: { ascender?: number; crowdRawBbox?: EmBox | null; k1Count?: number } = {}
+): Stroke[] {
+  if (!Array.isArray(strokes) || strokes.length === 0) return [];
+  const emBox = resolveGlyphEmBox(cp, opts.crowdRawBbox ?? null, opts.k1Count ?? 0);
+  const strokesForFont = emBox ? projectStrokesToEmBox(strokes, emBox) : strokes;
+  const effHalfWidth = baseHalfWidth * emBoxOpticalStrokeScale(emBox);
+  return expandGlyphStrokes(strokesForFont, effHalfWidth, opts);
+}
+
 export interface FontGlyphEntry {
   char?: string;
   codepoint?: number;
   strokes?: Stroke[];
   contours?: Stroke[];
   advanceWidth?: number;
+  crowdRawBbox?: EmBox | null;
+  k1Count?: number;
 }
 
 export interface FontBuildOptions extends FontNameOptions {
@@ -104,6 +122,7 @@ const isKanaCodepoint = (cp: number): boolean =>
   (cp >= 0x3040 && cp <= 0x30ff) || (cp >= 0x31f0 && cp <= 0x31ff);
 
 const isCjkPunctCodepoint = (cp: number): boolean =>
+  (cp >= 0x02c7 && cp <= 0x02d9) ||
   (cp >= 0x3001 && cp <= 0x303f && cp !== 0x3005 && cp !== 0x3006) ||
   (cp >= 0x2010 && cp <= 0x203f) ||
   (cp >= 0xff01 && cp <= 0xff60);
@@ -415,7 +434,13 @@ export function buildTrueTypeFont(glyphEntries: Iterable<FontGlyphEntry> = [], o
     const cp = sortedCodepoints[i], entry = byCodepoint.get(cp)!;
     mappedGlyphs[i] = { cp, gid: i + 1 };
     recordUnicodeRange(cp, unicodeRange, cpState);
-    const rawContours = Array.isArray(entry.contours) ? entry.contours : expandGlyphStrokes(entry.strokes, halfWidth, expandOpts);
+    const rawContours = Array.isArray(entry.contours)
+      ? entry.contours
+      : expandGlyphStrokesForCodepoint(cp, entry.strokes, halfWidth, {
+        ascender,
+        crowdRawBbox: entry.crowdRawBbox ?? null,
+        k1Count: entry.k1Count ?? 0,
+      });
     const hasExplicitAdv = typeof entry.advanceWidth === 'number' && Number.isFinite(entry.advanceWidth) && entry.advanceWidth >= 0;
     if (hasExplicitAdv) {
       emitGlyph(rawContours, entry.advanceWidth!);

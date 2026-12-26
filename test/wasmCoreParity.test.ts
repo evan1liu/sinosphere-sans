@@ -2,7 +2,10 @@ import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ALGO_VERSION, applyDrawingToGlyph, recomputeGlyphFromDrawings, type GlyphState, type RawDrawingRecord } from '$lib/domain/averaging';
 import { decodeDrawingMeta, encodeDrawingMeta, type DrawingMeta } from '$lib/domain/drawingMetaCodec';
-import { applyOpticalMetrics, buildTrueTypeFont, calcTableChecksum, createGlyphScratch, DEFAULT_HALF_WIDTH, encodeSimpleGlyph, expandGlyphStrokes, FONT_ASCENDER } from '$lib/domain/fontBuilder';
+import {
+  applyOpticalMetrics, buildTrueTypeFont, calcTableChecksum, createGlyphScratch, DEFAULT_HALF_WIDTH,
+  encodeSimpleGlyph, expandGlyphStrokesForCodepoint, FONT_ASCENDER, type FontGlyphEntry,
+} from '$lib/domain/fontBuilder';
 import { ByteWriter } from '$lib/domain/sfntTables';
 import { decodeStrokesPayload, encodeStrokesBlob } from '$lib/domain/strokeCodec';
 import {
@@ -186,10 +189,19 @@ describe('Shared Rust WASM Core vs TypeScript bit-exact / 0.1px parity', () => {
   it('matches buildTrueTypeFont & streaming glyph encoder structurally and byte-for-byte across scripts & dense glyphs', () => {
     const loop = makeArc(500, 500, 260, 260, -90, 360, 17);
     loop[loop.length - 1] = [loop[0][0], loop[0][1]];
-    const entries: Array<{ char?: string; codepoint?: number; strokes: Stroke[] }> = [
+    const entries: FontGlyphEntry[] = [
       { char: '愛', strokes: makeDenseGlyph(13, 1) },
+      { char: '一', strokes: [[[131, 498], [869, 504]]] },
       { char: '串', strokes: [[[200, 300], [800, 300]], [[500, 180], [500, 820]]] },
       { char: '來', strokes: [[[200, 250], [800, 250]], [[500, 140], [500, 860]], [[500, 350], [200, 750]], [[500, 350], [800, 750]]] },
+      { char: 'っ', strokes: [[[132, 223], [865, 223], [865, 776]]] },
+      { char: 'ょ', strokes: [[[188, 134], [802, 134], [802, 855], [188, 855]]] },
+      { char: 'ˊ', strokes: [[[168, 847], [831, 154]]] },
+      { char: 'ˋ', strokes: [[[148, 184], [852, 816]]] },
+      { char: '。', strokes: [loop] },
+      { char: '，', strokes: [[[520, 153], [480, 620], [364, 866]]], crowdRawBbox: [195, 720, 280, 905], k1Count: 12 },
+      { char: '“', strokes: [[[220, 192], [148, 796]], [[853, 192], [720, 796]]] },
+      { char: '”', strokes: [[[167, 195], [280, 830]], [[740, 195], [830, 830]]] },
       { char: 'ㅇ', strokes: [loop] },
       { char: '!', strokes: [[[250, 180], [250, 650]], [[250, 790]]] },
       { char: '𰻞', codepoint: 0x30ede, strokes: makeDenseGlyph(56, 2) },
@@ -210,11 +222,16 @@ describe('Shared Rust WASM Core vs TypeScript bit-exact / 0.1px parity', () => {
 
     for (const e of entries) {
       const cp = e.codepoint ?? e.char!.codePointAt(0)!;
-      const raw = expandGlyphStrokes(e.strokes, DEFAULT_HALF_WIDTH, { ascender: FONT_ASCENDER });
+      const strokes = e.strokes!;
+      const raw = expandGlyphStrokesForCodepoint(cp, strokes, DEFAULT_HALF_WIDTH, {
+        ascender: FONT_ASCENDER,
+        crowdRawBbox: e.crowdRawBbox ?? null,
+        k1Count: e.k1Count ?? 0,
+      });
       const fitted = applyOpticalMetrics(raw, cp);
       const glyf = new ByteWriter(512);
       const info = encodeSimpleGlyph(glyf, fitted.contours, createGlyphScratch());
-      const wasmEnc = encodeStreamingGlyphFast(cp, e.strokes)!;
+      const wasmEnc = encodeStreamingGlyphFast(cp, strokes, undefined, e.crowdRawBbox ?? null, e.k1Count ?? 0)!;
       expect(wasmEnc).not.toBeNull();
       expect([wasmEnc.empty, wasmEnc.advanceWidth, wasmEnc.xMin, wasmEnc.yMin, wasmEnc.xMax, wasmEnc.yMax, wasmEnc.numPoints, wasmEnc.numContours])
         .toEqual([info.empty, fitted.advanceWidth, info.xMin, info.yMin, info.xMax, info.yMax, info.numPoints, info.numContours]);

@@ -79,7 +79,7 @@
       >
         <div class="run-glyph-box">
           {#if hasStrokes && item.strokes}
-            <GlyphSvg strokes={item.strokes} strokeWidth={STROKE_WIDTH.SMALL} autoFit colorByOrder />
+            <GlyphSvg strokes={item.strokes} glyphId={item.glyphId} strokeWidth={STROKE_WIDTH.SMALL} autoFit colorByOrder />
           {:else}
             <span style="font-family:var(--font-cjk);font-size:26px;color:var(--ink);">{item.char}</span>
           {/if}

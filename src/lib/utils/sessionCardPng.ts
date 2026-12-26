@@ -1,4 +1,5 @@
 import { fitBox } from '$lib/domain/strokeGeometry';
+import { emBoxOpticalStrokeScale, projectStrokesToEmBox, resolveGlyphEmBox } from '$lib/domain/glyphBox';
 import { adaptiveStrokeWidth, traceSmoothStroke } from '$lib/domain/strokePath';
 import { ORIGIN_BY_ID } from '$lib/constants';
 import { t, type Dict } from '$lib/i18n';
@@ -83,7 +84,8 @@ export async function renderSessionCardBlob({
     const y = startY + rIdx * (cellH + gapY);
     rowItems.forEach((item, cIdx) => {
       const x = startX + cIdx * (cellW + gapX);
-      const strokes = fitBox(item.strokes || []);
+      const emBox = resolveGlyphEmBox(item.glyphId);
+      const strokes = projectStrokesToEmBox(fitBox(item.strokes || []), emBox);
       ctx.fillStyle = '#ffffff';
       ctx.strokeStyle = '#dfd9cd';
       ctx.lineWidth = 2;
@@ -110,7 +112,7 @@ export async function renderSessionCardBlob({
       ctx.stroke();
       ctx.restore();
 
-      const lw = adaptiveStrokeWidth(9.8, strokes.length);
+      const lw = adaptiveStrokeWidth(9.8, strokes.length) * emBoxOpticalStrokeScale(emBox);
       strokes.forEach((pts, sIdx) => {
         if (!pts?.length) return;
         const col = strokeColor(sIdx, strokes.length);

@@ -5,6 +5,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { strokeLength } from '$lib/domain/strokeGeometry';
+  import {
+    emBoxOpticalStrokeScale, projectStrokesToEmBox, resolveGlyphEmBox, type EmBox,
+  } from '$lib/domain/glyphBox';
   import { adaptiveStrokeWidth, orderStepColor, pointsToSmoothPath, STROKE_WIDTH } from '$lib/domain/strokePath';
   import { ensureExtFontLoaded, extFontSliceSlug } from '$lib/domain/tofuGuard';
   import {
@@ -34,6 +37,9 @@
     showGrid?: 'none' | 'tian' | 'mi';
     ghostChar?: string;
     autoFit?: boolean;
+    glyphId?: string | null;
+    crowdRawBbox?: EmBox | null;
+    k1Count?: number;
     class?: string;
   }
 
@@ -58,12 +64,22 @@
     showGrid = 'none',
     ghostChar = '',
     autoFit = false,
+    glyphId = null,
+    crowdRawBbox = null,
+    k1Count = 0,
     class: className = '',
   }: Props = $props();
 
+  const resolvedEmBox = $derived(
+    glyphId ? resolveGlyphEmBox(glyphId, crowdRawBbox, k1Count) : null
+  );
+  const displayStrokes = $derived(
+    resolvedEmBox && strokes && strokes.length > 0 ? projectStrokesToEmBox(strokes, resolvedEmBox) : strokes
+  );
+
   const orderedStrokes = $derived.by(() => {
-    if (!strokes || strokes.length === 0) return [];
-    const seq = Array.isArray(order) && order.length === strokes.length ? order : strokes.map((_, i) => i);
+    if (!displayStrokes || displayStrokes.length === 0) return [];
+    const seq = Array.isArray(order) && order.length === displayStrokes.length ? order : displayStrokes.map((_, i) => i);
     let cumMs = 0;
     const out: Array<{
       canonicalIdx: number;
@@ -75,7 +91,7 @@
       delaySec: number;
     }> = [];
     seq.forEach((canonicalIdx, stepIdx) => {
-      const pts = strokes[canonicalIdx];
+      const pts = displayStrokes[canonicalIdx];
       if (!pts || pts.length === 0) return;
       const rawLen = strokeLength(pts);
       const durMs = Math.round(Math.max(155, Math.min(460, 140 + (rawLen / 1000) * 340)));
@@ -114,13 +130,17 @@
       ghostFit?.estimatedStrokeCount ?? 0
     )
   );
-  const effectiveStrokeWidth = $derived(adaptiveStrokeWidth(strokeWidth, densityStrokeCount));
+  const effectiveStrokeWidth = $derived(
+    adaptiveStrokeWidth(strokeWidth, densityStrokeCount) * emBoxOpticalStrokeScale(resolvedEmBox)
+  );
   const badgeScale = $derived(strokeWidth > 0 ? Math.min(1, Math.max(0.55, effectiveStrokeWidth / strokeWidth)) : 1);
   const maxVisible = $derived(visibleCount === null ? orderedStrokes.length : visibleCount);
   const resolvedViewBox = $derived(
-    autoFit && showGrid === 'none' && orderedStrokes.length > 0
-      ? computeStrokeCardViewBox(strokes, effectiveStrokeWidth)
-      : viewBox
+    resolvedEmBox
+      ? (autoFit && showGrid === 'none' && viewBox === '0 0 1000 1000' ? '80 80 840 840' : viewBox)
+      : autoFit && showGrid === 'none' && orderedStrokes.length > 0
+        ? computeStrokeCardViewBox(displayStrokes, effectiveStrokeWidth)
+        : viewBox
   );
 
   $effect(() => {

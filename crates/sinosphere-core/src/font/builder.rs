@@ -1,5 +1,6 @@
 //! Complete TrueType (.ttf) Builder & Streaming Per-Glyph Encoder (`fontBuilder.ts`).
 
+use super::glyph_box::{em_box_optical_stroke_scale, project_strokes_to_em_box, resolve_glyph_em_box, EmBox};
 use super::metrics::{add_cjk_compat_aliases, apply_optical_metrics, default_advance_width, expand_glyph_strokes, record_unicode_range};
 use super::outline::{DEFAULT_HALF_WIDTH, FONT_ASCENDER, FONT_DESCENDER, FONT_UNITS_PER_EM};
 use super::sfnt::{pack_sfnt, SfntWriter};
@@ -17,6 +18,10 @@ pub struct FontGlyphEntry {
     pub strokes: Option<Vec<Stroke>>,
     pub contours: Option<Vec<Stroke>>,
     pub advance_width: Option<f64>,
+    #[serde(default)]
+    pub crowd_raw_bbox: Option<EmBox>,
+    #[serde(default)]
+    pub k1_count: Option<f64>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -175,7 +180,7 @@ pub fn build_true_type_font(entries: &[FontGlyphEntry], opts: &FontBuildOptions)
 
     let mut by_cp: BTreeMap<u32, &FontGlyphEntry> = BTreeMap::new();
     for e in entries { if let Some(cp) = extract_valid_cp(e) { by_cp.insert(cp, e); } }
-    let synth_space = FontGlyphEntry { char: Some(" ".into()), codepoint: Some(0x0020), strokes: Some(Vec::new()), contours: None, advance_width: Some(default_advance_width(0x0020, upm) as f64) };
+    let synth_space = FontGlyphEntry { char: Some(" ".into()), codepoint: Some(0x0020), strokes: Some(Vec::new()), contours: None, advance_width: Some(default_advance_width(0x0020, upm) as f64), crowd_raw_bbox: None, k1_count: None };
     by_cp.entry(0x0020).or_insert(&synth_space);
 
     let num_glyphs = 1 + by_cp.len();
@@ -212,7 +217,14 @@ pub fn build_true_type_font(entries: &[FontGlyphEntry], opts: &FontBuildOptions)
         record_unicode_range(cp, &mut ur, &mut cp1);
         let raw_contours = match &entry.contours {
             Some(c) => c.clone(),
-            None => expand_glyph_strokes(entry.strokes.as_deref().unwrap_or(&[]), half_width, ascender as f64),
+            None => expand_glyph_strokes_for_codepoint(
+                cp,
+                entry.strokes.as_deref().unwrap_or(&[]),
+                half_width,
+                ascender as f64,
+                entry.crowd_raw_bbox,
+                entry.k1_count.unwrap_or(0.0),
+            ),
         };
         if let Some(adv) = entry.advance_width.filter(|v| v.is_finite() && *v >= 0.0) {
             emit(&raw_contours, adv);
@@ -241,8 +253,38 @@ pub fn build_true_type_font(entries: &[FontGlyphEntry], opts: &FontBuildOptions)
     ]))
 }
 
+fn expand_glyph_strokes_for_codepoint(
+    cp: u32,
+    strokes: &[Stroke],
+    half_width: f64,
+    ascender: f64,
+    crowd_raw_bbox: Option<EmBox>,
+    k1_count: f64,
+) -> Vec<Stroke> {
+    if strokes.is_empty() {
+        return Vec::new();
+    }
+    if let Some(em_box) = resolve_glyph_em_box(cp, crowd_raw_bbox, k1_count) {
+        let projected = project_strokes_to_em_box(strokes, em_box);
+        let eff_hw = half_width * em_box_optical_stroke_scale(Some(em_box));
+        expand_glyph_strokes(&projected, eff_hw, ascender)
+    } else {
+        expand_glyph_strokes(strokes, half_width, ascender)
+    }
+}
+
 /// Fast single-glyph encoder for streaming R2 multipart cron builds (`StreamingFontPartBuilder`).
 pub fn encode_streaming_glyph(cp: u32, strokes: &[Stroke], simplify_tol: Option<f64>) -> StreamingGlyphResult {
+    encode_streaming_glyph_with_box(cp, strokes, simplify_tol, None, 0.0)
+}
+
+pub fn encode_streaming_glyph_with_box(
+    cp: u32,
+    strokes: &[Stroke],
+    simplify_tol: Option<f64>,
+    crowd_raw_bbox: Option<EmBox>,
+    k1_count: f64,
+) -> StreamingGlyphResult {
     let owned_simplified: Vec<Stroke>;
     let src: &[Stroke] = if let Some(tol) = simplify_tol {
         owned_simplified = strokes.iter().filter(|s| !s.is_empty()).map(|s| {
@@ -252,7 +294,7 @@ pub fn encode_streaming_glyph(cp: u32, strokes: &[Stroke], simplify_tol: Option<
     } else {
         strokes
     };
-    let raw = expand_glyph_strokes(src, DEFAULT_HALF_WIDTH, FONT_ASCENDER as f64);
+    let raw = expand_glyph_strokes_for_codepoint(cp, src, DEFAULT_HALF_WIDTH, FONT_ASCENDER as f64, crowd_raw_bbox, k1_count);
     let (fitted, aw) = apply_optical_metrics(&raw, cp, FONT_UNITS_PER_EM, FONT_ASCENDER, FONT_DESCENDER);
     let mut glyf = SfntWriter::with_capacity(512);
     let info = encode_simple_glyph(&mut glyf, &fitted);
@@ -266,7 +308,7 @@ pub fn encode_streaming_glyph(cp: u32, strokes: &[Stroke], simplify_tol: Option<
 
 /// High-throughput zero-JSON-float binary decoder + `.ttf` builder for multi-thousand-glyph batches.
 /// Wire format: `[optsJsonLen:u32LE][optsJson][entryCount:u32LE]` followed by entries:
-/// `[cp:u32LE][flags:u8 (1=adv, 2=contours)][adv?:f64LE][strokeCount:u32LE]([ptCount:u32LE][x,y:f64LE*])`.
+/// `[cp:u32LE][flags:u8 (1=adv, 2=contours, 4=crowdBox)][adv?:f64LE][crowdBox?:4*f64LE + k1:f64LE][strokeCount:u32LE]([ptCount:u32LE][x,y:f64LE*])`.
 pub fn build_true_type_font_from_bin(raw: &[u8]) -> Result<Vec<u8>, String> {
     let mut pos = 0usize;
     let take = |p: &mut usize, n: usize| -> Result<&[u8], String> {
@@ -296,6 +338,13 @@ pub fn build_true_type_font_from_bin(raw: &[u8]) -> Result<Vec<u8>, String> {
         let cp = read_u32(&mut pos)?;
         let flags = take(&mut pos, 1)?[0];
         let advance_width = if flags & 1 != 0 { Some(read_f64(&mut pos)?) } else { None };
+        let (crowd_raw_bbox, k1_count) = if flags & 4 != 0 {
+            let b = [read_f64(&mut pos)?, read_f64(&mut pos)?, read_f64(&mut pos)?, read_f64(&mut pos)?];
+            let k1 = read_f64(&mut pos)?;
+            (Some(b), Some(k1))
+        } else {
+            (None, None)
+        };
         let sc = read_u32(&mut pos)? as usize;
         let mut lines = Vec::with_capacity(sc);
         for _ in 0..sc {
@@ -305,7 +354,7 @@ pub fn build_true_type_font_from_bin(raw: &[u8]) -> Result<Vec<u8>, String> {
             lines.push(line);
         }
         let (strokes, contours) = if flags & 2 != 0 { (None, Some(lines)) } else { (Some(lines), None) };
-        entries.push(FontGlyphEntry { char: None, codepoint: Some(cp), strokes, contours, advance_width });
+        entries.push(FontGlyphEntry { char: None, codepoint: Some(cp), strokes, contours, advance_width, crowd_raw_bbox, k1_count });
     }
     build_true_type_font(&entries, &opts)
 }

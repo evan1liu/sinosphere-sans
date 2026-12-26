@@ -5,7 +5,7 @@ import type { Stroke } from '../types';
 import {
   DEFAULT_HALF_WIDTH, FONT_ASCENDER, FONT_DESCENDER, FONT_UNITS_PER_EM, OPTICAL_METRICS_VERSION,
   addCjkCompatAliases, applyOpticalMetrics, createGlyphScratch, defaultAdvanceWidth,
-  encodeSimpleGlyph, expandGlyphStrokes, makeNotdefContours, recordUnicodeRange,
+  encodeSimpleGlyph, expandGlyphStrokesForCodepoint, makeNotdefContours, recordUnicodeRange,
   type FontPartId, type GlyphScratch,
 } from '../domain/fontBuilder';
 import {
@@ -142,7 +142,7 @@ export class StreamingFontPartBuilder {
     if (wasmEncoded) {
       await this.emitPreEncodedGlyph(wasmEncoded);
     } else {
-      const raw = expandGlyphStrokes(strokes, DEFAULT_HALF_WIDTH, { ascender: FONT_ASCENDER });
+      const raw = expandGlyphStrokesForCodepoint(cp, strokes, DEFAULT_HALF_WIDTH, { ascender: FONT_ASCENDER });
       const fitted = applyOpticalMetrics(raw, cp);
       await this.emitGlyph(fitted.contours, fitted.advanceWidth);
     }

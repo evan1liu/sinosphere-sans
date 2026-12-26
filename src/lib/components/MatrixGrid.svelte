@@ -327,6 +327,7 @@
                 <GlyphSvg
                   strokes={entry.s}
                   order={entry.o ?? null}
+                  glyphId={g.id}
                   strokeWidth={STROKE_WIDTH.STANDARD}
                   autoFit
                   animateWave={liveTick > 0 || waveDelay !== undefined}

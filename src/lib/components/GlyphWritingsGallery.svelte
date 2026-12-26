@@ -343,6 +343,7 @@
           <span class="writing-tile-glyph">
             <GlyphSvg
               strokes={item.strokes}
+              {glyphId}
               strokeWidth={STROKE_WIDTH.STANDARD}
               color="#161614"
               autoFit

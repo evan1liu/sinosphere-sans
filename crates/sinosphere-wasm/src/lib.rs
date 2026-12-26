@@ -7,8 +7,8 @@ use sinosphere_core::averaging::{
     GlyphState, RawDrawingRecord, RecomputeOptions,
 };
 use sinosphere_core::font::{
-    build_true_type_font, build_true_type_font_from_bin, encode_streaming_glyph, FontBuildOptions,
-    FontGlyphEntry,
+    build_true_type_font, build_true_type_font_from_bin, encode_streaming_glyph_with_box, EmBox,
+    FontBuildOptions, FontGlyphEntry,
 };
 use sinosphere_core::geometry::Stroke;
 use sinosphere_core::meta_codec::{decode_k1_drawing_meta, encode_k1_drawing_meta, DrawingMeta};
@@ -212,9 +212,13 @@ struct StreamingGlyphReq {
     strokes: Vec<Stroke>,
     #[serde(default)]
     simplify_tol: Option<f64>,
+    #[serde(default)]
+    crowd_raw_bbox: Option<EmBox>,
+    #[serde(default)]
+    k1_count: Option<f64>,
 }
 
-/// Input: JSON `{ cp, strokes, simplifyTol? }`. Output: 17-byte LE metrics header + raw `glyf` bytes.
+/// Input: JSON `{ cp, strokes, simplifyTol?, crowdRawBbox?, k1Count? }`. Output: 17-byte LE metrics header + raw `glyf` bytes.
 /// # Safety
 /// `ptr..ptr+len` must be valid readable memory.
 #[no_mangle]
@@ -224,7 +228,13 @@ pub unsafe extern "C" fn encode_streaming_glyph_bin(ptr: *const u8, len: usize) 
         serde_json::from_slice::<StreamingGlyphReq>(bytes)
             .map_err(|e| format!("encode_streaming_glyph_bin parse error: {e}"))
             .map(|req| {
-                let r = encode_streaming_glyph(req.cp, &req.strokes, req.simplify_tol);
+                let r = encode_streaming_glyph_with_box(
+                    req.cp,
+                    &req.strokes,
+                    req.simplify_tol,
+                    req.crowd_raw_bbox,
+                    req.k1_count.unwrap_or(0.0),
+                );
                 let mut out = Vec::with_capacity(17 + r.glyf_bytes.len());
                 out.push(u8::from(r.empty));
                 out.extend_from_slice(&r.x_min.to_le_bytes());

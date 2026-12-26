@@ -1,5 +1,8 @@
 import { strokeLength } from '$lib/domain/strokeGeometry';
 import {
+  computeLetterBoxLayout, emBoxOpticalStrokeScale, projectStrokesToEmBox, resolveGlyphEmBox, type EmBox,
+} from '$lib/domain/glyphBox';
+import {
   LETTER_PAPER_MAP, LETTER_PAPER_BY_CODE, LETTER_INK_MAP, LETTER_INK_BY_CODE,
   LETTER_SEAL_MAP, LETTER_SEAL_BY_CODE, isNarrowPunct,
 } from '$lib/domain/letterThemes';
@@ -101,6 +104,7 @@ export interface LetterToken {
   idx: number; ch: string; kind: 'space' | 'glyph' | 'latin' | 'emoji' | 'fallback';
   narrow: boolean; meta: GlyphMeta | null; entry: AtlasEntry | null;
   latin?: LatinGlyph; ordered: OrderedStrokeInfo[]; startStep: number; stepCount: number;
+  emBox?: EmBox | null; projectedStrokes?: Stroke[]; viewBox?: string; advance?: number; strokeScale?: number;
 }
 export interface LetterStep { drawMs: number; gapMs: number; }
 export interface LetterTimeline {
@@ -149,7 +153,12 @@ export function buildLetterTimeline(
     const aliased = !directMeta && PUNCT_ALIAS[ch] ? metaByChar[PUNCT_ALIAS[ch]] ?? null : null;
     const meta = directMeta || aliased || null;
     const entry = meta ? atlas[meta.id] ?? null : null;
+    const extEntry = entry as (AtlasEntry & { rb?: EmBox | null; k1?: number }) | null;
+    const emBox = meta ? resolveGlyphEmBox(meta.id, extEntry?.rb ?? null, extEntry?.k1 ?? 0) : null;
+    const projectedStrokes = entry?.s && entry.s.length > 0 ? projectStrokesToEmBox(entry.s, emBox) : [];
     const ordered = getOrderedGlyphStrokes(entry);
+    const layout = computeLetterBoxLayout(emBox);
+    const strokeScale = emBoxOpticalStrokeScale(emBox);
     const narrow = isNarrowPunct(ch) || Boolean(aliased);
     if (meta && !seenIds.has(meta.id)) {
       seenIds.add(meta.id);
@@ -161,7 +170,10 @@ export function buildLetterTimeline(
       ordered.forEach((st, sIdx) => {
         steps.push({ drawMs: Math.round(clamp(140 + (st.len / 1000) * 340, 155, 460)), gapMs: sIdx === ordered.length - 1 ? 210 : 95 });
       });
-      lines[lines.length - 1].push({ idx, ch, kind: 'glyph', narrow, meta, entry, ordered, startStep, stepCount: ordered.length });
+      lines[lines.length - 1].push({
+        idx, ch, kind: 'glyph', narrow, meta, entry, ordered, startStep, stepCount: ordered.length,
+        emBox, projectedStrokes, viewBox: layout.viewBox, advance: layout.advance, strokeScale,
+      });
     } else if (!meta || aliased) {
       const latin = getLatinGlyph(ch);
       if (latin) {

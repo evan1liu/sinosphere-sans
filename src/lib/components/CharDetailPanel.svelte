@@ -540,6 +540,7 @@
           <GlyphSvg
             strokes={heroStrokes}
             order={heroOrderArray}
+            glyphId={glyphMeta.id}
             strokeWidth={STROKE_WIDTH.STANDARD}
             colorByOrder
             showNumbers

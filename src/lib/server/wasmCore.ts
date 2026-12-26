@@ -25,6 +25,7 @@ import {
   type FontBuildOptions,
   type FontGlyphEntry,
 } from '$lib/domain/fontBuilder';
+import { isValidEmBox, type EmBox } from '$lib/domain/glyphBox';
 import {
   decodeStrokesPayload as decodeStrokesPayloadTs,
   encodeStrokesBlob as encodeStrokesBlobTs,
@@ -227,7 +228,10 @@ export function buildTrueTypeFontFast(
         : Date.now();
   const optsBytes = textEncoder.encode(JSON.stringify({ ...opts, timestamp }));
   let totalBytes = 4 + optsBytes.byteLength + 4;
-  const parsed: Array<{ cp: number; flags: number; adv: number; lines: ReadonlyArray<Stroke> }> = [];
+  const parsed: Array<{
+    cp: number; flags: number; adv: number; lines: ReadonlyArray<Stroke>;
+    crowdRawBbox?: EmBox; k1Count?: number;
+  }> = [];
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i];
     if (!e) continue;
@@ -236,9 +240,16 @@ export function buildTrueTypeFontFast(
     if (cp < 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) || cp === 0xffff) continue;
     const hasAdv = typeof e.advanceWidth === 'number' && Number.isFinite(e.advanceWidth) && e.advanceWidth >= 0;
     const isContours = Array.isArray(e.contours);
+    const hasBox = !isContours && isValidEmBox(e.crowdRawBbox) && typeof e.k1Count === 'number' && Number.isFinite(e.k1Count) && e.k1Count > 0;
     const lines = isContours ? e.contours! : Array.isArray(e.strokes) ? e.strokes! : [];
-    parsed.push({ cp, flags: (hasAdv ? 1 : 0) | (isContours ? 2 : 0), adv: hasAdv ? e.advanceWidth! : 0, lines });
-    totalBytes += 4 + 1 + (hasAdv ? 8 : 0) + 4;
+    parsed.push({
+      cp,
+      flags: (hasAdv ? 1 : 0) | (isContours ? 2 : 0) | (hasBox ? 4 : 0),
+      adv: hasAdv ? e.advanceWidth! : 0,
+      lines,
+      ...(hasBox ? { crowdRawBbox: e.crowdRawBbox!, k1Count: e.k1Count! } : {}),
+    });
+    totalBytes += 4 + 1 + (hasAdv ? 8 : 0) + (hasBox ? 40 : 0) + 4;
     for (let s = 0; s < lines.length; s++) totalBytes += 4 + (lines[s]?.length || 0) * 16;
   }
   const buf = new Uint8Array(totalBytes);
@@ -252,6 +263,14 @@ export function buildTrueTypeFontFast(
     dv.setUint32(pos, p.cp, true); pos += 4;
     buf[pos++] = p.flags;
     if (p.flags & 1) { dv.setFloat64(pos, p.adv, true); pos += 8; }
+    if (p.flags & 4) {
+      const b = p.crowdRawBbox!;
+      dv.setFloat64(pos, b[0], true); pos += 8;
+      dv.setFloat64(pos, b[1], true); pos += 8;
+      dv.setFloat64(pos, b[2], true); pos += 8;
+      dv.setFloat64(pos, b[3], true); pos += 8;
+      dv.setFloat64(pos, p.k1Count!, true); pos += 8;
+    }
     dv.setUint32(pos, p.lines.length, true); pos += 4;
     for (let s = 0; s < p.lines.length; s++) {
       const line = p.lines[s] || [];
@@ -268,12 +287,19 @@ export function buildTrueTypeFontFast(
 export function encodeStreamingGlyphFast(
   cp: number,
   strokes: ReadonlyArray<Stroke>,
-  simplifyTol?: number
+  simplifyTol?: number,
+  crowdRawBbox?: EmBox | null,
+  k1Count?: number
 ): StreamingGlyphEncoded | null {
   const exp = getWasmExports();
   if (!exp) return null;
-  const payload = JSON.stringify(simplifyTol !== undefined ? { cp, strokes, simplifyTol } : { cp, strokes });
-  const raw = callWasm(exp, exp.encode_streaming_glyph_bin, textEncoder.encode(payload));
+  const payloadObj: Record<string, unknown> = { cp, strokes };
+  if (simplifyTol !== undefined) payloadObj.simplifyTol = simplifyTol;
+  if (isValidEmBox(crowdRawBbox) && typeof k1Count === 'number' && Number.isFinite(k1Count) && k1Count > 0) {
+    payloadObj.crowdRawBbox = crowdRawBbox;
+    payloadObj.k1Count = k1Count;
+  }
+  const raw = callWasm(exp, exp.encode_streaming_glyph_bin, textEncoder.encode(JSON.stringify(payloadObj)));
   const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
   return {
     empty: raw[0] !== 0,

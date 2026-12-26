@@ -26,7 +26,8 @@ fn is_kana(cp: u32) -> bool { (0x3040..=0x30ff).contains(&cp) || (0x31f0..=0x31f
 
 #[inline]
 fn is_cjk_punct(cp: u32) -> bool {
-    ((0x3001..=0x303f).contains(&cp) && cp != 0x3005 && cp != 0x3006)
+    (0x02c7..=0x02d9).contains(&cp)
+        || ((0x3001..=0x303f).contains(&cp) && cp != 0x3005 && cp != 0x3006)
         || (0x2010..=0x203f).contains(&cp)
         || (0xff01..=0xff60).contains(&cp)
 }

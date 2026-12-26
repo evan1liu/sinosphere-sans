@@ -39,7 +39,7 @@
           <span class="cell-flags">{rel.flags}</span>
           <div class="related-char-glyph">
             {#if entry?.s?.length}
-              <GlyphSvg strokes={entry.s} order={entry.o ?? null} strokeWidth={STROKE_WIDTH.STANDARD} autoFit />
+              <GlyphSvg strokes={entry.s} order={entry.o ?? null} glyphId={rel.id} strokeWidth={STROKE_WIDTH.STANDARD} autoFit />
             {:else}
               <span class="cell-ghost-char" style={compact ? 'font-size:38px;' : 'font-size:44px;'}>{rel.char}</span>
             {/if}
