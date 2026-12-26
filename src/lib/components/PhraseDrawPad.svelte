@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import type { PhraseStrokeInput } from '$lib/domain/phraseCodec';
-  import { drawCalligraphyStroke, renderWashiBackdrop } from '$lib/utils/phraseInk';
+  import { computePhraseInkWidth, drawCalligraphyStroke, renderWashiBackdrop } from '$lib/utils/phraseInk';
   import type { PhraseCapturePayload } from '$lib/utils/phraseApi';
   import {
     StylusPointerGuard, attachDrawingSurfaceGuards, extractCoalescedPointerEvents,
@@ -56,6 +56,8 @@
   let activeStroke = $state.raw<PhraseStrokeInput | null>(null);
   let canvasW = $state(760);
   let canvasH = $state(330);
+  let isPenInput = $state(false);
+  let prevIsPenInput = false;
 
   const guard = new StylusPointerGuard();
   let lastPtMs = 0, lastStrokeEndMs = 0, firstStrokeStartMs = 0, prevFirstStrokeStartMs = 0;
@@ -70,7 +72,7 @@
   let committedLayerStrokes: PhraseStrokeInput[] | null = null;
 
   const strokeCount = $derived(strokes.length + (activeStroke ? 1 : 0));
-  const inkWidth = $derived(Math.max(4.6, Math.min(8.0, Math.min(canvasW, canvasH) * 0.022)));
+  const inkWidth = $derived(computePhraseInkWidth(canvasW, canvasH, isPenInput));
   const displayTranslation = $derived(translation);
 
   function cancelPendingFrame(): void {
@@ -173,7 +175,7 @@
   });
 
   $effect(() => {
-    void strokes; void phrase; void dir; void canvasW; void canvasH; void appState.isDark;
+    void strokes; void phrase; void dir; void canvasW; void canvasH; void appState.isDark; void inkWidth;
     redrawCanvas();
   });
 
@@ -251,6 +253,7 @@
 
   function discardActiveStroke(): void {
     cancelPendingFrame();
+    isPenInput = prevIsPenInput;
     if (strokes.length === 0) {
       firstStrokeStartMs = prevFirstStrokeStartMs;
       lastPointerType = prevLastPointerType;
@@ -274,6 +277,8 @@
     }
     if (decision.prior === 'commit') commitActiveStroke(null, false);
     else if (decision.prior === 'discard') discardActiveStroke();
+    prevIsPenInput = isPenInput;
+    isPenInput = e.pointerType === 'pen';
     trySetPointerCapture(canvasEl, decision.pointerId);
 
     const rect = canvasEl.getBoundingClientRect();

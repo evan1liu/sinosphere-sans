@@ -9,9 +9,10 @@ import type { Point, Stroke } from '$lib/types';
 
 /** Canonical stroke weights on the 1000×1000 em-box (Option A: +15% thicker ink). */
 export const STROKE_WIDTH = Object.freeze({
-  STANDARD: 41, // Home grid, character modal hero, drawing pads, About specimen
+  STANDARD: 41, // Home grid, character modal hero, touch/mouse drawing pads, About specimen
   COMPACT: 48, // Write a Letter CJK glyphs & 10-hands results/replay grid
   SMALL: 51, // Write a Letter Latin glyphs & RunCard history thumbnails
+  STYLUS_LIVE: 22, // Crisp live preview only when pointerType === 'pen' (zero effect on .ttf or stored vectors)
 });
 
 const S_TAPER_NORM_10 = Math.pow(1 + Math.pow(10 / 40, 3.2), 0.42);

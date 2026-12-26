@@ -35,6 +35,7 @@
     animateWave?: boolean;
     waveOffsetSec?: number;
     showGrid?: 'none' | 'tian' | 'mi';
+    showInnerFrame?: boolean;
     ghostChar?: string;
     showGhost?: boolean;
     autoFit?: boolean;
@@ -63,6 +64,7 @@
     animateWave = false,
     waveOffsetSec = 0,
     showGrid = 'none',
+    showInnerFrame = false,
     ghostChar = '',
     showGhost = true,
     autoFit = false,
@@ -179,6 +181,19 @@
         <line x1="980" y1="20" x2="20" y2="980" stroke-dasharray="12 16" stroke="var(--grid-diag, #e2dcd0)" />
       {/if}
     </g>
+  {/if}
+
+  {#if showInnerFrame}
+    <rect
+      x="115"
+      y="115"
+      width="770"
+      height="770"
+      class="pad-inner-frame"
+      fill="none"
+      stroke="var(--grid-inner, rgba(140, 125, 105, 0.22))"
+      stroke-width="2"
+    />
   {/if}
 
   {#if ghostChar && ghostFit && showGhost}

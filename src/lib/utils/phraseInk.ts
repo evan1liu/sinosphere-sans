@@ -5,6 +5,17 @@ import type { Point, Stroke } from '$lib/types';
 
 const r1 = (n: number): number => Math.round(n * 10) / 10;
 
+/**
+ * Pen-adaptive fluid ink base width for multi-character PhraseDrawPad live preview.
+ * Pure pointerType + canvas-size adaptation (zero device/script hacks [R268, R509]).
+ */
+export function computePhraseInkWidth(canvasW: number, canvasH: number, isPenInput: boolean): number {
+  const shortSide = Math.min(canvasW, canvasH);
+  return isPenInput
+    ? Math.max(1.9, Math.min(3.2, shortSide * 0.0092))
+    : Math.max(2.6, Math.min(4.0, shortSide * 0.0125));
+}
+
 export function strokeToMappedSvgPath(pts: ReadonlyArray<Point> | null | undefined, mapX: (x: number) => number, mapY: (y: number) => number): string {
   if (!pts?.length) return '';
   if (pts.length === 1) { const x = mapX(pts[0][0]), y = mapY(pts[0][1]); return `M ${r1(x)} ${r1(y)} L ${r1(x + 0.5)} ${r1(y + 0.5)}`; }
@@ -74,7 +85,7 @@ export function drawCalligraphyStroke(
     let factor = 1.0;
     if (hasRealPressure && stroke.p) {
       const pNorm = Math.max(0.15, Math.min(1.0, stroke.p[i] / 1000));
-      factor = 0.55 + pNorm * 0.85;
+      factor = 0.62 + pNorm * 0.63;
     } else {
       let vel = 0.6;
       if (i > 0) {
@@ -86,7 +97,7 @@ export function drawCalligraphyStroke(
       const entryExit = t < 0.08 ? 0.72 + (t / 0.08) * 0.28 : t > 0.84 ? 1 - ((t - 0.84) / 0.16) * 0.42 : 1.0;
       factor = velWeight * entryExit;
     }
-    const target = Math.max(baseWidth * 0.34, Math.min(baseWidth * 1.48, baseWidth * factor));
+    const target = Math.max(baseWidth * 0.42, Math.min(baseWidth * 1.28, baseWidth * factor));
     smoothW = smoothW * 0.62 + target * 0.38;
     widths[i] = smoothW;
   }

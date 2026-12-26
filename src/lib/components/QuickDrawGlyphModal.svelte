@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { STROKE_WIDTH } from '$lib/domain/strokePath';
   import { validateStrokes } from '$lib/domain/strokeGeometry';
   import type { DrawingSurface } from '$lib/domain/drawingMetaCodec';
   import { ensureExtFontLoaded, extFontSliceSlug } from '$lib/domain/tofuGuard';
@@ -56,6 +57,8 @@
   let error = $state('');
   let submitting = $state(false);
   let showTraceGuide = $state(false);
+  let isPenInput = $state(false);
+  let prevIsPenInput = false;
   let padEl = $state<HTMLDivElement | null>(null);
   let canvasEl = $state<HTMLCanvasElement | null>(null);
 
@@ -65,8 +68,20 @@
   let pendingRaf = 0;
   const capture = new StrokeCaptureSession();
   const guard = new StylusPointerGuard();
+  const liveStrokeBase = $derived(isPenInput ? STROKE_WIDTH.STYLUS_LIVE : STROKE_WIDTH.STANDARD);
   const redraw = () =>
-    paintDrawingPad(canvasEl, cssSize, glyphMeta.char, strokes, capture.activeStroke, expectedStrokeCount ?? 0, appState.isDark, showTraceGuide);
+    paintDrawingPad(
+      canvasEl,
+      cssSize,
+      glyphMeta.char,
+      strokes,
+      capture.activeStroke,
+      expectedStrokeCount ?? 0,
+      appState.isDark,
+      showTraceGuide,
+      liveStrokeBase,
+      true
+    );
 
   function cancelPendingFrame(): void {
     if (pendingRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(pendingRaf);
@@ -108,6 +123,7 @@
 
   function discardActiveStroke(): void {
     cancelPendingFrame();
+    isPenInput = prevIsPenInput;
     capture.discardActiveStroke();
     activeRect = null;
     redraw();
@@ -121,7 +137,7 @@
     activeRect = null;
     capture.reset(null);
   });
-  $effect(() => { void strokes; void glyphMeta.char; void expectedStrokeCount; void appState.isDark; void showTraceGuide; redraw(); });
+  $effect(() => { void strokes; void glyphMeta.char; void expectedStrokeCount; void appState.isDark; void showTraceGuide; void liveStrokeBase; redraw(); });
 
   $effect(() => {
     const ch = glyphMeta.char;
@@ -194,6 +210,8 @@
     }
     if (decision.prior === 'commit') commitCapturedStroke(null, { force: true, appendFinalPoint: false });
     else if (decision.prior === 'discard') discardActiveStroke();
+    prevIsPenInput = isPenInput;
+    isPenInput = e.pointerType === 'pen';
     trySetPointerCapture(canvasEl, decision.pointerId);
     if (!reportedPtr) {
       reportedPtr = true;

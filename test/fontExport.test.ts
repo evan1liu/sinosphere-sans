@@ -83,7 +83,7 @@ const signedArea2 = (pts: ReadonlyArray<Point>) =>
 describe('fontBuilder CC0 .ttf export, CJK compat aliasing & multi-TTF splitting', () => {
   it('expands strokes with +15% Option A stroke widths into CW Y-flipped contours', () => {
     expect(DEFAULT_HALF_WIDTH).toBe(25);
-    expect(STROKE_WIDTH).toEqual({ STANDARD: 41, COMPACT: 48, SMALL: 51 });
+    expect(STROKE_WIDTH).toEqual({ STANDARD: 41, COMPACT: 48, SMALL: 51, STYLUS_LIVE: 22 });
 
     const vertContour = expandStrokesToContours([[[500, 100], [500, 950]]])[0];
     expect(signedArea2(vertContour)).toBeLessThan(0);

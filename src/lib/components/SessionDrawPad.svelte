@@ -51,12 +51,15 @@
   let canvasEl = $state<HTMLDivElement | null>(null);
   let activeStroke = $state.raw<Stroke | null>(null);
   let showTraceGuide = $state(false);
+  let isPenInput = $state(false);
+  let prevIsPenInput = false;
   let reportedPointer = false;
   let syncedStepKey = '';
   let activeRect: DOMRect | null = null;
   let pendingRaf = 0;
   const capture = new StrokeCaptureSession();
   const guard = new StylusPointerGuard();
+  const liveStrokeBase = $derived(isPenInput ? STROKE_WIDTH.STYLUS_LIVE : STROKE_WIDTH.STANDARD);
   const previewStrokes = $derived(activeStroke ? [...strokes, activeStroke] : strokes);
   const badgeText = $derived(stepBadgeText ?? `${stepIdx + 1} / ${totalSteps}`);
   const fillPct = $derived(progressPct ?? ((stepIdx + 1) / Math.max(1, totalSteps)) * 100);
@@ -98,6 +101,7 @@
 
   function discardActiveStroke(): void {
     cancelPendingFrame();
+    isPenInput = prevIsPenInput;
     capture.discardActiveStroke();
     activeStroke = null;
     activeRect = null;
@@ -156,6 +160,8 @@
     }
     if (decision.prior === 'commit') commitCapturedStroke(null, { force: true, appendFinalPoint: false });
     else if (decision.prior === 'discard') discardActiveStroke();
+    prevIsPenInput = isPenInput;
+    isPenInput = e.pointerType === 'pen';
     trySetPointerCapture(canvasEl, decision.pointerId);
     if (!reportedPointer) {
       reportedPointer = true;
@@ -239,10 +245,11 @@
     <GlyphSvg
       strokes={previewStrokes}
       expectedStrokeCount={glyph.expectedStrokeCount ?? null}
-      strokeWidth={STROKE_WIDTH.STANDARD}
+      strokeWidth={liveStrokeBase}
       colorByOrder
       darkMode={appState.isDark}
       showGrid="tian"
+      showInnerFrame={true}
       ghostChar={glyph.char}
       showGhost={showTraceGuide}
       class="canvas-ink-svg"

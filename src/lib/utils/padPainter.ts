@@ -11,7 +11,9 @@ export function paintDrawingPad(
   live: Stroke | null,
   expectedStrokeCount = 0,
   darkMode = false,
-  showGhost = true
+  showGhost = true,
+  strokeBaseWidth: number = STROKE_WIDTH.STANDARD,
+  showInnerFrame = false
 ): void {
   const ctx = canvas?.getContext('2d');
   if (!canvas || !ctx) return;
@@ -46,6 +48,14 @@ export function paintDrawingPad(
   ctx.stroke();
   ctx.setLineDash([]);
 
+  if (showInnerFrame) {
+    const innerPad = map(115);
+    const innerSize = map(770);
+    ctx.strokeStyle = darkMode ? 'rgba(241, 236, 226, 0.14)' : 'rgba(140, 125, 105, 0.22)';
+    ctx.lineWidth = Math.max(0.75, map(2));
+    ctx.strokeRect(innerPad, innerPad, innerSize, innerSize);
+  }
+
   let ghostEstimatedStrokes = 0;
   if (ghostChar) {
     const fontFamily = resolveGhostFontFamily(ghostChar);
@@ -67,7 +77,7 @@ export function paintDrawingPad(
     Number.isFinite(expectedStrokeCount) && expectedStrokeCount > 0 ? expectedStrokeCount : 0,
     ghostEstimatedStrokes
   );
-  const lw = Math.max(1.5, map(adaptiveStrokeWidth(STROKE_WIDTH.STANDARD, densityCount)));
+  const lw = Math.max(1.5, map(adaptiveStrokeWidth(strokeBaseWidth, densityCount)));
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.lineWidth = lw;
