@@ -50,8 +50,8 @@
     viewBox = '0 0 1000 1000',
     strokeWidth = STROKE_WIDTH.STANDARD,
     expectedStrokeCount = null,
-    color = '#161614',
-    activeColor = '#b8372c',
+    color = 'var(--glyph-ink, #161614)',
+    activeColor = 'var(--seal, #b8372c)',
     colorByOrder = false,
     darkMode = false,
     showUpcomingGhost = true,
@@ -168,13 +168,13 @@
   style="display: block; overflow: visible;"
 >
   {#if showGrid !== 'none'}
-    <g stroke="#d7d1c4" stroke-width="4" fill="none">
-      <rect x="20" y="20" width="960" height="960" stroke="#c8c0b1" stroke-width="6" />
+    <g stroke="var(--grid-line, #d7d1c4)" stroke-width="4" fill="none">
+      <rect x="20" y="20" width="960" height="960" stroke="var(--grid-frame, #c8c0b1)" stroke-width="6" />
       <line x1="500" y1="20" x2="500" y2="980" stroke-dasharray="16 14" />
       <line x1="20" y1="500" x2="980" y2="500" stroke-dasharray="16 14" />
       {#if showGrid === 'mi'}
-        <line x1="20" y1="20" x2="980" y2="980" stroke-dasharray="12 16" stroke="#e2dcd0" />
-        <line x1="980" y1="20" x2="20" y2="980" stroke-dasharray="12 16" stroke="#e2dcd0" />
+        <line x1="20" y1="20" x2="980" y2="980" stroke-dasharray="12 16" stroke="var(--grid-diag, #e2dcd0)" />
+        <line x1="980" y1="20" x2="20" y2="980" stroke-dasharray="12 16" stroke="var(--grid-diag, #e2dcd0)" />
       {/if}
     </g>
   {/if}
@@ -196,7 +196,7 @@
         <path
           d={s.d}
           fill="none"
-          stroke="#ddd7cb"
+          stroke="var(--glyph-ghost, #ddd7cb)"
           stroke-width={effectiveStrokeWidth * 0.72}
           stroke-linecap="round"
           stroke-linejoin="round"
@@ -229,8 +229,8 @@
           <g transform={`translate(${s.pts[0][0]}, ${s.pts[0][1]})`}>
             <circle
               r={(isActive ? 34 : 26) * badgeScale}
-              fill={isActive ? '#b8372c' : '#ffffff'}
-              stroke={isActive ? '#b8372c' : strokeColor}
+              fill={isActive ? 'var(--seal, #b8372c)' : 'var(--badge-bg, #ffffff)'}
+              stroke={isActive ? 'var(--seal, #b8372c)' : strokeColor}
               stroke-width={6 * badgeScale}
             />
             <text

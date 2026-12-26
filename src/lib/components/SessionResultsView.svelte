@@ -7,6 +7,7 @@
   import { buildReplayUrl } from '$lib/utils/replayCodec';
   import { renderSessionCardBlob } from '$lib/utils/sessionCardPng';
   import { trackEvent } from '$lib/utils/telemetry';
+  import { getAppState } from '$lib/state/appState.svelte';
   import type { LangCode, RegionId, ReplayItem } from '$lib/types';
   import GlyphSvg from './GlyphSvg.svelte';
   import Icon from './Icon.svelte';
@@ -33,6 +34,7 @@
     onSyncNickname, onRetryFailed, onStartAnother, onDrawOwn, onClose,
   }: Props = $props();
 
+  const appState = getAppState();
   let replaying = $state(true);
   let playTick = $state(1);
   let replayNonce = $state(0);
@@ -142,7 +144,7 @@
         {t(dict, 'savingProgress', { saved: savedCount, total: items.length })}
       </span>
     {:else if phase === 'results' && saveState === 'done' && failedCount === 0 && savedCount > 0}
-      <span style="font-size:12px;color:#1f4f2b;font-weight:500;">
+      <span style="font-size:12px;color:var(--ok-ink);font-weight:500;">
         {cleanNickname
           ? t(dict, 'addedCountAs', { saved: savedCount, total: items.length, name: cleanNickname })
           : t(dict, 'addedCount', { saved: savedCount, total: items.length })}
@@ -165,7 +167,7 @@
       <div class="results-card-cell {item.isCrossRegion ? 'is-cross' : ''}">
         <div class="cell-flags-top"><span class="cell-flags">{item.meta?.flags || ''}</span></div>
         <div class="results-glyph-box">
-          <GlyphSvg strokes={item.strokes} glyphId={item.glyphId} strokeWidth={STROKE_WIDTH.COMPACT} autoFit colorByOrder {visibleCount} {activeStep} />
+          <GlyphSvg strokes={item.strokes} glyphId={item.glyphId} strokeWidth={STROKE_WIDTH.COMPACT} autoFit colorByOrder darkMode={appState.isDark} {visibleCount} {activeStep} />
         </div>
         <div class="results-card-footer">
           <span class="results-ref-char">{item.meta?.char || ''}</span>

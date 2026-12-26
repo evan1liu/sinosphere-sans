@@ -353,7 +353,7 @@
   .donations-amount-prefix { font-family: var(--font-mono); font-size: 13px; font-weight: 500; color: var(--ink-muted); flex-shrink: 0; }
   .donations-amount-input { width: 100%; min-width: 0; border: none; outline: none; background: transparent; font-family: var(--font-mono); font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--ink); padding: 0; }
   .donations-amount-input::placeholder { font-family: var(--font-ui); font-size: 13px; font-weight: 400; color: var(--ink-muted); }
-  .donations-error { margin: 0; font-size: 12.5px; line-height: 1.45; color: #7d2018; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .donations-error { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--err-ink); display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
   .donations-fallback-link { color: var(--ink); border-bottom: 1px solid var(--hairline-strong); font-weight: 500; }
   .donations-fallback-link:hover { border-bottom-color: var(--ink); }
   .donations-checkout-note { margin: 0; font-size: 12px; line-height: 1.45; color: var(--ink-muted); }

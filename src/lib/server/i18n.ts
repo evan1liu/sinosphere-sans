@@ -18,6 +18,10 @@ const EXTRA_STRINGS: Record<LangCode, Dict> = {
     notFoundTitle: 'Page not found',
     notFoundDesc: 'This character, letter, or page does not exist in Sinosphere Sans.',
     backHome: 'Back to Home',
+    themeLabel: 'Appearance',
+    themeSystem: 'System',
+    themeLight: 'Light',
+    themeDark: 'Dark',
   },
   'zh-TW': {
     draw: '書寫',
@@ -31,6 +35,10 @@ const EXTRA_STRINGS: Record<LangCode, Dict> = {
     notFoundTitle: '找不到頁面',
     notFoundDesc: '漢字圈共書中找不到此字符、信件或頁面。',
     backHome: '返回首頁',
+    themeLabel: '外觀',
+    themeSystem: '系統',
+    themeLight: '淺色',
+    themeDark: '深色',
   },
   'zh-CN': {
     draw: '书写',
@@ -44,6 +52,10 @@ const EXTRA_STRINGS: Record<LangCode, Dict> = {
     notFoundTitle: '找不到页面',
     notFoundDesc: '汉字圈共书中找不到此字符、信件或页面。',
     backHome: '返回首页',
+    themeLabel: '外观',
+    themeSystem: '系统',
+    themeLight: '浅色',
+    themeDark: '深色',
   },
   ja: {
     draw: '書く',
@@ -57,6 +69,10 @@ const EXTRA_STRINGS: Record<LangCode, Dict> = {
     notFoundTitle: 'ページが見つかりません',
     notFoundDesc: '漢字圏共書に該当する文字・手紙・ページは見つかりませんでした。',
     backHome: 'ホームへ戻る',
+    themeLabel: '外観',
+    themeSystem: 'システム',
+    themeLight: 'ライト',
+    themeDark: 'ダーク',
   },
   ko: {
     draw: '쓰기',
@@ -70,6 +86,10 @@ const EXTRA_STRINGS: Record<LangCode, Dict> = {
     notFoundTitle: '페이지를 찾을 수 없습니다',
     notFoundDesc: '漢字圈共書에서 해당 글자, 편지 또는 페이지를 찾을 수 없습니다.',
     backHome: '홈으로 돌아가기',
+    themeLabel: '화면 테마',
+    themeSystem: '시스템',
+    themeLight: '라이트',
+    themeDark: '다크',
   },
 };
 

@@ -47,7 +47,7 @@
 
 .hist-pill.active {
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
   border-color: var(--ink);
 }
 
@@ -69,7 +69,7 @@
 
 .hist-draw-btn:hover {
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
 }
 
 .char-ucd-meta-strip {
@@ -129,6 +129,6 @@
 }
 
 .m-card.is-historical .cell-ghost-char {
-  color: #8f877b;
+  color: var(--ghost-char-hist);
   font-weight: 400;
 }

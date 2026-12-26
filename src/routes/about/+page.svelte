@@ -98,10 +98,10 @@
       </div>
       <a
         href={`/char/${encodeURIComponent('愛')}`}
-        style="display:block;width:100%;aspect-ratio:1/1;background:#fdfcf9;border:1px solid var(--hairline);border-radius:8px;padding:12px;"
+        style="display:block;width:100%;aspect-ratio:1/1;background:var(--canvas-bg);border:1px solid var(--hairline);border-radius:8px;padding:12px;"
       >
         {#if liveStrokes.length > 0}
-          <GlyphSvg strokes={liveStrokes} order={liveOrder} strokeWidth={STROKE_WIDTH.STANDARD} showGrid="tian" colorByOrder animateWave />
+          <GlyphSvg strokes={liveStrokes} order={liveOrder} strokeWidth={STROKE_WIDTH.STANDARD} showGrid="tian" colorByOrder darkMode={appState.isDark} animateWave />
         {:else}
           <div style="display:flex;align-items:center;justify-content:center;height:100%;font-size:120px;color:var(--ink-ghost);">愛</div>
         {/if}
@@ -125,8 +125,8 @@
     letter-spacing: -0.01em; text-decoration: none; cursor: pointer;
     transition: background 0.15s ease, transform 0.14s ease, box-shadow 0.15s ease;
   }
-  .about-github-btn { background: var(--ink); color: #fff; box-shadow: 0 6px 20px rgba(22, 22, 20, 0.14), 0 1px 2px rgba(22, 22, 20, 0.08); }
-  .about-github-btn:hover { background: #2b2a26; transform: translateY(-1px); box-shadow: 0 10px 24px rgba(22, 22, 20, 0.18); }
+  .about-github-btn { background: var(--ink); color: var(--on-ink); box-shadow: 0 6px 20px rgba(22, 22, 20, 0.14), 0 1px 2px rgba(22, 22, 20, 0.08); }
+  .about-github-btn:hover { background: var(--ink-hover); transform: translateY(-1px); box-shadow: 0 10px 24px rgba(22, 22, 20, 0.18); }
   .about-donations-btn { background: var(--surface); color: var(--ink); box-shadow: 0 4px 14px rgba(22, 22, 20, 0.06); }
   .about-donations-btn:hover { background: var(--paper-deep); transform: translateY(-1px); box-shadow: 0 8px 20px rgba(22, 22, 20, 0.1); }
   .about-github-btn:active, .about-donations-btn:active { transform: translateY(0); }

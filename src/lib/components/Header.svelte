@@ -3,10 +3,11 @@
   import { LANGUAGES, ORIGIN_CHOICES, TOTAL_CATALOG_COUNT } from '$lib/constants';
   import { getStripeDonationUrl } from '$lib/domain/donations';
   import { trackEvent } from '$lib/utils/telemetry';
+  import type { ThemeMode } from '$lib/utils/theme';
   import { t, type Dict } from '$lib/i18n';
   import type { AtlasEntry, LangCode } from '$lib/types';
   import LiveLogoWordmark from './LiveLogoWordmark.svelte';
-  import Icon from './Icon.svelte';
+  import Icon, { type IconName } from './Icon.svelte';
 
   interface Props {
     lang: LangCode;
@@ -14,7 +15,10 @@
     atlas: Record<string, AtlasEntry>;
     totalDrawings: number;
     uniqueDrawn: number;
+    themeMode: ThemeMode;
+    isDark: boolean;
     onChangeLang: (lang: LangCode) => void;
+    onChangeTheme: (mode: ThemeMode) => void;
   }
 
   let {
@@ -23,8 +27,17 @@
     atlas,
     totalDrawings,
     uniqueDrawn,
+    themeMode,
+    isDark,
     onChangeLang,
+    onChangeTheme,
   }: Props = $props();
+
+  const THEME_OPTIONS: ReadonlyArray<{ mode: ThemeMode; labelKey: string; icon: IconName }> = [
+    { mode: 'system', labelKey: 'themeSystem', icon: 'monitor' },
+    { mode: 'light', labelKey: 'themeLight', icon: 'sun' },
+    { mode: 'dark', labelKey: 'themeDark', icon: 'moon' },
+  ];
 
   let menuOpen = $state(false);
   const stripeUrl = getStripeDonationUrl();
@@ -52,7 +65,7 @@
   <div class="site-header-inner">
     <div class="header-left">
       <a href="/" class="brand-btn" aria-label="漢字圈共書 · Sinosphere Sans">
-        <LiveLogoWordmark {atlas} />
+        <LiveLogoWordmark {atlas} darkMode={isDark} />
       </a>
     </div>
 
@@ -134,7 +147,26 @@
           {/each}
         </nav>
 
-        <div style="margin-top:24px;padding-top:16px;border-top:1px solid var(--hairline);">
+        <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--hairline);">
+          <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.06em;color:var(--ink-muted);">
+            {t(dict, 'themeLabel')}
+          </div>
+          <div class="theme-seg" id="drawer-theme-switcher" role="group" aria-label={t(dict, 'themeLabel')}>
+            {#each THEME_OPTIONS as opt (opt.mode)}
+              <button
+                type="button"
+                class="theme-seg-btn {themeMode === opt.mode ? 'active' : ''}"
+                aria-pressed={themeMode === opt.mode}
+                onclick={() => onChangeTheme(opt.mode)}
+              >
+                <Icon name={opt.icon} size={13} />
+                <span>{t(dict, opt.labelKey)}</span>
+              </button>
+            {/each}
+          </div>
+        </div>
+
+        <div style="margin-top:18px;padding-top:16px;border-top:1px solid var(--hairline);">
           <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.06em;color:var(--ink-muted);">
             {t(dict, 'languageLabel')}
           </div>

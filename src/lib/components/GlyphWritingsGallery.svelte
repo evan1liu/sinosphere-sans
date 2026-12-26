@@ -345,7 +345,7 @@
               strokes={item.strokes}
               {glyphId}
               strokeWidth={STROKE_WIDTH.STANDARD}
-              color="#161614"
+              color="var(--glyph-ink, #161614)"
               autoFit
               animateWave={waveDelay !== undefined}
               waveOffsetSec={waveDelay ?? 0}

@@ -5,6 +5,7 @@
   import { updated } from '$app/state';
   import type { LayoutData } from './$types';
   import '$lib/styles/index.css';
+  import '$lib/styles/theme.css';
   import '$lib/styles/historical.css';
   import { AppState, setAppState } from '$lib/state/appState.svelte';
   import { getStripeDonationUrl } from '$lib/domain/donations';
@@ -86,6 +87,7 @@
   });
 
   onMount(() => {
+    const stopTheme = appState.initTheme();
     const onPreloadError = (e: Event) => {
       e.preventDefault();
       recoverFromStaleChunk(pendingNavHref || window.location.href);
@@ -125,6 +127,7 @@
     }
 
     return () => {
+      stopTheme();
       window.removeEventListener('vite:preloadError', onPreloadError);
       window.removeEventListener('unhandledrejection', onUnhandledRejection);
       window.removeEventListener('popstate', syncNavigationHistory);
@@ -139,7 +142,10 @@
     atlas={appState.logoAtlas}
     totalDrawings={appState.stats.totalDrawings || 0}
     uniqueDrawn={appState.stats.uniqueDrawn || 0}
+    themeMode={appState.themeMode}
+    isDark={appState.isDark}
     onChangeLang={(next) => appState.changeLang(next)}
+    onChangeTheme={(mode) => appState.setThemeMode(mode)}
   />
 
   {@render children()}

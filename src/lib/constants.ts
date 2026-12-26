@@ -91,6 +91,7 @@ export const SHORT_TAB_EN: Record<string, string> = {
 };
 
 export const ORDER_PALETTE = ['#b8372c', '#1f5a7a', '#3b6e4c', '#8c5a2b', '#6d4c7d'] as const;
+export const ORDER_PALETTE_DARK = ['#e05d50', '#58a6d1', '#67b881', '#d69956', '#b187c7'] as const;
 
 export const LOGO_CHARS: ReadonlyArray<{ char: string; id: string }> = [
   { char: '漢', id: 'U+6F22' },

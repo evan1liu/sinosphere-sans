@@ -7,6 +7,7 @@
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
   import { t, type Dict } from '$lib/i18n';
   import { formatRelativeTime } from '$lib/utils/timeAgo';
+  import { getAppState } from '$lib/state/appState.svelte';
   import type { DrawingRun, GlyphMeta } from '$lib/types';
   import GlyphSvg from './GlyphSvg.svelte';
   import Icon from './Icon.svelte';
@@ -21,6 +22,7 @@
   }
 
   let { run, dict, nowMs, metaById = {}, showOwnerLink = true, onReplayRun }: Props = $props();
+  const appState = getAppState();
 
   const regionKey = $derived(ORIGIN_BY_ID[run.region] ? run.region : 'other');
   const hasReplayable = $derived(run.items.some((it) => it.strokes && it.strokes.length > 0));
@@ -79,7 +81,7 @@
       >
         <div class="run-glyph-box">
           {#if hasStrokes && item.strokes}
-            <GlyphSvg strokes={item.strokes} glyphId={item.glyphId} strokeWidth={STROKE_WIDTH.SMALL} autoFit colorByOrder />
+            <GlyphSvg strokes={item.strokes} glyphId={item.glyphId} strokeWidth={STROKE_WIDTH.SMALL} autoFit colorByOrder darkMode={appState.isDark} />
           {:else}
             <span style="font-family:var(--font-cjk);font-size:26px;color:var(--ink);">{item.char}</span>
           {/if}

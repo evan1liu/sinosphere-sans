@@ -57,7 +57,7 @@
 .rs-pill-all.is-active {
   background: var(--ink);
   border-color: var(--ink);
-  color: #ffffff;
+  color: var(--on-ink);
 }
 
 .rs-pill-flag {

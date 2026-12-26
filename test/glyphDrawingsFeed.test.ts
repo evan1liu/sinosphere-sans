@@ -303,7 +303,7 @@ describe('Per-character Writings gallery API, i18n, and Svelte compilation (#279
     expect(gallerySrc).toContain('animateWave={waveDelay !== undefined}');
     expect(gallerySrc).toContain('waveOffsetSec={waveDelay ?? 0}');
     expect(gallerySrc).toContain('STROKE_WIDTH.STANDARD');
-    expect(gallerySrc).toContain('color="#161614"');
+    expect(gallerySrc).toContain('color="var(--glyph-ink, #161614)"');
     expect(gallerySrc).toContain('autoFit');
     expect(gallerySrc).not.toMatch(/<GlyphSvg[^>]*\border=/);
     expect(gallerySrc).not.toMatch(/<button[^>]*class="writing-tile"[\s\S]*?<button/);

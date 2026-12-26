@@ -9,6 +9,7 @@
   import { invalidateGhostOpticalCache } from '$lib/utils/ghostOpticalFit';
   import { buildClientDrawingMeta, StrokeCaptureSession } from '$lib/utils/strokeCapture';
   import { trackEvent } from '$lib/utils/telemetry';
+  import { getAppState } from '$lib/state/appState.svelte';
   import Icon from './Icon.svelte';
   import type { GlyphMeta, LangCode, RegionId, Stroke, SubmitDrawingParams, SubmitDrawingResult } from '$lib/types';
   import '$lib/styles/quickDraw.css';
@@ -53,13 +54,14 @@
   let padEl = $state<HTMLDivElement | null>(null);
   let canvasEl = $state<HTMLCanvasElement | null>(null);
 
+  const appState = getAppState();
   let cssSize = 340, insideSheet = false, reportedPtr = false;
   const capture = new StrokeCaptureSession();
   const redraw = () =>
-    paintDrawingPad(canvasEl, cssSize, glyphMeta.char, strokes, capture.activeStroke, expectedStrokeCount ?? 0);
+    paintDrawingPad(canvasEl, cssSize, glyphMeta.char, strokes, capture.activeStroke, expectedStrokeCount ?? 0, appState.isDark);
 
   $effect(() => { void glyphMeta.id; capture.reset(null); });
-  $effect(() => { void strokes; void glyphMeta.char; void expectedStrokeCount; redraw(); });
+  $effect(() => { void strokes; void glyphMeta.char; void expectedStrokeCount; void appState.isDark; redraw(); });
 
   $effect(() => {
     const ch = glyphMeta.char;

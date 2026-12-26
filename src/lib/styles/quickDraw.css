@@ -100,7 +100,7 @@
   font-family: var(--font-mono);
   font-size: 10.5px;
   color: var(--ink-muted);
-  background: rgba(253, 252, 249, 0.85);
+  background: var(--canvas-badge-bg);
   padding: 1px 5px;
   border-radius: 4px;
   font-variant-numeric: tabular-nums;
