@@ -2,7 +2,9 @@
   import { onMount, untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { getPaperTheme, getSealTheme, resolveInkStyle, formatLetterDate } from '$lib/domain/letterThemes';
-  import { buildLetterTimeline, buildLetterUrl, collectLookupChars, decodeLetterPayload } from '$lib/utils/letterShare';
+  import {
+    buildLetterTimeline, buildLetterUrl, decodeLetterPayload, findPendingLookupChars,
+  } from '$lib/utils/letterShare';
   import { getAnonIdSync } from '$lib/utils/identity';
   import { submitDrawingApi } from '$lib/utils/drawApi';
   import { trackEvent } from '$lib/utils/telemetry';
@@ -62,7 +64,8 @@
     ink = initialLetter?.ink || (initialLetter?.colorByOrder ? 'order' : 'sumi');
     dir = initialLetter?.dir || 'h';
     seal = initialLetter?.seal || 'gong';
-    for (const ch of Object.keys(initialMetaByChar)) requestedChars.add(ch);
+    inFlightChars.clear();
+    retriedIncompleteChars.clear();
   });
   let globalTick = $state(0);
   let playing = $state(false);
@@ -73,7 +76,8 @@
   let drawMissingMeta = $state<GlyphMeta | null>(null);
   let QuickDrawComp = $state<typeof import('./QuickDrawGlyphModal.svelte').default | null>(null);
   let savedShare = { sig: '', url: '' };
-  const requestedChars = new Set<string>(Object.keys(initMetaByChar));
+  const inFlightChars = new Set<string>();
+  const retriedIncompleteChars = new Set<string>();
 
   const timeline = $derived(buildLetterTimeline(text, atlas, metaByChar));
   const paperTheme = $derived(getPaperTheme(paper));
@@ -100,20 +104,31 @@
   });
 
   $effect(() => {
-    const needed = collectLookupChars(text).filter((ch) => !requestedChars.has(ch));
+    const needed = findPendingLookupChars(text, metaByChar, inFlightChars, atlas, retriedIncompleteChars);
     if (needed.length === 0) return;
-    needed.forEach((ch) => requestedChars.add(ch));
     const timer = setTimeout(() => {
-      fetch(`/api/glyph-meta?chars=${encodeURIComponent(needed.join(''))}&atlas=1`)
-        .then((r) => r.json())
+      const batch = findPendingLookupChars(text, metaByChar, inFlightChars, atlas, retriedIncompleteChars);
+      if (batch.length === 0) return;
+      for (const ch of batch) {
+        if (ch in metaByChar) retriedIncompleteChars.add(ch);
+        inFlightChars.add(ch);
+      }
+      fetch(`/api/glyph-meta?chars=${encodeURIComponent(batch.join(''))}&atlas=1`)
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          return r.json();
+        })
         .then((res: { ok?: boolean; byChar?: Record<string, GlyphMeta>; atlas?: Record<string, AtlasEntry> }) => {
           if (!res?.ok) return;
           const nextMeta: Record<string, GlyphMeta | null> = { ...metaByChar };
-          for (const ch of needed) nextMeta[ch] = res.byChar?.[ch] ?? null;
+          for (const ch of batch) nextMeta[ch] = res.byChar?.[ch] ?? null;
           metaByChar = nextMeta;
           if (res.atlas && Object.keys(res.atlas).length > 0) atlas = mergeAtlasMap(atlas, res.atlas);
         })
-        .catch(() => { needed.forEach((ch) => requestedChars.delete(ch)); });
+        .catch(() => { /* inFlightChars cleared in finally so next change can retry cleanly */ })
+        .finally(() => {
+          for (const ch of batch) inFlightChars.delete(ch);
+        });
     }, 120);
     return () => clearTimeout(timer);
   });

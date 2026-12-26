@@ -133,6 +133,30 @@ export function collectLookupChars(text: string): string[] {
   return Array.from(out);
 }
 
+/**
+ * Returns lookup characters in `text` that still need `/api/glyph-meta?atlas=1` data:
+ * - Never resolved in `metaByChar` yet (including chars whose prior debounce timer was cancelled)
+ * - Or resolved with `atlas[meta.id].n > 0` while stroke geometry `s` was missing on an incomplete response
+ * Excludes characters currently in `inFlight` so concurrent fetches never duplicate.
+ */
+export function findPendingLookupChars(
+  text: string,
+  metaByChar: Record<string, GlyphMeta | null | undefined>,
+  inFlight: ReadonlySet<string>,
+  atlas: Record<string, AtlasEntry> = {},
+  retriedIncomplete?: ReadonlySet<string>
+): string[] {
+  return collectLookupChars(text).filter((ch) => {
+    if (inFlight.has(ch)) return false;
+    if (!(ch in metaByChar)) return true;
+    const meta = metaByChar[ch];
+    if (!meta) return false;
+    if (retriedIncomplete?.has(ch)) return false;
+    const entry = atlas[meta.id];
+    return Boolean(entry && entry.n > 0 && !(entry.s && entry.s.length > 0));
+  });
+}
+
 export function buildLetterTimeline(
   text: string,
   atlas: Record<string, AtlasEntry> = {},

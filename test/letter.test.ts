@@ -5,6 +5,7 @@ import {
   decodeLetterPayload,
   buildLetterUrl,
   buildLetterTimeline,
+  findPendingLookupChars,
   splitGraphemes,
 } from '$lib/utils/letterShare';
 import { getLatinGlyph } from '$lib/domain/latinStrokes';
@@ -126,5 +127,38 @@ describe('letterShare & latinStrokes', () => {
     );
     expect(tlBang.lines[0][2].kind).toBe('glyph');
     expect(tlBang.lines[0][2].meta?.id).toBe(bang.id);
+  });
+
+  it('keeps rapidly typed characters like 修 pending after cancelled debounce timers until actually fetched', () => {
+    const xiu = CATALOG_BY_CHAR['修']!;
+    const hao = CATALOG_BY_CHAR['好']!;
+    const metaByChar: Record<string, typeof xiu | null> = {};
+    const inFlight = new Set<string>();
+    const atlas: Record<string, AtlasEntry> = {};
+
+    // Simulate rapid typing: user types 修, debounce timer is cancelled before firing, then 好 arrives.
+    expect(findPendingLookupChars('修', metaByChar, inFlight, atlas)).toEqual(['修']);
+    expect(findPendingLookupChars('修好', metaByChar, inFlight, atlas)).toEqual(['修', '好']);
+
+    // Once actually dispatched, in-flight chars are skipped while newly typed chars remain pending.
+    inFlight.add('修');
+    inFlight.add('好');
+    expect(findPendingLookupChars('修好了', metaByChar, inFlight, atlas)).toEqual(['了']);
+
+    // On transient incomplete atlas (n > 0 without stroke array s), char retries once, never loops forever.
+    inFlight.delete('修');
+    inFlight.delete('好');
+    const retried = new Set<string>();
+    metaByChar['修'] = xiu;
+    metaByChar['好'] = hao;
+    atlas[xiu.id] = { n: 23 };
+    atlas[hao.id] = { n: 40, s: [[[200, 200], [800, 800]]] };
+    expect(findPendingLookupChars('修好', metaByChar, inFlight, atlas, retried)).toEqual(['修']);
+    retried.add('修');
+    expect(findPendingLookupChars('修好', metaByChar, inFlight, atlas, retried)).toEqual([]);
+
+    // Once strokes arrive, it is also settled without retried guard.
+    atlas[xiu.id] = { n: 23, s: [[[300, 200], [200, 500]]] };
+    expect(findPendingLookupChars('修好', metaByChar, inFlight, atlas)).toEqual([]);
   });
 });
