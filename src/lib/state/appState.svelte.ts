@@ -3,10 +3,7 @@ import type { AtlasEntry, LangCode, RegionId, ReplayPayload, SiteStats } from '$
 import type { HistoricalScriptId } from '$lib/domain/catalogRanges';
 import type { Dict } from '$lib/i18n';
 import { loadStoredNickname } from '$lib/utils/identity';
-import {
-  applyResolvedThemeToDom, getSystemPrefersDark, loadStoredThemeMode, parseThemeMode,
-  resolveTheme, saveStoredThemeMode, THEME_STORAGE_KEY, type ThemeMode,
-} from '$lib/utils/theme';
+import { applyResolvedThemeToDom, getSystemPrefersDark, loadStoredThemeMode, parseThemeMode, resolveTheme, saveStoredThemeMode, THEME_STORAGE_KEY, type ThemeMode } from '$lib/utils/theme';
 import { downloadCommunityFont, fetchFontManifest, type FontManifestSummary } from '$lib/utils/fontDownload';
 import { trackEvent } from '$lib/utils/telemetry';
 import { mergeAtlasEntry, mergeAtlasMap, mergeStatsSnapshot } from './statsMerge';
@@ -116,25 +113,13 @@ export class AppState {
     this.systemPrefersDark = getSystemPrefersDark();
     applyResolvedThemeToDom(resolveTheme(this.themeMode, this.systemPrefersDark));
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)') ?? null;
-    const onMedia = (e: MediaQueryListEvent) => {
-      this.systemPrefersDark = e.matches;
-      if (this.themeMode === 'system') applyResolvedThemeToDom(resolveTheme('system', e.matches));
-    };
-    const onStorage = (e: StorageEvent) => {
-      if (e.key !== THEME_STORAGE_KEY) return;
-      this.themeMode = parseThemeMode(e.newValue);
-      applyResolvedThemeToDom(resolveTheme(this.themeMode, this.systemPrefersDark));
-    };
+    const onMedia = (e: MediaQueryListEvent) => { this.systemPrefersDark = e.matches; if (this.themeMode === 'system') applyResolvedThemeToDom(resolveTheme('system', e.matches)); };
+    const onStorage = (e: StorageEvent) => { if (e.key === THEME_STORAGE_KEY) { this.themeMode = parseThemeMode(e.newValue); applyResolvedThemeToDom(resolveTheme(this.themeMode, this.systemPrefersDark)); } };
     mq?.addEventListener?.('change', onMedia);
     window.addEventListener('storage', onStorage);
     return () => { mq?.removeEventListener?.('change', onMedia); window.removeEventListener('storage', onStorage); };
   }
-
-  setThemeMode(next: ThemeMode): void {
-    this.themeMode = parseThemeMode(next);
-    saveStoredThemeMode(this.themeMode);
-    applyResolvedThemeToDom(resolveTheme(this.themeMode, this.systemPrefersDark));
-  }
+  setThemeMode(next: ThemeMode): void { this.themeMode = parseThemeMode(next); saveStoredThemeMode(this.themeMode); applyResolvedThemeToDom(resolveTheme(this.themeMode, this.systemPrefersDark)); }
 
   async changeLang(nextLang: LangCode): Promise<void> {
     if (nextLang === this.lang) return;

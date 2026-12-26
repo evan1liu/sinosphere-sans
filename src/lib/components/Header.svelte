@@ -33,11 +33,7 @@
     onChangeTheme,
   }: Props = $props();
 
-  const THEME_OPTIONS: ReadonlyArray<{ mode: ThemeMode; labelKey: string; icon: IconName }> = [
-    { mode: 'system', labelKey: 'themeSystem', icon: 'monitor' },
-    { mode: 'light', labelKey: 'themeLight', icon: 'sun' },
-    { mode: 'dark', labelKey: 'themeDark', icon: 'moon' },
-  ];
+  const THEME_OPTIONS: ReadonlyArray<{ mode: ThemeMode; labelKey: string; icon: IconName }> = [{ mode: 'system', labelKey: 'themeSystem', icon: 'monitor' }, { mode: 'light', labelKey: 'themeLight', icon: 'sun' }, { mode: 'dark', labelKey: 'themeDark', icon: 'moon' }];
 
   let menuOpen = $state(false);
   const stripeUrl = getStripeDonationUrl();
@@ -148,19 +144,11 @@
         </nav>
 
         <div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--hairline);">
-          <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.06em;color:var(--ink-muted);">
-            {t(dict, 'themeLabel')}
-          </div>
+          <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.06em;color:var(--ink-muted);">{t(dict, 'themeLabel')}</div>
           <div class="theme-seg" id="drawer-theme-switcher" role="group" aria-label={t(dict, 'themeLabel')}>
             {#each THEME_OPTIONS as opt (opt.mode)}
-              <button
-                type="button"
-                class="theme-seg-btn {themeMode === opt.mode ? 'active' : ''}"
-                aria-pressed={themeMode === opt.mode}
-                onclick={() => onChangeTheme(opt.mode)}
-              >
-                <Icon name={opt.icon} size={13} />
-                <span>{t(dict, opt.labelKey)}</span>
+              <button type="button" class="theme-seg-btn {themeMode === opt.mode ? 'active' : ''}" aria-pressed={themeMode === opt.mode} onclick={() => onChangeTheme(opt.mode)}>
+                <Icon name={opt.icon} size={13} /><span>{t(dict, opt.labelKey)}</span>
               </button>
             {/each}
           </div>

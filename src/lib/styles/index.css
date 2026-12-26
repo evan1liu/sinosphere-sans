@@ -20,22 +20,15 @@
   --tag-border: #e2dcd0;
 
   /* Semantic theme tokens (light defaults; dark overrides in theme.css) */
-  --bg: var(--paper); --border: var(--hairline); --surface-alt: #f4f1ea; --surface-hover: #eae5da;
-  --ink-hover: #2b2a26; --seal-hover: #a12e24;
-  --btn-primary-bg: #161614; --btn-primary-hover: #2b2a26; --btn-primary-ink: #ffffff; --btn-primary-border: #161614;
-  --btn-primary-shadow: 0 8px 24px rgba(22, 22, 20, 0.13), 0 1px 2px rgba(22, 22, 20, 0.08);
-  --btn-primary-shadow-hover: 0 12px 28px rgba(22, 22, 20, 0.17);
-  --btn-outline-border: #161614; --canvas-border: #161614;
+  --bg: var(--paper); --border: var(--hairline); --surface-alt: #f4f1ea; --surface-hover: #eae5da; --ink-hover: #2b2a26; --seal-hover: #a12e24;
+  --btn-primary-bg: #161614; --btn-primary-hover: #2b2a26; --btn-primary-ink: #ffffff; --btn-primary-border: #161614; --btn-outline-border: #161614; --canvas-border: #161614;
+  --btn-primary-shadow: 0 8px 24px rgba(22, 22, 20, 0.13), 0 1px 2px rgba(22, 22, 20, 0.08); --btn-primary-shadow-hover: 0 12px 28px rgba(22, 22, 20, 0.17);
   --pill-active-bg: #161614; --pill-active-border: #161614; --pill-active-ink: #ffffff;
-  --header-bg: rgba(247, 245, 240, 0.94); --sticky-bg: rgba(247, 245, 240, 0.95);
-  --backdrop-bg: rgba(22, 22, 20, 0.44); --drawer-backdrop-bg: rgba(22, 22, 20, 0.28);
+  --header-bg: rgba(247, 245, 240, 0.94); --sticky-bg: rgba(247, 245, 240, 0.95); --backdrop-bg: rgba(22, 22, 20, 0.44); --drawer-backdrop-bg: rgba(22, 22, 20, 0.28);
   --canvas-bg: #fdfcf9; --canvas-badge-bg: rgba(253, 252, 249, 0.85); --canvas-ghost-fill: rgba(22, 22, 20, 0.08);
-  --glyph-ink: #161614; --glyph-ghost: #ddd7cb; --grid-frame: #c8c0b1; --grid-line: #d7d1c4; --grid-diag: #e2dcd0;
-  --badge-bg: #ffffff; --ghost-char: #b7b0a4; --ghost-char-hist: #8f877b;
-  --ok-bg: #edf5ef; --ok-border: #b7d7bf; --ok-ink: #1f4f2b; --err-ink: #7d2018;
-  --cross-bg: #fbf7f6; --fresh-bg: #fffcfa; --love-border: rgba(184, 55, 44, 0.36);
-  --shadow-card: 0 8px 26px rgba(22, 22, 20, 0.045); --shadow-modal: 0 24px 64px rgba(22, 22, 20, 0.22);
-  color-scheme: light;
+  --glyph-ink: #161614; --glyph-ghost: #ddd7cb; --grid-frame: #c8c0b1; --grid-line: #d7d1c4; --grid-diag: #e2dcd0; --badge-bg: #ffffff; --ghost-char: #b7b0a4; --ghost-char-hist: #8f877b;
+  --ok-bg: #edf5ef; --ok-border: #b7d7bf; --ok-ink: #1f4f2b; --err-ink: #7d2018; --cross-bg: #fbf7f6; --fresh-bg: #fffcfa; --love-border: rgba(184, 55, 44, 0.36);
+  --shadow-card: 0 8px 26px rgba(22, 22, 20, 0.045); --shadow-modal: 0 24px 64px rgba(22, 22, 20, 0.22); color-scheme: light;
 
   /* Typography — crisp system CJK stack (all glyphs are SVG!) + lightweight async Latin Inter/JetBrains Mono */
   --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang TC', 'PingFang SC', 'Hiragino Sans', 'Apple SD Gothic Neo', 'Microsoft JhengHei', 'Malgun Gothic', 'SinosphereExt', sans-serif;
