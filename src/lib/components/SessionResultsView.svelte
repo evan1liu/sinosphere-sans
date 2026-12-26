@@ -9,6 +9,7 @@
   import { buildReplayUrl } from '$lib/utils/replayCodec';
   import { renderSessionCardBlob } from '$lib/utils/sessionCardPng';
   import { trackEvent } from '$lib/utils/telemetry';
+  import { getAppState } from '$lib/state/appState.svelte';
   import type { GlyphMeta, LangCode, RegionId, ReplayItem, Stroke } from '$lib/types';
   import GlyphSvg from './GlyphSvg.svelte';
   import Icon from './Icon.svelte';
@@ -60,6 +61,7 @@
     onClose,
   }: Props = $props();
 
+  const appState = getAppState();
   let replaying = $state(true);
   let playTick = $state(1);
   let replayNonce = $state(0);
@@ -167,20 +169,6 @@
         ? t(dict, 'whoseTenHands', { name: cleanNickname })
         : t(dict, 'myTenHands')
   );
-
-  const primaryPhraseLabHref = $derived.by(() => {
-    const first = phraseItems[0];
-    if (first) {
-      const qs = new URLSearchParams({
-        region: first.region === 'other' ? 'jp' : first.region,
-        phrase: first.phrase,
-        dir: first.dir,
-        tab: 'lab',
-      });
-      return `/phrases?${qs.toString()}`;
-    }
-    return `/phrases?region=${encodeURIComponent(originId === 'other' ? 'jp' : originId)}`;
-  });
 </script>
 
 <div class="modal-header">
@@ -210,7 +198,7 @@
         {t(dict, 'savingProgress', { saved: savedCount, total: totalCharCount })}
       </span>
     {:else if phase === 'results' && saveState === 'done' && failedCount === 0 && savedCount > 0}
-      <span style="font-size:12px;color:#1f4f2b;font-weight:500;">
+      <span style="font-size:12px;color:var(--ok-ink);font-weight:500;">
         {cleanNickname
           ? t(dict, 'addedCountAs', { saved: savedCount, total: totalCharCount, name: cleanNickname })
           : t(dict, 'addedCount', { saved: savedCount, total: totalCharCount })}
@@ -233,7 +221,7 @@
       <div class="results-card-cell {item.isCrossRegion ? 'is-cross' : ''}">
         <div class="cell-flags-top"><span class="cell-flags">{item.meta?.flags || ''}</span></div>
         <div class="results-glyph-box">
-          <GlyphSvg strokes={item.strokes} glyphId={item.glyphId} strokeWidth={STROKE_WIDTH.COMPACT} autoFit colorByOrder {visibleCount} {activeStep} />
+          <GlyphSvg strokes={item.strokes} glyphId={item.glyphId} strokeWidth={STROKE_WIDTH.COMPACT} autoFit colorByOrder darkMode={appState.isDark} {visibleCount} {activeStep} />
         </div>
         <div class="results-card-footer">
           <span class="results-ref-char">{item.meta?.char || ''}</span>
@@ -248,52 +236,25 @@
       {#each phraseItems as p, pIdx (`${p.id}-${pIdx}-${replayNonce}`)}
         {const thumb = $derived(buildThumbnailSvg(p.strokes, p.dir === 'v' ? 120 : 340, p.dir === 'v' ? 120 : 88))}
         {const visibleCount = $derived(replaying ? Math.min(thumb.paths.length, playTick) : thumb.paths.length)}
-        {const labHref = $derived(`/phrases?region=${encodeURIComponent(p.region === 'other' ? 'jp' : p.region)}&phrase=${encodeURIComponent(p.phrase)}&dir=${p.dir}&tab=lab`)}
         <div class="results-phrase-card">
           <div class="results-phrase-head">
             <div class="results-phrase-title">
               <span class="phrase-flags" aria-hidden="true">{p.flags}</span>
               <span class="results-phrase-text">{p.phrase}</span>
-              <span class="phrase-dir-pill">{p.dir === 'v' ? '↓' : '→'} {p.dir === 'v' ? t(dict, 'phraseDirV') : t(dict, 'phraseDirH')}</span>
             </div>
-            <div class="results-phrase-badges">
-              <span class="results-phrase-chars">{t(dict, 'phraseCharCountBadge', { n: p.charCount })}</span>
-              <span class="results-phrase-kern">{p.analysis.kerningPct > 0 ? '+' : ''}{p.analysis.kerningPct}%</span>
-            </div>
+            <span class="results-ref-strokes">{p.strokes.length}</span>
           </div>
           <svg class="results-phrase-svg is-{p.dir}" viewBox={thumb.viewBox} role="img" aria-label={p.phrase}>
             {#each thumb.paths.slice(0, visibleCount) as d, sIdx (sIdx)}
               {const ratio = $derived(thumb.paths.length > 1 ? sIdx / (thumb.paths.length - 1) : 0)}
-              {const strokeCol = $derived(`rgb(${Math.round(22 + 162 * ratio)}, ${Math.round(22 + 33 * ratio)}, ${Math.round(20 + 24 * ratio)})`)}
+              {const strokeCol = $derived(
+                appState.isDark
+                  ? `rgb(${Math.round(241 - 2 * ratio)}, ${Math.round(236 - 130 * ratio)}, ${Math.round(226 - 133 * ratio)})`
+                  : `rgb(${Math.round(22 + 162 * ratio)}, ${Math.round(22 + 33 * ratio)}, ${Math.round(20 + 24 * ratio)})`
+              )}
               <path {d} fill="none" stroke={strokeCol} stroke-width={thumb.strokeWidth} stroke-linecap="round" stroke-linejoin="round" />
             {/each}
           </svg>
-          {#if p.analysis.ocrSubsequences?.length}
-            <div class="results-phrase-segs">
-              {#each p.analysis.clusters as c (c.index)}
-                <span class="results-phrase-seg-chip">{c.char} <span>{Math.round(c.relScale * 100)}%</span></span>
-              {/each}
-              {#each p.analysis.ocrSubsequences.filter((s) => s.charCount < p.charCount).slice(0, 3) as sub (`${sub.charStart}-${sub.charEnd}`)}
-                <span class="results-phrase-seg-chip is-sub">{sub.text}</span>
-              {/each}
-            </div>
-          {/if}
-          <div class="results-phrase-foot">
-            <a
-              href={labHref}
-              class="results-phrase-lab-link"
-              onclick={(e) => {
-                if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
-                  e.preventDefault();
-                  onClose();
-                  void goto(labHref);
-                }
-              }}
-            >
-              <span>{t(dict, 'phraseOpenLab')}</span>
-              <Icon name="arrow-right" size={13} />
-            </a>
-          </div>
         </div>
       {/each}
     </div>
@@ -311,24 +272,6 @@
           <span>{t(dict, 'startAnotherTen')}</span>
         </button>
       </div>
-      {#if phraseItems.length === 0}
-        <div style="display:flex;justify-content:center;">
-          <a
-            href={primaryPhraseLabHref}
-            class="btn-ghost"
-            style="font-size:12.5px;padding:6px 13px;border-radius:999px;"
-            onclick={(e) => {
-              if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
-                e.preventDefault();
-                onClose();
-                void goto(primaryPhraseLabHref);
-              }
-            }}
-          >
-            <span>{t(dict, 'phraseWriteCta')}</span><Icon name="arrow-right" size={13} />
-          </a>
-        </div>
-      {/if}
 
       {#if stripeUrl}
         <div class="post-round-donation" id="post-round-donation-bar">

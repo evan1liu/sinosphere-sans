@@ -4,7 +4,6 @@
 import type { EmpiricalKerningEntry, PhraseAnalysis } from '$lib/domain/phraseAnalysis';
 import type { PhrasePrompt } from '$lib/domain/phraseCatalog';
 import type { PhraseStrokeInput } from '$lib/domain/phraseCodec';
-import type { AtlasEntry, GlyphMeta, Stroke } from '$lib/types';
 
 export interface PhraseCapturePayload {
   phrase: string;
@@ -18,21 +17,6 @@ export interface PhraseCapturePayload {
   pointerType: 'mouse' | 'touch' | 'pen' | 'unknown';
 }
 
-export interface PhraseRecentItem {
-  id: string;
-  phrase: string;
-  region: string;
-  dir: 'h' | 'v';
-  strokeCount: number;
-  charCount: number;
-  displayName: string;
-  createdAt: string;
-  strokes: Stroke[];
-  gapsMs: number[];
-  pointerType: string;
-  analysis: PhraseAnalysis;
-}
-
 export interface PhraseRoundResponse {
   ok: boolean; region: string; prompts: PhrasePrompt[]; counts: Record<string, number>;
   totalPhraseDrawings: number; kerningCount: number;
@@ -42,11 +26,6 @@ export interface PhraseRoundResponse {
 export interface PhraseSubmitResponse {
   ok: boolean; id?: string; analysis?: PhraseAnalysis; kerningPairs?: EmpiricalKerningEntry[];
   totalPhraseDrawings?: number; error?: string;
-}
-
-export interface PhraseRecentResponse {
-  ok: boolean; items: PhraseRecentItem[]; totalPhraseDrawings: number; kerningPairs: EmpiricalKerningEntry[];
-  singleCharAtlas: Record<string, AtlasEntry>; singleCharMeta: Record<string, GlyphMeta>;
 }
 
 export interface PhraseKerningResponse {
@@ -95,27 +74,6 @@ export async function submitPhraseDrawingApi(params: {
     return res.ok && data?.ok ? data : { ok: false, error: data?.error || `HTTP ${res.status}` };
   } catch (err) {
     return { ok: false, error: (err as Error)?.message || 'Network error' };
-  }
-}
-
-export async function fetchPhraseRecentApi(opts: {
-  phrase?: string;
-  region?: string;
-  dir?: 'h' | 'v';
-  limit?: number;
-}): Promise<PhraseRecentResponse | null> {
-  try {
-    const qs = new URLSearchParams();
-    if (opts.phrase) qs.set('phrase', opts.phrase);
-    if (opts.region) qs.set('region', opts.region);
-    if (opts.dir) qs.set('dir', opts.dir);
-    if (opts.limit) qs.set('limit', String(opts.limit));
-    const res = await fetch(`/api/phrases/recent?${qs.toString()}`, { cache: 'no-cache' });
-    if (!res.ok) return null;
-    const data = (await res.json()) as PhraseRecentResponse;
-    return data?.ok ? data : null;
-  } catch {
-    return null;
   }
 }
 

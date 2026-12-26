@@ -98,10 +98,10 @@
       </div>
       <a
         href={`/char/${encodeURIComponent('愛')}`}
-        style="display:block;width:100%;aspect-ratio:1/1;background:#fdfcf9;border:1px solid var(--hairline);border-radius:8px;padding:12px;"
+        style="display:block;width:100%;aspect-ratio:1/1;background:var(--canvas-bg);border:1px solid var(--hairline);border-radius:8px;padding:12px;"
       >
         {#if liveStrokes.length > 0}
-          <GlyphSvg strokes={liveStrokes} order={liveOrder} strokeWidth={STROKE_WIDTH.STANDARD} showGrid="tian" colorByOrder animateWave />
+          <GlyphSvg strokes={liveStrokes} order={liveOrder} strokeWidth={STROKE_WIDTH.STANDARD} showGrid="tian" colorByOrder darkMode={appState.isDark} animateWave />
         {:else}
           <div style="display:flex;align-items:center;justify-content:center;height:100%;font-size:120px;color:var(--ink-ghost);">愛</div>
         {/if}
@@ -121,12 +121,12 @@
   .about-donations-btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 9px;
     min-height: 46px; padding: 11px 22px; border-radius: var(--radius-md);
-    border: 1.5px solid var(--ink); font-size: 14.5px; font-weight: 600;
+    border: 1.5px solid var(--btn-outline-border); font-size: 14.5px; font-weight: 600;
     letter-spacing: -0.01em; text-decoration: none; cursor: pointer;
-    transition: background 0.15s ease, transform 0.14s ease, box-shadow 0.15s ease;
+    transition: background 0.15s ease, border-color 0.15s ease, transform 0.14s ease, box-shadow 0.15s ease;
   }
-  .about-github-btn { background: var(--ink); color: #fff; box-shadow: 0 6px 20px rgba(22, 22, 20, 0.14), 0 1px 2px rgba(22, 22, 20, 0.08); }
-  .about-github-btn:hover { background: #2b2a26; transform: translateY(-1px); box-shadow: 0 10px 24px rgba(22, 22, 20, 0.18); }
+  .about-github-btn { background: var(--btn-primary-bg); color: var(--btn-primary-ink); border-color: var(--btn-primary-border); box-shadow: var(--btn-primary-shadow); }
+  .about-github-btn:hover { background: var(--btn-primary-hover); transform: translateY(-1px); box-shadow: var(--btn-primary-shadow-hover); }
   .about-donations-btn { background: var(--surface); color: var(--ink); box-shadow: 0 4px 14px rgba(22, 22, 20, 0.06); }
   .about-donations-btn:hover { background: var(--paper-deep); transform: translateY(-1px); box-shadow: 0 8px 20px rgba(22, 22, 20, 0.1); }
   .about-github-btn:active, .about-donations-btn:active { transform: translateY(0); }

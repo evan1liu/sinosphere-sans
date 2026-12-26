@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { ORDER_PALETTE, REGION_FLAG_MAP, parseOrderKey } from '$lib/constants';
+  import { ORDER_PALETTE, ORDER_PALETTE_DARK, REGION_FLAG_MAP, parseOrderKey } from '$lib/constants';
   import { OVERFLOW_ORDER_KEY } from '$lib/domain/averagingTypes';
   import { getRegionalEntry } from '$lib/domain/regionalShowdown';
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
@@ -141,12 +141,13 @@
           activeRegionEntry.inlierCount ?? 0,
           ordered.reduce((s, o) => s + o.count, 0)
         ) || 1;
+      const palette = appState.isDark ? ORDER_PALETTE_DARK : ORDER_PALETTE;
       return ordered.map((o, idx) => ({
         key: o.orderKey,
         count: o.count,
         share: Math.round((o.count / denom) * 100),
         regions: { [activeRegionEntry.region]: o.count },
-        color: ORDER_PALETTE[idx % ORDER_PALETTE.length],
+        color: palette[idx % palette.length],
       }));
     }
     if (isViewingAltStyle) {
@@ -162,12 +163,13 @@
           activeStyleDetail.inlierCount || 0,
           entries.reduce((s, e) => s + e.count, 0) + overflowOrderCount
         ) || 1;
+      const palette = appState.isDark ? ORDER_PALETTE_DARK : ORDER_PALETTE;
       return entries.map((e, idx) => ({
         key: e.key,
         count: e.count,
         share: Math.round((e.count / total) * 100),
         regions: e.regions,
-        color: ORDER_PALETTE[idx % ORDER_PALETTE.length],
+        color: palette[idx % palette.length],
       }));
     }
     const entries = Object.entries(glyphDetail?.orderVariants || {})
@@ -176,12 +178,13 @@
       .filter((e) => e.count > 0)
       .sort((a, b) => (b.count - a.count) || (b.weight - a.weight));
     const total = entries.reduce((s, e) => s + e.count, 0) + overflowOrderCount || 1;
+    const palette = appState.isDark ? ORDER_PALETTE_DARK : ORDER_PALETTE;
     return entries.map((e, idx) => ({
       key: e.key,
       count: e.count,
       share: Math.round((e.count / total) * 100),
       regions: e.regions,
-      color: ORDER_PALETTE[idx % ORDER_PALETTE.length],
+      color: palette[idx % palette.length],
     }));
   });
 
@@ -543,6 +546,7 @@
             glyphId={glyphMeta.id}
             strokeWidth={STROKE_WIDTH.STANDARD}
             colorByOrder
+            darkMode={appState.isDark}
             showNumbers
             showGrid="tian"
             visibleCount={shownVisibleCount}

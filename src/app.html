@@ -3,6 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#faf7f1" />
     <link
       rel="icon"
       type="image/svg+xml"
@@ -13,6 +15,15 @@
     <link rel="manifest" href="/site.webmanifest" />
     <script>
       (function () {
+        try {
+          var r = typeof localStorage !== 'undefined' ? localStorage.getItem('ss_theme_v1') : null;
+          var m = r === 'light' || r === 'dark' ? r : 'system';
+          var d = m === 'dark' || (m === 'system' && Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)) ? 'dark' : 'light';
+          document.documentElement.dataset.theme = d;
+          document.documentElement.style.colorScheme = d;
+          var tm = document.querySelector('meta[name="theme-color"]');
+          if (tm) tm.setAttribute('content', d === 'dark' ? '#0d0d0c' : '#faf7f1');
+        } catch (_) {}
         var KEY = 'ss_cold_chunk_reload_v1';
         window.addEventListener(
           'error',

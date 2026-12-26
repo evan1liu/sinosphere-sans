@@ -110,9 +110,9 @@
 }
 
 .paper-pill.active, .dir-pill.active {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: #fff;
+  border-color: var(--pill-active-border);
+  background: var(--pill-active-bg);
+  color: var(--pill-active-ink);
 }
 
 .paper-dot {

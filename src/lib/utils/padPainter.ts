@@ -9,7 +9,8 @@ export function paintDrawingPad(
   ghostChar: string,
   committed: Stroke[],
   live: Stroke | null,
-  expectedStrokeCount = 0
+  expectedStrokeCount = 0,
+  darkMode = false
 ): void {
   const ctx = canvas?.getContext('2d');
   if (!canvas || !ctx) return;
@@ -27,13 +28,13 @@ export function paintDrawingPad(
 
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#fdfcf9';
+  ctx.fillStyle = darkMode ? '#141311' : '#fdfcf9';
   ctx.fillRect(0, 0, size, size);
 
-  ctx.strokeStyle = '#c8c0b1';
+  ctx.strokeStyle = darkMode ? '#3f3b33' : '#c8c0b1';
   ctx.lineWidth = Math.max(1, map(6));
   ctx.strokeRect(pad, pad, size - pad * 2, size - pad * 2);
-  ctx.strokeStyle = '#d7d1c4';
+  ctx.strokeStyle = darkMode ? '#2e2b25' : '#d7d1c4';
   ctx.lineWidth = Math.max(1, map(4));
   ctx.setLineDash([Math.max(4, map(16)), Math.max(3.5, map(14))]);
   ctx.beginPath();
@@ -51,7 +52,7 @@ export function paintDrawingPad(
     const fit = measureGhostOpticalFit(ghostChar, fontFamily);
     ghostEstimatedStrokes = fit.estimatedStrokeCount;
     const fontPx = Math.max(12, Math.round(size * fit.fontSizeRatio * 10) / 10);
-    ctx.fillStyle = 'rgba(22, 22, 20, 0.085)';
+    ctx.fillStyle = darkMode ? 'rgba(241, 236, 226, 0.11)' : 'rgba(22, 22, 20, 0.085)';
     ctx.textBaseline = fit.measured ? 'alphabetic' : 'middle';
     ctx.font = `400 ${fontPx}px ${fontFamily}`;
     ctx.fillText(ghostChar, fit.drawXRatio * size, fit.drawYRatio * size);
@@ -70,7 +71,7 @@ export function paintDrawingPad(
   for (let i = 0; i < all.length; i++) {
     const pts = all[i];
     if (!pts?.length) continue;
-    const col = orderStepColor(i, all.length);
+    const col = orderStepColor(i, all.length, darkMode);
     ctx.strokeStyle = col;
     ctx.fillStyle = col;
     if (pts.length === 1) {

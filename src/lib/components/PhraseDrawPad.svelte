@@ -4,8 +4,11 @@
   import { drawCalligraphyStroke, renderWashiBackdrop } from '$lib/utils/phraseInk';
   import type { PhraseCapturePayload } from '$lib/utils/phraseApi';
   import { t, type Dict } from '$lib/i18n';
+  import { getAppState } from '$lib/state/appState.svelte';
   import type { Point } from '$lib/types';
   import Icon from './Icon.svelte';
+
+  const appState = getAppState();
 
   interface Props {
     dict: Dict;
@@ -69,12 +72,13 @@
     const needW = Math.max(1, Math.round(canvasW * dpr)), needH = Math.max(1, Math.round(canvasH * dpr));
     if (canvas.width !== needW || canvas.height !== needH) { canvas.width = needW; canvas.height = needH; }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const inkCol = appState.isDark ? '#f1ece2' : '#161614';
     // Clean subtle baseline guide only — no ghost-character overlay on multi-character phrases [R491]
     renderWashiBackdrop(ctx, canvasW, canvasH, dir);
     for (let i = 0; i < strokes.length; i++) {
-      drawCalligraphyStroke(ctx, strokes[i], '#161614', inkWidth);
+      drawCalligraphyStroke(ctx, strokes[i], inkCol, inkWidth);
     }
-    if (activeStroke) drawCalligraphyStroke(ctx, activeStroke, '#161614', inkWidth);
+    if (activeStroke) drawCalligraphyStroke(ctx, activeStroke, inkCol, inkWidth);
   }
 
   function resetPadState(countClear = false, nextInitial: PhraseStrokeInput[] = []): void {
@@ -110,7 +114,7 @@
   });
 
   $effect(() => {
-    void strokes; void activeStroke; void phrase; void dir; void canvasW; void canvasH;
+    void strokes; void activeStroke; void phrase; void dir; void canvasW; void canvasH; void appState.isDark;
     redrawCanvas();
   });
 
@@ -243,7 +247,7 @@
         </button>
       {/if}
       <button type="button" class="btn-seal" disabled={strokes.length === 0 || saving} onclick={handleSubmit}>
-        <span>{saving ? t(dict, 'phraseSaving') : (submitLabel || t(dict, 'phraseSaveInspect'))}</span>
+        <span>{saving ? t(dict, 'phraseSaving') : (submitLabel || t(dict, 'next'))}</span>
         <Icon name="arrow-right" size={14} />
       </button>
     </div>

@@ -3,6 +3,7 @@
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
   import { StrokeCaptureSession, type CaptureStateSnapshot } from '$lib/utils/strokeCapture';
   import { trackEvent } from '$lib/utils/telemetry';
+  import { getAppState } from '$lib/state/appState.svelte';
   import { t, type Dict } from '$lib/i18n';
   import type { GlyphMeta, LangCode, Stroke } from '$lib/types';
   import GlyphSvg from './GlyphSvg.svelte';
@@ -42,6 +43,7 @@
     onClose,
   }: Props = $props();
 
+  const appState = getAppState();
   let canvasEl = $state<HTMLDivElement | null>(null);
   let activeStroke = $state<Stroke | null>(null);
   let reportedPointer = false;
@@ -138,6 +140,7 @@
       expectedStrokeCount={glyph.expectedStrokeCount ?? null}
       strokeWidth={STROKE_WIDTH.STANDARD}
       colorByOrder
+      darkMode={appState.isDark}
       showGrid="tian"
       ghostChar={glyph.char}
       class="canvas-ink-svg"

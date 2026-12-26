@@ -71,7 +71,7 @@
     position: fixed;
     inset: 0;
     z-index: 65;
-    background: rgba(22, 22, 20, 0.34);
+    background: var(--backdrop-bg);
     backdrop-filter: blur(3px);
     -webkit-backdrop-filter: blur(3px);
     display: flex;
@@ -86,7 +86,7 @@
     background: var(--surface);
     border: 1.5px solid var(--hairline-strong);
     border-radius: var(--radius-lg);
-    box-shadow: 0 24px 64px rgba(22, 22, 20, 0.24);
+    box-shadow: var(--shadow-modal);
     padding: 26px 24px 22px;
     display: flex;
     flex-direction: column;

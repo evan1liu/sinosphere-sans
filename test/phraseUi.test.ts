@@ -9,21 +9,10 @@ import { analyzePhraseCapture, extractSegmentedGlyphStrokes } from '$lib/domain/
 import type { PhraseStrokeInput } from '$lib/domain/phraseCodec';
 import { buildLetterTimeline } from '$lib/utils/letterShare';
 import { renderWashiBackdrop } from '$lib/utils/phraseInk';
-import { buildRowALayout, buildRowBLayout, buildThumbnailSvg } from '$lib/utils/phraseLabSvg';
+import { buildThumbnailSvg } from '$lib/utils/phraseLabSvg';
 import type { AtlasEntry, GlyphMeta, LangCode } from '$lib/types';
 
-const PHRASE_I18N_KEYS = [
-  'phrasesTitle', 'phrasesTabPad', 'phrasesTabLab', 'phraseSeoTitle', 'phraseSeoDesc',
-  'phraseDirH', 'phraseDirV', 'phraseDirHShort', 'phraseDirVShort',
-  'phraseSaveNext', 'phraseSaveInspect', 'phraseSaveError',
-  'phraseCustomPlaceholder', 'phraseCustomUse', 'phraseWriteCta', 'phraseWriteOnPad',
-  'phraseRowA', 'phraseRowB', 'phraseOverlayCalipers', 'phraseOverlayBoxes',
-  'phraseMetricKerning', 'phraseMetricBaseline', 'phraseMetricPause', 'phraseMetricHz',
-  'phraseTimelineTitle', 'phraseOcrSpansTitle', 'phraseOcrSpansCaption',
-  'phraseCrowdKerningTitle', 'phraseRecentTitle', 'phraseTryLetter', 'phraseDownloadTtf',
-  'phraseOpenLab', 'phraseRotatePhoneTip', 'phraseSliceFrom',
-  'phraseSliceFromShort', 'phraseCharCountBadge',
-] as const;
+const PHRASE_I18N_KEYS = ['phraseSaving', 'phraseRotatePhoneTip'] as const;
 
 describe('Freehand Phrases UX, i18n, OCR Breakdown & Unified Game Integration', () => {
   it('provides all 5 languages for phrase UI keys with zero middle-dot separators [R316]', () => {
@@ -145,43 +134,22 @@ describe('Freehand Phrases UX, i18n, OCR Breakdown & Unified Game Integration', 
     expect(kerned.lines[1][0].kernEm).toBeUndefined();
   });
 
-  it('builds Row A (live atlas + cluster fallback), Row B (calipers & boxes), and thumbnails cleanly', () => {
+  it('builds compact phrase thumbnails cleanly', () => {
     const sampleStrokes: PhraseStrokeInput[] = [
       { pts: [[100, 180], [210, 180]], gapMs: 0, dt: [0, 16] },
       { pts: [[240, 120], [340, 220]], gapMs: 360, dt: [0, 16] },
       { pts: [[260, 170], [330, 170]], gapMs: 90, dt: [0, 16] },
     ];
-    const analysis = analyzePhraseCapture('一路', sampleStrokes, 'h');
-    const rawPts = sampleStrokes.map((s) => s.pts);
-    const singleAtlas: Record<string, AtlasEntry> = {
-      'U+4E00': { s: [[[150, 500], [850, 500]]], o: [0], n: 12 },
-    };
-    const singleMeta: Record<string, GlyphMeta> = {
-      '一': { id: 'U+4E00', char: '一', flags: '🇨🇳' } as GlyphMeta,
-    };
-
-    const rowA = buildRowALayout('一路', 'h', analysis, rawPts, singleAtlas, singleMeta);
-    expect(rowA.cells).toHaveLength(2);
-    expect(rowA.cells[0].fromAtlas).toBe(true);
-    expect(rowA.cells[1].fromAtlas).toBe(false);
-    expect(rowA.cells[1].paths.length).toBeGreaterThan(0);
-
-    const rowB = buildRowBLayout(rawPts, analysis);
-    expect(rowB.strokes).toHaveLength(3);
-    expect(rowB.clusters).toHaveLength(2);
-    expect(rowB.calipers).toHaveLength(1);
-
-    const thumb = buildThumbnailSvg(rawPts, 200, 64);
+    const thumb = buildThumbnailSvg(sampleStrokes.map((s) => s.pts), 200, 64);
     expect(thumb.paths).toHaveLength(3);
     expect(thumb.viewBox).toBe('0 0 200 64');
   });
 
   it('compiles all updated phrase & session Svelte components with zero warnings and enforces UX & i18n guards', () => {
     const root = process.cwd();
+    expect(fs.existsSync(path.join(root, 'src/routes/phrases'))).toBe(false);
     const files = [
       'src/lib/components/PhraseDrawPad.svelte',
-      'src/lib/components/PhraseSpecimenLab.svelte',
-      'src/lib/components/PhraseStudioView.svelte',
       'src/lib/components/DrawingSessionModal.svelte',
       'src/lib/components/SessionDrawPad.svelte',
       'src/lib/components/SessionResultsView.svelte',
@@ -191,6 +159,9 @@ describe('Freehand Phrases UX, i18n, OCR Breakdown & Unified Game Integration', 
       const compiled = compile(src, { filename: path.basename(rel), generate: 'client' });
       expect(compiled.warnings, `Svelte warnings in ${rel}`).toEqual([]);
     }
+
+    const resSrc = fs.readFileSync(path.join(root, 'src/lib/components/SessionResultsView.svelte'), 'utf8');
+    expect(['/phrases', 'phraseOpenLab', 'results-phrase-kern', 'results-phrase-segs', 'phraseCharCountBadge'].every((s) => !resSrc.includes(s))).toBe(true);
 
     const padSrc = fs.readFileSync(path.join(root, 'src/lib/components/PhraseDrawPad.svelte'), 'utf8');
     expect(padSrc).not.toContain('phraseGuideBlank');

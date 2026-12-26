@@ -257,7 +257,7 @@
   const orderPrefix = $derived(t(dict, 'orderPrefix') || 'Order');
 
   const orderColorMap = $derived(
-    Object.fromEntries(clickableVariants.map((v, idx) => [v.key, ORDER_PALETTE[idx % ORDER_PALETTE.length]]))
+    Object.fromEntries(clickableVariants.map((v, idx) => [v.key, v.color || ORDER_PALETTE[idx % ORDER_PALETTE.length]]))
   );
 </script>
 
@@ -458,8 +458,8 @@
           {t(dict, 'consensusOverTime', { n: timeline[timeline.length - 1].drawingCount })}
         </div>
         <svg viewBox="0 0 320 76" style="width:100%;height:76px;display:block;" aria-label={embedded ? (dict.tabStrokeOrder || t(dict, 'strokeOrderTitle')) : t(dict, 'strokeOrderTitle')}>
-          <line x1="8" y1="68" x2="312" y2="68" stroke="#e4dfd4" stroke-width="1" />
-          <line x1="8" y1="38" x2="312" y2="38" stroke="#efece4" stroke-dasharray="3 3" stroke-width="1" />
+          <line x1="8" y1="68" x2="312" y2="68" stroke="var(--hairline, #e4dfd4)" stroke-width="1" />
+          <line x1="8" y1="38" x2="312" y2="38" stroke="var(--paper-deep, #efece4)" stroke-dasharray="3 3" stroke-width="1" />
           {#each timeline as pt, idx (idx)}
             {#if idx > 0}
               {const prev = $derived(timeline[idx - 1])}
@@ -467,14 +467,14 @@
               {const y1 = $derived(68 - ((prev.dominantShare || 0) / 100) * 58)}
               {const x2 = $derived(8 + (idx / (timeline.length - 1)) * 304)}
               {const y2 = $derived(68 - ((pt.dominantShare || 0) / 100) * 58)}
-              {const col = $derived(orderColorMap[pt.dominantOrder] || '#b8372c')}
+              {const col = $derived(orderColorMap[pt.dominantOrder] || 'var(--seal, #b8372c)')}
               <line {x1} {y1} {x2} {y2} stroke={col} stroke-width="2.5" stroke-linecap="round" />
             {/if}
           {/each}
           {#each timeline as pt, idx (`dot-${idx}`)}
             {const x = $derived(8 + (idx / (timeline.length - 1)) * 304)}
             {const y = $derived(68 - ((pt.dominantShare || 0) / 100) * 58)}
-            {const col = $derived(orderColorMap[pt.dominantOrder] || '#b8372c')}
+            {const col = $derived(orderColorMap[pt.dominantOrder] || 'var(--seal, #b8372c)')}
             <circle cx={x} cy={y} r="3.2" fill={col} />
           {/each}
         </svg>
@@ -524,7 +524,7 @@
   }
 
   button.sc-pill:hover {
-    border-color: var(--ink);
+    border-color: var(--btn-outline-border);
     background: var(--surface);
     color: var(--ink);
   }
@@ -536,9 +536,9 @@
   }
 
   button.sc-pill.is-active.is-dominant {
-    background: var(--ink);
-    border-color: var(--ink);
-    color: #ffffff;
+    background: var(--pill-active-bg);
+    border-color: var(--pill-active-border);
+    color: var(--pill-active-ink);
   }
 
   button.sc-pill-other.is-open:not(.is-active) {
@@ -568,6 +568,11 @@
 
   button.sc-pill.is-active .sc-pill-count {
     color: rgba(255, 255, 255, 0.85);
+  }
+
+  button.sc-pill.is-active.is-dominant .sc-pill-count {
+    color: var(--pill-active-ink);
+    opacity: 0.78;
   }
 
   .sc-other-chevron {
