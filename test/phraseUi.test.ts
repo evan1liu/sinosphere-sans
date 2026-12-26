@@ -258,22 +258,22 @@ describe('Freehand Phrases UX, i18n, OCR Breakdown & Unified Game Integration', 
     const i18nApiSrc = fs.readFileSync(path.join(root, 'src/routes/api/i18n/+server.ts'), 'utf8');
     expect(i18nApiSrc).toContain("'no-store'");
 
-    // Pen-adaptive fluid ink width: crisp 1.9–3.2px for stylus vs sleek 2.6–4.0px for touch/mouse
+    // Balanced pen-adaptive fluid ink width: 3.2–5.2px for stylus vs 3.8–6.0px for touch/mouse
     const phoneTouchH = computePhraseInkWidth(360, 236, false);
     const phoneStylusH = computePhraseInkWidth(360, 236, true);
     const ipadTouchH = computePhraseInkWidth(746, 330, false);
     const ipadStylusH = computePhraseInkWidth(746, 330, true);
     const verticalStylus = computePhraseInkWidth(390, 480, true);
-    expect(phoneTouchH).toBeGreaterThanOrEqual(2.6);
-    expect(phoneTouchH).toBeLessThanOrEqual(4.0);
-    expect(phoneStylusH).toBeGreaterThanOrEqual(1.9);
-    expect(phoneStylusH).toBeLessThanOrEqual(3.2);
+    expect(phoneTouchH).toBeGreaterThanOrEqual(3.8);
+    expect(phoneTouchH).toBeLessThanOrEqual(6.0);
+    expect(phoneStylusH).toBeGreaterThanOrEqual(3.2);
+    expect(phoneStylusH).toBeLessThanOrEqual(5.2);
     expect(phoneStylusH).toBeLessThan(phoneTouchH);
-    expect(ipadTouchH).toBe(4.0);
-    expect(ipadStylusH).toBeCloseTo(330 * 0.0092, 4);
-    expect(verticalStylus).toBe(3.2);
+    expect(ipadTouchH).toBeCloseTo(330 * 0.0175, 4);
+    expect(ipadStylusH).toBeCloseTo(330 * 0.0145, 4);
+    expect(verticalStylus).toBe(5.2);
 
-    // drawCalligraphyStroke pressure clamp [0.42x, 1.28x] prevents heavy Apple Pencil blotching
+    // Concave pressure curve keeps everyday Apple Pencil force (p=0.25–0.35) near ~1.0x while preserving dynamic swell
     const pressureWidths: number[] = [];
     const inkCtx = {
       fillStyle: '', strokeStyle: '', lineWidth: 0, lineCap: 'butt', lineJoin: 'miter',
@@ -288,12 +288,27 @@ describe('Freehand Phrases UX, i18n, OCR Breakdown & Unified Game Integration', 
         p: [150, 220, 380, 600, 820, 960, 1000, 1000, 950, 680, 350, 160],
       },
       '#161614',
-      2.8
+      4.8
     );
     expect(pressureWidths.length).toBeGreaterThan(5);
-    expect(Math.max(...pressureWidths)).toBeLessThanOrEqual(2.8 * 1.28 + 1e-6);
-    expect(Math.min(...pressureWidths)).toBeGreaterThanOrEqual(2.8 * 0.42 - 1e-6);
+    expect(Math.max(...pressureWidths)).toBeLessThanOrEqual(4.8 * 1.28 + 1e-6);
+    expect(Math.min(...pressureWidths)).toBeGreaterThanOrEqual(4.8 * 0.58 - 1e-6);
     expect(Math.max(...pressureWidths)).toBeGreaterThan(Math.min(...pressureWidths) * 1.2);
+
+    const normalPencilWidths: number[] = [];
+    const normalCtx = { ...inkCtx, stroke() { normalPencilWidths.push(normalCtx.lineWidth); } };
+    drawCalligraphyStroke(
+      normalCtx as unknown as CanvasRenderingContext2D,
+      {
+        pts: Array.from({ length: 10 }, (_, i) => [40 + i * 24, 120] as [number, number]),
+        dt: Array.from({ length: 10 }, (_, i) => (i === 0 ? 0 : 10)),
+        p: [180, 240, 280, 300, 300, 290, 280, 260, 240, 200],
+      },
+      '#161614',
+      4.8
+    );
+    const midNormal = normalPencilWidths[Math.floor(normalPencilWidths.length / 2)];
+    expect(midNormal).toBeGreaterThanOrEqual(4.8 * 0.90);
 
     // PhraseDrawPad updates isPenInput strictly after StylusPointerGuard accepts pointerdown
     expect(padSrc).toContain('let isPenInput = $state(false);');
