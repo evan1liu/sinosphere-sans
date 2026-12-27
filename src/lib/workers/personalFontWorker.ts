@@ -1,6 +1,8 @@
 /// <reference lib="webworker" />
 import * as ort from 'onnxruntime-web/wasm';
 import { buildTrueTypeFont, type FontGlyphEntry } from '$lib/domain/fontBuilder';
+import { resolveFontNaming } from '$lib/domain/personalFontSession';
+import type { Stroke } from '$lib/types';
 import type {
   PersonalFontPreviewGlyph,
   PersonalFontProgress,
@@ -12,7 +14,6 @@ import {
   MAX_STROKES,
   NUM_POINTS,
   packDecoderBatch,
-  packedSkeletonToCanvasStrokes,
   parseSkeletonPack,
   predTensorToCanvasStrokes,
   resampleCanvasStrokes,
@@ -21,6 +22,8 @@ import {
 
 const CACHE_NAME = 'sinosphere-personal-font-v4';
 const ASSET_BASE = '/api/personal-font/asset';
+/** Letter Studio preview cap (comfortably above the letter composer's MAX_LETTER_LEN). */
+const MAX_PREVIEW_CHARS = 240;
 
 ort.env.wasm.numThreads = 1;
 ort.env.wasm.proxy = false;
@@ -33,12 +36,14 @@ let encoderSession: ort.InferenceSession | null = null;
 let decoderSession: ort.InferenceSession | null = null;
 let coreSkeletons: Map<number, PackedSkeleton> | null = null;
 let bmpSkeletons: Map<number, PackedSkeleton> | null = null;
-const regionalSkeletons = new Map<PersonalFontRegion, Map<number, PackedSkeleton>>();
 
 let cachedStyleKey = '';
 let cachedZBank: Float32Array | null = null;
 let cachedZGlobal: Float32Array | null = null;
+let encodeCount = 0;
 let activeCancelToken = 0;
+/** Decoded preview glyphs for the current `cachedStyleKey` (cleared whenever the style changes). */
+const decodedGlyphCache = new Map<number, Stroke[]>();
 
 function emitProgress(id: number, progress: PersonalFontProgress): void {
   self.postMessage({ type: 'progress', id, progress });
@@ -65,7 +70,15 @@ async function fetchCachedBinary(assetName: string): Promise<ArrayBuffer> {
   return await res.arrayBuffer();
 }
 
-async function ensureCoreAndModels(id: number): Promise<void> {
+/**
+ * Asset loads are shared promises so concurrent requests (background warm-up `init`, `encode`,
+ * `preview`, `buildFont`) never download or instantiate the same model twice. Failed loads reset for retry.
+ */
+let coreAndModelsReady: Promise<void> | null = null;
+let bmpReady: Promise<Map<number, PackedSkeleton>> | null = null;
+const regionReady = new Map<PersonalFontRegion, Promise<Map<number, PackedSkeleton>>>();
+
+async function loadCoreAndModels(id: number): Promise<void> {
   const sessionOpts: ort.InferenceSession.SessionOptions = {
     executionProviders: ['wasm'],
     graphOptimizationLevel: 'all',
@@ -88,21 +101,45 @@ async function ensureCoreAndModels(id: number): Promise<void> {
   }
 }
 
-async function ensureRegionPack(region: PersonalFontRegion): Promise<Map<number, PackedSkeleton>> {
-  const existing = regionalSkeletons.get(region);
-  if (existing) return existing;
-  const buf = await fetchCachedBinary(`skel_reg_${region}_v4.bin`);
-  const parsed = parseSkeletonPack(buf);
-  regionalSkeletons.set(region, parsed);
-  return parsed;
+function ensureCoreAndModels(id: number): Promise<void> {
+  if (!coreAndModelsReady) {
+    coreAndModelsReady = loadCoreAndModels(id).catch((err) => {
+      coreAndModelsReady = null;
+      throw err;
+    });
+  }
+  return coreAndModelsReady;
 }
 
-async function ensureBmpPack(id: number): Promise<Map<number, PackedSkeleton>> {
-  if (bmpSkeletons) return bmpSkeletons;
-  emitProgress(id, { phase: 'loading_assets', current: 1, total: 2, percent: 8, message: 'Loading full 39,806-glyph skeleton catalog...' });
-  const buf = await fetchCachedBinary('skel_bmp_v4.bin');
-  bmpSkeletons = parseSkeletonPack(buf);
-  return bmpSkeletons;
+function ensureRegionPack(region: PersonalFontRegion): Promise<Map<number, PackedSkeleton>> {
+  let ready = regionReady.get(region);
+  if (!ready) {
+    ready = fetchCachedBinary(`skel_reg_${region}_v4.bin`).then(parseSkeletonPack);
+    ready.catch(() => regionReady.delete(region));
+    regionReady.set(region, ready);
+  }
+  return ready;
+}
+
+function ensureBmpPack(id: number): Promise<Map<number, PackedSkeleton>> {
+  if (!bmpReady) {
+    emitProgress(id, { phase: 'loading_assets', current: 1, total: 2, percent: 8, message: 'Loading the full 3,9806-glyph skeleton catalog...' });
+    bmpReady = fetchCachedBinary('skel_bmp_v4.bin')
+      .then((buf) => (bmpSkeletons = parseSkeletonPack(buf)))
+      .catch((err) => {
+        bmpReady = null;
+        throw err;
+      });
+  }
+  return bmpReady;
+}
+
+/** Serialize decoder runs so Letter Studio previews and a running .ttf build interleave safely batch by batch. */
+let decoderChain: Promise<unknown> = Promise.resolve();
+function runDecoder(feeds: Record<string, ort.Tensor>): ReturnType<ort.InferenceSession['run']> {
+  const next = decoderChain.then(() => decoderSession!.run(feeds));
+  decoderChain = next.catch(() => undefined);
+  return next;
 }
 
 function resolveSkeleton(
@@ -139,7 +176,7 @@ async function encodeWriterStyle(
   }
 
   if (pairs.length === 0) {
-    throw new Error('Draw at least 4 characters to extract your handwriting style.');
+    throw new Error('Write all 12 characters so your handwriting style can be learned.');
   }
 
   emitProgress(id, { phase: 'encoding', current: 0, total: pairs.length, percent: 50, message: 'Learning your handwriting style...' });
@@ -193,7 +230,9 @@ async function encodeWriterStyle(
 
   cachedZBank = new Float32Array(out.z_bank.data as Float32Array);
   cachedZGlobal = new Float32Array(out.z_global.data as Float32Array);
-  cachedStyleKey = `${region}:${K}:${pairs.map((p) => p.x.codepoint).join(',')}`;
+  // Every encode is a new style (even for the same characters), so the decoded-glyph cache never goes stale.
+  cachedStyleKey = `${region}:${K}:${pairs.map((p) => p.x.codepoint).join(',')}#${++encodeCount}`;
+  decodedGlyphCache.clear();
   const durationMs = Math.round(performance.now() - t0);
   emitProgress(id, { phase: 'done', current: K, total: K, percent: 100, message: 'Style ready' });
   return { refCount: K, durationMs };
@@ -218,14 +257,15 @@ async function previewText(
     if (cp && r.strokes.length > 0) userRefByCp.set(cp, r);
   }
 
-  const chars = Array.from(text).slice(0, 64);
+  const chars = Array.from(text).slice(0, MAX_PREVIEW_CHARS);
   const uniqueMissing: number[] = [];
   const skelByCp = new Map<number, PackedSkeleton>();
   const base = bmpSkeletons ?? coreSkeletons!;
 
+  // Only characters that are neither the writer's own samples nor already decoded need a skeleton.
   for (const ch of chars) {
     const cp = ch.codePointAt(0);
-    if (!cp || skelByCp.has(cp)) continue;
+    if (!cp || skelByCp.has(cp) || userRefByCp.has(cp) || decodedGlyphCache.has(cp)) continue;
     const sk = resolveSkeleton(cp, base, regMap);
     if (sk) skelByCp.set(cp, sk);
     else if (cp >= 0x0250 && cp <= 0xffff && !bmpSkeletons) uniqueMissing.push(cp);
@@ -239,66 +279,36 @@ async function previewText(
     }
   }
 
-  const toDecode: PackedSkeleton[] = [];
-  const seenDecode = new Set<number>();
-  for (const ch of chars) {
-    const cp = ch.codePointAt(0);
-    if (!cp || seenDecode.has(cp) || userRefByCp.has(cp)) continue;
-    const sk = skelByCp.get(cp);
-    if (sk) {
-      seenDecode.add(cp);
-      toDecode.push(sk);
-    }
-  }
-
-  const decodedByCp = new Map<number, { strokes: ReturnType<typeof predTensorToCanvasStrokes>; weights: number[] }>();
+  const toDecode = Array.from(skelByCp.values());
+  const styleKeyAtStart = cachedStyleKey;
   if (toDecode.length > 0) {
     const { tgtX, tgtXMask, B, S } = packDecoderBatch(toDecode);
-    const out = await decoderSession!.run({
+    const out = await runDecoder({
       tgt_x: new ort.Tensor('float32', tgtX, [B, S, NUM_POINTS, 2]),
       tgt_x_mask: new ort.Tensor('bool', tgtXMask, [B, S]),
       z_bank: new ort.Tensor('float32', cachedZBank!, [1, 8, 256]),
       z_global: new ort.Tensor('float32', cachedZGlobal!, [1, 256]),
     });
     const pred = out.pred_strokes.data as Float32Array;
-    const wData = out.stroke_weights.data as Float32Array;
-    for (let i = 0; i < B; i++) {
-      const sk = toDecode[i];
-      const sc = Math.min(MAX_STROKES, sk.numStrokes);
-      const weights: number[] = [];
-      for (let s = 0; s < sc; s++) weights.push(Number(wData[i * S + s].toFixed(3)));
-      decodedByCp.set(sk.codepoint, {
-        strokes: predTensorToCanvasStrokes(pred, i, S, sc),
-        weights,
-      });
+    if (styleKeyAtStart === cachedStyleKey) {
+      for (let i = 0; i < B; i++) {
+        const sk = toDecode[i];
+        decodedGlyphCache.set(sk.codepoint, predTensorToCanvasStrokes(pred, i, S, Math.min(MAX_STROKES, sk.numStrokes)));
+      }
     }
   }
 
   const result: PersonalFontPreviewGlyph[] = [];
+  const seen = new Set<number>();
   for (const ch of chars) {
     const cp = ch.codePointAt(0) ?? 0;
-    const sk = skelByCp.get(cp);
+    if (seen.has(cp)) continue;
+    seen.add(cp);
     const userRef = userRefByCp.get(cp);
     if (userRef) {
-      result.push({
-        char: ch,
-        codepoint: cp,
-        strokes: userRef.strokes,
-        canonicalStrokes: sk ? packedSkeletonToCanvasStrokes(sk) : undefined,
-        isUserReference: true,
-      });
-    } else if (sk && decodedByCp.has(cp)) {
-      const dec = decodedByCp.get(cp)!;
-      result.push({
-        char: ch,
-        codepoint: cp,
-        strokes: dec.strokes,
-        strokeWeights: dec.weights,
-        canonicalStrokes: packedSkeletonToCanvasStrokes(sk),
-        isUserReference: false,
-      });
+      result.push({ char: ch, codepoint: cp, strokes: userRef.strokes, isUserReference: true });
     } else {
-      result.push({ char: ch, codepoint: cp, strokes: [] });
+      result.push({ char: ch, codepoint: cp, strokes: decodedGlyphCache.get(cp) ?? [], isUserReference: false });
     }
   }
   return result;
@@ -356,7 +366,7 @@ async function buildPersonalFont(
     if (myToken !== activeCancelToken) throw new Error('Font generation cancelled.');
     const batch = targets.slice(start, Math.min(total, start + BATCH_SIZE));
     const { tgtX, tgtXMask, B, S } = packDecoderBatch(batch);
-    const out = await decoderSession!.run({
+    const out = await runDecoder({
       tgt_x: new ort.Tensor('float32', tgtX, [B, S, NUM_POINTS, 2]),
       tgt_x_mask: new ort.Tensor('bool', tgtXMask, [B, S]),
       z_bank: zBankTensor,
@@ -381,7 +391,7 @@ async function buildPersonalFont(
         current: done,
         total,
         percent: pct,
-        message: `Generating glyphs (${done} / ${total})...`,
+        message: 'Generating your glyphs...',
       });
       await new Promise((r) => setTimeout(r, 0));
     }
@@ -391,10 +401,9 @@ async function buildPersonalFont(
   emitProgress(id, { phase: 'compiling_ttf', current: total, total, percent: 95, message: 'Compiling installable TrueType (.ttf)...' });
   await new Promise((r) => setTimeout(r, 0));
 
-  const cleanFamily = (opts.familyName || 'My Sinosphere').replace(/[^\x20-\x7E]/g, '').trim() || 'My Sinosphere';
-  const slug = cleanFamily.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'MySinosphere';
+  const naming = resolveFontNaming(opts.familyName);
   const ttfBytes = buildTrueTypeFont(glyphEntries, {
-    familyName: cleanFamily,
+    familyName: naming.familyName,
     subfamilyName: 'Regular',
     version: '4.000',
     description: `Personal Pan-Sinosphere handwriting typeface generated with Sinosphere Sans V4 (${opts.region.toUpperCase()} standard).`,
@@ -406,8 +415,8 @@ async function buildPersonalFont(
   const copy = ttfBytes.slice().buffer;
   return {
     buffer: copy,
-    filename: `${slug}-${opts.region.toUpperCase()}.ttf`,
-    familyName: cleanFamily,
+    filename: naming.filename,
+    familyName: naming.familyName,
     glyphCount: glyphEntries.length,
     durationMs,
   };

@@ -26,11 +26,16 @@
     replayNonce: number;
     activeDurSec: number;
     onDrawMissing: (meta: GlyphMeta) => void;
+    /** Replaces the crowd "written by" footer line (e.g. personal handwriting font mode). */
+    attributionOverride?: string;
+    /** Render not-yet-drawn characters as plain text instead of a "tap to draw" community prompt. */
+    hideMissingDraw?: boolean;
   }
 
   let {
     dict, paper, dir, paperStyle, dateLabel, to, from, sealTheme, inkStyle,
     timeline, playing, globalTick, animEnd = Number.POSITIVE_INFINITY, replayNonce, activeDurSec, onDrawMissing,
+    attributionOverride = undefined, hideMissingDraw = false,
   }: Props = $props();
 
   const appState = getAppState();
@@ -65,14 +70,18 @@
                 {const localVisible = $derived(!inDrawOut ? tok.stepCount : Math.max(0, Math.min(tok.stepCount, globalTick - tok.startStep)))}
                 {const isCurrent = $derived(inDrawOut && globalTick > tok.startStep && globalTick <= tok.startStep + tok.stepCount)}
                 {const activeStep = $derived(isCurrent ? localVisible - 1 : -1)}
-                {const isUndrawn = $derived(tok.kind === 'fallback' && Boolean(tok.meta))}
+                {const isUndrawn = $derived(!hideMissingDraw && tok.kind === 'fallback' && Boolean(tok.meta))}
                 {const isLatinCell = $derived(tok.kind === 'latin' && paper !== 'genko' && dir !== 'v')}
                 {const isPropGlyph = $derived(tok.kind === 'glyph' && paper !== 'genko' && dir !== 'v' && typeof tok.advance === 'number' && tok.advance < 0.99)}
                 {const kernStyle = $derived(paper !== 'genko' && typeof tok.kernEm === 'number' && tok.kernEm !== 0 ? `${dir === 'v' ? 'margin-block-start' : 'margin-inline-start'}:${tok.kernEm}em;` : '')}
                 {const metaCellStyle = $derived(`${isPropGlyph ? `--char-w:${tok.advance};` : ''}${kernStyle}` || undefined)}
                 {const spanCellStyle = $derived(`${isLatinCell && tok.latin ? `--char-w:${tok.latin.advance};` : ''}${kernStyle}` || undefined)}
                 {const cls = $derived(`letter-glyph-cell ${isLatinCell ? 'is-latin' : isPropGlyph ? 'is-prop' : tok.kind === 'emoji' && paper !== 'genko' ? 'is-emoji' : tok.kind !== 'glyph' && tok.narrow && paper !== 'genko' ? 'is-narrow' : ''} ${started ? '' : 'is-pending'} ${isUndrawn ? 'is-drawable-missing' : ''}`)}
-                {#if isUndrawn && tok.meta}
+                {#if hideMissingDraw && tok.kind === 'fallback'}
+                  <span class={cls} style={kernStyle || undefined}>
+                    <span class="letter-fallback {isCurrent ? 'is-entering' : ''}">{tok.ch}</span>
+                  </span>
+                {:else if isUndrawn && tok.meta}
                   <button type="button" class="{cls} is-clickable" style={kernStyle || undefined} title={t(dict, 'drawMissingChar', { char: tok.meta.char })} onclick={() => onDrawMissing(tok.meta!)}>
                     <span class="letter-fallback is-undrawn {isCurrent ? 'is-entering' : ''}">{tok.ch}</span>
                   </button>
@@ -107,7 +116,7 @@
     </div>
     <footer class="letter-footer">
       <div class="letter-attribution">
-        {timeline.totalHands > 0 ? t(dict, 'letterWrittenBy', { hands: formatCount(timeline.totalHands), flags: timeline.uniqueFlags }) : '\u00a0'}
+        {attributionOverride ?? (timeline.totalHands > 0 ? t(dict, 'letterWrittenBy', { hands: formatCount(timeline.totalHands), flags: timeline.uniqueFlags }) : '\u00a0')}
       </div>
       <div class="letter-signature">
         {#if from.trim()}<span>— {from.trim()}</span>{/if}

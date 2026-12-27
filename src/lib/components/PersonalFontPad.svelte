@@ -1,12 +1,9 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
   import { validateStrokes } from '$lib/domain/strokeGeometry';
   import type { ClientDrawingMetaPayload } from '$lib/domain/drawingMetaCodec';
-  import { ensureExtFontLoaded, extFontSliceSlug } from '$lib/domain/tofuGuard';
   import { t } from '$lib/i18n';
   import { paintDrawingPad } from '$lib/utils/padPainter';
-  import { invalidateGhostOpticalCache } from '$lib/utils/ghostOpticalFit';
   import { buildClientDrawingMeta, StrokeCaptureSession, type CaptureRect } from '$lib/utils/strokeCapture';
   import {
     StylusPointerGuard,
@@ -20,33 +17,22 @@
   import type { Point, Stroke } from '$lib/types';
 
   interface Props {
+    /** Prompt character (accessible label only — the square stays a clean freeform canvas). */
     char: string;
-    existingStrokes?: Stroke[];
-    saving?: boolean;
+    /** Changing this key clears the pad for the next step. */
+    stepKey: string | number;
+    primaryLabel: string;
+    primaryIcon?: 'arrow-right' | 'check';
     disabled?: boolean;
-    primarySave?: boolean;
-    onSave: (strokes: Stroke[], meta?: ClientDrawingMetaPayload) => void | Promise<void>;
+    onSubmit: (strokes: Stroke[], meta?: ClientDrawingMetaPayload) => void;
   }
 
-  let {
-    char,
-    existingStrokes = undefined,
-    saving = false,
-    disabled = false,
-    primarySave = false,
-    onSave,
-  }: Props = $props();
+  let { char, stepKey, primaryLabel, primaryIcon = 'arrow-right', disabled = false, onSubmit }: Props = $props();
 
   const appState = getAppState();
 
-  function cloneStrokes(src?: Stroke[]): Stroke[] {
-    if (!Array.isArray(src) || src.length === 0) return [];
-    return src.map((s) => s.map((pt) => [pt[0], pt[1]] as Point));
-  }
-
-  let strokes = $state.raw<Stroke[]>(cloneStrokes(untrack(() => existingStrokes)));
+  let strokes = $state.raw<Stroke[]>([]);
   let error = $state('');
-  let showTraceGuide = $state(false);
   let isPenInput = $state(false);
   let prevIsPenInput = false;
   let padEl = $state<HTMLDivElement | null>(null);
@@ -55,28 +41,17 @@
   let cssSize = 320;
   let activeRect: CaptureRect | null = null;
   let pendingRaf = 0;
-  let prevChar = untrack(() => char);
-  let userCleared = false;
+  let prevStepKey: string | number | null = null;
 
   const capture = new StrokeCaptureSession();
   const guard = new StylusPointerGuard();
 
-  const isBusy = $derived(saving || disabled);
+  // Apple Pencil / stylus keeps the balanced thinner live width shared with every other pad.
   const liveStrokeBase = $derived(isPenInput ? STROKE_WIDTH.STYLUS_LIVE : STROKE_WIDTH.STANDARD);
 
+  // Clean square: subtle 回宮格 size guide only (no ghost character, no trace toggle).
   const redraw = () =>
-    paintDrawingPad(
-      canvasEl,
-      cssSize,
-      char,
-      strokes,
-      capture.activeStroke,
-      0,
-      appState.isDark,
-      showTraceGuide,
-      liveStrokeBase,
-      true
-    );
+    paintDrawingPad(canvasEl, cssSize, '', strokes, capture.activeStroke, 0, appState.isDark, false, liveStrokeBase, true);
 
   function cancelPendingFrame(): void {
     if (pendingRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(pendingRaf);
@@ -103,17 +78,10 @@
     return r.width > 0 ? r : { left: r.left, top: r.top, width: cssSize, height: cssSize };
   }
 
-  function commitCapturedStroke(
-    e?: PointerEvent | null,
-    opts?: { appendFinalPoint?: boolean; force?: boolean }
-  ): void {
+  function commitCapturedStroke(e?: PointerEvent | null, opts?: { appendFinalPoint?: boolean; force?: boolean }): void {
     cancelPendingFrame();
     const rect = activeRect ?? resolveLiveRect();
-    const finished = capture.endStroke(e, {
-      rect,
-      appendFinalPoint: opts?.appendFinalPoint,
-      force: opts?.force,
-    });
+    const finished = capture.endStroke(e, { rect, appendFinalPoint: opts?.appendFinalPoint, force: opts?.force });
     activeRect = null;
     if (!finished) {
       redraw();
@@ -130,48 +98,26 @@
     redraw();
   }
 
+  function resetPad(): void {
+    cancelPendingFrame();
+    guard.resetActive();
+    activeRect = null;
+    capture.reset(null);
+    strokes = [];
+    error = '';
+  }
+
   $effect(() => {
-    const nextChar = char;
-    const nextExisting = existingStrokes;
-    if (nextChar !== prevChar) {
-      prevChar = nextChar;
-      userCleared = false;
-      showTraceGuide = false;
-      error = '';
-      cancelPendingFrame();
-      guard.resetActive();
-      activeRect = null;
-      capture.reset(null);
-      strokes = cloneStrokes(nextExisting);
-      return;
-    }
-    if (!userCleared && strokes.length === 0 && !capture.isDrawing && nextExisting && nextExisting.length > 0) {
-      strokes = cloneStrokes(nextExisting);
-    }
+    const key = stepKey;
+    if (prevStepKey !== null && key !== prevStepKey) resetPad();
+    prevStepKey = key;
   });
 
   $effect(() => {
     void strokes;
-    void char;
     void appState.isDark;
-    void showTraceGuide;
     void liveStrokeBase;
     redraw();
-  });
-
-  $effect(() => {
-    const ch = char;
-    if (!ch || !extFontSliceSlug(ch.codePointAt(0) ?? 0)) return;
-    let cancelled = false;
-    void ensureExtFontLoaded(ch).then((ok) => {
-      if (ok && !cancelled) {
-        invalidateGhostOpticalCache(ch);
-        redraw();
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
   });
 
   $effect(() => {
@@ -212,15 +158,14 @@
   $effect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
-        return;
-      }
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && strokes.length > 0 && !isBusy) {
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      if (disabled || strokes.length === 0) return;
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         handleUndo();
-      } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && strokes.length > 0 && !isBusy) {
+      } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
         e.preventDefault();
-        void handleSave();
+        handleSubmit();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -228,7 +173,7 @@
   });
 
   function onPointerDown(e: PointerEvent): void {
-    if (isBusy || !canvasEl) return;
+    if (disabled || !canvasEl) return;
     const decision = guard.onPointerDown(e);
     if (decision.action === 'ignore') {
       if (decision.reason === 'palm_suppressed') e.preventDefault();
@@ -280,152 +225,98 @@
   }
 
   function handleUndo(): void {
-    if (isBusy || strokes.length === 0) return;
+    if (disabled || strokes.length === 0) return;
     error = '';
     capture.undo();
     strokes = strokes.slice(0, -1);
-    if (strokes.length === 0) userCleared = true;
   }
 
   function handleClear(): void {
-    if (isBusy) return;
+    if (disabled) return;
     cancelPendingFrame();
     guard.resetActive();
     activeRect = null;
     capture.clear();
     strokes = [];
-    userCleared = true;
     error = '';
     redraw();
   }
 
-  async function handleSave(): Promise<void> {
-    if (isBusy || strokes.length === 0) return;
+  function handleSubmit(): void {
+    if (disabled || strokes.length === 0) return;
     const check = validateStrokes(strokes);
     if (!check.ok) {
       error = check.reason || 'Drawing could not be saved.';
       return;
     }
     error = '';
-    const snapshot = cloneStrokes(strokes);
+    const snapshot = strokes.map((s) => s.map((pt) => [pt[0], pt[1]] as Point));
     const meta = buildClientDrawingMeta(capture.getSnapshot(), {
       surface: 'quick_draw',
       uiLang: appState.lang,
       strokes: snapshot,
     });
-    await onSave(snapshot, meta);
+    onSubmit(snapshot, meta);
   }
 </script>
 
-<div class="pf-pad">
-  <div class="pf-pad-head">
-    <span class="pf-pad-target" lang="und">{char}</span>
-    {#if strokes.length > 0}
-      <span class="pf-pad-strokes" aria-live="polite">{t(appState.dict, 'strokesUnit', { n: strokes.length })}</span>
-    {/if}
-  </div>
+<div bind:this={padEl} class="canvas-frame session-draw-canvas pf-pad-frame">
+  <canvas
+    bind:this={canvasEl}
+    class="pf-pad-canvas"
+    id="my-font-pad-canvas"
+    aria-label={char}
+    onpointerenter={(e) => guard.recordPenActivity(e.pointerType, getEventTimestamp(e))}
+    onpointerdown={onPointerDown}
+    onpointermove={onPointerMove}
+    onpointerup={(e) => handlePointerEnd(e, 'up')}
+    onpointercancel={(e) => handlePointerEnd(e, 'cancel')}
+    onlostpointercapture={(e) => handlePointerEnd(e, 'lostcapture')}
+    oncontextmenu={(e) => e.preventDefault()}
+  ></canvas>
+</div>
 
-  <div bind:this={padEl} class="canvas-frame pf-pad-frame">
-    <canvas
-      bind:this={canvasEl}
-      class="pf-pad-canvas"
-      aria-label={char}
-      onpointerenter={(e) => guard.recordPenActivity(e.pointerType, getEventTimestamp(e))}
-      onpointerdown={onPointerDown}
-      onpointermove={onPointerMove}
-      onpointerup={(e) => handlePointerEnd(e, 'up')}
-      onpointercancel={(e) => handlePointerEnd(e, 'cancel')}
-      onlostpointercapture={(e) => handlePointerEnd(e, 'lostcapture')}
-      oncontextmenu={(e) => e.preventDefault()}
-    ></canvas>
-  </div>
+{#if error}
+  <div class="inline-alert error pf-pad-error" role="alert">{error}</div>
+{/if}
 
-  {#if error}
-    <div class="inline-alert error pf-pad-error" role="alert">{error}</div>
-  {/if}
-
-  <div class="pf-pad-toolbar">
-    <div class="pf-pad-tools-left">
-      <button
-        type="button"
-        class="btn-ghost pf-tool-btn"
-        disabled={strokes.length === 0 || isBusy}
-        onclick={handleUndo}
-        title={t(appState.dict, 'undo')}
-      >
-        <Icon name="undo-2" size={14} />
-        <span>{t(appState.dict, 'undo')}</span>
-      </button>
-      <button
-        type="button"
-        class="btn-ghost pf-tool-btn"
-        disabled={strokes.length === 0 || isBusy}
-        onclick={handleClear}
-        title={t(appState.dict, 'clear')}
-      >
-        <Icon name="trash-2" size={14} />
-        <span>{t(appState.dict, 'clear')}</span>
-      </button>
-      <button
-        type="button"
-        class="btn-ghost pf-tool-icon {showTraceGuide ? 'active' : ''}"
-        aria-pressed={showTraceGuide}
-        aria-label="Trace guide"
-        title="Trace guide"
-        disabled={isBusy}
-        onclick={() => (showTraceGuide = !showTraceGuide)}
-      >
-        <Icon name={showTraceGuide ? 'eye' : 'eye-off'} size={15} />
-      </button>
-    </div>
-
+<div class="session-draw-controls">
+  <div class="session-draw-nav pf-pad-toolbar">
     <button
       type="button"
-      class="{primarySave ? 'cta-pill' : 'pf-save-btn'} pf-save-action"
-      disabled={strokes.length === 0 || isBusy}
-      onclick={handleSave}
+      class="btn-ghost pf-tool-btn"
+      id="my-font-undo-btn"
+      disabled={strokes.length === 0 || disabled}
+      onclick={handleUndo}
     >
-      <Icon name={saving ? 'loader-2' : 'check'} size={15} class={saving ? 'pf-spin' : ''} />
-      <span>{saving ? t(appState.dict, 'saving') : t(appState.dict, 'myFontSaveSample')}</span>
+      <Icon name="undo-2" size={14} /><span>{t(appState.dict, 'undo')}</span>
+    </button>
+    <button
+      type="button"
+      class="btn-ghost pf-tool-btn"
+      id="my-font-clear-btn"
+      disabled={strokes.length === 0 || disabled}
+      onclick={handleClear}
+    >
+      <Icon name="trash-2" size={14} /><span>{t(appState.dict, 'clear')}</span>
+    </button>
+    <button
+      type="button"
+      class="btn-start-drawing pf-next-btn"
+      id="my-font-next-btn"
+      disabled={strokes.length === 0 || disabled}
+      onclick={handleSubmit}
+    >
+      <span>{primaryLabel}</span>
+      <Icon name={primaryIcon} size={16} />
     </button>
   </div>
 </div>
 
 <style>
-  .pf-pad {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .pf-pad-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    min-height: 40px;
-  }
-
-  .pf-pad-target {
-    font-family: var(--font-cjk);
-    font-size: 36px;
-    font-weight: 500;
-    line-height: 1.05;
-    color: var(--ink);
-  }
-
-  .pf-pad-strokes {
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--ink-muted);
-    font-variant-numeric: tabular-nums;
-  }
-
   .pf-pad-frame {
     width: 100%;
-    max-width: 360px;
     margin: 0 auto;
-    border-radius: var(--radius-md);
   }
 
   .pf-pad-canvas {
@@ -433,87 +324,33 @@
     width: 100%;
     height: 100%;
     touch-action: none;
+    cursor: crosshair;
   }
 
   .pf-pad-error {
+    width: min(360px, 100%);
     margin: 0;
     font-size: 12.5px;
   }
 
   .pf-pad-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    flex-wrap: wrap;
+    align-items: stretch;
   }
 
-  .pf-pad-tools-left {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .pf-tool-btn,
-  .pf-tool-icon {
-    min-height: 36px;
+  .pf-tool-btn {
+    flex: 0 0 auto;
+    padding: 8px 12px;
     cursor: pointer;
   }
 
-  .pf-tool-btn:disabled,
-  .pf-tool-icon:disabled {
+  .pf-next-btn {
+    flex: 1;
+    width: auto;
+    padding: 11px 18px;
+    font-size: 15px;
+  }
+
+  .pf-tool-btn:disabled {
     cursor: default;
-  }
-
-  .pf-tool-icon {
-    padding: 0 10px;
-  }
-
-  .pf-save-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: 36px;
-    padding: 0 14px;
-    border-radius: 999px;
-    border: 1.5px solid var(--btn-outline-border);
-    background: var(--surface);
-    color: var(--ink);
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
-  }
-
-  .pf-save-btn:hover:not(:disabled) {
-    background: var(--surface-hover);
-    transform: translateY(-1px);
-  }
-
-  .pf-save-btn:active:not(:disabled) {
-    transform: translateY(0);
-  }
-
-  .pf-save-action {
-    min-height: 36px;
-    padding: 0 15px;
-    font-size: 13px;
-  }
-
-  .pf-save-action:disabled {
-    opacity: 0.45;
-    cursor: default;
-    transform: none;
-    box-shadow: none;
-  }
-
-  :global(.pf-spin) {
-    animation: pf-pad-spin 0.9s linear infinite;
-  }
-
-  @keyframes pf-pad-spin {
-    from { transform: rotate(0deg); }
-    to { transform: rotate(360deg); }
   }
 </style>

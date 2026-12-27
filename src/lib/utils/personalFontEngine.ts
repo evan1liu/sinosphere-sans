@@ -14,18 +14,6 @@ export async function fetchMyFontManifest(): Promise<PersonalFontManifest> {
   return (await res.json()) as PersonalFontManifest;
 }
 
-export async function fetchMyExistingDrawings(anonId: string): Promise<PersonalFontReference[]> {
-  try {
-    const qs = anonId ? `?anonId=${encodeURIComponent(anonId)}` : '';
-    const res = await fetch(`/api/personal-font/my-drawings${qs}`, { credentials: 'same-origin' });
-    if (!res.ok) return [];
-    const data = (await res.json()) as { ok?: boolean; drawings?: PersonalFontReference[] };
-    return Array.isArray(data?.drawings) ? data.drawings : [];
-  } catch {
-    return [];
-  }
-}
-
 interface PendingReq {
   resolve: (data: any) => void;
   reject: (err: Error) => void;
@@ -80,7 +68,7 @@ export class PersonalFontEngine {
     await this.call('init', undefined, onProgress);
   }
 
-  async encodeWriter(
+  async encode(
     refs: PersonalFontReference[],
     region: PersonalFontRegion,
     onProgress?: (p: PersonalFontProgress) => void
@@ -88,12 +76,13 @@ export class PersonalFontEngine {
     return await this.call('encode', { refs, region }, onProgress);
   }
 
-  async previewText(
-    text: string,
+  /** Decode the given characters in the writer's style (the worker caches decoded glyphs per encoded style). */
+  async preview(
+    chars: string[],
     region: PersonalFontRegion,
     refs?: PersonalFontReference[]
   ): Promise<PersonalFontPreviewGlyph[]> {
-    return await this.call('preview', { text, region, refs });
+    return await this.call('preview', { text: chars.join(''), region, refs });
   }
 
   async buildFont(opts: {

@@ -21,18 +21,20 @@
     onInkChange: (v: string) => void;
     onToggleDir: () => void;
     onSealChange: (v: string) => void;
+    /** Optional visible heading (defaults to the standalone /letter title). */
+    heading?: string;
   }
 
   let {
     dict, text, to, from, paper, ink, dir, seal, textareaEl = $bindable(null),
-    onTextChange, onToChange, onFromChange, onPaperChange, onInkChange, onToggleDir, onSealChange,
+    onTextChange, onToChange, onFromChange, onPaperChange, onInkChange, onToggleDir, onSealChange, heading = undefined,
   }: Props = $props();
 
   const charCount = $derived(splitGraphemes(text).length);
 </script>
 
 <div class="lab-hero" style="margin-bottom:12px;">
-  <h1>{t(dict, 'letterTitle')}</h1>
+  <h1>{heading ?? t(dict, 'letterTitle')}</h1>
 </div>
 <section class="letter-composer" aria-label={t(dict, 'letterTitle')}>
   <textarea
