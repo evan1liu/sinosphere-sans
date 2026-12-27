@@ -40,6 +40,19 @@ export function parseSkeletonPack(buffer: ArrayBuffer): Map<number, PackedSkelet
   return out;
 }
 
+/** Decode PackedSkeleton uint8 bytes into normalized Float32Array [numStrokes * 16 * 2] in [0, 1]. */
+export function decodePackedSkeletonFloat(
+  sk: PackedSkeleton,
+  maxStrokes = MAX_STROKES
+): { data: Float32Array; numStrokes: number } {
+  const numStrokes = Math.min(maxStrokes, sk.numStrokes);
+  const len = numStrokes * NUM_POINTS * 2;
+  const data = new Float32Array(len);
+  const inv255 = 1 / 255;
+  for (let i = 0; i < len; i++) data[i] = sk.coordsU8[i] * inv255;
+  return { data, numStrokes };
+}
+
 /**
  * Exact parity with sinosphere-font-ml/export/stroke_codec.py:
  * normalize 0..1000 canvas strokes to [0, 1] (clipped to [-0.1, 1.1]) and uniformly arc-length resample to 16 points.
@@ -126,6 +139,158 @@ export function resampleCanvasStrokes(
   const flat = new Float32Array(n * numPoints * 2);
   for (let i = 0; i < n; i++) flat.set(valid[i], i * numPoints * 2);
   return { data: flat, numStrokes: n };
+}
+
+/** Exact O(n^3) Hungarian algorithm (Kuhn-Munkres potential form) returning colOfRow[r] = c. */
+function solveHungarian(cost: Float64Array, n: number): Int32Array {
+  const u = new Float64Array(n + 1);
+  const v = new Float64Array(n + 1);
+  const p = new Int32Array(n + 1);
+  const way = new Int32Array(n + 1);
+
+  for (let i = 1; i <= n; i++) {
+    p[0] = i;
+    let j0 = 0;
+    const minv = new Float64Array(n + 1);
+    minv.fill(Infinity);
+    const used = new Uint8Array(n + 1);
+    do {
+      used[j0] = 1;
+      const i0 = p[j0];
+      let delta = Infinity;
+      let j1 = 0;
+      const rowOff = (i0 - 1) * n;
+      for (let j = 1; j <= n; j++) {
+        if (used[j]) continue;
+        const cur = cost[rowOff + (j - 1)] - u[i0] - v[j];
+        if (cur < minv[j]) {
+          minv[j] = cur;
+          way[j] = j0;
+        }
+        if (minv[j] < delta) {
+          delta = minv[j];
+          j1 = j;
+        }
+      }
+      for (let j = 0; j <= n; j++) {
+        if (used[j]) {
+          u[p[j]] += delta;
+          v[j] -= delta;
+        } else {
+          minv[j] -= delta;
+        }
+      }
+      j0 = j1;
+    } while (p[j0] !== 0);
+    do {
+      const j1 = way[j0];
+      p[j0] = p[j1];
+      j0 = j1;
+    } while (j0 !== 0);
+  }
+
+  const colOfRow = new Int32Array(n);
+  for (let j = 1; j <= n; j++) {
+    if (p[j] > 0) colOfRow[p[j] - 1] = j - 1;
+  }
+  return colOfRow;
+}
+
+/**
+ * Exact parity with sinosphere-font-ml/model/geometry.py:align_target_strokes:
+ * Hungarian-align writer strokes to canonical strokes (stroke order + forward/reverse direction)
+ * when both have the exact same stroke count `numStrokes`.
+ */
+export function alignTargetStrokes(
+  canonicalData: Float32Array,
+  targetData: Float32Array,
+  numStrokes: number,
+  numPoints = NUM_POINTS
+): Float32Array {
+  const n = numStrokes;
+  const stride = numPoints * 2;
+  if (n <= 0 || canonicalData.length < n * stride || targetData.length < n * stride) {
+    return targetData.slice(0, Math.max(0, n) * stride);
+  }
+
+  const mid = Math.floor(numPoints / 2);
+  const revMid = numPoints - 1 - mid;
+  const last = numPoints - 1;
+  const invP = 1 / numPoints;
+  const bestCost = new Float64Array(n * n);
+  const revBetter = new Uint8Array(n * n);
+
+  for (let r = 0; r < n; r++) {
+    const aBase = r * stride;
+    const ax0 = canonicalData[aBase];
+    const ay0 = canonicalData[aBase + 1];
+    const axLast = canonicalData[aBase + last * 2];
+    const ayLast = canonicalData[aBase + last * 2 + 1];
+    const axMid = canonicalData[aBase + mid * 2];
+    const ayMid = canonicalData[aBase + mid * 2 + 1];
+
+    for (let c = 0; c < n; c++) {
+      const bBase = c * stride;
+      const bx0 = targetData[bBase];
+      const by0 = targetData[bBase + 1];
+      const bxLast = targetData[bBase + last * 2];
+      const byLast = targetData[bBase + last * 2 + 1];
+      const bxMid = targetData[bBase + mid * 2];
+      const byMid = targetData[bBase + mid * 2 + 1];
+      const bxRevMid = targetData[bBase + revMid * 2];
+      const byRevMid = targetData[bBase + revMid * 2 + 1];
+
+      let sumFwd = 0;
+      let sumRev = 0;
+      for (let p = 0; p < numPoints; p++) {
+        const ax = canonicalData[aBase + p * 2];
+        const ay = canonicalData[aBase + p * 2 + 1];
+        const fp = bBase + p * 2;
+        const rp = bBase + (last - p) * 2;
+        sumFwd += Math.hypot(ax - targetData[fp], ay - targetData[fp + 1]);
+        sumRev += Math.hypot(ax - targetData[rp], ay - targetData[rp + 1]);
+      }
+
+      const cFwd =
+        0.3 * Math.hypot(ax0 - bx0, ay0 - by0) +
+        0.3 * Math.hypot(axLast - bxLast, ayLast - byLast) +
+        0.2 * Math.hypot(axMid - bxMid, ayMid - byMid) +
+        0.2 * (sumFwd * invP);
+
+      const cRev =
+        0.3 * Math.hypot(ax0 - bxLast, ay0 - byLast) +
+        0.3 * Math.hypot(axLast - bx0, ayLast - by0) +
+        0.2 * Math.hypot(axMid - bxRevMid, ayMid - byRevMid) +
+        0.2 * (sumRev * invP);
+
+      const idx = r * n + c;
+      if (cRev < cFwd - 1e-4) {
+        revBetter[idx] = 1;
+        bestCost[idx] = cRev;
+      } else {
+        bestCost[idx] = cFwd;
+      }
+    }
+  }
+
+  const colOfRow = n === 1 ? new Int32Array([0]) : solveHungarian(bestCost, n);
+  const aligned = new Float32Array(n * stride);
+  for (let r = 0; r < n; r++) {
+    const c = colOfRow[r];
+    const flip = revBetter[r * n + c] === 1;
+    const dstBase = r * stride;
+    const srcBase = c * stride;
+    if (!flip) {
+      aligned.set(targetData.subarray(srcBase, srcBase + stride), dstBase);
+    } else {
+      for (let p = 0; p < numPoints; p++) {
+        const sp = srcBase + (last - p) * 2;
+        aligned[dstBase + p * 2] = targetData[sp];
+        aligned[dstBase + p * 2 + 1] = targetData[sp + 1];
+      }
+    }
+  }
+  return aligned;
 }
 
 /** Decode PackedSkeleton uint8 bytes into canvas-space Stroke[] (0..1000). */

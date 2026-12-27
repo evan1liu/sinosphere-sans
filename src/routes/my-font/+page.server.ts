@@ -17,7 +17,7 @@ export function _buildMyFontSeo(origin = CANONICAL_ORIGIN): SeoMeta {
   const canonical = `${base}/my-font`;
   const title = `Personal Handwriting Font — ${SITE_NAME}`;
   const description =
-    'Write 12 Pan-Sinosphere characters, then write letters in your own handwriting and generate an installable TrueType (.ttf) font across Chinese, Japanese, Korean, and Bopomofo — privately in your browser.';
+    'Write Pan-Sinosphere characters, compare live handwriting predictions as your font adapts with every character, write letters in your own handwriting, and generate an installable TrueType (.ttf) font across Chinese, Japanese, Korean, and Bopomofo — privately in your browser.';
   const ogImage = `${base}${DEFAULT_OG_IMAGE_PATH}`;
   const ogImageAlt = 'Personal Handwriting Font Generator — Sinosphere Sans';
 
@@ -58,5 +58,6 @@ export const load: PageServerLoad = async ({ url, locals }) => {
   const origin = locals.isProductionHost ? CANONICAL_ORIGIN : url.origin;
   return {
     seo: _buildMyFontSeo(origin),
+    sessionSeed: Math.floor(Math.random() * 0x7fffffff),
   };
 };

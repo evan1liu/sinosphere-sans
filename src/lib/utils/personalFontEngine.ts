@@ -9,7 +9,7 @@ import type {
 } from '$lib/domain/personalFontTypes';
 
 export async function fetchMyFontManifest(): Promise<PersonalFontManifest> {
-  const res = await fetch('/api/personal-font/asset/manifest_v4.json');
+  const res = await fetch('/api/personal-font/asset/manifest_v4.json', { cache: 'no-cache' });
   if (!res.ok) throw new Error(`Failed to load font manifest (HTTP ${res.status})`);
   return (await res.json()) as PersonalFontManifest;
 }
@@ -68,6 +68,11 @@ export class PersonalFontEngine {
     await this.call('init', undefined, onProgress);
   }
 
+  async reset(): Promise<void> {
+    if (!this.worker) return;
+    await this.call('reset');
+  }
+
   async encode(
     refs: PersonalFontReference[],
     region: PersonalFontRegion,
@@ -76,7 +81,7 @@ export class PersonalFontEngine {
     return await this.call('encode', { refs, region }, onProgress);
   }
 
-  /** Decode the given characters in the writer's style (the worker caches decoded glyphs per encoded style). */
+  /** Decode the given characters in the writer's style (returns regional canonical priors when `refs` is empty). */
   async preview(
     chars: string[],
     region: PersonalFontRegion,

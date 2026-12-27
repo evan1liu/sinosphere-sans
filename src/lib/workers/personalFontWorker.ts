@@ -2,6 +2,7 @@
 import * as ort from 'onnxruntime-web/wasm';
 import { buildTrueTypeFont, type FontGlyphEntry } from '$lib/domain/fontBuilder';
 import { resolveFontNaming } from '$lib/domain/personalFontSession';
+import { fitBox } from '$lib/domain/strokeGeometry';
 import type { Stroke } from '$lib/types';
 import type {
   PersonalFontPreviewGlyph,
@@ -13,7 +14,10 @@ import type {
 import {
   MAX_STROKES,
   NUM_POINTS,
+  alignTargetStrokes,
+  decodePackedSkeletonFloat,
   packDecoderBatch,
+  packedSkeletonToCanvasStrokes,
   parseSkeletonPack,
   predTensorToCanvasStrokes,
   resampleCanvasStrokes,
@@ -38,6 +42,7 @@ let coreSkeletons: Map<number, PackedSkeleton> | null = null;
 let bmpSkeletons: Map<number, PackedSkeleton> | null = null;
 
 let cachedStyleKey = '';
+let cachedRegion: PersonalFontRegion | null = null;
 let cachedZBank: Float32Array | null = null;
 let cachedZGlobal: Float32Array | null = null;
 let encodeCount = 0;
@@ -49,8 +54,29 @@ function emitProgress(id: number, progress: PersonalFontProgress): void {
   self.postMessage({ type: 'progress', id, progress });
 }
 
-async function fetchCachedBinary(assetName: string): Promise<ArrayBuffer> {
-  const url = `${ASSET_BASE}/${assetName}`;
+function resetStyleState(): void {
+  cachedStyleKey = '';
+  cachedRegion = null;
+  cachedZBank = null;
+  cachedZGlobal = null;
+  decodedGlyphCache.clear();
+}
+
+let resolvedModelVersionPromise: Promise<string> | null = null;
+
+function resolveModelVersion(): Promise<string> {
+  if (!resolvedModelVersionPromise) {
+    resolvedModelVersionPromise = fetch(`${ASSET_BASE}/manifest_v4.json`, { cache: 'no-cache' })
+      .then((res) => (res.ok ? (res.json() as Promise<{ version?: string }>) : null))
+      .then((data) => (typeof data?.version === 'string' && data.version.trim() ? data.version.trim() : 'v4'))
+      .catch(() => 'v4');
+  }
+  return resolvedModelVersionPromise;
+}
+
+async function fetchCachedBinary(assetName: string, versionTag?: string): Promise<ArrayBuffer> {
+  const query = versionTag ? `?v=${encodeURIComponent(versionTag)}` : '';
+  const url = `${ASSET_BASE}/${assetName}${query}`;
   try {
     if (typeof caches !== 'undefined') {
       const cache = await caches.open(CACHE_NAME);
@@ -60,6 +86,18 @@ async function fetchCachedBinary(assetName: string): Promise<ArrayBuffer> {
       if (!res.ok) throw new Error(`Failed to fetch ${assetName} (HTTP ${res.status})`);
       const copy = res.clone();
       cache.put(url, copy).catch(() => {});
+      // Evict stale unversioned or older-version copies of the same binary
+      if (versionTag) {
+        const prefix = `${ASSET_BASE}/${assetName}`;
+        cache.keys().then((keys) => {
+          for (const req of keys) {
+            const p = new URL(req.url).pathname + new URL(req.url).search;
+            if ((p === prefix || p.startsWith(`${prefix}?`)) && p !== url) {
+              cache.delete(req).catch(() => {});
+            }
+          }
+        }).catch(() => {});
+      }
       return await res.arrayBuffer();
     }
   } catch {
@@ -89,14 +127,15 @@ async function loadCoreAndModels(id: number): Promise<void> {
     const buf = await fetchCachedBinary('skel_core_v4.bin');
     coreSkeletons = parseSkeletonPack(buf);
   }
+  const modelVersion = !encoderSession || !decoderSession ? await resolveModelVersion() : '';
   if (!encoderSession) {
     emitProgress(id, { phase: 'loading_assets', current: 2, total: 3, percent: 45, message: 'Loading style encoder...' });
-    const buf = await fetchCachedBinary('encoder_int8.onnx');
+    const buf = await fetchCachedBinary('encoder_int8.onnx', modelVersion);
     encoderSession = await ort.InferenceSession.create(new Uint8Array(buf), sessionOpts);
   }
   if (!decoderSession) {
     emitProgress(id, { phase: 'loading_assets', current: 3, total: 3, percent: 85, message: 'Loading stroke generator...' });
-    const buf = await fetchCachedBinary('decoder_int8.onnx');
+    const buf = await fetchCachedBinary('decoder_int8.onnx', modelVersion);
     decoderSession = await ort.InferenceSession.create(new Uint8Array(buf), sessionOpts);
   }
 }
@@ -134,7 +173,14 @@ function ensureBmpPack(id: number): Promise<Map<number, PackedSkeleton>> {
   return bmpReady;
 }
 
-/** Serialize decoder runs so Letter Studio previews and a running .ttf build interleave safely batch by batch. */
+/** Serialize encoder & decoder runs so live-adapt encodes, previews, region switches, and .ttf builds never overlap in WASM. */
+let encoderChain: Promise<unknown> = Promise.resolve();
+function runEncoder(feeds: Record<string, ort.Tensor>): ReturnType<ort.InferenceSession['run']> {
+  const next = encoderChain.then(() => encoderSession!.run(feeds));
+  encoderChain = next.catch(() => undefined);
+  return next;
+}
+
 let decoderChain: Promise<unknown> = Promise.resolve();
 function runDecoder(feeds: Record<string, ort.Tensor>): ReturnType<ort.InferenceSession['run']> {
   const next = decoderChain.then(() => decoderSession!.run(feeds));
@@ -160,7 +206,7 @@ async function encodeWriterStyle(
   const base = bmpSkeletons ?? coreSkeletons!;
 
   const pairs: Array<{ x: PackedSkeleton; yData: Float32Array; yStrokes: number }> = [];
-  // V4's WriterStyleBank Perceiver takes a variable K of up to 64 references natively.
+  // V4's WriterStyleBank Perceiver takes a variable K of 1..64 references natively.
   for (const ref of refs.slice(0, 64)) {
     const cp = ref.char.codePointAt(0);
     if (!cp) continue;
@@ -171,13 +217,14 @@ async function encodeWriterStyle(
       sk = resolveSkeleton(cp, bmp, regMap);
     }
     if (!sk) continue;
-    const resampled = resampleCanvasStrokes(ref.strokes);
+    // Match D1 training preprocessing: fitBox-normalize to the 740/1000 centered box before resampling.
+    const resampled = resampleCanvasStrokes(fitBox(ref.strokes));
     if (resampled.numStrokes <= 0) continue;
     pairs.push({ x: sk, yData: resampled.data, yStrokes: resampled.numStrokes });
   }
 
   if (pairs.length === 0) {
-    throw new Error('Write all 12 characters so your handwriting style can be learned.');
+    throw new Error('Write at least 1 character so your handwriting style can be learned.');
   }
 
   emitProgress(id, { phase: 'encoding', current: 0, total: pairs.length, percent: 50, message: 'Learning your handwriting style...' });
@@ -195,32 +242,35 @@ async function encodeWriterStyle(
   const refYMask = new Uint8Array(K * S);
   const refMask = new Uint8Array(K);
   const refExact = new Uint8Array(K);
-  const inv255 = 1 / 255;
 
   for (let i = 0; i < K; i++) {
     const { x, yData, yStrokes } = pairs[i];
     refMask[i] = 1;
-    const sx = Math.min(MAX_STROKES, x.numStrokes);
+    const xDecoded = decodePackedSkeletonFloat(x, MAX_STROKES);
+    const sx = xDecoded.numStrokes;
     const sy = Math.min(MAX_STROKES, yStrokes);
-    refExact[i] = sx === sy ? 1 : 0;
+    const isExact = sx === sy && sx > 0;
+    refExact[i] = isExact ? 1 : 0;
+    // Match train/dataset.py: Hungarian-align stroke order & direction for exact-stroke-count pairs.
+    const alignedY = isExact ? alignTargetStrokes(xDecoded.data, yData, sx) : yData;
     const baseOff = i * S * NUM_POINTS * 2;
     const maskOff = i * S;
     for (let s = 0; s < sx; s++) {
       refXMask[maskOff + s] = 1;
       const srcOff = s * NUM_POINTS * 2;
       const dstOff = baseOff + srcOff;
-      for (let k = 0; k < NUM_POINTS * 2; k++) refX[dstOff + k] = x.coordsU8[srcOff + k] * inv255;
+      for (let k = 0; k < NUM_POINTS * 2; k++) refX[dstOff + k] = xDecoded.data[srcOff + k];
     }
     for (let s = 0; s < sy; s++) {
       refYMask[maskOff + s] = 1;
       const srcOff = s * NUM_POINTS * 2;
       const dstOff = baseOff + srcOff;
-      for (let k = 0; k < NUM_POINTS * 2; k++) refY[dstOff + k] = yData[srcOff + k];
+      for (let k = 0; k < NUM_POINTS * 2; k++) refY[dstOff + k] = alignedY[srcOff + k];
     }
   }
 
   const t0 = performance.now();
-  const out = await encoderSession!.run({
+  const out = await runEncoder({
     ref_x: new ort.Tensor('float32', refX, [1, K, S, NUM_POINTS, 2]),
     ref_x_mask: new ort.Tensor('bool', refXMask, [1, K, S]),
     ref_y: new ort.Tensor('float32', refY, [1, K, S, NUM_POINTS, 2]),
@@ -231,6 +281,7 @@ async function encodeWriterStyle(
 
   cachedZBank = new Float32Array(out.z_bank.data as Float32Array);
   cachedZGlobal = new Float32Array(out.z_global.data as Float32Array);
+  cachedRegion = region;
   // Every encode is a new style (even for the same characters), so the decoded-glyph cache never goes stale.
   cachedStyleKey = `${region}:${K}:${pairs.map((p) => p.x.codepoint).join(',')}#${++encodeCount}`;
   decodedGlyphCache.clear();
@@ -247,15 +298,47 @@ async function previewText(
 ): Promise<PersonalFontPreviewGlyph[]> {
   await ensureCoreAndModels(id);
   const regMap = await ensureRegionPack(region);
-  if (!cachedZBank || !cachedZGlobal) {
+  const chars = Array.from(text).slice(0, MAX_PREVIEW_CHARS);
+  const base = bmpSkeletons ?? coreSkeletons!;
+
+  // Before the writer has written character #1 (0 samples), return the regional canonical skeleton prior.
+  const isZeroShot = (refs !== undefined && refs.length === 0) || ((!cachedZBank || !cachedZGlobal) && (!refs || refs.length === 0));
+  if (isZeroShot) {
+    const skelByCp = new Map<number, PackedSkeleton>();
+    const missing: number[] = [];
+    for (const ch of chars) {
+      const cp = ch.codePointAt(0);
+      if (!cp || skelByCp.has(cp)) continue;
+      const sk = resolveSkeleton(cp, base, regMap);
+      if (sk) skelByCp.set(cp, sk);
+      else if (cp >= 0x0250 && cp <= 0xffff && !bmpSkeletons) missing.push(cp);
+    }
+    if (missing.length > 0) {
+      const bmp = await ensureBmpPack(id);
+      for (const cp of missing) {
+        const sk = resolveSkeleton(cp, bmp, regMap);
+        if (sk) skelByCp.set(cp, sk);
+      }
+    }
+    const zeroShotOut: PersonalFontPreviewGlyph[] = [];
+    const seenZero = new Set<number>();
+    for (const ch of chars) {
+      const cp = ch.codePointAt(0) ?? 0;
+      if (seenZero.has(cp)) continue;
+      seenZero.add(cp);
+      const sk = skelByCp.get(cp);
+      zeroShotOut.push({ char: ch, codepoint: cp, strokes: sk ? packedSkeletonToCanvasStrokes(sk) : [] });
+    }
+    return zeroShotOut;
+  }
+
+  if (!cachedZBank || !cachedZGlobal || cachedRegion !== region) {
     if (refs && refs.length > 0) await encodeWriterStyle(id, refs, region);
     else throw new Error('Writer style not encoded yet.');
   }
 
-  const chars = Array.from(text).slice(0, MAX_PREVIEW_CHARS);
   const uniqueMissing: number[] = [];
   const skelByCp = new Map<number, PackedSkeleton>();
-  const base = bmpSkeletons ?? coreSkeletons!;
 
   // Every glyph (including the writer's own style samples) is synthesized by the neural decoder
   // from its canonical / regional skeleton + (z_bank, z_global); only already-decoded ones are skipped.
@@ -315,7 +398,7 @@ async function buildPersonalFont(
   const regMap = await ensureRegionPack(opts.region);
   const basePack = opts.tier === 'bmp' ? await ensureBmpPack(id) : coreSkeletons!;
 
-  if (!cachedZBank || !cachedZGlobal) {
+  if (!cachedZBank || !cachedZGlobal || cachedRegion !== opts.region) {
     if (opts.refs && opts.refs.length > 0) await encodeWriterStyle(id, opts.refs, opts.region);
     else throw new Error('Writer style not encoded yet.');
   }
@@ -406,6 +489,9 @@ self.onmessage = async (event: MessageEvent) => {
   try {
     if (msg.type === 'init') {
       await ensureCoreAndModels(msg.id);
+      self.postMessage({ type: 'result', id: msg.id, data: { ok: true } });
+    } else if (msg.type === 'reset') {
+      resetStyleState();
       self.postMessage({ type: 'result', id: msg.id, data: { ok: true } });
     } else if (msg.type === 'encode') {
       const res = await encodeWriterStyle(msg.id, msg.payload.refs, msg.payload.region);

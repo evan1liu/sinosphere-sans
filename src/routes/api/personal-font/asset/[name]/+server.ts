@@ -1,7 +1,7 @@
 import type { RequestHandler } from './$types';
 
 const ALLOWED_ASSETS: Readonly<Record<string, { contentType: string; cacheControl: string }>> = {
-  'manifest_v4.json': { contentType: 'application/json; charset=utf-8', cacheControl: 'public, max-age=300, s-maxage=3600' },
+  'manifest_v4.json': { contentType: 'application/json; charset=utf-8', cacheControl: 'public, max-age=60, s-maxage=60' },
   'encoder_int8.onnx': { contentType: 'application/octet-stream', cacheControl: 'public, max-age=31536000, immutable' },
   'decoder_int8.onnx': { contentType: 'application/octet-stream', cacheControl: 'public, max-age=31536000, immutable' },
   'skel_core_v4.bin': { contentType: 'application/octet-stream', cacheControl: 'public, max-age=31536000, immutable' },

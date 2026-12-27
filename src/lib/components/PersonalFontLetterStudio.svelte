@@ -44,8 +44,22 @@
   let personalAtlas = $state<Record<string, AtlasEntry>>({});
   let metaByChar = $state<Record<string, GlyphMeta | null>>({});
   let previewError = $state('');
-  /** Characters already requested from the worker (in flight or resolved) — never decoded twice. */
+  /** Characters already requested from the worker (in flight or resolved) — never decoded twice for the same style. */
   const requested = new Set<string>();
+  let styleEpoch = $state(0);
+  let prevStyleSig = untrack(() => `${region}:${samples.length}:${samples[samples.length - 1]?.glyphId ?? ''}`);
+
+  $effect(() => {
+    const sig = `${region}:${samples.length}:${samples[samples.length - 1]?.glyphId ?? ''}`;
+    if (sig !== prevStyleSig) {
+      prevStyleSig = sig;
+      requested.clear();
+      personalAtlas = {};
+      metaByChar = {};
+      failedChars = new Set();
+      styleEpoch += 1;
+    }
+  });
 
   let envelopeSealed = $state(false);
   let envelopeOpening = $state(false);
@@ -92,17 +106,21 @@
     });
   });
 
-  // Debounced decode of newly typed characters in the writer's style (the worker caches every decoded glyph).
+  // Debounced decode of newly typed characters in the writer's style (and re-decode on region/style updates).
   $effect(() => {
     const currentText = text;
+    const currentRegion = region;
+    const currentSamples = samples;
+    const epochAtStart = styleEpoch;
     if (collectUncachedChars(currentText, requested).length === 0) return;
     const timer = setTimeout(() => {
       const batch = collectUncachedChars(currentText, requested);
       if (batch.length === 0) return;
       for (const ch of batch) requested.add(ch);
       engine
-        .preview(batch, region, samples)
+        .preview(batch, currentRegion, currentSamples)
         .then((glyphs) => {
+          if (epochAtStart !== styleEpoch) return;
           const nextAtlas = { ...personalAtlas };
           const nextMeta = { ...metaByChar };
           for (const g of glyphs) {
@@ -114,12 +132,16 @@
             nextAtlas[id] = { n: 0, s: g.strokes };
             nextMeta[g.char] = { id, char: g.char, flags: '', groups: [], scriptType: '' };
           }
+          for (const ch of batch) {
+            if (!(ch in nextMeta)) nextMeta[ch] = null;
+          }
           personalAtlas = nextAtlas;
           metaByChar = nextMeta;
           failedChars = new Set([...failedChars].filter((ch) => !batch.includes(ch)));
           previewError = '';
         })
         .catch((err: unknown) => {
+          if (epochAtStart !== styleEpoch) return;
           for (const ch of batch) requested.delete(ch);
           failedChars = new Set([...failedChars, ...batch]);
           previewError = (err as Error)?.message || 'Could not render your handwriting.';

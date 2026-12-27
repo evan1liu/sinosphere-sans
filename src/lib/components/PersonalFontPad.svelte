@@ -10,6 +10,7 @@
     getEventTimestamp,
     tryReleasePointerCapture,
     trySetPointerCapture,
+    type StylusPointerType,
   } from '$lib/utils/stylusGuard';
   import { getAppState } from '$lib/state/appState.svelte';
   import Icon from './Icon.svelte';
@@ -177,13 +178,11 @@
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  function onPointerDown(e: PointerEvent): void {
+  function startStrokeFromDecision(
+    e: PointerEvent,
+    decision: { pointerId: number; pointerType: StylusPointerType; prior: 'none' | 'commit' | 'discard'; priorPointerId: number | null }
+  ): void {
     if (!canvasEl) return;
-    const decision = guard.onPointerDown(e);
-    if (decision.action === 'ignore') {
-      if (decision.reason === 'palm_suppressed') e.preventDefault();
-      return;
-    }
     e.preventDefault();
     window.getSelection?.()?.removeAllRanges?.();
     if (decision.priorPointerId !== null && decision.priorPointerId !== decision.pointerId) {
@@ -192,7 +191,7 @@
     if (decision.prior === 'commit') commitCapturedStroke(null, { force: true, appendFinalPoint: false });
     else if (decision.prior === 'discard') discardActiveStroke();
     prevIsPenInput = isPenInput;
-    isPenInput = e.pointerType === 'pen';
+    isPenInput = decision.pointerType === 'pen';
     trySetPointerCapture(canvasEl, decision.pointerId);
     const rect = resolveLiveRect()!;
     activeRect = rect;
@@ -200,8 +199,25 @@
     redraw();
   }
 
+  function onPointerDown(e: PointerEvent): void {
+    if (!canvasEl) return;
+    const decision = guard.onPointerDown(e);
+    if (decision.action === 'ignore') {
+      if (decision.reason === 'palm_suppressed') e.preventDefault();
+      return;
+    }
+    startStrokeFromDecision(e, decision);
+  }
+
   function onPointerMove(e: PointerEvent): void {
-    if (!guard.onPointerMove(e) || !capture.isDrawing || !canvasEl) return;
+    if (!canvasEl) return;
+    const decision = guard.onPointerMoveDecision(e);
+    if (decision.action === 'ignore') return;
+    if (decision.action === 'recover_start') {
+      startStrokeFromDecision(e, decision);
+      return;
+    }
+    if (!capture.isDrawing) return;
     e.preventDefault();
     const rect = activeRect ?? (activeRect = resolveLiveRect());
     if (rect && capture.moveStroke(e, rect)) scheduleRedraw();
@@ -247,13 +263,20 @@
   }
 </script>
 
-<div bind:this={padEl} class="canvas-frame session-draw-canvas pf-pad-frame">
+<div
+  bind:this={padEl}
+  class="canvas-frame session-draw-canvas pf-pad-frame"
+  role="presentation"
+  onpointerenter={(e) => guard.recordPenActivity(e, getEventTimestamp(e))}
+  onpointerdown={(e) => { if (e.target === padEl) onPointerDown(e); }}
+  onpointermove={(e) => { if (e.target === padEl) onPointerMove(e); }}
+>
   <canvas
     bind:this={canvasEl}
     class="pf-pad-canvas"
     id="my-font-pad-canvas"
     aria-label={char}
-    onpointerenter={(e) => guard.recordPenActivity(e.pointerType, getEventTimestamp(e))}
+    onpointerenter={(e) => guard.recordPenActivity(e, getEventTimestamp(e))}
     onpointerdown={onPointerDown}
     onpointermove={onPointerMove}
     onpointerup={(e) => handlePointerEnd(e, 'up')}
@@ -285,6 +308,10 @@
     width: 100%;
     height: 100%;
     touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
     cursor: crosshair;
   }
 

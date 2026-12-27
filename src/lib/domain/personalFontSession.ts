@@ -1,26 +1,31 @@
-import type { LangCode, Stroke } from '$lib/types';
-import type { PersonalFontPrompt, PersonalFontReference, PersonalFontRegion } from './personalFontTypes';
+import type { LangCode, RegionId } from '$lib/types';
+import type { PersonalFontPrompt, PersonalFontRegion } from './personalFontTypes';
 
-/** The generated font + Letter Studio unlock only after every step is written. */
-export const PERSONAL_FONT_STEPS = 12;
+/** Recommended initial character count for balanced cross-script style coverage. */
+export const PERSONAL_FONT_STEPS = 30;
+/** Native Perceiver WriterStyleBank reference capacity (V4 supports up to 64 samples). */
+export const PERSONAL_FONT_MAX_SAMPLES = 64;
 /** Full Unicode BMP Pan-Sinosphere export size (used until the manifest loads). */
 export const PERSONAL_FONT_BMP_FALLBACK_COUNT = 39806;
 
+/** Canonical East Asian population order: CN, JP, KR, TW, HK (R548). */
 export const PERSONAL_FONT_REGIONS: ReadonlyArray<{ id: PersonalFontRegion; flag: string; label: string }> = [
-  { id: 'tw', flag: '🇹🇼', label: 'TW' },
   { id: 'cn', flag: '🇨🇳', label: 'CN' },
-  { id: 'hk', flag: '🇭🇰', label: 'HK' },
   { id: 'jp', flag: '🇯🇵', label: 'JP' },
   { id: 'kr', flag: '🇰🇷', label: 'KR' },
+  { id: 'tw', flag: '🇹🇼', label: 'TW' },
+  { id: 'hk', flag: '🇭🇰', label: 'HK' },
 ];
+
+const VALID_REGIONS = new Set<PersonalFontRegion>(['cn', 'jp', 'kr', 'tw', 'hk']);
 
 type PoolScript = 'hanzi' | 'hangul' | 'kana' | 'bopomofo';
 
 /**
- * Candidate pools for the randomized 12-step session.
+ * Candidate pools for the balanced cross-script write -> compare -> live-adapt loop.
  *
  * Every character below was verified to exist in `skel_core_v4.bin` (6800 canonical skeletons), so
- * `encodeWriterStyle` always gets 12 / 12 exact canonical skeleton matches. Pools are filtered to
+ * `encodeWriterStyle` always gets exact canonical skeleton matches. Pools are filtered to
  * comfortable-to-write glyphs: Han 4–16 strokes, kana / Bopomofo with 2+ strokes (1-stroke shapes
  * like く or ㄧ carry almost no style signal).
  */
@@ -38,104 +43,37 @@ const BOPOMOFO = 'ㄆㄇㄈㄉㄊㄌㄍㄎㄏㄐㄒㄓㄔㄕㄖㄗㄘㄙㄚㄛ�
 const chars = (s: string): string[] => Array.from(new Set(Array.from(s)));
 
 export const PERSONAL_FONT_POOLS: Record<PersonalFontRegion, Record<PoolScript, string[]>> = {
-  tw: { hanzi: chars(HANZI_TRADITIONAL), hangul: chars(HANGUL), kana: chars(KANA), bopomofo: chars(BOPOMOFO) },
-  hk: { hanzi: chars(HANZI_TRADITIONAL), hangul: chars(HANGUL), kana: chars(KANA), bopomofo: chars(BOPOMOFO) },
   cn: { hanzi: chars(HANZI_SIMPLIFIED), hangul: chars(HANGUL), kana: chars(KANA), bopomofo: chars(BOPOMOFO) },
   jp: { hanzi: chars(KANJI_SHINJITAI), hangul: chars(HANGUL), kana: chars(KANA), bopomofo: chars(BOPOMOFO) },
   kr: { hanzi: chars(HANJA), hangul: chars(HANGUL), kana: chars(KANA), bopomofo: chars(BOPOMOFO) },
+  tw: { hanzi: chars(HANZI_TRADITIONAL), hangul: chars(HANGUL), kana: chars(KANA), bopomofo: chars(BOPOMOFO) },
+  hk: { hanzi: chars(HANZI_TRADITIONAL), hangul: chars(HANGUL), kana: chars(KANA), bopomofo: chars(BOPOMOFO) },
 };
 
 /** Per-region script mix (always sums to PERSONAL_FONT_STEPS) so every script family teaches the model. */
 export const PERSONAL_FONT_SESSION_MIX: Record<PersonalFontRegion, Record<PoolScript, number>> = {
-  tw: { hanzi: 8, hangul: 2, kana: 1, bopomofo: 1 },
-  hk: { hanzi: 8, hangul: 2, kana: 1, bopomofo: 1 },
-  cn: { hanzi: 8, hangul: 2, kana: 1, bopomofo: 1 },
-  jp: { hanzi: 7, hangul: 1, kana: 3, bopomofo: 1 },
-  kr: { hanzi: 5, hangul: 5, kana: 1, bopomofo: 1 },
+  cn: { hanzi: 20, hangul: 4, kana: 3, bopomofo: 3 },
+  jp: { hanzi: 18, hangul: 3, kana: 7, bopomofo: 2 },
+  kr: { hanzi: 12, hangul: 12, kana: 3, bopomofo: 3 },
+  tw: { hanzi: 20, hangul: 4, kana: 3, bopomofo: 3 },
+  hk: { hanzi: 20, hangul: 4, kana: 3, bopomofo: 3 },
 };
 
-/** The generated font + Letter Studio unlock ONLY once every prompt character is written. */
+/** Personal font preview and .ttf download become available as soon as at least 1 character has been learned. */
 export function isPersonalFontUnlocked(sampleCount: number): boolean {
-  return sampleCount >= PERSONAL_FONT_STEPS;
+  return sampleCount >= 1;
 }
 
-/**
- * Balanced column count for the character selector so rows stay even and tiles stay tappable at any
- * session size: 12 -> 6 x 2, 20 -> 7/7/6, 24 -> 8 x 3, 30 -> 8/8/8/6.
- */
-export function personalFontSelectorColumns(count: number): number {
-  const n = Math.max(1, Math.floor(count) || 1);
-  const maxCols = n <= 12 ? 6 : 8;
-  const rows = Math.ceil(n / maxCols);
-  return Math.ceil(n / rows);
-}
-
-/** An autosaved session sample plus its capture timing and a monotonic revision for contribution dedupe. */
-export interface PersonalFontSample<C = unknown> extends PersonalFontReference {
-  region: PersonalFontRegion;
-  rev: number;
-  capture: C | null;
-}
-
-export type PersonalFontSampleMap<C = unknown> = Readonly<Record<string, PersonalFontSample<C>>>;
-
-let sampleRevSeq = 0;
-
-/**
- * Autosave the current drawing for a prompt (after every finished stroke, undo, or clear). Returns a new
- * map; clearing to 0 strokes deletes the entry so the written count stays exact. Revisions are globally
- * monotonic, so clear-then-redraw is always seen as a change.
- */
-export function autosavePersonalFontSample<C>(
-  samplesByGlyphId: PersonalFontSampleMap<C>,
-  prompt: Pick<PersonalFontPrompt, 'char' | 'glyphId'>,
-  strokes: Stroke[],
-  region: PersonalFontRegion,
-  capture: C | null = null
-): PersonalFontSampleMap<C> {
-  const next: Record<string, PersonalFontSample<C>> = { ...samplesByGlyphId };
-  if (strokes.length === 0) delete next[prompt.glyphId];
-  else next[prompt.glyphId] = { char: prompt.char, glyphId: prompt.glyphId, strokes, region, rev: ++sampleRevSeq, capture };
-  return next;
-}
-
-/** Samples in prompt order as plain references (no capture payload) for the style encoder and Letter Studio. */
-export function orderedPersonalFontSamples(
-  prompts: ReadonlyArray<PersonalFontPrompt>,
-  samplesByGlyphId: PersonalFontSampleMap
-): PersonalFontReference[] {
-  const out: PersonalFontReference[] = [];
-  for (const p of prompts) {
-    const s = samplesByGlyphId[p.glyphId];
-    if (s) out.push({ char: s.char, glyphId: s.glyphId, strokes: s.strokes, region: s.region });
-  }
-  return out;
-}
-
-/**
- * Samples that changed since they were last contributed (all, or only `glyphIds`), marked as contributed
- * in `contributedRev` — switching back and forth without editing never yields the same drawing twice.
- */
-export function takePendingPersonalFontContributions<C>(
-  samplesByGlyphId: PersonalFontSampleMap<C>,
-  contributedRev: Map<string, number>,
-  glyphIds: Iterable<string> = Object.keys(samplesByGlyphId)
-): PersonalFontSample<C>[] {
-  const out: PersonalFontSample<C>[] = [];
-  for (const id of glyphIds) {
-    const s = samplesByGlyphId[id];
-    if (!s || contributedRev.get(id) === s.rev) continue;
-    contributedRev.set(id, s.rev);
-    out.push(s);
-  }
-  return out;
-}
-
-/** Default regional standard from the UI language. */
-export function resolveDefaultPersonalFontRegion(lang?: LangCode | string | null): PersonalFontRegion {
+/** Default regional standard from the user's already-selected country (`origin`) or UI language (`lang`). */
+export function resolveDefaultPersonalFontRegion(
+  lang?: LangCode | string | null,
+  origin?: RegionId | string | null
+): PersonalFontRegion {
+  if (origin && VALID_REGIONS.has(origin as PersonalFontRegion)) return origin as PersonalFontRegion;
   if (lang === 'zh-CN') return 'cn';
   if (lang === 'ja') return 'jp';
   if (lang === 'ko') return 'kr';
+  if (lang === 'zh-HK') return 'hk';
   return 'tw';
 }
 
@@ -160,7 +98,19 @@ function sampleWithout<T>(pool: readonly T[], n: number, rng: () => number): T[]
   return copy.slice(0, take);
 }
 
-/** Pick a fresh randomized PERSONAL_FONT_STEPS-character session for the regional standard. */
+/** Small deterministic PRNG (Mulberry32) so SSR and client hydration share the exact same randomized initial prompt order. */
+export function createSeededRng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Pick a fresh randomized balanced PERSONAL_FONT_STEPS-character queue for the regional standard. */
 export function pickPersonalFontSession(
   region: PersonalFontRegion,
   rng: () => number = Math.random
@@ -174,6 +124,53 @@ export function pickPersonalFontSession(
     }
   }
   return sampleWithout(picked, picked.length, rng);
+}
+
+/**
+ * Pick an unseen verified character from `PERSONAL_FONT_POOLS[region]` for the live write-and-compare
+ * loop, weighted by the region's natural script mix and cycling cleanly once the pool is exhausted.
+ */
+export function pickPersonalFontRefinePrompt(
+  region: PersonalFontRegion,
+  excludeGlyphIds: ReadonlySet<string> | Iterable<string> = [],
+  rng: () => number = Math.random
+): PersonalFontPrompt {
+  const pools = PERSONAL_FONT_POOLS[region] ?? PERSONAL_FONT_POOLS.tw;
+  const mix = PERSONAL_FONT_SESSION_MIX[region] ?? PERSONAL_FONT_SESSION_MIX.tw;
+  const excluded = excludeGlyphIds instanceof Set ? excludeGlyphIds : new Set(excludeGlyphIds);
+  const scripts = Object.keys(mix) as PoolScript[];
+
+  const pickFromBuckets = (filterExcluded: boolean): PersonalFontPrompt | null => {
+    const buckets: Array<{ script: PoolScript; weight: number; items: PersonalFontPrompt[] }> = [];
+    let totalWeight = 0;
+    for (const script of scripts) {
+      const items: PersonalFontPrompt[] = [];
+      for (const ch of pools[script]) {
+        const glyphId = charToGlyphId(ch);
+        if (filterExcluded && excluded.has(glyphId)) continue;
+        items.push({ char: ch, glyphId, script: promptScript(script, ch) });
+      }
+      if (items.length > 0) {
+        const weight = Math.max(1, mix[script] || 1);
+        buckets.push({ script, weight, items });
+        totalWeight += weight;
+      }
+    }
+    if (buckets.length === 0) return null;
+    let roll = rng() * totalWeight;
+    let chosen = buckets[buckets.length - 1];
+    for (const b of buckets) {
+      roll -= b.weight;
+      if (roll < 0) {
+        chosen = b;
+        break;
+      }
+    }
+    const idx = Math.min(chosen.items.length - 1, Math.floor(rng() * chosen.items.length));
+    return chosen.items[idx];
+  };
+
+  return pickFromBuckets(true) ?? pickFromBuckets(false)!;
 }
 
 /** Han, kana, Hangul, Bopomofo (+ tone marks) and CJK punctuation inside the BMP — no Latin letters or digits. */
