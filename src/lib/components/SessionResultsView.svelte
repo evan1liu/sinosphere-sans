@@ -139,7 +139,7 @@
   }
 
   function computeShareSignature(validName: string, shareItems: ReplayItem[]): string {
-    return `${originId}|${validName}|${shareItems.map((it) => `${it.glyphId}:${it.strokes.length}`).join(',')}|${phraseItems.map((p) => `${p.id}:${p.strokes.length}`).join(',')}`;
+    return `${originId}|${validName}|${shareItems.map((it) => `${it.glyphId}:${it.strokes.length}`).join(',')}|${phraseItems.map((p) => `${p.phrase}:${p.strokes.length}`).join(',')}`;
   }
 
   function requestShortReplayUrl(validName: string, shareItems: ReplayItem[]): Promise<string | null> {
