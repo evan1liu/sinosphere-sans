@@ -266,13 +266,19 @@
       } catch { /* fallback below */ } finally { sharing = false; }
     }
     if (!shareUrl) shareUrl = buildLetterUrl(payload);
-    trackEvent('letter_shared', { dim: paper, lang });
+    trackEvent('share_click', { dim: 'letter_link', lang });
     if (typeof navigator !== 'undefined' && navigator.share) {
-      try { await navigator.share({ title: t(dict, 'brandNative'), url: shareUrl }); return; }
-      catch (err) { if ((err as Error)?.name === 'AbortError') return; }
+      try {
+        await navigator.share({ title: t(dict, 'brandNative'), url: shareUrl });
+        trackEvent('share_success', { dim: 'letter_link', lang });
+        return;
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
+      }
     }
     try {
       await navigator.clipboard.writeText(shareUrl);
+      trackEvent('share_success', { dim: 'letter_link', lang });
       shareFeedback = t(dict, 'letterLinkCopied');
       setTimeout(() => (shareFeedback = ''), 2600);
     } catch { window.prompt(t(dict, 'letterShareLink'), shareUrl); }

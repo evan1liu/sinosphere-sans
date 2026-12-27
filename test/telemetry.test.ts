@@ -72,7 +72,12 @@ describe('telemetry domain, server AE/D1 rollup & client queue', () => {
     expect(normalizeRouteTemplate('/api/bootstrap?x=1')).toBe('/api/bootstrap');
     expect(normalizeRouteTemplate('/char/%E6%84%9B')).toBe('/char/:char');
     expect(normalizeRouteTemplate('/api/contributors/anon_secret1/runs?cursor=c')).toBe('/api/contributors/:id/runs');
+    expect(normalizeRouteTemplate('/r/k9m2p4x7')).toBe('/r/:id');
+    expect(normalizeRouteTemplate('/api/replays/k9m2p4x7')).toBe('/api/replays/:id');
+    expect(normalizeRouteTemplate('/api/og/run/k9m2p4x7.png')).toBe('/api/og/run/:file');
+    expect(normalizeRouteTemplate('/api/og/letter/ab12cd34.png')).toBe('/api/og/letter/:file');
     expect(normalizeRouteTemplate('/secret/user@example.com')).toBe('/other');
+    expect(sanitizeTelemetryEvent({ name: 'share_save_image', dim: 'results_card', lang: 'en' })).toEqual({ name: 'share_save_image', dim: 'results_card', ptr: '', val: 0, lang: 'en' });
     expect([202, 429, 503].map(statusClassFromCode)).toEqual(['2xx', '4xx', '5xx']);
     expect(sanitizeErrorCode('window:TypeError')).toBe('window:TypeError');
     expect(sanitizeErrorCode('window:user@example.com')).toBe('runtime:unknown');

@@ -1,5 +1,6 @@
 import type { RequestHandler } from './$types';
 import { resolveGlyphEmBox } from '$lib/domain/glyphBox';
+import { getLatinGlyph } from '$lib/domain/latinStrokes';
 import { getSealTheme } from '$lib/domain/letterThemes';
 import { collectLookupChars } from '$lib/utils/letterShare';
 import { lookupMetaMap } from '$lib/server/catalogQuery';
@@ -72,7 +73,17 @@ export const GET: RequestHandler = async ({ params, locals }) => {
         emBox: resolveGlyphEmBox(meta.id),
       });
     } else {
-      tokens.push({ kind: 'space' });
+      const latin = getLatinGlyph(ch);
+      if (latin?.strokes.length) {
+        const vbW = latin.advance * 830;
+        const xShift = 85 + (830 - vbW) / 2;
+        tokens.push({
+          kind: 'glyph',
+          strokes: latin.strokes.map((st) => st.map(([x, y]): [number, number] => [Math.round((x + xShift) * 10) / 10, y])),
+        });
+      } else {
+        tokens.push({ kind: 'space' });
+      }
     }
   }
 

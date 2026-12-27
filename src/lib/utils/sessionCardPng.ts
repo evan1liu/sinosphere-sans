@@ -187,12 +187,13 @@ export async function renderSessionCardBlob({
     const qrSize = 84;
     drawQrModules(ctx, footer.url, pillX + pillW - qrSize - 12, pillY + (pillH - qrSize) / 2, qrSize);
     ctx.textAlign = 'left';
+    const maxTextW = pillW - qrSize - 64;
     ctx.fillStyle = '#d4cdc0';
     ctx.font = `400 19px ${uiFont}`;
-    ctx.fillText(t(dict, 'drawYourOwnTen'), pillX + 32, pillY + 34);
+    ctx.fillText(t(dict, 'drawYourOwnTen'), pillX + 32, pillY + 34, maxTextW);
     ctx.fillStyle = '#ffffff';
     ctx.font = '700 23px "JetBrains Mono", ui-monospace, monospace';
-    ctx.fillText(footer.label, pillX + 32, pillY + 69);
+    ctx.fillText(footer.label, pillX + 32, pillY + 69, maxTextW);
   } else {
     ctx.fillStyle = '#161614';
     roundRect(ctx, 170, 1210, W - 340, 82, 41);
