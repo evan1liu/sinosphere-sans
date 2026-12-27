@@ -1,10 +1,9 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
-  import { validateStrokes } from '$lib/domain/strokeGeometry';
-  import type { ClientDrawingMetaPayload } from '$lib/domain/drawingMetaCodec';
   import { t } from '$lib/i18n';
   import { paintDrawingPad } from '$lib/utils/padPainter';
-  import { buildClientDrawingMeta, StrokeCaptureSession, type CaptureRect } from '$lib/utils/strokeCapture';
+  import { StrokeCaptureSession, type CaptureRect, type CaptureStateSnapshot } from '$lib/utils/strokeCapture';
   import {
     StylusPointerGuard,
     attachDrawingSurfaceGuards,
@@ -19,20 +18,23 @@
   interface Props {
     /** Prompt character (accessible label only — the square stays a clean freeform canvas). */
     char: string;
-    /** Changing this key clears the pad for the next step. */
+    /** Changing this key switches the pad to another character and restores its autosaved drawing. */
     stepKey: string | number;
-    primaryLabel: string;
-    primaryIcon?: 'arrow-right' | 'check';
-    disabled?: boolean;
-    onSubmit: (strokes: Stroke[], meta?: ClientDrawingMetaPayload) => void;
+    /** Autosaved strokes for this character (restored when the writer revisits it). */
+    initialStrokes?: Stroke[];
+    /** Autosaved capture timing for this character, so revisions keep accurate stroke metadata. */
+    initialCapture?: CaptureStateSnapshot | null;
+    /** Autosave hook: fires after every finished stroke, undo, and clear with the full current drawing. */
+    onChange: (strokes: Stroke[], capture: CaptureStateSnapshot) => void;
   }
 
-  let { char, stepKey, primaryLabel, primaryIcon = 'arrow-right', disabled = false, onSubmit }: Props = $props();
+  let { char, stepKey, initialStrokes = [], initialCapture = null, onChange }: Props = $props();
 
   const appState = getAppState();
 
-  let strokes = $state.raw<Stroke[]>([]);
-  let error = $state('');
+  const cloneStrokes = (src: ReadonlyArray<Stroke>): Stroke[] => src.map((s) => s.map((pt) => [pt[0], pt[1]] as Point));
+
+  let strokes = $state.raw<Stroke[]>(untrack(() => cloneStrokes(initialStrokes)));
   let isPenInput = $state(false);
   let prevIsPenInput = false;
   let padEl = $state<HTMLDivElement | null>(null);
@@ -45,6 +47,7 @@
 
   const capture = new StrokeCaptureSession();
   const guard = new StylusPointerGuard();
+  untrack(() => capture.reset(initialCapture));
 
   // Apple Pencil / stylus keeps the balanced thinner live width shared with every other pad.
   const liveStrokeBase = $derived(isPenInput ? STROKE_WIDTH.STYLUS_LIVE : STROKE_WIDTH.STANDARD);
@@ -88,6 +91,11 @@
       return;
     }
     strokes = [...strokes, finished.stroke];
+    emitChange();
+  }
+
+  function emitChange(): void {
+    onChange(cloneStrokes(strokes), capture.getSnapshot());
   }
 
   function discardActiveStroke(): void {
@@ -98,18 +106,18 @@
     redraw();
   }
 
-  function resetPad(): void {
+  /** Switch characters: drop any in-flight stroke and restore the target character's autosaved drawing. */
+  function restorePad(saved: ReadonlyArray<Stroke>, savedCapture: CaptureStateSnapshot | null): void {
     cancelPendingFrame();
     guard.resetActive();
     activeRect = null;
-    capture.reset(null);
-    strokes = [];
-    error = '';
+    capture.reset(savedCapture);
+    strokes = cloneStrokes(saved);
   }
 
   $effect(() => {
     const key = stepKey;
-    if (prevStepKey !== null && key !== prevStepKey) resetPad();
+    if (prevStepKey !== null && key !== prevStepKey) untrack(() => restorePad(initialStrokes, initialCapture));
     prevStepKey = key;
   });
 
@@ -159,13 +167,10 @@
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
-      if (disabled || strokes.length === 0) return;
+      if (strokes.length === 0) return;
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         handleUndo();
-      } else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-        e.preventDefault();
-        handleSubmit();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -173,7 +178,7 @@
   });
 
   function onPointerDown(e: PointerEvent): void {
-    if (disabled || !canvasEl) return;
+    if (!canvasEl) return;
     const decision = guard.onPointerDown(e);
     if (decision.action === 'ignore') {
       if (decision.reason === 'palm_suppressed') e.preventDefault();
@@ -192,7 +197,6 @@
     const rect = resolveLiveRect()!;
     activeRect = rect;
     capture.beginStroke(e, rect, window.devicePixelRatio);
-    if (error) error = '';
     redraw();
   }
 
@@ -225,38 +229,21 @@
   }
 
   function handleUndo(): void {
-    if (disabled || strokes.length === 0) return;
-    error = '';
+    if (strokes.length === 0) return;
     capture.undo();
     strokes = strokes.slice(0, -1);
+    emitChange();
   }
 
   function handleClear(): void {
-    if (disabled) return;
+    if (strokes.length === 0) return;
     cancelPendingFrame();
     guard.resetActive();
     activeRect = null;
     capture.clear();
     strokes = [];
-    error = '';
     redraw();
-  }
-
-  function handleSubmit(): void {
-    if (disabled || strokes.length === 0) return;
-    const check = validateStrokes(strokes);
-    if (!check.ok) {
-      error = check.reason || 'Drawing could not be saved.';
-      return;
-    }
-    error = '';
-    const snapshot = strokes.map((s) => s.map((pt) => [pt[0], pt[1]] as Point));
-    const meta = buildClientDrawingMeta(capture.getSnapshot(), {
-      surface: 'quick_draw',
-      uiLang: appState.lang,
-      strokes: snapshot,
-    });
-    onSubmit(snapshot, meta);
+    emitChange();
   }
 </script>
 
@@ -276,39 +263,13 @@
   ></canvas>
 </div>
 
-{#if error}
-  <div class="inline-alert error pf-pad-error" role="alert">{error}</div>
-{/if}
-
 <div class="session-draw-controls">
   <div class="session-draw-nav pf-pad-toolbar">
-    <button
-      type="button"
-      class="btn-ghost pf-tool-btn"
-      id="my-font-undo-btn"
-      disabled={strokes.length === 0 || disabled}
-      onclick={handleUndo}
-    >
+    <button type="button" class="btn-ghost pf-tool-btn" id="my-font-undo-btn" disabled={strokes.length === 0} onclick={handleUndo}>
       <Icon name="undo-2" size={14} /><span>{t(appState.dict, 'undo')}</span>
     </button>
-    <button
-      type="button"
-      class="btn-ghost pf-tool-btn"
-      id="my-font-clear-btn"
-      disabled={strokes.length === 0 || disabled}
-      onclick={handleClear}
-    >
+    <button type="button" class="btn-ghost pf-tool-btn" id="my-font-clear-btn" disabled={strokes.length === 0} onclick={handleClear}>
       <Icon name="trash-2" size={14} /><span>{t(appState.dict, 'clear')}</span>
-    </button>
-    <button
-      type="button"
-      class="btn-start-drawing pf-next-btn"
-      id="my-font-next-btn"
-      disabled={strokes.length === 0 || disabled}
-      onclick={handleSubmit}
-    >
-      <span>{primaryLabel}</span>
-      <Icon name={primaryIcon} size={16} />
     </button>
   </div>
 </div>
@@ -327,27 +288,14 @@
     cursor: crosshair;
   }
 
-  .pf-pad-error {
-    width: min(360px, 100%);
-    margin: 0;
-    font-size: 12.5px;
-  }
-
   .pf-pad-toolbar {
-    align-items: stretch;
+    justify-content: center;
   }
 
   .pf-tool-btn {
     flex: 0 0 auto;
-    padding: 8px 12px;
+    padding: 8px 14px;
     cursor: pointer;
-  }
-
-  .pf-next-btn {
-    flex: 1;
-    width: auto;
-    padding: 11px 18px;
-    font-size: 15px;
   }
 
   .pf-tool-btn:disabled {

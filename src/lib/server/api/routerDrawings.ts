@@ -104,56 +104,62 @@ export async function queryGlyphDetailFromDb(
   const meta = lookupGlyphById(glyphId);
   if (!meta) return null;
   const rdb = readDb(db);
-  const [glyphRes, rawRes, regTotalsRes, strokeTotalsRes, rawCountRes] = await rdb.batch([
+  const [glyphRes, rawRes, aggRes] = await rdb.batch([
     rdb.prepare('SELECT * FROM glyphs WHERE glyph_id = ?').bind(meta.id),
     rdb
       .prepare(
-        `SELECT owner_id, session_id, region, strokes_json, MAX(created_at) AS created_at
-         FROM drawings
-         WHERE glyph_id = ? AND owner_id != 'migrated'
-         GROUP BY ${DISTINCT_NON_MIGRATED_OWNER_SQL}
-         ORDER BY created_at DESC LIMIT 200`
+        `SELECT d.owner_id, d.session_id, d.region, d.strokes_json, d.created_at
+         FROM drawings d
+         JOIN (
+           SELECT id, MAX(created_at) AS max_at
+           FROM drawings
+           WHERE glyph_id = ? AND owner_id != 'migrated'
+           GROUP BY ${DISTINCT_NON_MIGRATED_OWNER_SQL}
+           ORDER BY max_at DESC LIMIT 200
+         ) top ON d.id = top.id
+         ORDER BY top.max_at DESC`
       )
       .bind(meta.id),
     rdb
       .prepare(
-        `SELECT region, COUNT(*) AS cnt FROM (
-           SELECT region, MAX(created_at) AS latest_at
+        `SELECT region, sc, COUNT(*) AS distinct_cnt, SUM(owner_rows) AS raw_cnt
+         FROM (
+           SELECT
+             region,
+             ${STROKE_COUNT_SQL} AS sc,
+             COUNT(*) AS owner_rows,
+             MAX(created_at) AS latest_at
            FROM drawings
            WHERE glyph_id = ? AND owner_id != 'migrated'
            GROUP BY ${DISTINCT_NON_MIGRATED_OWNER_SQL}
-         ) GROUP BY region`
+         )
+         GROUP BY region, sc`
       )
       .bind(meta.id),
-    rdb
-      .prepare(
-        `SELECT sc AS stroke_count, COUNT(*) AS cnt FROM (
-           SELECT ${STROKE_COUNT_SQL} AS sc, MAX(created_at) AS latest_at
-           FROM drawings
-           WHERE glyph_id = ? AND owner_id != 'migrated'
-           GROUP BY ${DISTINCT_NON_MIGRATED_OWNER_SQL}
-         ) WHERE sc > 0 GROUP BY sc ORDER BY cnt DESC, sc DESC LIMIT 32`
-      )
-      .bind(meta.id),
-    rdb.prepare(`SELECT COUNT(*) AS cnt FROM drawings WHERE glyph_id = ? AND owner_id != 'migrated'`).bind(meta.id),
   ]);
   const row = glyphRes.results?.[0] as unknown as D1GlyphRow | undefined;
   let state = row ? await deserializeGlyphRow(row, meta) : emptyGlyphState(meta, null);
   const rawRows = (rawRes.results || []) as Record<string, unknown>[];
-  const dbStrokeCounts = ((strokeTotalsRes?.results || []) as Array<{ stroke_count?: number; cnt?: number }>)
-    .map((r) => ({ strokeCount: Number(r.stroke_count) || 0, count: Number(r.cnt) || 0 }))
-    .filter((r) => r.strokeCount > 0 && r.count > 0);
   const regionTotals: Record<string, number> = {};
+  const strokeCountMap = new Map<number, number>();
   let distinctNonMigrated = 0;
-  for (const r of (regTotalsRes?.results || []) as Array<{ region?: string; cnt?: number }>) {
-    const cnt = Number(r.cnt) || 0;
-    if (cnt > 0) {
-      const key = String(r.region || 'other');
-      regionTotals[key] = (regionTotals[key] || 0) + cnt;
-      distinctNonMigrated += cnt;
+  let rawNonMigrated = 0;
+  for (const r of (aggRes?.results || []) as Array<{ region?: string; sc?: number; distinct_cnt?: number; raw_cnt?: number }>) {
+    const dCnt = Number(r.distinct_cnt) || 0;
+    const rCnt = Number(r.raw_cnt) || dCnt;
+    rawNonMigrated += rCnt;
+    if (dCnt > 0) {
+      const regKey = String(r.region || 'other');
+      regionTotals[regKey] = (regionTotals[regKey] || 0) + dCnt;
+      distinctNonMigrated += dCnt;
+      const sc = Math.trunc(Number(r.sc) || 0);
+      if (sc > 0) strokeCountMap.set(sc, (strokeCountMap.get(sc) || 0) + dCnt);
     }
   }
-  const rawNonMigrated = Number((rawCountRes?.results?.[0] as { cnt?: number } | undefined)?.cnt) || distinctNonMigrated;
+  const dbStrokeCounts = Array.from(strokeCountMap.entries())
+    .sort((a, b) => b[1] - a[1] || b[0] - a[0])
+    .slice(0, 32)
+    .map(([strokeCount, count]) => ({ strokeCount, count }));
   const { honestDrawingCount, spamExcess, allowCountDecrease } = computeHonestDrawingCount(
     state.drawingCount,
     state.algoVersion || 0,
@@ -218,7 +224,12 @@ export async function queryGlyphDetailFromDb(
     pub.strokeCountBreakdown = breakdown;
   }
   if (rawRows.length > 0 || Object.keys(regionTotals).length > 0) {
-    pub.regionalShowdown = computeRegionalShowdown(state, rawRows, { regionTotals, recomputeFn: recomputeGlyphFromDrawingsFast }) ?? undefined;
+    pub.regionalShowdown =
+      computeRegionalShowdown(state, rawRows, {
+        regionTotals,
+        maxPerRegion: 80,
+        recomputeFn: recomputeGlyphFromDrawingsFast,
+      }) ?? undefined;
   }
   return pub;
 }
@@ -244,13 +255,18 @@ export async function queryGlyphStrokeCountOrderDetail(
       .bind(meta.id, targetStrokes),
     rdb
       .prepare(
-        `SELECT owner_id, session_id, region, strokes_json, created_at FROM (
-           SELECT owner_id, session_id, region, strokes_json, ${STROKE_COUNT_SQL} AS sc, MAX(created_at) AS created_at
-           FROM drawings
-           WHERE glyph_id = ? AND owner_id != 'migrated'
-           GROUP BY ${DISTINCT_NON_MIGRATED_OWNER_SQL}
-         ) WHERE sc = ?
-         ORDER BY created_at DESC LIMIT 200`
+        `SELECT d.owner_id, d.session_id, d.region, d.strokes_json, d.created_at
+         FROM drawings d
+         JOIN (
+           SELECT id, max_at FROM (
+             SELECT id, ${STROKE_COUNT_SQL} AS sc, MAX(created_at) AS max_at
+             FROM drawings
+             WHERE glyph_id = ? AND owner_id != 'migrated'
+             GROUP BY ${DISTINCT_NON_MIGRATED_OWNER_SQL}
+           ) WHERE sc = ?
+           ORDER BY max_at DESC LIMIT 200
+         ) top ON d.id = top.id
+         ORDER BY top.max_at DESC`
       )
       .bind(meta.id, targetStrokes),
   ]);
@@ -312,7 +328,7 @@ export async function handleGlyphStrokeOrderGet(
   }
   return await cachedJson(
     `/api/glyphs/${encodeURIComponent(meta.id)}/stroke-order?strokes=${targetStrokes}`,
-    { isoTtlMs: 30000, edgeTtlSec: 30, swrSec: 120 },
+    { isoTtlMs: 60_000, edgeTtlSec: 120, swrSec: 300, staleMs: 10 * 60_000 },
     ctx,
     async () => {
       const detail = await queryGlyphStrokeCountOrderDetail(db, meta.id, targetStrokes);
@@ -343,10 +359,15 @@ export async function handleGlyphGet(
 ): Promise<Response> {
   const meta = lookupGlyphById(glyphId);
   if (!meta) return jsonRes({ ok: false, error: 'Unknown glyph.' }, 404);
-  return await cachedJson(`/api/glyphs/${encodeURIComponent(meta.id)}`, { isoTtlMs: 15000, edgeTtlSec: 20, swrSec: 60 }, ctx, async () => {
-    const glyph = await queryGlyphDetailFromDb(db, meta.id, ctx, binaryWrites);
-    return { ok: true, glyph };
-  });
+  return await cachedJson(
+    `/api/glyphs/${encodeURIComponent(meta.id)}`,
+    { isoTtlMs: 60_000, edgeTtlSec: 120, swrSec: 300, staleMs: 10 * 60_000 },
+    ctx,
+    async () => {
+      const glyph = await queryGlyphDetailFromDb(db, meta.id, ctx, binaryWrites);
+      return { ok: true, glyph };
+    }
+  );
 }
 
 function tryWarmLiveStatsFromIsoBootstrap(): void {

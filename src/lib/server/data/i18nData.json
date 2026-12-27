@@ -205,15 +205,16 @@
     "myFontYourStyle": "Your handwriting",
     "myFontInstallTip": "Double-click the downloaded .ttf on macOS/Windows (or install via Font Book) to type anywhere.",
     "myFontGlyphsUnit": "glyphs",
-    "myFontIntro": "Write 12 characters, then write letters in your own handwriting.",
+    "myFontIntro": "Write {n} characters, then write letters in your own handwriting.",
     "myFontNameLabel": "Your name",
     "myFontStartWriting": "Start writing",
-    "myFontComplete": "Complete",
+    "myFontGenerate": "Generate personal fonts",
+    "myFontSelectorLabel": "Characters to write",
     "myFontLearning": "Learning your handwriting style...",
     "myFontStudioHeading": "Write a letter in your handwriting",
     "myFontNamedStyle": "In {name}'s handwriting",
     "myFontUnlockNote": "Writing letters in your handwriting is free. Downloading the full installable .ttf will be a one-time unlock once checkout goes live — this staging preview lets you test the download now.",
-    "myFontRestart": "Write 12 new characters"
+    "myFontRestart": "Write {n} new characters"
   },
   "zh-TW": {
     "brand": "Sinosphere Sans",
@@ -421,15 +422,16 @@
     "myFontYourStyle": "你的筆跡",
     "myFontInstallTip": "下載後雙擊 .ttf（macOS 字體簿或 Windows）即可在所有軟體中使用。",
     "myFontGlyphsUnit": "字",
-    "myFontIntro": "寫下 12 個字，就能用自己的筆跡寫信。",
+    "myFontIntro": "寫下 {n} 個字，就能用自己的筆跡寫信。",
     "myFontNameLabel": "你的名字",
     "myFontStartWriting": "開始寫字",
-    "myFontComplete": "完成",
+    "myFontGenerate": "生成個人字體",
+    "myFontSelectorLabel": "要寫的字",
     "myFontLearning": "正在學習你的筆跡風格...",
     "myFontStudioHeading": "用你的筆跡寫一封信",
     "myFontNamedStyle": "{name} 的筆跡",
     "myFontUnlockNote": "用自己的筆跡寫信完全免費。結帳功能上線後，下載完整可安裝的 .ttf 需一次性解鎖；目前測試預覽版可直接試用下載。",
-    "myFontRestart": "重新寫 12 個字"
+    "myFontRestart": "重新寫 {n} 個字"
   },
   "zh-CN": {
     "brand": "Sinosphere Sans",
@@ -637,15 +639,16 @@
     "myFontYourStyle": "你的笔迹",
     "myFontInstallTip": "下载后双击 .ttf（macOS 字体册或 Windows）即可在所有软件中使用。",
     "myFontGlyphsUnit": "字",
-    "myFontIntro": "写下 12 个字，就能用自己的笔迹写信。",
+    "myFontIntro": "写下 {n} 个字，就能用自己的笔迹写信。",
     "myFontNameLabel": "你的名字",
     "myFontStartWriting": "开始写字",
-    "myFontComplete": "完成",
+    "myFontGenerate": "生成个人字体",
+    "myFontSelectorLabel": "要写的字",
     "myFontLearning": "正在学习你的笔迹风格...",
     "myFontStudioHeading": "用你的笔迹写一封信",
     "myFontNamedStyle": "{name} 的笔迹",
     "myFontUnlockNote": "用自己的笔迹写信完全免费。结账功能上线后，下载完整可安装的 .ttf 需一次性解锁；当前测试预览版可直接试用下载。",
-    "myFontRestart": "重新写 12 个字"
+    "myFontRestart": "重新写 {n} 个字"
   },
   "ja": {
     "brand": "Sinosphere Sans",
@@ -853,15 +856,16 @@
     "myFontYourStyle": "あなたの筆跡",
     "myFontInstallTip": "保存した .ttf を開いてインストールすると、どのアプリでも使えます。",
     "myFontGlyphsUnit": "字",
-    "myFontIntro": "12 文字を書くと、自分の筆跡で手紙が書けます。",
+    "myFontIntro": "{n} 文字を書くと、自分の筆跡で手紙が書けます。",
     "myFontNameLabel": "お名前",
     "myFontStartWriting": "書きはじめる",
-    "myFontComplete": "完了",
+    "myFontGenerate": "パーソナルフォントを生成",
+    "myFontSelectorLabel": "書く文字",
     "myFontLearning": "あなたの筆跡を学習しています...",
     "myFontStudioHeading": "自分の筆跡で手紙を書く",
     "myFontNamedStyle": "{name} の筆跡",
     "myFontUnlockNote": "自分の筆跡で手紙を書くのは無料です。インストール可能な完全版 .ttf のダウンロードは、決済の開始後に一度きりのアンロックが必要になります。このステージング版では今すぐダウンロードを試せます。",
-    "myFontRestart": "新しく 12 文字を書く"
+    "myFontRestart": "新しく {n} 文字を書く"
   },
   "ko": {
     "brand": "Sinosphere Sans",
@@ -1069,14 +1073,15 @@
     "myFontYourStyle": "내 손글씨",
     "myFontInstallTip": "저장된 .ttf 파일을 열어 설치하면 모든 앱에서 바로 쓸 수 있습니다.",
     "myFontGlyphsUnit": "자",
-    "myFontIntro": "12글자를 쓰면 내 손글씨로 편지를 쓸 수 있어요.",
+    "myFontIntro": "{n}글자를 쓰면 내 손글씨로 편지를 쓸 수 있어요.",
     "myFontNameLabel": "이름",
     "myFontStartWriting": "쓰기 시작",
-    "myFontComplete": "완료",
+    "myFontGenerate": "개인 폰트 생성",
+    "myFontSelectorLabel": "쓸 글자",
     "myFontLearning": "손글씨 스타일을 학습하는 중...",
     "myFontStudioHeading": "내 손글씨로 편지 쓰기",
     "myFontNamedStyle": "{name}의 손글씨",
     "myFontUnlockNote": "내 손글씨로 편지를 쓰는 것은 무료입니다. 설치 가능한 전체 .ttf 다운로드는 결제가 열리면 한 번의 잠금 해제가 필요하며, 이 스테이징 미리보기에서는 지금 바로 다운로드를 시험해 볼 수 있습니다.",
-    "myFontRestart": "새 12글자 쓰기"
+    "myFontRestart": "새 {n}글자 쓰기"
   }
 }

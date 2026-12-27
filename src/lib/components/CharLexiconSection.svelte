@@ -96,11 +96,31 @@
     );
   }
 
+  const JAMO_CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
+  const JAMO_JUNG = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ";
+  const JAMO_JONG = ["", "ㄱ", "ㄲ", "ㄳ", "ㄴ", "ㄵ", "ㄶ", "ㄷ", "ㄹ", "ㄺ", "ㄻ", "ㄼ", "ㄽ", "ㄾ", "ㄿ", "ㅀ", "ㅁ", "ㅂ", "ㅄ", "ㅅ", "ㅆ", "ㅇ", "ㅈ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅎ"];
+
+  function matchesTargetChar(ch: string, target: string): boolean {
+    if (ch === target) return true;
+    const tCp = target.codePointAt(0);
+    const cCp = ch.codePointAt(0);
+    if (tCp === undefined || cCp === undefined) return false;
+    if (tCp >= 0x3131 && tCp <= 0x3163 && cCp >= 0xac00 && cCp <= 0xd7a3) {
+      const off = cCp - 0xac00;
+      return (
+        JAMO_CHO[Math.floor(off / 588)] === target ||
+        JAMO_JUNG[Math.floor((off % 588) / 28)] === target ||
+        JAMO_JONG[off % 28] === target
+      );
+    }
+    return false;
+  }
+
   function splitTextChars(text: string): Array<{ ch: string; clickable: boolean; isTarget: boolean }> {
     return Array.from(text).map((ch) => ({
       ch,
       clickable: isSinosphereChar(ch),
-      isTarget: ch === glyphMeta.char,
+      isTarget: matchesTargetChar(ch, glyphMeta.char),
     }));
   }
 
@@ -155,6 +175,9 @@
           {#if englishSubtitle}
             <p class="lexicon-def-sub">{englishSubtitle}</p>
           {/if}
+          {#if availableRegions.length === 0 && glyphMeta.originNote}
+            <p class="lexicon-def-sub">{glyphMeta.originNote}</p>
+          {/if}
         {:else if fallbackMeaning}
           <p class="lexicon-def-main">{fallbackMeaning}</p>
         {/if}
@@ -192,8 +215,11 @@
         role={availableRegions.length > 1 ? 'tabpanel' : undefined}
         aria-labelledby={availableRegions.length > 1 ? `lexicon-tab-${activeRegion}` : undefined}
       >
-        <p class="lexicon-meaning-text">{activeEntry.meaning}</p>
+        {#if activeEntry.meaning}
+          <p class="lexicon-meaning-text">{activeEntry.meaning}</p>
+        {/if}
 
+        {#if activeEntry.phrases.length > 0}
         <div class="lexicon-block">
           <h3 class="lexicon-sublabel">{t(dict, 'charCommonPhrases')}</h3>
           <div class="lexicon-phrases-grid">
@@ -226,13 +252,19 @@
                     <Icon name="volume-2" size={14} class="lexicon-audio-icon" />
                   </button>
                 </div>
-                <div class="lexicon-phrase-reading">{phrase.reading}</div>
-                <div class="lexicon-phrase-gloss">{phrase.gloss}</div>
+                {#if phrase.reading}
+                  <div class="lexicon-phrase-reading">{phrase.reading}</div>
+                {/if}
+                {#if phrase.gloss}
+                  <div class="lexicon-phrase-gloss">{phrase.gloss}</div>
+                {/if}
               </div>
             {/each}
           </div>
         </div>
+        {/if}
 
+        {#if activeEntry.sentence}
         <div class="lexicon-block lexicon-sentence-block">
           <div class="lexicon-sentence-head">
             <h3 class="lexicon-sublabel">{t(dict, 'charExampleSentence')}</h3>
@@ -241,7 +273,7 @@
               class="lexicon-audio-btn lexicon-sentence-audio {sentenceSpeaking ? 'is-speaking' : ''}"
               aria-label={`${t(dict, 'playPronounceChar')}: ${activeEntry.sentence.text}`}
               aria-pressed={sentenceSpeaking}
-              onclick={() => handleSpeak(activeRegion!, activeEntry!.sentence.text, sentenceKey)}
+              onclick={() => activeEntry?.sentence && handleSpeak(activeRegion!, activeEntry.sentence.text, sentenceKey)}
             >
               <Icon name="volume-2" size={14} class="lexicon-audio-icon" />
               <span>{t(dict, 'playPronounceChar')}</span>
@@ -264,6 +296,7 @@
           <p class="lexicon-sentence-reading">{activeEntry.sentence.reading}</p>
           <p class="lexicon-sentence-gloss">{activeEntry.sentence.gloss}</p>
         </div>
+        {/if}
       </div>
     {/if}
   </section>
@@ -542,6 +575,11 @@
     padding-top: 16px;
     border-top: 1px solid var(--border);
     gap: 6px;
+  }
+
+  .lexicon-sentence-block:first-child {
+    padding-top: 0;
+    border-top: none;
   }
 
   .lexicon-sentence-head {

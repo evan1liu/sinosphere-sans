@@ -1,5 +1,5 @@
-import type { LangCode } from '$lib/types';
-import type { PersonalFontPrompt, PersonalFontRegion } from './personalFontTypes';
+import type { LangCode, Stroke } from '$lib/types';
+import type { PersonalFontPrompt, PersonalFontReference, PersonalFontRegion } from './personalFontTypes';
 
 /** The generated font + Letter Studio unlock only after every step is written. */
 export const PERSONAL_FONT_STEPS = 12;
@@ -54,14 +54,81 @@ export const PERSONAL_FONT_SESSION_MIX: Record<PersonalFontRegion, Record<PoolSc
   kr: { hanzi: 5, hangul: 5, kana: 1, bopomofo: 1 },
 };
 
-/** Step 12 / 12 is the final step: its CTA reads "Complete" instead of "Next". */
-export function isFinalPersonalFontStep(stepIdx: number): boolean {
-  return stepIdx + 1 >= PERSONAL_FONT_STEPS;
-}
-
-/** The generated font + Letter Studio unlock ONLY once all 12 characters are written. */
+/** The generated font + Letter Studio unlock ONLY once every prompt character is written. */
 export function isPersonalFontUnlocked(sampleCount: number): boolean {
   return sampleCount >= PERSONAL_FONT_STEPS;
+}
+
+/**
+ * Balanced column count for the character selector so rows stay even and tiles stay tappable at any
+ * session size: 12 -> 6 x 2, 20 -> 7/7/6, 24 -> 8 x 3, 30 -> 8/8/8/6.
+ */
+export function personalFontSelectorColumns(count: number): number {
+  const n = Math.max(1, Math.floor(count) || 1);
+  const maxCols = n <= 12 ? 6 : 8;
+  const rows = Math.ceil(n / maxCols);
+  return Math.ceil(n / rows);
+}
+
+/** An autosaved session sample plus its capture timing and a monotonic revision for contribution dedupe. */
+export interface PersonalFontSample<C = unknown> extends PersonalFontReference {
+  region: PersonalFontRegion;
+  rev: number;
+  capture: C | null;
+}
+
+export type PersonalFontSampleMap<C = unknown> = Readonly<Record<string, PersonalFontSample<C>>>;
+
+let sampleRevSeq = 0;
+
+/**
+ * Autosave the current drawing for a prompt (after every finished stroke, undo, or clear). Returns a new
+ * map; clearing to 0 strokes deletes the entry so the written count stays exact. Revisions are globally
+ * monotonic, so clear-then-redraw is always seen as a change.
+ */
+export function autosavePersonalFontSample<C>(
+  samplesByGlyphId: PersonalFontSampleMap<C>,
+  prompt: Pick<PersonalFontPrompt, 'char' | 'glyphId'>,
+  strokes: Stroke[],
+  region: PersonalFontRegion,
+  capture: C | null = null
+): PersonalFontSampleMap<C> {
+  const next: Record<string, PersonalFontSample<C>> = { ...samplesByGlyphId };
+  if (strokes.length === 0) delete next[prompt.glyphId];
+  else next[prompt.glyphId] = { char: prompt.char, glyphId: prompt.glyphId, strokes, region, rev: ++sampleRevSeq, capture };
+  return next;
+}
+
+/** Samples in prompt order as plain references (no capture payload) for the style encoder and Letter Studio. */
+export function orderedPersonalFontSamples(
+  prompts: ReadonlyArray<PersonalFontPrompt>,
+  samplesByGlyphId: PersonalFontSampleMap
+): PersonalFontReference[] {
+  const out: PersonalFontReference[] = [];
+  for (const p of prompts) {
+    const s = samplesByGlyphId[p.glyphId];
+    if (s) out.push({ char: s.char, glyphId: s.glyphId, strokes: s.strokes, region: s.region });
+  }
+  return out;
+}
+
+/**
+ * Samples that changed since they were last contributed (all, or only `glyphIds`), marked as contributed
+ * in `contributedRev` — switching back and forth without editing never yields the same drawing twice.
+ */
+export function takePendingPersonalFontContributions<C>(
+  samplesByGlyphId: PersonalFontSampleMap<C>,
+  contributedRev: Map<string, number>,
+  glyphIds: Iterable<string> = Object.keys(samplesByGlyphId)
+): PersonalFontSample<C>[] {
+  const out: PersonalFontSample<C>[] = [];
+  for (const id of glyphIds) {
+    const s = samplesByGlyphId[id];
+    if (!s || contributedRev.get(id) === s.rev) continue;
+    contributedRev.set(id, s.rev);
+    out.push(s);
+  }
+  return out;
 }
 
 /** Default regional standard from the UI language. */
@@ -93,7 +160,7 @@ function sampleWithout<T>(pool: readonly T[], n: number, rng: () => number): T[]
   return copy.slice(0, take);
 }
 
-/** Pick a fresh randomized 12-character session for the regional standard. */
+/** Pick a fresh randomized PERSONAL_FONT_STEPS-character session for the regional standard. */
 export function pickPersonalFontSession(
   region: PersonalFontRegion,
   rng: () => number = Math.random

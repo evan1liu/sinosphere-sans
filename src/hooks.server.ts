@@ -19,6 +19,7 @@ const LOCAL_API_PATHS = new Set([
   '/api/font-manifest',
   '/api/admin/rebuild-font',
   '/api/donate/checkout',
+  '/api/tts',
 ]);
 
 const LEGACY_REDIRECT_HOSTS = new Set(['www.sinosphere-sans.com', 'sinosphere-sans.pages.dev']);

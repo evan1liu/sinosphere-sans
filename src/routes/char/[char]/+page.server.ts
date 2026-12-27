@@ -27,7 +27,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
 
   const meta = compactMeta(resolved);
   const regionalReadings = getRegionalReadings(resolved);
-  const lexicon = getCharLexicon(resolved.char);
+  const lexicon = getCharLexicon(resolved.char, resolved, regionalReadings);
   const related = getRelatedGlyphs(resolved, bootstrap.counts || {}, 12);
 
   const relatedAtlas: Record<string, AtlasEntry> = {};

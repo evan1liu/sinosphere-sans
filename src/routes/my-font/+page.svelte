@@ -1,27 +1,32 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import type { PageData } from './$types';
-  import type { ClientDrawingMetaPayload } from '$lib/domain/drawingMetaCodec';
   import {
     PERSONAL_FONT_BMP_FALLBACK_COUNT,
     PERSONAL_FONT_REGIONS,
     PERSONAL_FONT_STEPS,
-    isFinalPersonalFontStep,
+    autosavePersonalFontSample,
     isPersonalFontUnlocked,
+    orderedPersonalFontSamples,
+    personalFontSelectorColumns,
     pickPersonalFontSession,
     resolveDefaultPersonalFontRegion,
+    takePendingPersonalFontContributions,
+    type PersonalFontSampleMap,
   } from '$lib/domain/personalFontSession';
   import type {
     PersonalFontBuildResult,
     PersonalFontProgress,
     PersonalFontPrompt,
-    PersonalFontReference,
     PersonalFontRegion,
   } from '$lib/domain/personalFontTypes';
+  import { validateStrokes } from '$lib/domain/strokeGeometry';
+  import { pointsToSmoothPath } from '$lib/domain/strokePath';
   import type { Stroke } from '$lib/types';
   import { t } from '$lib/i18n';
   import { getAppState } from '$lib/state/appState.svelte';
   import { submitDrawingApi } from '$lib/utils/drawApi';
+  import { buildClientDrawingMeta, type CaptureStateSnapshot } from '$lib/utils/strokeCapture';
   import { formatCount } from '$lib/utils/formatNumber';
   import { fetchMyFontManifest, PersonalFontEngine } from '$lib/utils/personalFontEngine';
   import BackButton from '$lib/components/BackButton.svelte';
@@ -39,8 +44,11 @@
   let region = $state<PersonalFontRegion>(resolveDefaultPersonalFontRegion(appState.lang));
   let name = $state('');
   let prompts = $state.raw<PersonalFontPrompt[]>([]);
-  let stepIdx = $state(0);
-  let samples = $state.raw<PersonalFontReference[]>([]);
+  let activeIdx = $state(0);
+  /** Autosaved drawings for this session, keyed by glyph id (entries are removed when cleared to 0 strokes). */
+  let samplesByGlyphId = $state.raw<PersonalFontSampleMap<CaptureStateSnapshot>>({});
+  /** Revision of each glyph's drawing last contributed to the dataset (dedupes silent background submits). */
+  const contributedRev = new Map<string, number>();
 
   let engine = $state.raw<PersonalFontEngine | null>(null);
   let learnProgress = $state<PersonalFontProgress | null>(null);
@@ -53,9 +61,13 @@
   let buildError = $state('');
   let buildResult = $state<(PersonalFontBuildResult & { downloadUrl: string }) | null>(null);
 
-  const currentPrompt = $derived(prompts[stepIdx] ?? null);
-  const isFinalStep = $derived(isFinalPersonalFontStep(stepIdx));
-  const unlocked = $derived(isPersonalFontUnlocked(samples.length));
+  const currentPrompt = $derived(prompts[activeIdx] ?? null);
+  const currentSample = $derived(currentPrompt ? samplesByGlyphId[currentPrompt.glyphId] : undefined);
+  const samples = $derived(orderedPersonalFontSamples(prompts, samplesByGlyphId));
+  const writtenCount = $derived(samples.length);
+  const unlocked = $derived(isPersonalFontUnlocked(writtenCount));
+  const selectorTiles = $derived(prompts.map((prompt) => ({ prompt, saved: samplesByGlyphId[prompt.glyphId] })));
+  const selectorCols = $derived(personalFontSelectorColumns(prompts.length || PERSONAL_FONT_STEPS));
   const fontDisplayName = $derived(name.trim() || t(appState.dict, 'myFontYourStyle'));
   const inspectLabel = $derived(t(appState.dict, 'playInspectChar'));
 
@@ -65,9 +77,11 @@
   }
 
   function startSession(): void {
+    contributePending();
     prompts = pickPersonalFontSession(region);
-    samples = [];
-    stepIdx = 0;
+    samplesByGlyphId = {};
+    contributedRev.clear();
+    activeIdx = 0;
     learnError = '';
     learnProgress = null;
     buildError = '';
@@ -76,16 +90,34 @@
     phase = 'write';
   }
 
-  function handleStepSubmit(strokes: Stroke[], meta?: ClientDrawingMetaPayload): void {
+  /** Autosave after every finished stroke, undo, and clear (0 strokes removes the entry). */
+  function handleAutosave(strokes: Stroke[], capture: CaptureStateSnapshot): void {
     const prompt = currentPrompt;
-    if (!prompt || strokes.length === 0) return;
-    samples = [...samples, { char: prompt.char, glyphId: prompt.glyphId, strokes, region }];
+    if (!prompt) return;
+    samplesByGlyphId = autosavePersonalFontSample(samplesByGlyphId, prompt, strokes, region, capture);
+  }
 
-    // Silent, non-blocking contribution of every new sample to the Sinosphere Sans dataset.
-    void submitDrawingApi({ glyphId: prompt.glyphId, strokes, region, meta, displayName: name.trim() }).catch(() => {});
+  /** Silent, fire-and-forget contribution of new or changed drawings to the Sinosphere Sans dataset. */
+  function contributePending(glyphIds?: string[]): void {
+    for (const s of takePendingPersonalFontContributions(samplesByGlyphId, contributedRev, glyphIds)) {
+      if (!validateStrokes(s.strokes).ok) continue;
+      const meta = buildClientDrawingMeta(s.capture, { surface: 'quick_draw', uiLang: appState.lang, strokes: s.strokes });
+      void submitDrawingApi({ glyphId: s.glyphId, strokes: s.strokes, region: s.region, meta, displayName: name.trim() }).catch(() => {});
+    }
+  }
 
-    if (isFinalStep) void runLearning();
-    else stepIdx += 1;
+  /** Tap any character to switch the pad to it; the character being left is contributed if it changed. */
+  function selectPrompt(idx: number): void {
+    if (idx === activeIdx || !prompts[idx]) return;
+    const leaving = prompts[activeIdx];
+    activeIdx = idx;
+    if (leaving) contributePending([leaving.glyphId]);
+  }
+
+  function handleGenerate(): void {
+    if (!unlocked) return;
+    contributePending();
+    void runLearning();
   }
 
   async function runLearning(): Promise<void> {
@@ -140,7 +172,7 @@
   }
 
   onMount(() => {
-    // Warm ONNX WASM + models in the background so the style is ready the moment step 12 is written.
+    // Warm ONNX WASM + models in the background so the style is ready the moment every character is written.
     void ensureEngine().init().catch(() => {});
     void fetchMyFontManifest()
       .then((m) => {
@@ -150,6 +182,7 @@
   });
 
   onDestroy(() => {
+    contributePending();
     if (buildResult) URL.revokeObjectURL(buildResult.downloadUrl);
     engine?.dispose();
     engine = null;
@@ -171,7 +204,7 @@
           <strong class="mf-sheet-title">{t(appState.dict, 'myFontTitle')}</strong>
         </div>
         <div class="modal-body mf-setup-body">
-          <p class="mf-intro">{t(appState.dict, 'myFontIntro')}</p>
+          <p class="mf-intro">{t(appState.dict, 'myFontIntro', { n: PERSONAL_FONT_STEPS })}</p>
 
           <div class="mf-field">
             <span class="mf-field-label" id="my-font-region-label">{t(appState.dict, 'myFontRegionLabel')}</span>
@@ -215,10 +248,9 @@
     <section class="mf-stage">
       <div class="modal-sheet modal-sheet-compact mf-sheet" id="my-font-writing">
         <div class="session-progress-bar" aria-hidden="true">
-          <div class="session-progress-fill" style="width:{((stepIdx + 1) / PERSONAL_FONT_STEPS) * 100}%;"></div>
+          <div class="session-progress-fill" style="width:{(writtenCount / PERSONAL_FONT_STEPS) * 100}%;"></div>
         </div>
         <div class="modal-header mf-step-header">
-          <span class="session-step-badge" id="my-font-step-badge">{stepIdx + 1} / {PERSONAL_FONT_STEPS}</span>
           <button
             type="button"
             class="mf-prompt-btn"
@@ -229,16 +261,59 @@
           >
             <span class="session-prompt-char" lang="und">{currentPrompt.char}</span>
           </button>
-          <span class="mf-step-spacer" aria-hidden="true"></span>
         </div>
-        <div class="modal-body session-draw-body">
-          <PersonalFontPad
-            char={currentPrompt.char}
-            stepKey={stepIdx}
-            primaryLabel={isFinalStep ? t(appState.dict, 'myFontComplete') : t(appState.dict, 'next')}
-            primaryIcon={isFinalStep ? 'check' : 'arrow-right'}
-            onSubmit={handleStepSubmit}
-          />
+        <div class="modal-body mf-write-body">
+          <div
+            class="mf-selector"
+            id="my-font-char-selector"
+            role="group"
+            aria-label={t(appState.dict, 'myFontSelectorLabel')}
+            style="--mf-cols:{selectorCols};"
+          >
+            {#each selectorTiles as { prompt, saved }, i (prompt.glyphId)}
+              <button
+                type="button"
+                class="mf-tile {i === activeIdx ? 'is-active' : ''} {saved ? 'is-written' : ''}"
+                aria-label={prompt.char}
+                aria-current={i === activeIdx ? 'step' : undefined}
+                onclick={() => selectPrompt(i)}
+              >
+                {#if saved}
+                  <svg class="mf-tile-ink" viewBox="0 0 1000 1000" aria-hidden="true">
+                    {#each saved.strokes as stroke, k (k)}
+                      <path d={pointsToSmoothPath(stroke)} />
+                    {/each}
+                  </svg>
+                  <span class="mf-tile-done" aria-hidden="true"></span>
+                {:else}
+                  <span class="mf-tile-char" lang="und" aria-hidden="true">{prompt.char}</span>
+                {/if}
+              </button>
+            {/each}
+          </div>
+
+          <div class="mf-pad-col">
+            <PersonalFontPad
+              char={currentPrompt.char}
+              stepKey={currentPrompt.glyphId}
+              initialStrokes={currentSample?.strokes ?? []}
+              initialCapture={currentSample?.capture ?? null}
+              onChange={handleAutosave}
+            />
+          </div>
+
+          <button
+            type="button"
+            class="btn-start-drawing mf-generate-btn"
+            id="my-font-generate-btn"
+            disabled={!unlocked}
+            onclick={handleGenerate}
+          >
+            <span>{t(appState.dict, 'myFontGenerate')}</span>
+            {#if !unlocked}
+              <span class="mf-generate-count">{writtenCount} / {PERSONAL_FONT_STEPS}</span>
+            {/if}
+          </button>
         </div>
       </div>
     </section>
@@ -336,7 +411,7 @@
       <div class="mf-restart-row">
         <button type="button" class="btn-ghost mf-restart-btn" id="my-font-restart-btn" disabled={building} onclick={startSession}>
           <Icon name="rotate-ccw" size={14} />
-          <span>{t(appState.dict, 'myFontRestart')}</span>
+          <span>{t(appState.dict, 'myFontRestart', { n: PERSONAL_FONT_STEPS })}</span>
         </button>
       </div>
     </section>
@@ -477,13 +552,120 @@
   }
 
   .mf-step-header {
-    display: grid;
-    grid-template-columns: 1fr auto 1fr;
+    display: flex;
+    justify-content: center;
     padding: 10px 16px;
   }
 
-  .mf-step-header .session-step-badge {
-    justify-self: start;
+  .mf-write-body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    padding: 16px 16px 22px;
+  }
+
+  /* Balanced, scannable character grid: 6 x 2 at 12 characters; widens to 8 columns for 20 / 24 / 30. */
+  .mf-selector {
+    display: grid;
+    grid-template-columns: repeat(var(--mf-cols, 6), minmax(0, 1fr));
+    gap: 6px;
+    width: min(100%, calc(var(--mf-cols, 6) * 56px + (var(--mf-cols, 6) - 1) * 6px));
+  }
+
+  .mf-tile {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    aspect-ratio: 1;
+    min-width: 0;
+    padding: 0;
+    border-radius: 10px;
+    border: 1px solid var(--hairline-strong);
+    background: var(--paper);
+    color: var(--ink-soft);
+    cursor: pointer;
+    transition: border-color 0.14s ease, background 0.14s ease, transform 0.12s ease;
+  }
+
+  .mf-tile:hover {
+    border-color: var(--ink-soft);
+    background: var(--surface);
+  }
+
+  .mf-tile:active {
+    transform: scale(0.96);
+  }
+
+  .mf-tile.is-written {
+    background: var(--surface);
+  }
+
+  .mf-tile.is-active {
+    border-color: var(--ink);
+    box-shadow: inset 0 0 0 1px var(--ink);
+  }
+
+  .mf-tile:focus-visible {
+    outline: 2px solid var(--seal);
+    outline-offset: 2px;
+  }
+
+  .mf-tile-char {
+    font-family: var(--font-cjk);
+    font-size: 21px;
+    font-weight: 500;
+    line-height: 1;
+  }
+
+  .mf-tile-ink {
+    width: 78%;
+    height: 78%;
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 58;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+  }
+
+  .mf-tile-done {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--seal);
+    opacity: 0.85;
+  }
+
+  .mf-pad-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+  }
+
+  .mf-generate-btn {
+    width: min(360px, 100%);
+    gap: 10px;
+    font-size: 15px;
+    padding: 12px 20px;
+    cursor: pointer;
+  }
+
+  .mf-generate-btn:disabled {
+    cursor: default;
+  }
+
+  .mf-generate-count {
+    font-size: 13px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.85;
   }
 
   .mf-prompt-btn {
@@ -700,6 +882,32 @@
   @media (prefers-reduced-motion: reduce) {
     :global(.mf-spin) {
       animation: none;
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 540px) {
+    .mf-write-body {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas: 'selector pad' 'generate pad';
+      align-items: center;
+      gap: 12px 18px;
+      padding: 10px 14px;
+    }
+
+    .mf-selector {
+      grid-area: selector;
+      justify-self: center;
+    }
+
+    .mf-pad-col {
+      grid-area: pad;
+      width: auto;
+    }
+
+    .mf-generate-btn {
+      grid-area: generate;
+      justify-self: center;
     }
   }
 

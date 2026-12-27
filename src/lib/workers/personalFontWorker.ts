@@ -160,7 +160,8 @@ async function encodeWriterStyle(
   const base = bmpSkeletons ?? coreSkeletons!;
 
   const pairs: Array<{ x: PackedSkeleton; yData: Float32Array; yStrokes: number }> = [];
-  for (const ref of refs.slice(0, 24)) {
+  // V4's WriterStyleBank Perceiver takes a variable K of up to 64 references natively.
+  for (const ref of refs.slice(0, 64)) {
     const cp = ref.char.codePointAt(0);
     if (!cp) continue;
     let sk = resolveSkeleton(cp, base, regMap);
@@ -251,21 +252,16 @@ async function previewText(
     else throw new Error('Writer style not encoded yet.');
   }
 
-  const userRefByCp = new Map<number, PersonalFontReference>();
-  for (const r of refs || []) {
-    const cp = r.char.codePointAt(0);
-    if (cp && r.strokes.length > 0) userRefByCp.set(cp, r);
-  }
-
   const chars = Array.from(text).slice(0, MAX_PREVIEW_CHARS);
   const uniqueMissing: number[] = [];
   const skelByCp = new Map<number, PackedSkeleton>();
   const base = bmpSkeletons ?? coreSkeletons!;
 
-  // Only characters that are neither the writer's own samples nor already decoded need a skeleton.
+  // Every glyph (including the writer's own style samples) is synthesized by the neural decoder
+  // from its canonical / regional skeleton + (z_bank, z_global); only already-decoded ones are skipped.
   for (const ch of chars) {
     const cp = ch.codePointAt(0);
-    if (!cp || skelByCp.has(cp) || userRefByCp.has(cp) || decodedGlyphCache.has(cp)) continue;
+    if (!cp || skelByCp.has(cp) || decodedGlyphCache.has(cp)) continue;
     const sk = resolveSkeleton(cp, base, regMap);
     if (sk) skelByCp.set(cp, sk);
     else if (cp >= 0x0250 && cp <= 0xffff && !bmpSkeletons) uniqueMissing.push(cp);
@@ -304,12 +300,7 @@ async function previewText(
     const cp = ch.codePointAt(0) ?? 0;
     if (seen.has(cp)) continue;
     seen.add(cp);
-    const userRef = userRefByCp.get(cp);
-    if (userRef) {
-      result.push({ char: ch, codepoint: cp, strokes: userRef.strokes, isUserReference: true });
-    } else {
-      result.push({ char: ch, codepoint: cp, strokes: decodedGlyphCache.get(cp) ?? [], isUserReference: false });
-    }
+    result.push({ char: ch, codepoint: cp, strokes: decodedGlyphCache.get(cp) ?? [] });
   }
   return result;
 }
@@ -329,30 +320,11 @@ async function buildPersonalFont(
     else throw new Error('Writer style not encoded yet.');
   }
 
-  const userRefByCp = new Map<number, PersonalFontReference>();
-  for (const r of opts.refs || []) {
-    const cp = r.char.codePointAt(0);
-    if (cp && r.strokes.length > 0) userRefByCp.set(cp, r);
-  }
-
-  // Merge base pack + regional overrides (only for codepoints in base pack so tier size stays exact!)
+  // Merge base pack + regional overrides (only for codepoints in base pack so tier size stays exact!).
+  // Every glyph, including the writer's own style samples, is decoded by the neural decoder.
   const targets: PackedSkeleton[] = [];
   const glyphEntries: FontGlyphEntry[] = [];
-
-  for (const [cp, baseSk] of basePack.entries()) {
-    const userRef = userRefByCp.get(cp);
-    if (userRef) {
-      glyphEntries.push({ codepoint: cp, char: String.fromCodePoint(cp), strokes: userRef.strokes });
-    } else {
-      targets.push(regMap.get(cp) ?? baseSk);
-    }
-  }
-  // Ensure user's own drawn chars are always included even if not in core pack
-  for (const [cp, ref] of userRefByCp.entries()) {
-    if (!basePack.has(cp)) {
-      glyphEntries.push({ codepoint: cp, char: ref.char, strokes: ref.strokes });
-    }
-  }
+  for (const [cp, baseSk] of basePack.entries()) targets.push(regMap.get(cp) ?? baseSk);
 
   // Sort by stroke count before batching -> tight per-batch S padding gives 3x-5x faster WASM inference!
   targets.sort((a, b) => a.numStrokes - b.numStrokes);

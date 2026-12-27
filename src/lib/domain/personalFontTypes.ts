@@ -21,10 +21,8 @@ export interface PersonalFontPrompt {
 export interface PersonalFontPreviewGlyph {
   char: string;
   codepoint: number;
-  /** Deformed strokes in 0..1000 canvas coordinates */
+  /** Neural-decoder strokes in 0..1000 canvas coordinates (never the writer's raw samples) */
   strokes: Stroke[];
-  /** True if this glyph came directly from user's own drawn reference */
-  isUserReference?: boolean;
 }
 
 export interface PersonalFontProgress {
