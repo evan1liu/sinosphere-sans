@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { REGION_FLAG_MAP } from '$lib/constants';
   import { t, type Dict } from '$lib/i18n';
-  import type { CharLexiconEntry, LexiconRegionId } from '$lib/server/charLexicon';
+  import type { CharLexiconEntry, CharLexiconVariantLink, LexiconRegionId } from '$lib/server/charLexicon';
   import { getAppState } from '$lib/state/appState.svelte';
   import type { GlyphMeta, LangCode } from '$lib/types';
   import { speakRegionalText, stopPronunciationSpeech } from '$lib/utils/pronunciationAudio';
@@ -45,25 +46,32 @@
     } else if (regions.includes(norm as LexiconRegionId)) {
       return norm as LexiconRegionId;
     }
+    const withUsage = regions.filter((region) => {
+      const entry = lexicon?.regions[region];
+      return Boolean(entry && (entry.phrases.length > 0 || entry.sentence));
+    });
+    const candidates = norm ? regions : withUsage.length ? withUsage : regions;
     const langRegion = LANG_DEFAULT_REGION[uiLang];
-    if (langRegion && regions.includes(langRegion)) return langRegion;
-    return regions[0];
+    if (langRegion && candidates.includes(langRegion)) return langRegion;
+    return candidates[0];
   }
 
-  let activeRegion = $state<LexiconRegionId | null>(null);
+  let selectedTabRegion = $state<LexiconRegionId | null>(null);
+  let activeRegion = $derived.by(() => selectedTabRegion && availableRegions.includes(selectedTabRegion)
+    ? selectedTabRegion
+    : pickPreferredRegion(availableRegions, selectedRegion, lang));
   let speakingKey = $state<string | null>(null);
 
   $effect(() => {
     const _char = glyphMeta.char;
-    const regions = availableRegions;
-    const next = pickPreferredRegion(regions, selectedRegion, lang);
-    activeRegion = next;
+    availableRegions;
+    const _selected = selectedRegion;
+    selectedTabRegion = null;
     speakingKey = null;
     stopPronunciationSpeech();
-    return () => {
-      stopPronunciationSpeech();
-    };
   });
+
+  onDestroy(() => stopPronunciationSpeech());
 
   let activeEntry = $derived(activeRegion && lexicon?.regions ? lexicon.regions[activeRegion] ?? null : null);
   let sentenceKey = $derived(activeRegion ? `${activeRegion}:sentence` : '');
@@ -136,7 +144,11 @@
     if (activeRegion === r) return;
     stopPronunciationSpeech();
     speakingKey = null;
-    activeRegion = r;
+    selectedTabRegion = r;
+  }
+
+  function relationLabel(link: CharLexiconVariantLink): string {
+    return t(dict, `lexiconLink${link.relation[0].toUpperCase()}${link.relation.slice(1)}`);
   }
 
   function handleCharClick(ch: string): void {
@@ -174,6 +186,15 @@
           <p class="lexicon-def-main">{primaryDef}</p>
           {#if englishSubtitle}
             <p class="lexicon-def-sub">{englishSubtitle}</p>
+          {/if}
+          {#if lexicon.links?.length}
+            <div class="lexicon-links" aria-label={t(dict, 'lexiconRelatedForms')}>
+              {#each lexicon.links as link (`${link.relation}-${link.char}`)}
+                <button type="button" class="lexicon-link" onclick={() => handleCharClick(link.char)} title={link.note || undefined}>
+                  <span>{relationLabel(link)}</span><strong>{link.char}</strong>
+                </button>
+              {/each}
+            </div>
           {/if}
           {#if availableRegions.length === 0 && glyphMeta.originNote}
             <p class="lexicon-def-sub">{glyphMeta.originNote}</p>
@@ -330,6 +351,11 @@
     letter-spacing: 0.01em;
     color: var(--ink-muted);
   }
+
+  .lexicon-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .lexicon-link { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--border); border-radius: 999px; padding: 4px 9px; background: var(--surface); color: var(--ink-muted); font: inherit; font-size: 12px; cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; }
+  .lexicon-link:hover { background: var(--surface-hover, var(--surface)); border-color: var(--ink-muted); color: var(--ink); }
+  .lexicon-link strong { color: var(--ink); font-size: 14px; font-weight: 600; }
 
   .lexicon-def-main {
     margin: 0;
@@ -647,7 +673,12 @@
       gap: 16px;
     }
 
-    .lexicon-def-main {
+    .lexicon-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .lexicon-link { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--border); border-radius: 999px; padding: 4px 9px; background: var(--surface); color: var(--ink-muted); font: inherit; font-size: 12px; cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; }
+  .lexicon-link:hover { background: var(--surface-hover, var(--surface)); border-color: var(--ink-muted); color: var(--ink); }
+  .lexicon-link strong { color: var(--ink); font-size: 14px; font-weight: 600; }
+
+  .lexicon-def-main {
       font-size: 18px;
     }
 

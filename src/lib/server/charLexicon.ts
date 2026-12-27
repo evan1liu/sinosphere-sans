@@ -1,4 +1,7 @@
 import type { GlyphMeta, LangCode, RegionalReading } from '$lib/types';
+import type { ExecutionCtx as ExecutionContext, R2Bucket } from '$lib/server/api/d1Types';
+import { metaV1SliceSlug } from '$lib/domain/catalogRanges';
+import { edgeKey, getEdgeCache } from './api/routerCache';
 import { lookupGlyphByChar, SCRIPT_LABELS } from './catalog';
 import { getRegionalReadings } from './regionalReadings';
 import rawLexiconData from './data/charLexiconData.json';
@@ -24,9 +27,22 @@ export interface CharLexiconRegionEntry {
   sentence?: CharLexiconSentence;
 }
 
+export interface CharLexiconVariantLink {
+  char: string;
+  relation: 'modern' | 'simplified' | 'traditional' | 'variant' | 'kana';
+  note?: string;
+}
+
+export interface CompactCharLexiconEntry {
+  def: Partial<Record<LangCode, string>> & { en: string };
+  regions: Partial<Record<LexiconRegionId, CharLexiconRegionEntry>>;
+  links?: CharLexiconVariantLink[];
+}
+
 export interface CharLexiconEntry {
   def: Record<LangCode, string>;
   regions: Partial<Record<LexiconRegionId, CharLexiconRegionEntry>>;
+  links?: CharLexiconVariantLink[];
 }
 
 type RawPhraseTuple = [text: string, freq: number, gloss: string];
@@ -440,6 +456,126 @@ export function getCharLexicon(
   if (!resolvedMeta) return null;
 
   return buildFallbackLexicon(key, resolvedMeta, regionalReadings);
+}
+
+
+const SHARD_CACHE_MAX = 64;
+const shardCache = new Map<string, Record<string, CompactCharLexiconEntry> | null>();
+const metaSliceCache = new Map<string, Record<string, UcdMetaEntry> | null>();
+interface UcdMetaEntry { meaning?: string; reading?: string; sourceRef?: string; modernHanzi?: string; script?: string }
+
+function rememberBounded<T>(cache: Map<string, T>, key: string, value: T): void {
+  cache.delete(key);
+  cache.set(key, value);
+  while (cache.size > SHARD_CACHE_MAX) cache.delete(cache.keys().next().value!);
+}
+
+async function readJsonObject<T>(key: string, bucket: R2Bucket | null | undefined, ctx: ExecutionContext | null | undefined, edgePath: string, cache: Map<string, T | null>): Promise<T | null> {
+  if (cache.has(key)) {
+    const hit = cache.get(key)!;
+    cache.delete(key); cache.set(key, hit);
+    return hit;
+  }
+  const edge = getEdgeCache();
+  const cacheKey = edge ? edgeKey(edgePath) : null;
+  if (edge && cacheKey) {
+    try {
+      const hit = await edge.match(cacheKey);
+      if (hit) {
+        const parsed = await hit.json() as T;
+        if (parsed && typeof parsed === 'object') { rememberBounded(cache, key, parsed); return parsed; }
+      }
+    } catch { /* continue to R2 */ }
+  }
+  if (!bucket) return null;
+  try {
+    const object = await bucket.get(key);
+    if (!object) { rememberBounded(cache, key, null); return null; }
+    const parsed = await object.json() as T;
+    if (!parsed || typeof parsed !== 'object') { rememberBounded(cache, key, null); return null; }
+    rememberBounded(cache, key, parsed);
+    if (edge && cacheKey && ctx) {
+      const response = new Response(JSON.stringify(parsed), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=604800' } });
+      ctx.waitUntil(edge.put(cacheKey, response));
+    }
+    return parsed;
+  } catch {
+    rememberBounded(cache, key, null);
+    return null;
+  }
+}
+
+function normalizeCompactEntry(entry: CompactCharLexiconEntry): CharLexiconEntry {
+  const en = entry.def?.en || '';
+  return { def: { en, 'zh-TW': entry.def?.['zh-TW'] || en, 'zh-CN': entry.def?.['zh-CN'] || en, ja: entry.def?.ja || en, ko: entry.def?.ko || en }, regions: entry.regions || {}, ...(entry.links?.length ? { links: entry.links } : {}) };
+}
+
+function hasUsage(entry: CharLexiconEntry): boolean {
+  return Object.values(entry.regions).some((region) => Boolean(region && (region.phrases.length || region.sentence)));
+}
+
+function cleanUcdText(value: string): string {
+  return value.replace(/\s*\(U\+[0-9A-Fa-f]{4,6}\)/g, '').replace(/\bU\+[0-9A-Fa-f]{4,6}\b/g, '').replace(/\s{2,}/g, ' ').trim();
+}
+
+function isSingleCjkChar(value: string): boolean {
+  return Array.from(value).length === 1 && /[\u3400-\u9fff\uf900-\ufaff\u{20000}-\u{323af}]/u.test(value);
+}
+
+export async function getCharLexiconAsync(
+  char: string,
+  meta?: GlyphMeta | null,
+  regionalReadings?: ReadonlyArray<RegionalReading> | null,
+  bucket?: R2Bucket | null,
+  ctx?: ExecutionContext | null
+): Promise<CharLexiconEntry | null> {
+  const key = String(char || '').trim();
+  if (!key || Array.from(key).length !== 1) return null;
+  const cp = key.codePointAt(0)!;
+  const resolvedMeta = meta ?? lookupGlyphByChar(key) ?? null;
+  if (!resolvedMeta) return null;
+  const file = `${Math.floor(cp / 256).toString(16).padStart(4, '0')}.json`;
+  const shard = await readJsonObject<Record<string, CompactCharLexiconEntry>>(`lexicon/v1/${file}`, bucket, ctx, `/__internal/lexicon/v1/${file}`, shardCache);
+  const r2Entry = shard?.[key];
+  const curated = Object.prototype.hasOwnProperty.call(LEXICON_DATA, key) ? LEXICON_DATA[key] : null;
+  let result: CharLexiconEntry | null;
+  if (curated) {
+    result = { ...curated, regions: { ...curated.regions }, ...(curated.links ? { links: curated.links } : {}) };
+    if (r2Entry) {
+      for (const [region, value] of Object.entries(r2Entry.regions || {})) {
+        if (!result.regions[region as LexiconRegionId]) result.regions[region as LexiconRegionId] = value;
+      }
+      if (r2Entry.links?.length) {
+        const links = [...(result.links || [])];
+        for (const link of r2Entry.links) {
+          if (!links.some((existing) => existing.char === link.char && existing.relation === link.relation)) links.push(link);
+        }
+        if (links.length) result.links = links;
+      }
+    }
+  } else if (r2Entry) result = normalizeCompactEntry(r2Entry);
+  else result = buildFallbackLexicon(key, resolvedMeta, regionalReadings);
+
+  const slug = metaV1SliceSlug(cp);
+  const script = String(resolvedMeta.scriptType || '').toLowerCase();
+  if (bucket && slug && (HISTORICAL_SCRIPTS.has(script) || !result || !hasUsage(result))) {
+    const metaKey = `meta/v1/${slug}.json`;
+    const metaSlice = await readJsonObject<Record<string, UcdMetaEntry>>(metaKey, bucket, ctx, `/api/meta/v1/${slug}.json`, metaSliceCache);
+    const historical = metaSlice?.[resolvedMeta.id];
+    if (historical && result) {
+      const meaning = cleanUcdText(historical.meaning || '');
+      const reading = cleanUcdText(historical.reading || '');
+      const sourceRef = cleanUcdText(historical.sourceRef || '');
+      if (meaning && meaning.length > (result.def.en || '').length * 0.35) {
+        result = { ...result, def: { ...result.def, en: [meaning, reading && `Reading: ${reading}`, sourceRef && `Source: ${sourceRef}`].filter(Boolean).join(' · ') } };
+      }
+      const modernHanzi = cleanUcdText(historical.modernHanzi || '');
+      if (isSingleCjkChar(modernHanzi) && !result.links?.some((link) => link.char === modernHanzi)) {
+        result = { ...result, links: [...(result.links || []), { char: modernHanzi, relation: 'modern' }] };
+      }
+    }
+  }
+  return result;
 }
 
 export function getCharLexiconCount(): number {

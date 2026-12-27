@@ -1,0 +1,6194 @@
+{
+  "ㄱ": {
+    "def": {
+      "en": "Hangul consonant giyeok (g / k)",
+      "zh-TW": "韓文字母「ㄱ」（giyeok，子音 g / k）",
+      "zh-CN": "韩文字母「ㄱ」（giyeok，辅音 g / k）",
+      "ja": "ハングル子音「ㄱ」（キヨク、g / k）",
+      "ko": "한글 자음 'ㄱ' (기역, g / k)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 기본 자음 '기역'. 초성에서는 [g/k], 받침에서는 [k] 소리가 난다.",
+        "phrases": [
+          {
+            "text": "가방",
+            "reading": "gabang",
+            "gloss": "bag"
+          },
+          {
+            "text": "고양이",
+            "reading": "goyangi",
+            "gloss": "cat"
+          },
+          {
+            "text": "수박",
+            "reading": "subak",
+            "gloss": "watermelon"
+          }
+        ],
+        "sentence": {
+          "text": "가방 안에 맛있는 수박이 있어요.",
+          "reading": "Gabang ane masinneun subagi isseoyo.",
+          "gloss": "There is a delicious watermelon inside the bag."
+        }
+      }
+    }
+  },
+  "ㄴ": {
+    "def": {
+      "en": "Hangul consonant nieun (n)",
+      "zh-TW": "韓文字母「ㄴ」（nieun，子音 n）",
+      "zh-CN": "韩文字母「ㄴ」（nieun，辅音 n）",
+      "ja": "ハングル子音「ㄴ」（ニウン、n）",
+      "ko": "한글 자음 'ㄴ' (니은, n)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 기본 자음 '니은'. 초성과 받침 모두 비음 [n] 소리가 난다.",
+        "phrases": [
+          {
+            "text": "나무",
+            "reading": "namu",
+            "gloss": "tree"
+          },
+          {
+            "text": "눈",
+            "reading": "nun",
+            "gloss": "eye; snow"
+          },
+          {
+            "text": "하늘",
+            "reading": "haneul",
+            "gloss": "sky"
+          }
+        ],
+        "sentence": {
+          "text": "파란 하늘 아래 큰 나무가 서 있어요.",
+          "reading": "Paran haneul arae keun namuga seo isseoyo.",
+          "gloss": "A tall tree stands beneath the blue sky."
+        }
+      }
+    }
+  },
+  "ㄷ": {
+    "def": {
+      "en": "Hangul consonant digeut (d / t)",
+      "zh-TW": "韓文字母「ㄷ」（digeut，子音 d / t）",
+      "zh-CN": "韩文字母「ㄷ」（digeut，辅音 d / t）",
+      "ja": "ハングル子音「ㄷ」（ティグッ、d / t）",
+      "ko": "한글 자음 'ㄷ' (디귿, d / t)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 기본 자음 '디귿'. 초성에서는 [d/t], 받침에서는 [t] 소리가 난다.",
+        "phrases": [
+          {
+            "text": "다리",
+            "reading": "dari",
+            "gloss": "leg; bridge"
+          },
+          {
+            "text": "달",
+            "reading": "dal",
+            "gloss": "moon; month"
+          },
+          {
+            "text": "듣다",
+            "reading": "deutda",
+            "gloss": "to listen"
+          }
+        ],
+        "sentence": {
+          "text": "밤하늘의 밝은 달을 보며 음악을 듣다.",
+          "reading": "Bamhaneurui balgeun dareul bomyeo eumageul deutda.",
+          "gloss": "Listening to music while gazing at the bright moon."
+        }
+      }
+    }
+  },
+  "ㄹ": {
+    "def": {
+      "en": "Hangul consonant rieul (r / l)",
+      "zh-TW": "韓文字母「ㄹ」（rieul，子音 r / l）",
+      "zh-CN": "韩文字母「ㄹ」（rieul，辅音 r / l）",
+      "ja": "ハングル子音「ㄹ」（リウル、r / l）",
+      "ko": "한글 자음 'ㄹ' (리을, r / l)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 기본 자음 '리을'. 모음 사이에서는 [r], 받침에서는 [l] 소리가 난다.",
+        "phrases": [
+          {
+            "text": "라디오",
+            "reading": "radio",
+            "gloss": "radio"
+          },
+          {
+            "text": "바람",
+            "reading": "baram",
+            "gloss": "wind"
+          },
+          {
+            "text": "길",
+            "reading": "gil",
+            "gloss": "road; path"
+          }
+        ],
+        "sentence": {
+          "text": "시원한 바람이 부는 길을 천천히 걸었어요.",
+          "reading": "Siwonhan barami buneun gireul cheoncheonhi georeosseoyo.",
+          "gloss": "I walked slowly down the road where a cool breeze was blowing."
+        }
+      }
+    }
+  },
+  "ㅁ": {
+    "def": {
+      "en": "Hangul consonant mieum (m)",
+      "zh-TW": "韓文字母「ㅁ」（mieum，子音 m）",
+      "zh-CN": "韩文字母「ㅁ」（mieum，辅音 m）",
+      "ja": "ハングル子音「ㅁ」（ミウム、m）",
+      "ko": "한글 자음 'ㅁ' (미음, m)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 기본 자음 '미음'. 입술 모양을 본뜬 글자로 [m] 소리가 난다.",
+        "phrases": [
+          {
+            "text": "물",
+            "reading": "mul",
+            "gloss": "water"
+          },
+          {
+            "text": "마음",
+            "reading": "maeum",
+            "gloss": "heart; mind"
+          },
+          {
+            "text": "감",
+            "reading": "gam",
+            "gloss": "persimmon"
+          }
+        ],
+        "sentence": {
+          "text": "따뜻한 마음이 전해져서 정말 고마웠어요.",
+          "reading": "Ttatteuthan maeumi jeonhaejyeoseo jeongmal gomawosseoyo.",
+          "gloss": "I was really grateful to feel your warm kindness."
+        }
+      }
+    }
+  },
+  "ㅂ": {
+    "def": {
+      "en": "Hangul consonant bieup (b / p)",
+      "zh-TW": "韓文字母「ㅂ」（bieup，子音 b / p）",
+      "zh-CN": "韩文字母「ㅂ」（bieup，辅音 b / p）",
+      "ja": "ハングル子音「ㅂ」（ピウプ、b / p）",
+      "ko": "한글 자음 'ㅂ' (비읍, b / p)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 기본 자음 '비읍'. 초성에서는 [b/p], 받침에서는 [p] 소리가 난다.",
+        "phrases": [
+          {
+            "text": "바다",
+            "reading": "bada",
+            "gloss": "sea; ocean"
+          },
+          {
+            "text": "밥",
+            "reading": "bap",
+            "gloss": "cooked rice; meal"
+          },
+          {
+            "text": "비",
+            "reading": "bi",
+            "gloss": "rain"
+          }
+        ],
+        "sentence": {
+          "text": "비가 온 뒤라 바다가 더욱 푸르게 보여요.",
+          "reading": "Biga on dwira badaga deouk pureuge boyeoyo.",
+          "gloss": "After the rain, the sea looks even bluer."
+        }
+      }
+    }
+  },
+  "ㅅ": {
+    "def": {
+      "en": "Hangul consonant siot (s)",
+      "zh-TW": "韓文字母「ㅅ」（siot，子音 s）",
+      "zh-CN": "韩文字母「ㅅ」（siot，辅音 s）",
+      "ja": "ハングル子音「ㅅ」（シオッ、s）",
+      "ko": "한글 자음 'ㅅ' (시옷, s)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 기본 자음 '시옷'. 초성에서는 [s/ɕ], 받침에서는 [t] 소리가 난다.",
+        "phrases": [
+          {
+            "text": "사람",
+            "reading": "saram",
+            "gloss": "person"
+          },
+          {
+            "text": "산",
+            "reading": "san",
+            "gloss": "mountain"
+          },
+          {
+            "text": "옷",
+            "reading": "ot",
+            "gloss": "clothes"
+          }
+        ],
+        "sentence": {
+          "text": "주말에 가족과 함께 높은 산에 올라갔어요.",
+          "reading": "Jumare gajokgwa hamkke nopeun sane ollagasseoyo.",
+          "gloss": "I hiked up a high mountain with my family on the weekend."
+        }
+      }
+    }
+  },
+  "ㅇ": {
+    "def": {
+      "en": "Hangul consonant ieung (silent / ng)",
+      "zh-TW": "韓文字母「ㅇ」（ieung，初聲無聲／尾音 ng）",
+      "zh-CN": "韩文字母「ㅇ」（ieung，初声不发音／尾音 ng）",
+      "ja": "ハングル子音「ㅇ」（イウン、初声は無音・パッチムは ng）",
+      "ko": "한글 자음 'ㅇ' (이응, 초성 무음 / 받침 ng)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 기본 자음 '이응'. 초성에서는 소리 값이 없고, 받침에서는 [ŋ] 소리가 난다.",
+        "phrases": [
+          {
+            "text": "아이",
+            "reading": "ai",
+            "gloss": "child"
+          },
+          {
+            "text": "우산",
+            "reading": "usan",
+            "gloss": "umbrella"
+          },
+          {
+            "text": "강",
+            "reading": "gang",
+            "gloss": "river"
+          }
+        ],
+        "sentence": {
+          "text": "강가를 걷는 아이가 우산을 쓰고 있어요.",
+          "reading": "Ganggareul geotneun aiga usaneul sseugo isseoyo.",
+          "gloss": "A child walking along the river is carrying an umbrella."
+        }
+      }
+    }
+  },
+  "ㅈ": {
+    "def": {
+      "en": "Hangul consonant jieut (j / ch)",
+      "zh-TW": "韓文字母「ㅈ」（jieut，子音 j / ch）",
+      "zh-CN": "韩文字母「ㅈ」（jieut，辅音 j / ch）",
+      "ja": "ハングル子音「ㅈ」（チウッ、j / ch）",
+      "ko": "한글 자음 'ㅈ' (지읒, j / ch)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 기본 자음 '지읒'. 초성에서는 [dʑ/tɕ], 받침에서는 [t] 소리가 난다.",
+        "phrases": [
+          {
+            "text": "집",
+            "reading": "jip",
+            "gloss": "house; home"
+          },
+          {
+            "text": "지도",
+            "reading": "jido",
+            "gloss": "map"
+          },
+          {
+            "text": "낮",
+            "reading": "nat",
+            "gloss": "daytime"
+          }
+        ],
+        "sentence": {
+          "text": "지도를 보고 집으로 돌아가는 길을 찾았어요.",
+          "reading": "Jidoreul bogo jibeuro doraganeun gireul chajasseoyo.",
+          "gloss": "I checked the map and found the way back home."
+        }
+      }
+    }
+  },
+  "ㅊ": {
+    "def": {
+      "en": "Hangul consonant chieut (ch, aspirated)",
+      "zh-TW": "韓文字母「ㅊ」（chieut，送氣子音 ch）",
+      "zh-CN": "韩文字母「ㅊ」（chieut，送气辅音 ch）",
+      "ja": "ハングル子音「ㅊ」（チウッ、激音 ch）",
+      "ko": "한글 자음 'ㅊ' (치읓, 거센소리 ch)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 거센소리 자음 '치읓'. 초성에서는 [tɕʰ], 받침에서는 [t] 소리가 난다.",
+        "phrases": [
+          {
+            "text": "친구",
+            "reading": "chingu",
+            "gloss": "friend"
+          },
+          {
+            "text": "차",
+            "reading": "cha",
+            "gloss": "tea; car"
+          },
+          {
+            "text": "꽃",
+            "reading": "kkot",
+            "gloss": "flower"
+          }
+        ],
+        "sentence": {
+          "text": "친구와 카페에서 향긋한 차를 마셨어요.",
+          "reading": "Chinguwa kapeeseo hyanggeuthan chareul masyeosseoyo.",
+          "gloss": "I drank fragrant tea at a cafe with a friend."
+        }
+      }
+    }
+  },
+  "ㅋ": {
+    "def": {
+      "en": "Hangul consonant kieuk (k, aspirated)",
+      "zh-TW": "韓文字母「ㅋ」（kieuk，送氣子音 k）",
+      "zh-CN": "韩文字母「ㅋ」（kieuk，送气辅音 k）",
+      "ja": "ハングル子音「ㅋ」（キウク、激音 k）",
+      "ko": "한글 자음 'ㅋ' (키읔, 거센소리 k)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 거센소리 자음 '키읔'. 'ㄱ'에 획을 더해 만든 글자로 [kʰ] 소리가 난다.",
+        "phrases": [
+          {
+            "text": "커피",
+            "reading": "keopi",
+            "gloss": "coffee"
+          },
+          {
+            "text": "코",
+            "reading": "ko",
+            "gloss": "nose"
+          },
+          {
+            "text": "부엌",
+            "reading": "bueok",
+            "gloss": "kitchen"
+          }
+        ],
+        "sentence": {
+          "text": "아침마다 부엌에서 커피 향이 퍼져요.",
+          "reading": "Achimmada bueokeseo keopi hyangi peojyeoyo.",
+          "gloss": "Every morning the aroma of coffee fills the kitchen."
+        }
+      }
+    }
+  },
+  "ㅌ": {
+    "def": {
+      "en": "Hangul consonant tieut (t, aspirated)",
+      "zh-TW": "韓文字母「ㅌ」（tieut，送氣子音 t）",
+      "zh-CN": "韩文字母「ㅌ」（tieut，送气辅音 t）",
+      "ja": "ハングル子音「ㅌ」（ティウッ、激音 t）",
+      "ko": "한글 자음 'ㅌ' (티읕, 거센소리 t)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 거센소리 자음 '티읕'. 'ㄷ'에 획을 더해 만든 글자로 [tʰ] 소리가 난다.",
+        "phrases": [
+          {
+            "text": "토마토",
+            "reading": "tomato",
+            "gloss": "tomato"
+          },
+          {
+            "text": "태양",
+            "reading": "taeyang",
+            "gloss": "sun"
+          },
+          {
+            "text": "끝",
+            "reading": "kkeut",
+            "gloss": "end"
+          }
+        ],
+        "sentence": {
+          "text": "긴 겨울이 지나고 드디어 끝이 보여요.",
+          "reading": "Gin gyeouri jinago deudieo kkeuchi boyeoyo.",
+          "gloss": "After a long winter, the end is finally in sight."
+        }
+      }
+    }
+  },
+  "ㅍ": {
+    "def": {
+      "en": "Hangul consonant pieup (p, aspirated)",
+      "zh-TW": "韓文字母「ㅍ」（pieup，送氣子音 p）",
+      "zh-CN": "韩文字母「ㅍ」（pieup，送气辅音 p）",
+      "ja": "ハングル子音「ㅍ」（ピウプ、激音 p）",
+      "ko": "한글 자음 'ㅍ' (피읖, 거센소리 p)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 거센소리 자음 '피읖'. 초성에서는 [pʰ], 받침에서는 [p] 소리가 난다.",
+        "phrases": [
+          {
+            "text": "포도",
+            "reading": "podo",
+            "gloss": "grape"
+          },
+          {
+            "text": "편지",
+            "reading": "pyeonji",
+            "gloss": "letter"
+          },
+          {
+            "text": "앞",
+            "reading": "ap",
+            "gloss": "front"
+          }
+        ],
+        "sentence": {
+          "text": "집 앞에서 반가운 친구의 편지를 받았어요.",
+          "reading": "Jip apeseo bangaun chingui pyeonjireul badasseoyo.",
+          "gloss": "I received a welcome letter from a friend in front of my house."
+        }
+      }
+    }
+  },
+  "ㅎ": {
+    "def": {
+      "en": "Hangul consonant hieut (h)",
+      "zh-TW": "韓文字母「ㅎ」（hieut，子音 h）",
+      "zh-CN": "韩文字母「ㅎ」（hieut，辅音 h）",
+      "ja": "ハングル子音「ㅎ」（ヒウッ、h）",
+      "ko": "한글 자음 'ㅎ' (히읗, h)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 기본 자음 '히읗'. 초성에서는 [h], 뒤 자음과 만나 거센소리를 만들기도 한다.",
+        "phrases": [
+          {
+            "text": "하늘",
+            "reading": "haneul",
+            "gloss": "sky"
+          },
+          {
+            "text": "호수",
+            "reading": "hosu",
+            "gloss": "lake"
+          },
+          {
+            "text": "좋다",
+            "reading": "jota",
+            "gloss": "to be good"
+          }
+        ],
+        "sentence": {
+          "text": "맑은 날 호수에서 보는 하늘이 정말 좋다.",
+          "reading": "Malgeun nal hosueseo boneun haneuri jeongmal jota.",
+          "gloss": "The sky seen from the lake on a clear day is really lovely."
+        }
+      }
+    }
+  },
+  "ㄲ": {
+    "def": {
+      "en": "Hangul double consonant ssanggiyeok (tense kk)",
+      "zh-TW": "韓文雙子音「ㄲ」（ssanggiyeok，緊音 kk）",
+      "zh-CN": "韩文双辅音「ㄲ」（ssanggiyeok，紧音 kk）",
+      "ja": "ハングル濃音「ㄲ」（サンギヨク、kk）",
+      "ko": "한글 쌍자음 'ㄲ' (쌍기역, 된소리 kk)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 된소리 자음 '쌍기역'. 숨을 참고 목에 힘을 주어 [k͈] 소리를 낸다.",
+        "phrases": [
+          {
+            "text": "꽃",
+            "reading": "kkot",
+            "gloss": "flower"
+          },
+          {
+            "text": "꿀",
+            "reading": "kkul",
+            "gloss": "honey"
+          },
+          {
+            "text": "밖",
+            "reading": "bak",
+            "gloss": "outside"
+          }
+        ],
+        "sentence": {
+          "text": "창밖 화단에 예쁜 꽃이 활짝 피었어요.",
+          "reading": "Changbak hwadane yeppeun kkochi hwaljjak pieosseoyo.",
+          "gloss": "Pretty flowers are in full bloom in the flower bed outside the window."
+        }
+      }
+    }
+  },
+  "ㄸ": {
+    "def": {
+      "en": "Hangul double consonant ssangdigeut (tense tt)",
+      "zh-TW": "韓文雙子音「ㄸ」（ssangdigeut，緊音 tt）",
+      "zh-CN": "韩文双辅音「ㄸ」（ssangdigeut，紧音 tt）",
+      "ja": "ハングル濃音「ㄸ」（サンディグッ、tt）",
+      "ko": "한글 쌍자음 'ㄸ' (쌍디귿, 된소리 tt)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 된소리 자음 '쌍디귿'. 초성에서만 쓰이며 단단한 [t͈] 소리를 낸다.",
+        "phrases": [
+          {
+            "text": "딸기",
+            "reading": "ttalgi",
+            "gloss": "strawberry"
+          },
+          {
+            "text": "떡",
+            "reading": "tteok",
+            "gloss": "rice cake"
+          },
+          {
+            "text": "따뜻하다",
+            "reading": "ttatteuthada",
+            "gloss": "to be warm"
+          }
+        ],
+        "sentence": {
+          "text": "따뜻한 봄날에 달콤한 딸기를 먹었어요.",
+          "reading": "Ttatteuthan bomnare dalkomhan ttalgireul meogeosseoyo.",
+          "gloss": "I ate sweet strawberries on a warm spring day."
+        }
+      }
+    }
+  },
+  "ㅃ": {
+    "def": {
+      "en": "Hangul double consonant ssangbieup (tense pp)",
+      "zh-TW": "韓文雙子音「ㅃ」（ssangbieup，緊音 pp）",
+      "zh-CN": "韩文双辅音「ㅃ」（ssangbieup，紧音 pp）",
+      "ja": "ハングル濃音「ㅃ」（サンビウプ、pp）",
+      "ko": "한글 쌍자음 'ㅃ' (쌍비읍, 된소리 pp)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 된소리 자음 '쌍비읍'. 초성에서만 쓰이며 힘 있는 [p͈] 소리를 낸다.",
+        "phrases": [
+          {
+            "text": "빵",
+            "reading": "ppang",
+            "gloss": "bread"
+          },
+          {
+            "text": "빠르다",
+            "reading": "ppareuda",
+            "gloss": "to be fast"
+          },
+          {
+            "text": "아빠",
+            "reading": "appa",
+            "gloss": "dad"
+          }
+        ],
+        "sentence": {
+          "text": "아빠가 동네 빵집에서 갓 구운 빵을 사 오셨어요.",
+          "reading": "Appaga dongne ppangjibeseo gat guun ppangeul sa osyeosseoyo.",
+          "gloss": "Dad bought freshly baked bread from the neighborhood bakery."
+        }
+      }
+    }
+  },
+  "ㅆ": {
+    "def": {
+      "en": "Hangul double consonant ssangsiot (tense ss)",
+      "zh-TW": "韓文雙子音「ㅆ」（ssangsiot，緊音 ss）",
+      "zh-CN": "韩文双辅音「ㅆ」（ssangsiot，紧音 ss）",
+      "ja": "ハングル濃音「ㅆ」（サンシオッ、ss）",
+      "ko": "한글 쌍자음 'ㅆ' (쌍시옷, 된소리 ss)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 된소리 자음 '쌍시옷'. 초성에서는 [s͈], 받침에서는 [t] 소리가 나며 과거시제에도 많이 쓰인다.",
+        "phrases": [
+          {
+            "text": "쌀",
+            "reading": "ssal",
+            "gloss": "uncooked rice"
+          },
+          {
+            "text": "쓰다",
+            "reading": "sseuda",
+            "gloss": "to write; to use"
+          },
+          {
+            "text": "있다",
+            "reading": "itda",
+            "gloss": "to exist; to have"
+          }
+        ],
+        "sentence": {
+          "text": "책상 위에 새로 산 공책이 있어요.",
+          "reading": "Chaeksang wie saero san gongchaegi isseoyo.",
+          "gloss": "There is a newly bought notebook on the desk."
+        }
+      }
+    }
+  },
+  "ㅉ": {
+    "def": {
+      "en": "Hangul double consonant ssangjieut (tense jj)",
+      "zh-TW": "韓文雙子音「ㅉ」（ssangjieut，緊音 jj）",
+      "zh-CN": "韩文双辅音「ㅉ」（ssangjieut，紧音 jj）",
+      "ja": "ハングル濃音「ㅉ」（サンジウッ、jj）",
+      "ko": "한글 쌍자음 'ㅉ' (쌍지읒, 된소리 jj)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 된소리 자음 '쌍지읒'. 초성에서만 쓰이며 강하고 짧은 [tɕ͈] 소리를 낸다.",
+        "phrases": [
+          {
+            "text": "찌개",
+            "reading": "jjigae",
+            "gloss": "stew"
+          },
+          {
+            "text": "짜다",
+            "reading": "jjada",
+            "gloss": "to be salty"
+          },
+          {
+            "text": "짧다",
+            "reading": "jjalda",
+            "gloss": "to be short"
+          }
+        ],
+        "sentence": {
+          "text": "저녁에 엄마가 끓여 주신 김치찌개가 맛있었어요.",
+          "reading": "Jeonyeoge eommaga kkeuryeo jusin gimchijjigaega masisseosseoyo.",
+          "gloss": "The kimchi stew Mom cooked for dinner was delicious."
+        }
+      }
+    }
+  },
+  "ㄳ": {
+    "def": {
+      "en": "Hangul compound final consonant giyeok-siot (겹받침 gs)",
+      "zh-TW": "韓文複韻尾「ㄳ」（겹받침，giyeok-siot）",
+      "zh-CN": "韩文复合韵尾「ㄳ」（겹받침，giyeok-siot）",
+      "ja": "ハングル複合パッチム「ㄳ」（キヨク・シオッ）",
+      "ko": "한글 겹받침 'ㄳ' (기역 시옷)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 겹받침 '기역 시옷'. 자음 앞이나 어말에서는 [ㄱ]으로, 모음 앞에서는 [ㄱ+ㅆ]으로 소리 난다.",
+        "phrases": [
+          {
+            "text": "몫",
+            "reading": "mok [목]",
+            "gloss": "share; portion"
+          },
+          {
+            "text": "넋",
+            "reading": "neok [넉]",
+            "gloss": "spirit; soul"
+          },
+          {
+            "text": "삯",
+            "reading": "sak [삭]",
+            "gloss": "wage; fare"
+          }
+        ],
+        "sentence": {
+          "text": "각자 맡은 몫을 성실하게 해냈어요.",
+          "reading": "Gakja mateun mokseul seongsilhage haenaesseoyo.",
+          "gloss": "Everyone faithfully completed their own share."
+        }
+      }
+    }
+  },
+  "ㄵ": {
+    "def": {
+      "en": "Hangul compound final consonant nieun-jieut (겹받침 nj)",
+      "zh-TW": "韓文複韻尾「ㄵ」（겹받침，nieun-jieut）",
+      "zh-CN": "韩文复合韵尾「ㄵ」（겹받침，nieun-jieut）",
+      "ja": "ハングル複合パッチム「ㄵ」（ニウン・ジウッ）",
+      "ko": "한글 겹받침 'ㄵ' (니은 지읒)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 겹받침 '니은 지읒'. 자음 앞이나 어말에서는 [ㄴ]으로, 모음 앞에서는 [ㄴ+ㅈ]으로 연음된다.",
+        "phrases": [
+          {
+            "text": "앉다",
+            "reading": "anda [안따]",
+            "gloss": "to sit"
+          },
+          {
+            "text": "얹다",
+            "reading": "eonda [언따]",
+            "gloss": "to place on top"
+          },
+          {
+            "text": "앉으세요",
+            "reading": "anjeuseyo",
+            "gloss": "please sit down"
+          }
+        ],
+        "sentence": {
+          "text": "창가 자리에 편하게 앉으세요.",
+          "reading": "Changga jarie pyeonhage anjeuseyo.",
+          "gloss": "Please sit comfortably in the seat by the window."
+        }
+      }
+    }
+  },
+  "ㄶ": {
+    "def": {
+      "en": "Hangul compound final consonant nieun-hieut (겹받침 nh)",
+      "zh-TW": "韓文複韻尾「ㄶ」（겹받침，nieun-hieut）",
+      "zh-CN": "韩文复合韵尾「ㄶ」（겹받침，nieun-hieut）",
+      "ja": "ハングル複合パッチム「ㄶ」（ニウン・ヒウッ）",
+      "ko": "한글 겹받침 'ㄶ' (니은 히읗)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 겹받침 '니은 히읗'. 'ㄷ·ㄱ·ㅈ' 앞에서는 거센소리를 만들고 모음 앞에서는 [ㅎ]이 탈락한다.",
+        "phrases": [
+          {
+            "text": "많다",
+            "reading": "manta [만타]",
+            "gloss": "to be many; much"
+          },
+          {
+            "text": "않다",
+            "reading": "anta [안타]",
+            "gloss": "to not do"
+          },
+          {
+            "text": "괜찮다",
+            "reading": "gwaenchanta [괜찬타]",
+            "gloss": "to be okay"
+          }
+        ],
+        "sentence": {
+          "text": "오늘 시장에 사람이 정말 많았어요.",
+          "reading": "Oneul sijange sarami jeongmal manasseoyo.",
+          "gloss": "There were so many people at the market today."
+        }
+      }
+    }
+  },
+  "ㄺ": {
+    "def": {
+      "en": "Hangul compound final consonant rieul-giyeok (겹받침 lg)",
+      "zh-TW": "韓文複韻尾「ㄺ」（겹받침，rieul-giyeok）",
+      "zh-CN": "韩文复合韵尾「ㄺ」（겹받침，rieul-giyeok）",
+      "ja": "ハングル複合パッチム「ㄺ」（リウル・ギヨク）",
+      "ko": "한글 겹받침 'ㄺ' (리을 기역)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 겹받침 '리을 기역'. 보통 [ㄱ]으로 발음하며, 'ㄱ' 앞이나 모음 앞에서는 [ㄹ] 소리가 살아난다.",
+        "phrases": [
+          {
+            "text": "읽다",
+            "reading": "ikda [익따]",
+            "gloss": "to read"
+          },
+          {
+            "text": "닭",
+            "reading": "dak [닥]",
+            "gloss": "chicken"
+          },
+          {
+            "text": "맑다",
+            "reading": "makda [막따]",
+            "gloss": "to be clear"
+          }
+        ],
+        "sentence": {
+          "text": "맑은 오후에 조용히 책을 읽었어요.",
+          "reading": "Malgeun ohue joyonghi chaegeul ilgeosseoyo.",
+          "gloss": "I quietly read a book on a clear afternoon."
+        }
+      }
+    }
+  },
+  "ㄻ": {
+    "def": {
+      "en": "Hangul compound final consonant rieul-mieum (겹받침 lm)",
+      "zh-TW": "韓文複韻尾「ㄻ」（겹받침，rieul-mieum）",
+      "zh-CN": "韩文复合韵尾「ㄻ」（겹받침，rieul-mieum）",
+      "ja": "ハングル複合パッチム「ㄻ」（リウル・ミウム）",
+      "ko": "한글 겹받침 'ㄻ' (리을 미음)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 겹받침 '리을 미음'. 자음 앞이나 어말에서는 [ㅁ]으로, 모음 앞에서는 [ㄹ+ㅁ]으로 발음한다.",
+        "phrases": [
+          {
+            "text": "삶",
+            "reading": "sam [삼]",
+            "gloss": "life"
+          },
+          {
+            "text": "닮다",
+            "reading": "damda [담따]",
+            "gloss": "to resemble"
+          },
+          {
+            "text": "젊다",
+            "reading": "jeomda [점따]",
+            "gloss": "to be young"
+          }
+        ],
+        "sentence": {
+          "text": "아이는 웃는 모습이 엄마를 꼭 닮았어요.",
+          "reading": "Aineun unneun moseubi eommareul kkok dalmasseoyo.",
+          "gloss": "The child's smile really resembles her mother."
+        }
+      }
+    }
+  },
+  "ㄼ": {
+    "def": {
+      "en": "Hangul compound final consonant rieul-bieup (겹받침 lb)",
+      "zh-TW": "韓文複韻尾「ㄼ」（겹받침，rieul-bieup）",
+      "zh-CN": "韩文复合韵尾「ㄼ」（겹받침，rieul-bieup）",
+      "ja": "ハングル複合パッチム「ㄼ」（リウル・ビウプ）",
+      "ko": "한글 겹받침 'ㄼ' (리을 비읍)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 겹받침 '리을 비읍'. 보통 [ㄹ]로 발음하지만 '밟다'는 [밥따]처럼 [ㅂ]으로 소리 난다.",
+        "phrases": [
+          {
+            "text": "넓다",
+            "reading": "neolda [널따]",
+            "gloss": "to be wide"
+          },
+          {
+            "text": "짧다",
+            "reading": "jjalda [짤따]",
+            "gloss": "to be short"
+          },
+          {
+            "text": "여덟",
+            "reading": "yeodeol [여덜]",
+            "gloss": "eight"
+          }
+        ],
+        "sentence": {
+          "text": "이 공원은 생각보다 훨씬 넓고 조용해요.",
+          "reading": "I gongwoneun saenggakboda hwolssin neolgo joyonghaeyo.",
+          "gloss": "This park is much wider and quieter than I expected."
+        }
+      }
+    }
+  },
+  "ㄽ": {
+    "def": {
+      "en": "Hangul compound final consonant rieul-siot (겹받침 ls)",
+      "zh-TW": "韓文複韻尾「ㄽ」（겹받침，rieul-siot）",
+      "zh-CN": "韩文复合韵尾「ㄽ」（겹받침，rieul-siot）",
+      "ja": "ハングル複合パッチム「ㄽ」（リウル・シオッ）",
+      "ko": "한글 겹받침 'ㄽ' (리을 시옷)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 겹받침 '리을 시옷'. 어말이나 자음 앞에서는 [ㄹ]로 발음하며, 주로 고유어에 드물게 쓰인다.",
+        "phrases": [
+          {
+            "text": "외곬",
+            "reading": "oegol [외골]",
+            "gloss": "single-mindedness"
+          },
+          {
+            "text": "돐",
+            "reading": "dol [돌]",
+            "gloss": "first birthday (old spelling)"
+          },
+          {
+            "text": "외곬으로",
+            "reading": "oegolseuro [외골쓰로]",
+            "gloss": "single-mindedly"
+          }
+        ],
+        "sentence": {
+          "text": "그는 한 가지 길을 외곬으로 걸어왔어요.",
+          "reading": "Geuneun han gaji gireul oegolseuro georeowasseoyo.",
+          "gloss": "He has followed a single path with unwavering focus."
+        }
+      }
+    }
+  },
+  "ㄾ": {
+    "def": {
+      "en": "Hangul compound final consonant rieul-tieut (겹받침 lt)",
+      "zh-TW": "韓文複韻尾「ㄾ」（겹받침，rieul-tieut）",
+      "zh-CN": "韩文复合韵尾「ㄾ」（겹받침，rieul-tieut）",
+      "ja": "ハングル複合パッチム「ㄾ」（リウル・ティウッ）",
+      "ko": "한글 겹받침 'ㄾ' (리을 티읕)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 겹받침 '리을 티읕'. 자음 앞이나 어말에서는 [ㄹ]로, 모음 앞에서는 [ㄹ+ㅌ]으로 연음된다.",
+        "phrases": [
+          {
+            "text": "핥다",
+            "reading": "halda [할따]",
+            "gloss": "to lick"
+          },
+          {
+            "text": "훑다",
+            "reading": "hulda [훌따]",
+            "gloss": "to scan; skim"
+          },
+          {
+            "text": "훑어보다",
+            "reading": "hulteoboda",
+            "gloss": "to look over"
+          }
+        ],
+        "sentence": {
+          "text": "출발 전에 준비물 목록을 한 번 훑어보았어요.",
+          "reading": "Chulbal jeone junbimul mongnogeul han beon hulteoboasseoyo.",
+          "gloss": "Before leaving, I skimmed through the packing list once."
+        }
+      }
+    }
+  },
+  "ㄿ": {
+    "def": {
+      "en": "Hangul compound final consonant rieul-pieup (겹받침 lp)",
+      "zh-TW": "韓文複韻尾「ㄿ」（겹받침，rieul-pieup）",
+      "zh-CN": "韩文复合韵尾「ㄿ」（겹받침，rieul-pieup）",
+      "ja": "ハングル複合パッチム「ㄿ」（リウル・ピウプ）",
+      "ko": "한글 겹받침 'ㄿ' (리을 피읖)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 겹받침 '리을 피읖'. 자음 앞이나 어말에서는 [ㅂ]으로, 모음 앞에서는 [ㄹ+ㅍ]으로 발음한다.",
+        "phrases": [
+          {
+            "text": "읊다",
+            "reading": "eupda [읍따]",
+            "gloss": "to recite (a poem)"
+          },
+          {
+            "text": "읊조리다",
+            "reading": "eupjorida",
+            "gloss": "to murmur; hum"
+          },
+          {
+            "text": "시조를 읊다",
+            "reading": "sijoreul eupda",
+            "gloss": "to recite a sijo poem"
+          }
+        ],
+        "sentence": {
+          "text": "시인은 고요한 저녁에 시를 천천히 읊었어요.",
+          "reading": "Siineun goyohan jeonyeoge sireul cheoncheonhi eulpeosseoyo.",
+          "gloss": "The poet slowly recited a poem in the quiet evening."
+        }
+      }
+    }
+  },
+  "ㅀ": {
+    "def": {
+      "en": "Hangul compound final consonant rieul-hieut (겹받침 lh)",
+      "zh-TW": "韓文複韻尾「ㅀ」（겹받침，rieul-hieut）",
+      "zh-CN": "韩文复合韵尾「ㅀ」（겹받침，rieul-hieut）",
+      "ja": "ハングル複合パッチム「ㅀ」（リウル・ヒウッ）",
+      "ko": "한글 겹받침 'ㅀ' (리을 히읗)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 겹받침 '리을 히읗'. 'ㄱ·ㄷ·ㅈ' 앞에서는 거센소리로 바뀌며 모음 앞에서는 [ㄹ]만 소리 난다.",
+        "phrases": [
+          {
+            "text": "싫다",
+            "reading": "silta [실타]",
+            "gloss": "to dislike"
+          },
+          {
+            "text": "잃다",
+            "reading": "ilta [일타]",
+            "gloss": "to lose"
+          },
+          {
+            "text": "끓다",
+            "reading": "kkeulta [끌타]",
+            "gloss": "to boil"
+          }
+        ],
+        "sentence": {
+          "text": "주전자에 물이 보글보글 끓고 있어요.",
+          "reading": "Jujeonjae muri bogeulbogeul kkeulko isseoyo.",
+          "gloss": "Water is boiling briskly in the kettle."
+        }
+      }
+    }
+  },
+  "ㅄ": {
+    "def": {
+      "en": "Hangul compound final consonant bieup-siot (겹받침 bs)",
+      "zh-TW": "韓文複韻尾「ㅄ」（겹받침，bieup-siot／비읍 시옷）",
+      "zh-CN": "韩文复合韵尾「ㅄ」（겹받침，bieup-siot／비읍 시옷）",
+      "ja": "ハングル複合パッチム「ㅄ」（ビウプ・シオッ）",
+      "ko": "한글 겹받침 'ㅄ' (비읍 시옷)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 겹받침 '비읍 시옷'. 어말이나 자음 앞에서는 [ㅂ]으로 발음하고, 모음이 이어지면 [ㅂ+ㅆ]으로 연음된다(예: 값이 → [갑씨]).",
+        "phrases": [
+          {
+            "text": "값",
+            "reading": "gap [갑]",
+            "gloss": "price; value"
+          },
+          {
+            "text": "없다",
+            "reading": "eopda [업따]",
+            "gloss": "to not exist; have none"
+          },
+          {
+            "text": "가엾다",
+            "reading": "gayeopda [가엽따]",
+            "gloss": "pitiful; pathetic"
+          }
+        ],
+        "sentence": {
+          "text": "이 사과는 값이 싸고 정말 맛있어요.",
+          "reading": "I sagwaneun gapsi ssago jeongmal masisseoyo.",
+          "gloss": "These apples are inexpensive and really delicious."
+        }
+      }
+    }
+  },
+  "ㅏ": {
+    "def": {
+      "en": "Hangul vowel a",
+      "zh-TW": "韓文母音「ㅏ」（a）",
+      "zh-CN": "韩文元音「ㅏ」（a）",
+      "ja": "ハングル母音「ㅏ」（ア、a）",
+      "ko": "한글 기본 모음 'ㅏ' (a)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 기본 모음 '아'. 입을 크게 열고 혀를 낮춰 [a] 소리를 낸다.",
+        "phrases": [
+          {
+            "text": "아침",
+            "reading": "achim",
+            "gloss": "morning"
+          },
+          {
+            "text": "아버지",
+            "reading": "abeoji",
+            "gloss": "father"
+          },
+          {
+            "text": "나비",
+            "reading": "nabi",
+            "gloss": "butterfly"
+          }
+        ],
+        "sentence": {
+          "text": "아침 햇살이 창문을 통해 부드럽게 들어와요.",
+          "reading": "Achim haetsari changmuneul tonghae budeureopge deureowayo.",
+          "gloss": "Morning sunlight streams softly through the window."
+        }
+      }
+    }
+  },
+  "ㅑ": {
+    "def": {
+      "en": "Hangul vowel ya",
+      "zh-TW": "韓文母音「ㅑ」（ya）",
+      "zh-CN": "韩文元音「ㅑ」（ya）",
+      "ja": "ハングル母音「ㅑ」（ヤ、ya）",
+      "ko": "한글 기본 모음 'ㅑ' (ya)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 기본 모음 '야'. 'ㅏ'에 짧은 획을 하나 더해 이중모음 [ja] 소리를 낸다.",
+        "phrases": [
+          {
+            "text": "야채",
+            "reading": "yachae",
+            "gloss": "vegetables"
+          },
+          {
+            "text": "야구",
+            "reading": "yagu",
+            "gloss": "baseball"
+          },
+          {
+            "text": "이야기",
+            "reading": "iyagi",
+            "gloss": "story; talk"
+          }
+        ],
+        "sentence": {
+          "text": "밤늦게까지 재미있는 이야기를 나눴어요.",
+          "reading": "Bamneutgekkaji jaemiinneun iyagireul nanwosseoyo.",
+          "gloss": "We shared fun stories late into the night."
+        }
+      }
+    }
+  },
+  "ㅓ": {
+    "def": {
+      "en": "Hangul vowel eo",
+      "zh-TW": "韓文母音「ㅓ」（eo）",
+      "zh-CN": "韩文元音「ㅓ」（eo）",
+      "ja": "ハングル母音「ㅓ」（オ、eo）",
+      "ko": "한글 기본 모음 'ㅓ' (eo)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 기본 모음 '어'. 입술을 둥글게 하지 않고 자연스럽게 벌려 [ʌ] 소리를 낸다.",
+        "phrases": [
+          {
+            "text": "어머니",
+            "reading": "eomeoni",
+            "gloss": "mother"
+          },
+          {
+            "text": "버스",
+            "reading": "beoseu",
+            "gloss": "bus"
+          },
+          {
+            "text": "커피",
+            "reading": "keopi",
+            "gloss": "coffee"
+          }
+        ],
+        "sentence": {
+          "text": "아침에 버스를 타고 회사에 가요.",
+          "reading": "Achime beoseureul tago hoesae gayo.",
+          "gloss": "I take the bus to work in the morning."
+        }
+      }
+    }
+  },
+  "ㅕ": {
+    "def": {
+      "en": "Hangul vowel yeo",
+      "zh-TW": "韓文母音「ㅕ」（yeo）",
+      "zh-CN": "韩文元音「ㅕ」（yeo）",
+      "ja": "ハングル母音「ㅕ」（ヨ、yeo）",
+      "ko": "한글 기본 모음 'ㅕ' (yeo)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 기본 모음 '여'. 'ㅓ'에 짧은 획을 더해 이중모음 [jʌ] 소리를 낸다.",
+        "phrases": [
+          {
+            "text": "여름",
+            "reading": "yeoreum",
+            "gloss": "summer"
+          },
+          {
+            "text": "여행",
+            "reading": "yeohaeng",
+            "gloss": "travel; trip"
+          },
+          {
+            "text": "별",
+            "reading": "byeol",
+            "gloss": "star"
+          }
+        ],
+        "sentence": {
+          "text": "이번 여름에 제주도로 여행을 떠날 거예요.",
+          "reading": "Ibeon yeoreume Jejudo-ro yeohaengeul tteonal geoyeyo.",
+          "gloss": "I am going to take a trip to Jeju Island this summer."
+        }
+      }
+    }
+  },
+  "ㅗ": {
+    "def": {
+      "en": "Hangul vowel o",
+      "zh-TW": "韓文母音「ㅗ」（o）",
+      "zh-CN": "韩文元音「ㅗ」（o）",
+      "ja": "ハングル母音「ㅗ」（オ、o）",
+      "ko": "한글 기본 모음 'ㅗ' (o)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 기본 모음 '오'. 입술을 동그랗게 모아 [o] 소리를 낸다.",
+        "phrases": [
+          {
+            "text": "오이",
+            "reading": "oi",
+            "gloss": "cucumber"
+          },
+          {
+            "text": "오늘",
+            "reading": "oneul",
+            "gloss": "today"
+          },
+          {
+            "text": "소리",
+            "reading": "sori",
+            "gloss": "sound"
+          }
+        ],
+        "sentence": {
+          "text": "오늘은 날씨가 맑아서 산책하기 좋아요.",
+          "reading": "Oneureun nalssiga malgaseo sanchaekhagi joayo.",
+          "gloss": "The weather is clear today, so it's great for a walk."
+        }
+      }
+    }
+  },
+  "ㅛ": {
+    "def": {
+      "en": "Hangul vowel yo",
+      "zh-TW": "韓文母音「ㅛ」（yo）",
+      "zh-CN": "韩文元音「ㅛ」（yo）",
+      "ja": "ハングル母音「ㅛ」（ヨ、yo）",
+      "ko": "한글 기본 모음 'ㅛ' (yo)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 기본 모음 '요'. 'ㅗ'에 짧은 획을 하나 더해 [jo] 소리를 낸다.",
+        "phrases": [
+          {
+            "text": "요리",
+            "reading": "yori",
+            "gloss": "cooking; dish"
+          },
+          {
+            "text": "학교",
+            "reading": "hakgyo",
+            "gloss": "school"
+          },
+          {
+            "text": "월요일",
+            "reading": "woryoil",
+            "gloss": "Monday"
+          }
+        ],
+        "sentence": {
+          "text": "주말에 가족들을 위해 맛있는 요리를 했어요.",
+          "reading": "Jumare gajokdeureul wihae masinneun yorireul haesseoyo.",
+          "gloss": "I cooked a delicious meal for my family over the weekend."
+        }
+      }
+    }
+  },
+  "ㅜ": {
+    "def": {
+      "en": "Hangul vowel u",
+      "zh-TW": "韓文母音「ㅜ」（u）",
+      "zh-CN": "韩文元音「ㅜ」（u）",
+      "ja": "ハングル母音「ㅜ」（ウ、u）",
+      "ko": "한글 기본 모음 'ㅜ' (u)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 기본 모음 '우'. 입술을 앞으로 동그랗게 내밀어 [u] 소리를 낸다.",
+        "phrases": [
+          {
+            "text": "우유",
+            "reading": "uyu",
+            "gloss": "milk"
+          },
+          {
+            "text": "우리",
+            "reading": "uri",
+            "gloss": "we; our"
+          },
+          {
+            "text": "구름",
+            "reading": "gureum",
+            "gloss": "cloud"
+          }
+        ],
+        "sentence": {
+          "text": "우리는 공원에서 하얀 구름을 올려다봤어요.",
+          "reading": "Urineun gongwoneseo hayan gureumeul ollyeodabwasseoyo.",
+          "gloss": "We looked up at the white clouds in the park."
+        }
+      }
+    }
+  },
+  "ㅠ": {
+    "def": {
+      "en": "Hangul vowel yu",
+      "zh-TW": "韓文母音「ㅠ」（yu）",
+      "zh-CN": "韩文元音「ㅠ」（yu）",
+      "ja": "ハングル母音「ㅠ」（ユ、yu）",
+      "ko": "한글 기본 모음 'ㅠ' (yu)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 기본 모음 '유'. 'ㅜ'에 짧은 획을 하나 더해 [ju] 소리를 낸다.",
+        "phrases": [
+          {
+            "text": "유리",
+            "reading": "yuri",
+            "gloss": "glass"
+          },
+          {
+            "text": "뉴스",
+            "reading": "nyuseu",
+            "gloss": "news"
+          },
+          {
+            "text": "우유",
+            "reading": "uyu",
+            "gloss": "milk"
+          }
+        ],
+        "sentence": {
+          "text": "유리컵에 시원한 우유를 가득 따랐어요.",
+          "reading": "Yurikeobe siwonhan uyureul gadeuk ttarasseoyo.",
+          "gloss": "I poured cold milk to the brim into a glass."
+        }
+      }
+    }
+  },
+  "ㅡ": {
+    "def": {
+      "en": "Hangul vowel eu",
+      "zh-TW": "韓文母音「ㅡ」（eu）",
+      "zh-CN": "韩文元音「ㅡ」（eu）",
+      "ja": "ハングル母音「ㅡ」（ウ、eu）",
+      "ko": "한글 기본 모음 'ㅡ' (eu)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 기본 모음 '으'. 입술을 옆으로 평평하게 당겨 [ɯ] 소리를 낸다.",
+        "phrases": [
+          {
+            "text": "음식",
+            "reading": "eumsik",
+            "gloss": "food"
+          },
+          {
+            "text": "그릇",
+            "reading": "geureut",
+            "gloss": "bowl; dish"
+          },
+          {
+            "text": "그림",
+            "reading": "geurim",
+            "gloss": "picture; painting"
+          }
+        ],
+        "sentence": {
+          "text": "예쁜 그릇에 담긴 음식이 먹음직스러워요.",
+          "reading": "Yeppeun geureuse damgin eumsigi meogeumjikseureowoyo.",
+          "gloss": "The food served in the pretty bowl looks appetizing."
+        }
+      }
+    }
+  },
+  "ㅣ": {
+    "def": {
+      "en": "Hangul vowel i",
+      "zh-TW": "韓文母音「ㅣ」（i）",
+      "zh-CN": "韩文元音「ㅣ」（i）",
+      "ja": "ハングル母音「ㅣ」（イ、i）",
+      "ko": "한글 기본 모음 'ㅣ' (i)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 기본 모음 '이'. 혀를 높게 앞으로 올리고 [i] 소리를 낸다.",
+        "phrases": [
+          {
+            "text": "이름",
+            "reading": "ireum",
+            "gloss": "name"
+          },
+          {
+            "text": "비행기",
+            "reading": "bihaenggi",
+            "gloss": "airplane"
+          },
+          {
+            "text": "김치",
+            "reading": "gimchi",
+            "gloss": "kimchi"
+          }
+        ],
+        "sentence": {
+          "text": "하늘 높이 비행기가 하얀 선을 그으며 날아가요.",
+          "reading": "Haneul nopi bihaenggiga hayan seoneul geueumyeo naragayo.",
+          "gloss": "An airplane flies high in the sky, tracing a white line."
+        }
+      }
+    }
+  },
+  "ㅐ": {
+    "def": {
+      "en": "Hangul compound vowel ae",
+      "zh-TW": "韓文複合母音「ㅐ」（ae）",
+      "zh-CN": "韩文复合元音「ㅐ」（ae）",
+      "ja": "ハングル複合母音「ㅐ」（エ、ae）",
+      "ko": "한글 복합 모음 'ㅐ' (ae)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 복합 모음 '애'. 'ㅏ'와 'ㅣ'가 결합한 글자로 현대 한국어에서 [ɛ]로 발음된다.",
+        "phrases": [
+          {
+            "text": "개",
+            "reading": "gae",
+            "gloss": "dog"
+          },
+          {
+            "text": "배",
+            "reading": "bae",
+            "gloss": "pear; ship; belly"
+          },
+          {
+            "text": "새벽",
+            "reading": "saebyeok",
+            "gloss": "dawn"
+          }
+        ],
+        "sentence": {
+          "text": "시원한 새벽 공기를 마시며 강아지와 산책했어요.",
+          "reading": "Siwonhan saebyeok gonggireul masimyeo gangajiwa sanchaekhaesseoyo.",
+          "gloss": "I walked my dog while breathing in the cool dawn air."
+        }
+      }
+    }
+  },
+  "ㅒ": {
+    "def": {
+      "en": "Hangul compound vowel yae",
+      "zh-TW": "韓文複合母音「ㅒ」（yae）",
+      "zh-CN": "韩文复合元音「ㅒ」（yae）",
+      "ja": "ハングル複合母音「ㅒ」（イェ、yae）",
+      "ko": "한글 복합 모음 'ㅒ' (yae)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 복합 모음 '얘'. 'ㅑ'와 'ㅣ'가 결합한 이중모음 [jɛ]이다.",
+        "phrases": [
+          {
+            "text": "얘기",
+            "reading": "yaegi",
+            "gloss": "story; chat"
+          },
+          {
+            "text": "걔",
+            "reading": "gyae",
+            "gloss": "that kid (colloquial)"
+          },
+          {
+            "text": "얘",
+            "reading": "yae",
+            "gloss": "this kid (colloquial)"
+          }
+        ],
+        "sentence": {
+          "text": "우리 잠깐 앉아서 편하게 얘기하자.",
+          "reading": "Uri jamkkan anjaseo pyeonhage yaegihaja.",
+          "gloss": "Let's sit down for a moment and chat comfortably."
+        }
+      }
+    }
+  },
+  "ㅔ": {
+    "def": {
+      "en": "Hangul compound vowel e",
+      "zh-TW": "韓文複合母音「ㅔ」（e）",
+      "zh-CN": "韩文复合元音「ㅔ」（e）",
+      "ja": "ハングル複合母音「ㅔ」（エ、e）",
+      "ko": "한글 복합 모음 'ㅔ' (e)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 복합 모음 '에'. 'ㅓ'와 'ㅣ'가 결합한 글자로 [e] 소리가 난다.",
+        "phrases": [
+          {
+            "text": "세계",
+            "reading": "segye",
+            "gloss": "world"
+          },
+          {
+            "text": "게",
+            "reading": "ge",
+            "gloss": "crab"
+          },
+          {
+            "text": "메모",
+            "reading": "memo",
+            "gloss": "note; memo"
+          }
+        ],
+        "sentence": {
+          "text": "중요한 일정은 수첩에 꼭 메모해 둬요.",
+          "reading": "Jungyohan iljeongeun sucheobe kkok memohae dwoyo.",
+          "gloss": "I always jot down important schedules in my notebook."
+        }
+      }
+    }
+  },
+  "ㅖ": {
+    "def": {
+      "en": "Hangul compound vowel ye",
+      "zh-TW": "韓文複合母音「ㅖ」（ye）",
+      "zh-CN": "韩文复合元音「ㅖ」（ye）",
+      "ja": "ハングル複合母音「ㅖ」（イェ、ye）",
+      "ko": "한글 복합 모음 'ㅖ' (ye)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 복합 모음 '예'. 'ㅕ'와 'ㅣ'가 결합한 이중모음 [je]이다.",
+        "phrases": [
+          {
+            "text": "예쁘다",
+            "reading": "yeppeuda",
+            "gloss": "to be pretty"
+          },
+          {
+            "text": "시계",
+            "reading": "sigye",
+            "gloss": "watch; clock"
+          },
+          {
+            "text": "예절",
+            "reading": "yejeol",
+            "gloss": "etiquette; manners"
+          }
+        ],
+        "sentence": {
+          "text": "벽에 걸린 낡은 시계가 정확하게 시간을 알려줘요.",
+          "reading": "Byeoge geollin nalgeun sigyega jeonghwakhage siganeul allyeojwoyo.",
+          "gloss": "The old clock hanging on the wall tells the exact time."
+        }
+      }
+    }
+  },
+  "ㅘ": {
+    "def": {
+      "en": "Hangul compound vowel wa",
+      "zh-TW": "韓文複合母音「ㅘ」（wa）",
+      "zh-CN": "韩文复合元音「ㅘ」（wa）",
+      "ja": "ハングル複合母音「ㅘ」（ワ、wa）",
+      "ko": "한글 복합 모음 'ㅘ' (wa)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 복합 모음 '와'. 'ㅗ'와 'ㅏ'가 빠르게 이어져 [wa] 소리가 난다.",
+        "phrases": [
+          {
+            "text": "과일",
+            "reading": "gwail",
+            "gloss": "fruit"
+          },
+          {
+            "text": "화요일",
+            "reading": "hwayoil",
+            "gloss": "Tuesday"
+          },
+          {
+            "text": "사과",
+            "reading": "sagwa",
+            "gloss": "apple; apology"
+          }
+        ],
+        "sentence": {
+          "text": "시장에서 신선한 과일을 가득 사 왔어요.",
+          "reading": "Sijangeseo sinseonhan gwaireul gadeuk sa wasseoyo.",
+          "gloss": "I bought plenty of fresh fruit at the market."
+        }
+      }
+    }
+  },
+  "ㅙ": {
+    "def": {
+      "en": "Hangul compound vowel wae",
+      "zh-TW": "韓文複合母音「ㅙ」（wae）",
+      "zh-CN": "韩文复合元音「ㅙ」（wae）",
+      "ja": "ハングル複合母音「ㅙ」（ウェ、wae）",
+      "ko": "한글 복합 모음 'ㅙ' (wae)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 복합 모음 '왜'. 'ㅗ'와 'ㅐ'가 결합한 이중모음 [wɛ]이다.",
+        "phrases": [
+          {
+            "text": "왜",
+            "reading": "wae",
+            "gloss": "why"
+          },
+          {
+            "text": "돼지",
+            "reading": "dwaeji",
+            "gloss": "pig"
+          },
+          {
+            "text": "괜찮다",
+            "reading": "gwaenchanta",
+            "gloss": "to be fine"
+          }
+        ],
+        "sentence": {
+          "text": "실수해도 괜찮으니 너무 걱정하지 마세요.",
+          "reading": "Silsuhaedo gwaenchaneuni neomu geokjeonghaji maseyo.",
+          "gloss": "It's okay to make mistakes, so please don't worry too much."
+        }
+      }
+    }
+  },
+  "ㅚ": {
+    "def": {
+      "en": "Hangul compound vowel oe",
+      "zh-TW": "韓文複合母音「ㅚ」（oe）",
+      "zh-CN": "韩文复合元音「ㅚ」（oe）",
+      "ja": "ハングル複合母音「ㅚ」（ウェ、oe）",
+      "ko": "한글 복합 모음 'ㅚ' (oe)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 복합 모음 '외'. 현대 한국어에서는 주로 [we] 소리로 발음된다.",
+        "phrases": [
+          {
+            "text": "외국",
+            "reading": "oeguk",
+            "gloss": "foreign country"
+          },
+          {
+            "text": "회사",
+            "reading": "hoesa",
+            "gloss": "company"
+          },
+          {
+            "text": "왼쪽",
+            "reading": "oenjjok",
+            "gloss": "left side"
+          }
+        ],
+        "sentence": {
+          "text": "사거리에서 왼쪽으로 돌면 바로 회사가 보여요.",
+          "reading": "Sageorieseo oenjjogeuro dolmyeon baro hoesaga boyeoyo.",
+          "gloss": "If you turn left at the intersection, you'll see the office right away."
+        }
+      }
+    }
+  },
+  "ㅝ": {
+    "def": {
+      "en": "Hangul compound vowel wo",
+      "zh-TW": "韓文複合母音「ㅝ」（wo）",
+      "zh-CN": "韩文复合元音「ㅝ」（wo）",
+      "ja": "ハングル複合母音「ㅝ」（ウォ、wo）",
+      "ko": "한글 복합 모음 'ㅝ' (wo)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 복합 모음 '워'. 'ㅜ'와 'ㅓ'가 빠르게 이어져 [wʌ] 소리가 난다.",
+        "phrases": [
+          {
+            "text": "월요일",
+            "reading": "woryoil",
+            "gloss": "Monday"
+          },
+          {
+            "text": "병원",
+            "reading": "byeongwon",
+            "gloss": "hospital"
+          },
+          {
+            "text": "고맙다 / 고마워요",
+            "reading": "gomawoyo",
+            "gloss": "thank you"
+          }
+        ],
+        "sentence": {
+          "text": "항상 따뜻하게 도와줘서 정말 고마워요.",
+          "reading": "Hangsang ttatteuthage dowajwoseo jeongmal gomawoyo.",
+          "gloss": "Thank you so much for always helping me so warmly."
+        }
+      }
+    }
+  },
+  "ㅞ": {
+    "def": {
+      "en": "Hangul compound vowel we",
+      "zh-TW": "韓文複合母音「ㅞ」（we）",
+      "zh-CN": "韩文复合元音「ㅞ」（we）",
+      "ja": "ハングル複合母音「ㅞ」（ウェ、we）",
+      "ko": "한글 복합 모음 'ㅞ' (we)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 복합 모음 '웨'. 'ㅜ'와 'ㅔ'가 결합한 이중모음 [we]이다.",
+        "phrases": [
+          {
+            "text": "웨딩",
+            "reading": "weding",
+            "gloss": "wedding"
+          },
+          {
+            "text": "스웨터",
+            "reading": "seuweteo",
+            "gloss": "sweater"
+          },
+          {
+            "text": "웬일",
+            "reading": "wenil",
+            "gloss": "what brings you; surprise"
+          }
+        ],
+        "sentence": {
+          "text": "날씨가 쌀쌀해서 따뜻한 스웨터를 꺼내 입었어요.",
+          "reading": "Nalssiga ssalssalhaeseo ttatteuthan seuweteoreul kkeonae ibeosseoyo.",
+          "gloss": "It got chilly, so I pulled out a warm sweater to wear."
+        }
+      }
+    }
+  },
+  "ㅟ": {
+    "def": {
+      "en": "Hangul compound vowel wi",
+      "zh-TW": "韓文複合母音「ㅟ」（wi）",
+      "zh-CN": "韩文复合元音「ㅟ」（wi）",
+      "ja": "ハングル母音「ㅟ」（ウィ、wi）",
+      "ko": "한글 복합 모음 'ㅟ' (wi)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 복합 모음 '위'. 'ㅜ'와 'ㅣ'가 결합해 [wi] 소리가 난다.",
+        "phrases": [
+          {
+            "text": "위",
+            "reading": "wi",
+            "gloss": "top; above; stomach"
+          },
+          {
+            "text": "가위",
+            "reading": "gawi",
+            "gloss": "scissors"
+          },
+          {
+            "text": "쉼",
+            "reading": "swim",
+            "gloss": "rest; pause"
+          }
+        ],
+        "sentence": {
+          "text": "바쁜 하루를 마치고 잠시 쉼이 필요해요.",
+          "reading": "Bappeun harureul machigo jamsi swimi piryohaeyo.",
+          "gloss": "After a busy day, I need a short rest."
+        }
+      }
+    }
+  },
+  "ㅢ": {
+    "def": {
+      "en": "Hangul compound vowel ui",
+      "zh-TW": "韓文複合母音「ㅢ」（ui）",
+      "zh-CN": "韩文复合元音「ㅢ」（ui）",
+      "ja": "ハングル複合母音「ㅢ」（ウィ、ui）",
+      "ko": "한글 복합 모음 'ㅢ' (ui)"
+    },
+    "regions": {
+      "kr": {
+        "meaning": "한글 복합 모음 '의'. 어두에서는 [ɯi], 자음 뒤에서는 [i], 조사 '의'는 [e]로도 소리 난다.",
+        "phrases": [
+          {
+            "text": "의사",
+            "reading": "uisa",
+            "gloss": "doctor"
+          },
+          {
+            "text": "의자",
+            "reading": "uija",
+            "gloss": "chair"
+          },
+          {
+            "text": "희망",
+            "reading": "huimang",
+            "gloss": "hope"
+          }
+        ],
+        "sentence": {
+          "text": "밝은 미래에 대한 희망을 품고 살아가요.",
+          "reading": "Balgeun miraee daehan huimangeul pumgo saragayo.",
+          "gloss": "We live holding onto hope for a bright future."
+        }
+      }
+    }
+  },
+  "ㄏ": {
+    "def": {
+      "en": "bopomofo 'h' (he)",
+      "zh-TW": "注音符號「ㄏ」（舌根清擦音 h）",
+      "zh-CN": "注音符号「ㄏ」（对应拼音 h）",
+      "ja": "注音符号「ㄏ」（台湾の国語発音記号 h）",
+      "ko": "주음부호 'ㄏ' (대만 발음 기호 h)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號聲母之一，對應漢語拼音「h」。",
+        "phrases": [
+          {
+            "text": "喝水",
+            "reading": "hē shuǐ · ㄏㄜ ㄕㄨㄟˇ",
+            "gloss": "drink water"
+          },
+          {
+            "text": "好看",
+            "reading": "hǎo kàn · ㄏㄠˇ ㄎㄢˋ",
+            "gloss": "good-looking"
+          },
+          {
+            "text": "花蓮",
+            "reading": "Huā lián · ㄏㄨㄚ ㄌㄧㄢˊ",
+            "gloss": "Hualien"
+          }
+        ],
+        "sentence": {
+          "text": "週末我們搭火車去花蓮看海。",
+          "reading": "Zhōumò wǒmen dā huǒchē qù Huālián kàn hǎi.",
+          "gloss": "We're taking the train to Hualien this weekend to see the ocean."
+        }
+      }
+    }
+  },
+  "ㄐ": {
+    "def": {
+      "en": "bopomofo 'j' (ji)",
+      "zh-TW": "注音符號「ㄐ」（舌面前不送氣清塞擦音 j）",
+      "zh-CN": "注音符号「ㄐ」（对应拼音 j）",
+      "ja": "注音符号「ㄐ」（台湾の国語発音記号 j）",
+      "ko": "주음부호 'ㄐ' (대만 발음 기호 j)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號聲母之一，對應漢語拼音「j」，常與ㄧ、ㄩ拼合。",
+        "phrases": [
+          {
+            "text": "姐姐",
+            "reading": "jiě jie · ㄐㄧㄝˇ ㄐㄧㄝ˙",
+            "gloss": "older sister"
+          },
+          {
+            "text": "雞排",
+            "reading": "jī pái · ㄐㄧ ㄆㄞˊ",
+            "gloss": "fried chicken cutlet"
+          },
+          {
+            "text": "捷運",
+            "reading": "jié yùn · ㄐㄧㄝˊ ㄩㄣˋ",
+            "gloss": "MRT; metro"
+          }
+        ],
+        "sentence": {
+          "text": "姐姐下班後搭捷運順路買了雞排。",
+          "reading": "Jiějie xiàbān hòu dā jiéyùn shùnlù mǎi le jīpái.",
+          "gloss": "After work, my older sister took the MRT and picked up a fried chicken cutlet."
+        }
+      }
+    }
+  },
+  "ㄑ": {
+    "def": {
+      "en": "bopomofo 'q' (qi)",
+      "zh-TW": "注音符號「ㄑ」（舌面前送氣清塞擦音 q）",
+      "zh-CN": "注音符号「ㄑ」（对应拼音 q）",
+      "ja": "注音符号「ㄑ」（台湾の国語発音記号 q）",
+      "ko": "주음부호 'ㄑ' (대만 발음 기호 q)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號聲母之一，對應漢語拼音「q」。",
+        "phrases": [
+          {
+            "text": "請問",
+            "reading": "qǐng wèn · ㄑㄧㄥˇ ㄨㄣˋ",
+            "gloss": "excuse me; may I ask"
+          },
+          {
+            "text": "秋天",
+            "reading": "qiū tiān · ㄑㄧㄡ ㄊㄧㄢ",
+            "gloss": "autumn"
+          },
+          {
+            "text": "騎車",
+            "reading": "qí chē · ㄑㄧˊ ㄔㄜ",
+            "gloss": "ride a bike/scooter"
+          }
+        ],
+        "sentence": {
+          "text": "秋天涼爽的時候最適合去河濱騎車。",
+          "reading": "Qiūtiān liángshuǎng de shíhòu zuì shìhé qù hébīn qíchē.",
+          "gloss": "Cool autumn days are the best time for a ride along the riverbank."
+        }
+      }
+    }
+  },
+  "ㄒ": {
+    "def": {
+      "en": "bopomofo 'x' (xi)",
+      "zh-TW": "注音符號「ㄒ」（舌面前清擦音 x）",
+      "zh-CN": "注音符号「ㄒ」（对应拼音 x）",
+      "ja": "注音符号「ㄒ」（台湾の国語発音記号 x）",
+      "ko": "주음부호 'ㄒ' (대만 발음 기호 x)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號聲母之一，對應漢語拼音「x」。",
+        "phrases": [
+          {
+            "text": "西瓜",
+            "reading": "xī guā · ㄒㄧ ㄍㄨㄚ",
+            "gloss": "watermelon"
+          },
+          {
+            "text": "謝謝",
+            "reading": "xiè xie · ㄒㄧㄝˋ ㄒㄧㄝ˙",
+            "gloss": "thank you"
+          },
+          {
+            "text": "下雨",
+            "reading": "xià yǔ · ㄒㄧㄚˋ ㄩˇ",
+            "gloss": "rain"
+          }
+        ],
+        "sentence": {
+          "text": "謝謝你在下雨天還特地來接我。",
+          "reading": "Xièxie nǐ zài xiàyǔtiān hái tèdì lái jiē wǒ.",
+          "gloss": "Thank you for going out of your way to pick me up on a rainy day."
+        }
+      }
+    }
+  },
+  "ㄓ": {
+    "def": {
+      "en": "bopomofo 'zh' (zhi)",
+      "zh-TW": "注音符號「ㄓ」（捲舌不送氣清塞擦音 zh）",
+      "zh-CN": "注音符号「ㄓ」（对应拼音 zh）",
+      "ja": "注音符号「ㄓ」（台湾の国語発音記号 zh）",
+      "ko": "주음부호 'ㄓ' (대만 발음 기호 zh)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號捲舌聲母，對應漢語拼音「zh」。",
+        "phrases": [
+          {
+            "text": "珍珠奶茶",
+            "reading": "zhēn zhū nǎi chá · ㄓㄣ ㄓㄨ ㄋㄞˇ ㄔㄚˊ",
+            "gloss": "bubble milk tea"
+          },
+          {
+            "text": "知道",
+            "reading": "zhī dào · ㄓ ㄉㄠˋ",
+            "gloss": "know"
+          },
+          {
+            "text": "中間",
+            "reading": "zhōng jiān · ㄓㄨㄥ ㄐㄧㄢ",
+            "gloss": "middle; center"
+          }
+        ],
+        "sentence": {
+          "text": "我知道巷口那家的珍珠奶茶超好喝。",
+          "reading": "Wǒ zhīdào xiàngkǒu nà jiā de zhēnzhū nǎichá chāo hǎohē.",
+          "gloss": "I know the bubble tea shop at the corner of the lane is super good."
+        }
+      }
+    }
+  },
+  "ㄔ": {
+    "def": {
+      "en": "bopomofo 'ch' (chi)",
+      "zh-TW": "注音符號「ㄔ」（捲舌送氣清塞擦音 ch）",
+      "zh-CN": "注音符号「ㄔ」（对应拼音 ch）",
+      "ja": "注音符号「ㄔ」（台湾の国語発音記号 ch）",
+      "ko": "주음부호 'ㄔ' (대만 발음 기호 ch)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號捲舌聲母，對應漢語拼音「ch」。",
+        "phrases": [
+          {
+            "text": "吃飯",
+            "reading": "chī fàn · ㄔ ㄈㄢˋ",
+            "gloss": "eat a meal"
+          },
+          {
+            "text": "喝茶",
+            "reading": "hē chá · ㄏㄜ ㄔㄚˊ",
+            "gloss": "drink tea"
+          },
+          {
+            "text": "車站",
+            "reading": "chē zhàn · ㄔㄜ ㄓㄢˋ",
+            "gloss": "station"
+          }
+        ],
+        "sentence": {
+          "text": "我們約在車站附近的餐廳一起吃飯。",
+          "reading": "Wǒmen yuē zài chēzhàn fùjìn de cāntīng yìqǐ chīfàn.",
+          "gloss": "We planned to meet for a meal at a restaurant near the station."
+        }
+      }
+    }
+  },
+  "ㄕ": {
+    "def": {
+      "en": "bopomofo 'sh' (shi)",
+      "zh-TW": "注音符號「ㄕ」（捲舌清擦音 sh）",
+      "zh-CN": "注音符号「ㄕ」（对应拼音 sh）",
+      "ja": "注音符号「ㄕ」（台湾の国語発音記号 sh）",
+      "ko": "주음부호 'ㄕ' (대만 발음 기호 sh)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號捲舌聲母，對應漢語拼音「sh」。",
+        "phrases": [
+          {
+            "text": "時間",
+            "reading": "shí jiān · ㄕˊ ㄐㄧㄢ",
+            "gloss": "time"
+          },
+          {
+            "text": "書店",
+            "reading": "shū diàn · ㄕㄨ ㄉㄧㄢˋ",
+            "gloss": "bookstore"
+          },
+          {
+            "text": "老師",
+            "reading": "lǎo shī · ㄌㄠˇ ㄕ",
+            "gloss": "teacher"
+          }
+        ],
+        "sentence": {
+          "text": "有空的時候我喜歡在安靜的書店逛一逛。",
+          "reading": "Yǒukòng de shíhòu wǒ xǐhuān zài ānjìng de shūdiàn guàng yí guàng.",
+          "gloss": "When I have free time, I like browsing in a quiet bookstore."
+        }
+      }
+    }
+  },
+  "ㄖ": {
+    "def": {
+      "en": "bopomofo 'r' (ri)",
+      "zh-TW": "注音符號「ㄖ」（捲舌濁擦音 r）",
+      "zh-CN": "注音符号「ㄖ」（对应拼音 r）",
+      "ja": "注音符号「ㄖ」（台湾の国語発音記号 r）",
+      "ko": "주음부호 'ㄖ' (대만 발음 기호 r)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號捲舌聲母，對應漢語拼音「r」。",
+        "phrases": [
+          {
+            "text": "熱茶",
+            "reading": "rè chá · ㄖㄜˋ ㄔㄚˊ",
+            "gloss": "hot tea"
+          },
+          {
+            "text": "日出",
+            "reading": "rì chū · ㄖˋ ㄔㄨ",
+            "gloss": "sunrise"
+          },
+          {
+            "text": "認識",
+            "reading": "rèn shì · ㄖㄣˋ ㄕˋ",
+            "gloss": "know; meet"
+          }
+        ],
+        "sentence": {
+          "text": "清晨上山看日出，手裡端著一杯熱茶。",
+          "reading": "Qīngchén shàngshān kàn rìchū, shǒulǐ duānzhe yì bēi rèchá.",
+          "gloss": "We went up the mountain at dawn to watch the sunrise with hot tea in hand."
+        }
+      }
+    }
+  },
+  "ㄗ": {
+    "def": {
+      "en": "bopomofo 'z' (zi)",
+      "zh-TW": "注音符號「ㄗ」（舌尖前不送氣清塞擦音 z）",
+      "zh-CN": "注音符号「ㄗ」（对应拼音 z）",
+      "ja": "注音符号「ㄗ」（台湾の国語発音記号 z）",
+      "ko": "주음부호 'ㄗ' (대만 발음 기호 z)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號聲母之一，對應漢語拼音「z」。",
+        "phrases": [
+          {
+            "text": "早安",
+            "reading": "zǎo ān · ㄗㄠˇ ㄢ",
+            "gloss": "good morning"
+          },
+          {
+            "text": "走路",
+            "reading": "zǒu lù · ㄗㄡˇ ㄌㄨˋ",
+            "gloss": "walk"
+          },
+          {
+            "text": "自己",
+            "reading": "zì jǐ · ㄗˋ ㄐㄧˇ",
+            "gloss": "oneself"
+          }
+        ],
+        "sentence": {
+          "text": "每天早上我喜歡自己走路去買早餐。",
+          "reading": "Měitiān zǎoshang wǒ xǐhuān zìjǐ zǒulù qù mǎi zǎocān.",
+          "gloss": "Every morning I like walking by myself to buy breakfast."
+        }
+      }
+    }
+  },
+  "ㄘ": {
+    "def": {
+      "en": "bopomofo 'c' (ci)",
+      "zh-TW": "注音符號「ㄘ」（舌尖前送氣清塞擦音 c）",
+      "zh-CN": "注音符号「ㄘ」（对应拼音 c）",
+      "ja": "注音符号「ㄘ」（台湾の国語発音記号 c）",
+      "ko": "주음부호 'ㄘ' (대만 발음 기호 c)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號聲母之一，對應漢語拼音「c」。",
+        "phrases": [
+          {
+            "text": "菜市場",
+            "reading": "cài shì chǎng · ㄘㄞˋ ㄕˋ ㄔㄤˇ",
+            "gloss": "wet market"
+          },
+          {
+            "text": "聰明",
+            "reading": "cōng míng · ㄘㄨㄥ ㄇㄧㄥˊ",
+            "gloss": "clever"
+          },
+          {
+            "text": "彩虹",
+            "reading": "cǎi hóng · ㄘㄞˇ ㄏㄨㄥˊ",
+            "gloss": "rainbow"
+          }
+        ],
+        "sentence": {
+          "text": "雨後的天空出現了一道很美的彩虹。",
+          "reading": "Yǔhòu de tiānkōng chūxiàn le yí dào hěn měi de cǎihóng.",
+          "gloss": "A lovely rainbow appeared in the sky after the rain."
+        }
+      }
+    }
+  },
+  "ㄙ": {
+    "def": {
+      "en": "bopomofo 's' (si)",
+      "zh-TW": "注音符號「ㄙ」（舌尖前清擦音 s）",
+      "zh-CN": "注音符号「ㄙ」（对应拼音 s）",
+      "ja": "注音符号「ㄙ」（台湾の国語発音記号 s）",
+      "ko": "주음부호 'ㄙ' (대만 발음 기호 s)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號聲母之一，對應漢語拼音「s」。",
+        "phrases": [
+          {
+            "text": "散步",
+            "reading": "sàn bù · ㄙㄢˋ ㄅㄨˋ",
+            "gloss": "take a walk"
+          },
+          {
+            "text": "三明治",
+            "reading": "sān míng zhì · ㄙㄢ ㄇㄧㄥˊ ㄓˋ",
+            "gloss": "sandwich"
+          },
+          {
+            "text": "思念",
+            "reading": "sī niàn · ㄙ ㄋㄧㄢˋ",
+            "gloss": "miss; long for"
+          }
+        ],
+        "sentence": {
+          "text": "吃飽飯後我們去公園輕鬆散步。",
+          "reading": "Chībǎo fàn hòu wǒmen qù gōngyuán qīngsōng sànbù.",
+          "gloss": "After dinner, we went to the park for a relaxing stroll."
+        }
+      }
+    }
+  },
+  "ㄧ": {
+    "def": {
+      "en": "bopomofo 'i / y' (yi)",
+      "zh-TW": "注音符號「ㄧ」（介音／韻母 i）",
+      "zh-CN": "注音符号「ㄧ」（对应拼音 i / y）",
+      "ja": "注音符号「ㄧ」（台湾の国語発音記号 i / y）",
+      "ko": "주음부호 'ㄧ' (대만 발음 기호 i / y)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號三大介音之一，橫排寫成「ㄧ」，直排寫成「│」。",
+        "phrases": [
+          {
+            "text": "一起",
+            "reading": "yì qǐ · ㄧˋ ㄑㄧˇ",
+            "gloss": "together"
+          },
+          {
+            "text": "音樂",
+            "reading": "yīn yuè · ㄧㄣ ㄩㄝˋ",
+            "gloss": "music"
+          },
+          {
+            "text": "衣服",
+            "reading": "yī fú · ㄧ ㄈㄨˊ",
+            "gloss": "clothes"
+          }
+        ],
+        "sentence": {
+          "text": "我們一起聽著輕快的音樂整理房間。",
+          "reading": "Wǒmen yìqǐ tīngzhe qīngkuài de yīnyuè zhěnglǐ fángjiān.",
+          "gloss": "We tidied the room together while listening to upbeat music."
+        }
+      }
+    }
+  },
+  "ㄨ": {
+    "def": {
+      "en": "bopomofo 'u / w' (wu)",
+      "zh-TW": "注音符號「ㄨ」（介音／韻母 u）",
+      "zh-CN": "注音符号「ㄨ」（对应拼音 u / w）",
+      "ja": "注音符号「ㄨ」（台湾の国語発音記号 u / w）",
+      "ko": "주음부호 'ㄨ' (대만 발음 기호 u / w)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號三大介音之一，對應漢語拼音「u / w」。",
+        "phrases": [
+          {
+            "text": "午餐",
+            "reading": "wǔ cān · ㄨˇ ㄘㄢ",
+            "gloss": "lunch"
+          },
+          {
+            "text": "霧氣",
+            "reading": "wù qì · ㄨˋ ㄑㄧˋ",
+            "gloss": "mist; fog"
+          },
+          {
+            "text": "烏龍茶",
+            "reading": "wū lóng chá · ㄨ ㄌㄨㄥˊ ㄔㄚˊ",
+            "gloss": "oolong tea"
+          }
+        ],
+        "sentence": {
+          "text": "午餐過後我泡了一壺清香的烏龍茶。",
+          "reading": "Wǔcān guòhòu wǒ pào le yì hú qīngxiāng de wūlóngchá.",
+          "gloss": "After lunch, I brewed a pot of fragrant oolong tea."
+        }
+      }
+    }
+  },
+  "ㄩ": {
+    "def": {
+      "en": "bopomofo 'ü' (yu)",
+      "zh-TW": "注音符號「ㄩ」（介音／韻母 ü）",
+      "zh-CN": "注音符号「ㄩ」（对应拼音 ü / yu）",
+      "ja": "注音符号「ㄩ」（台湾の国語発音記号 ü / yu）",
+      "ko": "주음부호 'ㄩ' (대만 발음 기호 ü / yu)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號三大介音之一，對應漢語拼音「ü / yu」。",
+        "phrases": [
+          {
+            "text": "下雨",
+            "reading": "xià yǔ · ㄒㄧㄚˋ ㄩˇ",
+            "gloss": "rain"
+          },
+          {
+            "text": "魚湯",
+            "reading": "yú tāng · ㄩˊ ㄊㄤ",
+            "gloss": "fish soup"
+          },
+          {
+            "text": "月亮",
+            "reading": "yuè liàng · ㄩㄝˋ ㄌㄧㄤˋ",
+            "gloss": "moon"
+          }
+        ],
+        "sentence": {
+          "text": "今晚的月亮又圓又亮，天氣真好。",
+          "reading": "Jīnwǎn de yuèliàng yòu yuán yòu liàng, tiānqì zhēn hǎo.",
+          "gloss": "The moon is full and bright tonight—the weather is lovely."
+        }
+      }
+    }
+  },
+  "ㄚ": {
+    "def": {
+      "en": "bopomofo 'a'",
+      "zh-TW": "注音符號「ㄚ」（單韻母 a）",
+      "zh-CN": "注音符号「ㄚ」（对应拼音 a）",
+      "ja": "注音符号「ㄚ」（台湾の国語発音記号 a）",
+      "ko": "주음부호 'ㄚ' (대만 발음 기호 a)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號韻母之一，對應漢語拼音「a」。",
+        "phrases": [
+          {
+            "text": "阿姨",
+            "reading": "ā yí · ㄚ ㄧˊ",
+            "gloss": "auntie"
+          },
+          {
+            "text": "鴨肉",
+            "reading": "yā ròu · ㄧㄚ ㄖㄡˋ",
+            "gloss": "duck meat"
+          },
+          {
+            "text": "大家",
+            "reading": "dà jiā · ㄉㄚˋ ㄐㄧㄚ",
+            "gloss": "everyone"
+          }
+        ],
+        "sentence": {
+          "text": "阿姨做的家常菜讓大家吃得很開心。",
+          "reading": "Āyí zuò de jiāchángcài ràng dàjiā chī de hěn kāixīn.",
+          "gloss": "Everyone thoroughly enjoyed the home-cooked dishes Auntie made."
+        }
+      }
+    }
+  },
+  "ㄛ": {
+    "def": {
+      "en": "bopomofo 'o'",
+      "zh-TW": "注音符號「ㄛ」（單韻母 o）",
+      "zh-CN": "注音符号「ㄛ」（对应拼音 o）",
+      "ja": "注音符号「ㄛ」（台湾の国語発音記号 o）",
+      "ko": "주음부호 'ㄛ' (대만 발음 기호 o)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號韻母之一，對應漢語拼音「o」。",
+        "phrases": [
+          {
+            "text": "薄荷",
+            "reading": "bò hé · ㄅㄛˋ ㄏㄜˊ",
+            "gloss": "mint"
+          },
+          {
+            "text": "菠菜",
+            "reading": "bō cài · ㄅㄛ ㄘㄞˋ",
+            "gloss": "spinach"
+          },
+          {
+            "text": "喔",
+            "reading": "ō · ㄛ",
+            "gloss": "oh (exclamation)"
+          }
+        ],
+        "sentence": {
+          "text": "喔，原來你今天也搭同一班車喔！",
+          "reading": "Ō, yuánlái nǐ jīntiān yě dā tóng yì bān chē o!",
+          "gloss": "Oh, so you're taking the exact same train today too!"
+        }
+      }
+    }
+  },
+  "ㄜ": {
+    "def": {
+      "en": "bopomofo 'e'",
+      "zh-TW": "注音符號「ㄜ」（單韻母 e）",
+      "zh-CN": "注音符号「ㄜ」（对应拼音 e）",
+      "ja": "注音符号「ㄜ」（台湾の国語発音記号 e）",
+      "ko": "주음부호 'ㄜ' (대만 발음 기호 e)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號韻母之一，對應漢語拼音「e」。",
+        "phrases": [
+          {
+            "text": "餓了",
+            "reading": "è le · ㄜˋ ㄌㄜ˙",
+            "gloss": "hungry"
+          },
+          {
+            "text": "白鵝",
+            "reading": "bái é · ㄅㄞˊ ㄜˊ",
+            "gloss": "white goose"
+          },
+          {
+            "text": "唱歌",
+            "reading": "chàng gē · ㄔㄤˋ ㄍㄜ",
+            "gloss": "sing"
+          }
+        ],
+        "sentence": {
+          "text": "跑完步我餓了，我們去買點東西吃吧。",
+          "reading": "Pǎo wán bù wǒ è le, wǒmen qù mǎi diǎn dōngxi chī ba.",
+          "gloss": "I'm hungry after my run—let's go buy something to eat."
+        }
+      }
+    }
+  },
+  "ㄝ": {
+    "def": {
+      "en": "bopomofo 'ê'",
+      "zh-TW": "注音符號「ㄝ」（單韻母 ê）",
+      "zh-CN": "注音符号「ㄝ」（对应拼音 ê / ie）",
+      "ja": "注音符号「ㄝ」（台湾の国語発音記号 ê）",
+      "ko": "주음부호 'ㄝ' (대만 발음 기호 ê)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號韻母之一，常與ㄧ、ㄩ組合成「ㄧㄝ」「ㄩㄝ」。",
+        "phrases": [
+          {
+            "text": "夜市",
+            "reading": "yè shì · ㄧㄝˋ ㄕˋ",
+            "gloss": "night market"
+          },
+          {
+            "text": "謝謝",
+            "reading": "xiè xie · ㄒㄧㄝˋ ㄒㄧㄝ˙",
+            "gloss": "thank you"
+          },
+          {
+            "text": "鞋子",
+            "reading": "xié zi · ㄒㄧㄝˊ ㄗ˙",
+            "gloss": "shoes"
+          }
+        ],
+        "sentence": {
+          "text": "晚上跟朋友去逛夜市，心情特別放鬆。",
+          "reading": "Wǎnshang gēn péngyou qù guàng yèshì, xīnqíng tèbié fàngsōng.",
+          "gloss": "Going to the night market with friends in the evening feels so relaxing."
+        }
+      }
+    }
+  },
+  "ㄞ": {
+    "def": {
+      "en": "bopomofo 'ai'",
+      "zh-TW": "注音符號「ㄞ」（複韻母 ai）",
+      "zh-CN": "注音符号「ㄞ」（对应拼音 ai）",
+      "ja": "注音符号「ㄞ」（台湾の国語発音記号 ai）",
+      "ko": "주음부호 'ㄞ' (대만 발음 기호 ai)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號複韻母之一，對應漢語拼音「ai」。",
+        "phrases": [
+          {
+            "text": "台北",
+            "reading": "Tái běi · ㄊㄞˊ ㄅㄟˇ",
+            "gloss": "Taipei"
+          },
+          {
+            "text": "可愛",
+            "reading": "kě ài · ㄎㄜˇ ㄞˋ",
+            "gloss": "cute"
+          },
+          {
+            "text": "白飯",
+            "reading": "bái fàn · ㄅㄞˊ ㄈㄢˋ",
+            "gloss": "steamed white rice"
+          }
+        ],
+        "sentence": {
+          "text": "巷子裡的貓咪又安靜又可愛。",
+          "reading": "Xiàngzi lǐ de māomī yòu ānjìng yòu kě'ài.",
+          "gloss": "The kitten in the alley is both quiet and adorable."
+        }
+      }
+    }
+  },
+  "ㄟ": {
+    "def": {
+      "en": "bopomofo 'ei'",
+      "zh-TW": "注音符號「ㄟ」（複韻母 ei）",
+      "zh-CN": "注音符号「ㄟ」（对应拼音 ei）",
+      "ja": "注音符号「ㄟ」（台湾の国語発音記号 ei）",
+      "ko": "주음부호 'ㄟ' (대만 발음 기호 ei)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號複韻母之一，對應漢語拼音「ei」。",
+        "phrases": [
+          {
+            "text": "咖啡",
+            "reading": "kā fēi · ㄎㄚ ㄈㄟ",
+            "gloss": "coffee"
+          },
+          {
+            "text": "妹妹",
+            "reading": "mèi mei · ㄇㄟˋ ㄇㄟ˙",
+            "gloss": "younger sister"
+          },
+          {
+            "text": "北風",
+            "reading": "běi fēng · ㄅㄟˇ ㄈㄥ",
+            "gloss": "north wind"
+          }
+        ],
+        "sentence": {
+          "text": "妹妹在陽台泡了一杯香濃的熱咖啡。",
+          "reading": "Mèimei zài yángtái pào le yì bēi xiāngnóng de rè kāfēi.",
+          "gloss": "My younger sister brewed a rich cup of hot coffee on the balcony."
+        }
+      }
+    }
+  },
+  "ㄠ": {
+    "def": {
+      "en": "bopomofo 'ao'",
+      "zh-TW": "注音符號「ㄠ」（複韻母 ao）",
+      "zh-CN": "注音符号「ㄠ」（对应拼音 ao）",
+      "ja": "注音符号「ㄠ」（台湾の国語発音記号 ao）",
+      "ko": "주음부호 'ㄠ' (대만 발음 기호 ao)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號複韻母之一，對應漢語拼音「ao」。",
+        "phrases": [
+          {
+            "text": "貓咪",
+            "reading": "māo mī · ㄇㄠ ㄇㄧ",
+            "gloss": "kitty; cat"
+          },
+          {
+            "text": "草地",
+            "reading": "cǎo dì · ㄘㄠˇ ㄉㄧˋ",
+            "gloss": "lawn; grass"
+          },
+          {
+            "text": "包子",
+            "reading": "bāo zi · ㄅㄠ ㄗ˙",
+            "gloss": "steamed bun"
+          }
+        ],
+        "sentence": {
+          "text": "天氣暖和的時候，貓咪喜歡躺在草地上曬太陽。",
+          "reading": "Tiānqì nuǎnhuo de shíhòu, māomī xǐhuān tǎng zài cǎodì shàng shài tàiyáng.",
+          "gloss": "When the weather is warm, cats love lying in the sun on the grass."
+        }
+      }
+    }
+  },
+  "ㄡ": {
+    "def": {
+      "en": "bopomofo 'ou'",
+      "zh-TW": "注音符號「ㄡ」（複韻母 ou）",
+      "zh-CN": "注音符号「ㄡ」（对应拼音 ou）",
+      "ja": "注音符号「ㄡ」（台湾の国語発音記号 ou）",
+      "ko": "주음부호 'ㄡ' (대만 발음 기호 ou)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號複韻母之一，對應漢語拼音「ou」。",
+        "phrases": [
+          {
+            "text": "豆腐",
+            "reading": "dòu fu · ㄉㄡˋ ㄈㄨˇ",
+            "gloss": "tofu"
+          },
+          {
+            "text": "門口",
+            "reading": "mén kǒu · ㄇㄣˊ ㄎㄡˇ",
+            "gloss": "doorway"
+          },
+          {
+            "text": "小狗",
+            "reading": "xiǎo gǒu · ㄒㄧㄠˇ ㄍㄡˇ",
+            "gloss": "puppy"
+          }
+        ],
+        "sentence": {
+          "text": "門口那隻小狗開心地搖著尾巴。",
+          "reading": "Ménkǒu nà zhī xiǎogǒu kāixīn de yáozhe wěiba.",
+          "gloss": "The puppy at the doorway is happily wagging its tail."
+        }
+      }
+    }
+  },
+  "ㄢ": {
+    "def": {
+      "en": "bopomofo 'an'",
+      "zh-TW": "注音符號「ㄢ」（鼻韻母 an）",
+      "zh-CN": "注音符号「ㄢ」（对应拼音 an）",
+      "ja": "注音符号「ㄢ」（台湾の国語発音記号 an）",
+      "ko": "주음부호 'ㄢ' (대만 발음 기호 an)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號前鼻音韻母，對應漢語拼音「an」。",
+        "phrases": [
+          {
+            "text": "安靜",
+            "reading": "ān jìng · ㄢ ㄐㄧㄥˋ",
+            "gloss": "quiet"
+          },
+          {
+            "text": "山林",
+            "reading": "shān lín · ㄕㄢ ㄌㄧㄣˊ",
+            "gloss": "mountain forest"
+          },
+          {
+            "text": "晚飯",
+            "reading": "wǎn fàn · ㄨㄢˇ ㄈㄢˋ",
+            "gloss": "dinner"
+          }
+        ],
+        "sentence": {
+          "text": "山林裡非常安靜，只聽得見風吹樹葉的聲音。",
+          "reading": "Shānlín lǐ fēicháng ānjìng, zhǐ tīngdejiàn fēng chuī shùyè de shēngyīn.",
+          "gloss": "It is very quiet in the mountain forest, with only the sound of wind in the leaves."
+        }
+      }
+    }
+  },
+  "ㄣ": {
+    "def": {
+      "en": "bopomofo 'en'",
+      "zh-TW": "注音符號「ㄣ」（鼻韻母 en）",
+      "zh-CN": "注音符号「ㄣ」（对应拼音 en）",
+      "ja": "注音符号「ㄣ」（台湾の国語発音記号 en）",
+      "ko": "주음부호 'ㄣ' (대만 발음 기호 en)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號前鼻音韻母，對應漢語拼音「en」。",
+        "phrases": [
+          {
+            "text": "門口",
+            "reading": "mén kǒu · ㄇㄣˊ ㄎㄡˇ",
+            "gloss": "entrance; doorway"
+          },
+          {
+            "text": "認真",
+            "reading": "rèn zhēn · ㄖㄣˋ ㄓㄣ",
+            "gloss": "earnest; serious"
+          },
+          {
+            "text": "人們",
+            "reading": "rén men · ㄖㄣˊ ㄇㄣ˙",
+            "gloss": "people"
+          }
+        ],
+        "sentence": {
+          "text": "他每天都很認真地練習寫毛筆字。",
+          "reading": "Tā měitiān dōu hěn rènzhēn de liànxí xiě máobǐzì.",
+          "gloss": "He practices calligraphy earnestly every single day."
+        }
+      }
+    }
+  },
+  "ㄤ": {
+    "def": {
+      "en": "bopomofo 'ang'",
+      "zh-TW": "注音符號「ㄤ」（後鼻音韻母 ang）",
+      "zh-CN": "注音符号「ㄤ」（对应拼音 ang）",
+      "ja": "注音符号「ㄤ」（台湾の国語発音記号 ang）",
+      "ko": "주음부호 'ㄤ' (대만 발음 기호 ang)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號後鼻音韻母，對應漢語拼音「ang」。",
+        "phrases": [
+          {
+            "text": "芒果",
+            "reading": "máng guǒ · ㄇㄤˊ ㄍㄨㄛˇ",
+            "gloss": "mango"
+          },
+          {
+            "text": "湯圓",
+            "reading": "tāng yuán · ㄊㄤ ㄩㄢˊ",
+            "gloss": "glutinous rice ball"
+          },
+          {
+            "text": "陽光",
+            "reading": "yáng guāng · ㄧㄤˊ ㄍㄨㄤ",
+            "gloss": "sunlight"
+          }
+        ],
+        "sentence": {
+          "text": "夏天的愛文芒果又香又甜。",
+          "reading": "Xiàtiān de Àiwén mángguǒ yòu xiāng yòu tián.",
+          "gloss": "Summer Irwin mangoes are both fragrant and sweet."
+        }
+      }
+    }
+  },
+  "ㄥ": {
+    "def": {
+      "en": "bopomofo 'eng'",
+      "zh-TW": "注音符號「ㄥ」（後鼻音韻母 eng）",
+      "zh-CN": "注音符号「ㄥ」（对应拼音 eng）",
+      "ja": "注音符号「ㄥ」（台湾の国語発音記号 eng）",
+      "ko": "주음부호 'ㄥ' (대만 발음 기호 eng)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號後鼻音韻母，對應漢語拼音「eng」。",
+        "phrases": [
+          {
+            "text": "風箏",
+            "reading": "fēng zhēng · ㄈㄥ ㄓㄥ",
+            "gloss": "kite"
+          },
+          {
+            "text": "燈籠",
+            "reading": "dēng lóng · ㄉㄥ ㄌㄨㄥˊ",
+            "gloss": "lantern"
+          },
+          {
+            "text": "朋友",
+            "reading": "péng yǒu · ㄆㄥˊ ㄧㄡˇ",
+            "gloss": "friend"
+          }
+        ],
+        "sentence": {
+          "text": "傍晚我和朋友在草坪上一起放風箏。",
+          "reading": "Bàngwǎn wǒ hé péngyou zài cǎopíng shàng yìqǐ fàng fēngzheng.",
+          "gloss": "In the evening, my friends and I flew kites together on the lawn."
+        }
+      }
+    }
+  },
+  "ㄦ": {
+    "def": {
+      "en": "bopomofo 'er'",
+      "zh-TW": "注音符號「ㄦ」（捲舌韻母 er）",
+      "zh-CN": "注音符号「ㄦ」（对应拼音 er）",
+      "ja": "注音符号「ㄦ」（台湾の国語発音記号 er）",
+      "ko": "주음부호 'ㄦ' (대만 발음 기호 er)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號捲舌韻母，單獨成音，對應漢語拼音「er」。",
+        "phrases": [
+          {
+            "text": "耳朵",
+            "reading": "ěr duo · ㄦˇ ㄉㄨㄛ˙",
+            "gloss": "ear"
+          },
+          {
+            "text": "兒子",
+            "reading": "ér zi · ㄦˊ ㄗ˙",
+            "gloss": "son"
+          },
+          {
+            "text": "第二",
+            "reading": "dì èr · ㄉㄧˋ ㄦˋ",
+            "gloss": "second"
+          }
+        ],
+        "sentence": {
+          "text": "他戴上耳機，靜靜聽著第二首鋼琴曲。",
+          "reading": "Tā dàishàng ěrjī, jìngjìng tīngzhe dì èr shǒu gāngqínqǔ.",
+          "gloss": "He put on his headphones and quietly listened to the second piano piece."
+        }
+      }
+    }
+  },
+  "た": {
+    "def": {
+      "en": "hiragana 'ta'",
+      "zh-TW": "平假名「た」（ta）",
+      "zh-CN": "平假名「た」（ta）",
+      "ja": "ひらがな「た」",
+      "ko": "히라가나 'た' (ta)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなタ行の最初の文字。",
+        "phrases": [
+          {
+            "text": "たまご",
+            "reading": "たまご · tamago",
+            "gloss": "egg"
+          },
+          {
+            "text": "たべる",
+            "reading": "たべる · taberu",
+            "gloss": "eat"
+          },
+          {
+            "text": "たかい",
+            "reading": "たかい · takai",
+            "gloss": "high; expensive"
+          }
+        ],
+        "sentence": {
+          "text": "あしたのあさはたまごをたべます。",
+          "reading": "Ashita no asa wa tamago o tabemasu.",
+          "gloss": "I will eat eggs tomorrow morning."
+        }
+      }
+    }
+  },
+  "ち": {
+    "def": {
+      "en": "hiragana 'chi'",
+      "zh-TW": "平假名「ち」（chi）",
+      "zh-CN": "平假名「ち」（chi）",
+      "ja": "ひらがな「ち」",
+      "ko": "히라가나 'ち' (chi)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなタ行の文字。ローマ字は chi / ti。",
+        "phrases": [
+          {
+            "text": "ちいさい",
+            "reading": "ちいさい · chiisai",
+            "gloss": "small"
+          },
+          {
+            "text": "ちず",
+            "reading": "ちず · chizu",
+            "gloss": "map"
+          },
+          {
+            "text": "みち",
+            "reading": "みち · michi",
+            "gloss": "road; path"
+          }
+        ],
+        "sentence": {
+          "text": "ちずをみながらみちをあるきました。",
+          "reading": "Chizu o minagara michi o arukimashita.",
+          "gloss": "I walked down the road while looking at a map."
+        }
+      }
+    }
+  },
+  "つ": {
+    "def": {
+      "en": "hiragana 'tsu'",
+      "zh-TW": "平假名「つ」（tsu）",
+      "zh-CN": "平假名「つ」（tsu）",
+      "ja": "ひらがな「つ」",
+      "ko": "히라가나 'つ' (tsu)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなタ行の文字。ローマ字は tsu / tu。",
+        "phrases": [
+          {
+            "text": "つき",
+            "reading": "つき · tsuki",
+            "gloss": "moon"
+          },
+          {
+            "text": "つくる",
+            "reading": "つくる · tsukuru",
+            "gloss": "make"
+          },
+          {
+            "text": "くつ",
+            "reading": "くつ · kutsu",
+            "gloss": "shoes"
+          }
+        ],
+        "sentence": {
+          "text": "よぞらにきれいなつきがうかんでいる。",
+          "reading": "Yozora ni kirei na tsuki ga ukande iru.",
+          "gloss": "A beautiful moon is floating in the night sky."
+        }
+      }
+    }
+  },
+  "て": {
+    "def": {
+      "en": "hiragana 'te'",
+      "zh-TW": "平假名「て」（te）",
+      "zh-CN": "平假名「て」（te）",
+      "ja": "ひらがな「て」",
+      "ko": "히라가나 'て' (te)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなタ行の文字。「手」の語源でもある。",
+        "phrases": [
+          {
+            "text": "てがみ",
+            "reading": "てがみ · tegami",
+            "gloss": "letter"
+          },
+          {
+            "text": "てんき",
+            "reading": "てんき · tenki",
+            "gloss": "weather"
+          },
+          {
+            "text": "てつだう",
+            "reading": "てつだう · tetsudau",
+            "gloss": "help"
+          }
+        ],
+        "sentence": {
+          "text": "きょうはいいてんきでてがみをかきました。",
+          "reading": "Kyō wa ii tenki de tegami o kakimashita.",
+          "gloss": "The weather was nice today, so I wrote a letter."
+        }
+      }
+    }
+  },
+  "と": {
+    "def": {
+      "en": "hiragana 'to'",
+      "zh-TW": "平假名「と」（to）",
+      "zh-CN": "平假名「と」（to）",
+      "ja": "ひらがな「と」",
+      "ko": "히라가나 'と' (to)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなタ行の最後の文字。並立助詞にも使う。",
+        "phrases": [
+          {
+            "text": "とり",
+            "reading": "とり · tori",
+            "gloss": "bird"
+          },
+          {
+            "text": "とけい",
+            "reading": "とけい · tokei",
+            "gloss": "clock; watch"
+          },
+          {
+            "text": "ともだち",
+            "reading": "ともだち · tomodachi",
+            "gloss": "friend"
+          }
+        ],
+        "sentence": {
+          "text": "ともだちとこうえんでとりをみました。",
+          "reading": "Tomodachi to kōen de tori o mimashita.",
+          "gloss": "I watched birds in the park with a friend."
+        }
+      }
+    }
+  },
+  "な": {
+    "def": {
+      "en": "hiragana 'na'",
+      "zh-TW": "平假名「な」（na）",
+      "zh-CN": "平假名「な」（na）",
+      "ja": "ひらがな「な」",
+      "ko": "히라가나 'な' (na)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなナ行の最初の文字。",
+        "phrases": [
+          {
+            "text": "なつ",
+            "reading": "なつ · natsu",
+            "gloss": "summer"
+          },
+          {
+            "text": "なまえ",
+            "reading": "なまえ · namae",
+            "gloss": "name"
+          },
+          {
+            "text": "はな",
+            "reading": "はな · hana",
+            "gloss": "flower"
+          }
+        ],
+        "sentence": {
+          "text": "なつのあさにきれいなはながさいた。",
+          "reading": "Natsu no asa ni kirei na hana ga saita.",
+          "gloss": "Pretty flowers bloomed on a summer morning."
+        }
+      }
+    }
+  },
+  "に": {
+    "def": {
+      "en": "hiragana 'ni'",
+      "zh-TW": "平假名「に」（ni）",
+      "zh-CN": "平假名「に」（ni）",
+      "ja": "ひらがな「に」",
+      "ko": "히라가나 'に' (ni)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなナ行の文字。場所や時間を示す助詞にも使う。",
+        "phrases": [
+          {
+            "text": "にわ",
+            "reading": "にわ · niwa",
+            "gloss": "garden"
+          },
+          {
+            "text": "にじ",
+            "reading": "にじ · niji",
+            "gloss": "rainbow"
+          },
+          {
+            "text": "くに",
+            "reading": "くに · kuni",
+            "gloss": "country"
+          }
+        ],
+        "sentence": {
+          "text": "あめのあと、にわのうえににじがでた。",
+          "reading": "Ame no ato, niwa no ue ni niji ga deta.",
+          "gloss": "After the rain, a rainbow appeared above the garden."
+        }
+      }
+    }
+  },
+  "ぬ": {
+    "def": {
+      "en": "hiragana 'nu'",
+      "zh-TW": "平假名「ぬ」（nu）",
+      "zh-CN": "平假名「ぬ」（nu）",
+      "ja": "ひらがな「ぬ」",
+      "ko": "히라가나 'ぬ' (nu)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなナ行の文字。",
+        "phrases": [
+          {
+            "text": "いぬ",
+            "reading": "いぬ · inu",
+            "gloss": "dog"
+          },
+          {
+            "text": "ぬの",
+            "reading": "ぬの · nuno",
+            "gloss": "cloth; fabric"
+          },
+          {
+            "text": "ぬるい",
+            "reading": "ぬるい · nurui",
+            "gloss": "lukewarm"
+          }
+        ],
+        "sentence": {
+          "text": "しろいいぬがそとではしっている。",
+          "reading": "Shiroi inu ga soto de hashitte iru.",
+          "gloss": "A white dog is running outside."
+        }
+      }
+    }
+  },
+  "ね": {
+    "def": {
+      "en": "hiragana 'ne'",
+      "zh-TW": "平假名「ね」（ne）",
+      "zh-CN": "平假名「ね」（ne）",
+      "ja": "ひらがな「ね」",
+      "ko": "히라가나 'ね' (ne)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなナ行の文字。終助詞「ね」にもよく使う。",
+        "phrases": [
+          {
+            "text": "ねこ",
+            "reading": "ねこ · neko",
+            "gloss": "cat"
+          },
+          {
+            "text": "ねる",
+            "reading": "ねる · neru",
+            "gloss": "sleep"
+          },
+          {
+            "text": "おねがい",
+            "reading": "おねがい · onegai",
+            "gloss": "please"
+          }
+        ],
+        "sentence": {
+          "text": "ねこがひなたでぐっすりねている。",
+          "reading": "Neko ga hinata de gussuri nete iru.",
+          "gloss": "The cat is fast asleep in the sunny spot."
+        }
+      }
+    }
+  },
+  "の": {
+    "def": {
+      "en": "hiragana 'no'",
+      "zh-TW": "平假名「の」（no）",
+      "zh-CN": "平假名「の」（no）",
+      "ja": "ひらがな「の」",
+      "ko": "히라가나 'の' (no)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなナ行の最後の文字。所有を示す助詞として頻出。",
+        "phrases": [
+          {
+            "text": "のみもの",
+            "reading": "のみもの · nomimono",
+            "gloss": "drink"
+          },
+          {
+            "text": "のる",
+            "reading": "のる · noru",
+            "gloss": "ride"
+          },
+          {
+            "text": "きのう",
+            "reading": "きのう · kinō",
+            "gloss": "yesterday"
+          }
+        ],
+        "sentence": {
+          "text": "きのうはでんしゃにのってうみへいきました。",
+          "reading": "Kinō wa densha ni notte umi e ikimashita.",
+          "gloss": "Yesterday I took the train to the sea."
+        }
+      }
+    }
+  },
+  "は": {
+    "def": {
+      "en": "hiragana 'ha'",
+      "zh-TW": "平假名「は」（ha）",
+      "zh-CN": "平假名「は」（ha）",
+      "ja": "ひらがな「は」",
+      "ko": "히라가나 'は' (ha)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなハ行の最初の文字。主題の助詞は「わ」と読む。",
+        "phrases": [
+          {
+            "text": "はな",
+            "reading": "はな · hana",
+            "gloss": "flower; nose"
+          },
+          {
+            "text": "はる",
+            "reading": "はる · haru",
+            "gloss": "spring"
+          },
+          {
+            "text": "はしる",
+            "reading": "はしる · hashiru",
+            "gloss": "run"
+          }
+        ],
+        "sentence": {
+          "text": "はるになるとあたたかいかぜがふきます。",
+          "reading": "Haru ni naru to atatakai kaze ga fukimasu.",
+          "gloss": "When spring comes, a warm breeze blows."
+        }
+      }
+    }
+  },
+  "ひ": {
+    "def": {
+      "en": "hiragana 'hi'",
+      "zh-TW": "平假名「ひ」（hi）",
+      "zh-CN": "平假名「ひ」（hi）",
+      "ja": "ひらがな「ひ」",
+      "ko": "히라가나 'ひ' (hi)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなハ行の文字。",
+        "phrases": [
+          {
+            "text": "ひと",
+            "reading": "ひと · hito",
+            "gloss": "person"
+          },
+          {
+            "text": "ひかり",
+            "reading": "ひかり · hikari",
+            "gloss": "light"
+          },
+          {
+            "text": "ひる",
+            "reading": "ひる · hiru",
+            "gloss": "noon; daytime"
+          }
+        ],
+        "sentence": {
+          "text": "あさのひかりがへやにさしこんだ。",
+          "reading": "Asa no hikari ga heya ni sashikonda.",
+          "gloss": "Morning light shone into the room."
+        }
+      }
+    }
+  },
+  "ふ": {
+    "def": {
+      "en": "hiragana 'fu'",
+      "zh-TW": "平假名「ふ」（fu）",
+      "zh-CN": "平假名「ふ」（fu）",
+      "ja": "ひらがな「ふ」",
+      "ko": "히라가나 'ふ' (fu)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなハ行の文字。ローマ字は fu / hu。",
+        "phrases": [
+          {
+            "text": "ふゆ",
+            "reading": "ふゆ · fuyu",
+            "gloss": "winter"
+          },
+          {
+            "text": "ふね",
+            "reading": "ふね · fune",
+            "gloss": "boat; ship"
+          },
+          {
+            "text": "ふうせん",
+            "reading": "ふうせん · fūsen",
+            "gloss": "balloon"
+          }
+        ],
+        "sentence": {
+          "text": "ふゆのさむいひにゆげのたつおちゃをのむ。",
+          "reading": "Fuyu no samui hi ni yuge no tatsu ocha o nomu.",
+          "gloss": "On a cold winter day, I drink steaming hot tea."
+        }
+      }
+    }
+  },
+  "へ": {
+    "def": {
+      "en": "hiragana 'he'",
+      "zh-TW": "平假名「へ」（he）",
+      "zh-CN": "平假名「へ」（he）",
+      "ja": "ひらがな「へ」",
+      "ko": "히라가나 'へ' (he)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなハ行の文字。方向助詞は「え」と読む。",
+        "phrases": [
+          {
+            "text": "へや",
+            "reading": "へや · heya",
+            "gloss": "room"
+          },
+          {
+            "text": "へた",
+            "reading": "へた · heta",
+            "gloss": "unskillful"
+          },
+          {
+            "text": "うみへ",
+            "reading": "うみへ · umi e",
+            "gloss": "to the sea"
+          }
+        ],
+        "sentence": {
+          "text": "へやをきれいにそうじしてきぶんがよくなった。",
+          "reading": "Heya o kirei ni sōji shite kibun ga yoku natta.",
+          "gloss": "Cleaning my room made me feel much better."
+        }
+      }
+    }
+  },
+  "ほ": {
+    "def": {
+      "en": "hiragana 'ho'",
+      "zh-TW": "平假名「ほ」（ho）",
+      "zh-CN": "平假名「ほ」（ho）",
+      "ja": "ひらがな「ほ」",
+      "ko": "히라가나 'ほ' (ho)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなハ行の最後の文字。",
+        "phrases": [
+          {
+            "text": "ほし",
+            "reading": "ほし · hoshi",
+            "gloss": "star"
+          },
+          {
+            "text": "ほん",
+            "reading": "ほん · hon",
+            "gloss": "book"
+          },
+          {
+            "text": "ほたる",
+            "reading": "ほたる · hotaru",
+            "gloss": "firefly"
+          }
+        ],
+        "sentence": {
+          "text": "しずかなよるにほしをみながらほんをよむ。",
+          "reading": "Shizuka na yoru ni hoshi o minagara hon o yomu.",
+          "gloss": "On a quiet night, I read a book while watching the stars."
+        }
+      }
+    }
+  },
+  "ま": {
+    "def": {
+      "en": "hiragana 'ma'",
+      "zh-TW": "平假名「ま」（ma）",
+      "zh-CN": "平假名「ま」（ma）",
+      "ja": "ひらがな「ま」",
+      "ko": "히라가나 'ま' (ma)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなマ行の最初の文字。",
+        "phrases": [
+          {
+            "text": "まど",
+            "reading": "まど · mado",
+            "gloss": "window"
+          },
+          {
+            "text": "まち",
+            "reading": "まち · machi",
+            "gloss": "town"
+          },
+          {
+            "text": "まいにち",
+            "reading": "まいにち · mainichi",
+            "gloss": "every day"
+          }
+        ],
+        "sentence": {
+          "text": "まいにちあさにまどをあけてくうきをいれかえる。",
+          "reading": "Mainichi asa ni mado o akete kūki o irekaeru.",
+          "gloss": "Every morning I open the window to air out the room."
+        }
+      }
+    }
+  },
+  "み": {
+    "def": {
+      "en": "hiragana 'mi'",
+      "zh-TW": "平假名「み」（mi）",
+      "zh-CN": "平假名「み」（mi）",
+      "ja": "ひらがな「み」",
+      "ko": "히라가나 'み' (mi)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなマ行の文字。",
+        "phrases": [
+          {
+            "text": "みず",
+            "reading": "みず · mizu",
+            "gloss": "water"
+          },
+          {
+            "text": "みみ",
+            "reading": "みみ · mimi",
+            "gloss": "ear"
+          },
+          {
+            "text": "みどり",
+            "reading": "みどり · midori",
+            "gloss": "green"
+          }
+        ],
+        "sentence": {
+          "text": "つめたいみずをのんでほっとひといきついた。",
+          "reading": "Tsumetai mizu o nonde hotto hitoiki tsuita.",
+          "gloss": "I drank cold water and caught my breath."
+        }
+      }
+    }
+  },
+  "む": {
+    "def": {
+      "en": "hiragana 'mu'",
+      "zh-TW": "平假名「む」（mu）",
+      "zh-CN": "平假名「む」（mu）",
+      "ja": "ひらがな「む」",
+      "ko": "히라가나 'む' (mu)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなマ行の文字。",
+        "phrases": [
+          {
+            "text": "むし",
+            "reading": "むし · mushi",
+            "gloss": "insect"
+          },
+          {
+            "text": "むずかしい",
+            "reading": "むずかしい · muzukashii",
+            "gloss": "difficult"
+          },
+          {
+            "text": "むかし",
+            "reading": "むかし · mukashi",
+            "gloss": "long ago"
+          }
+        ],
+        "sentence": {
+          "text": "むかしばなしをききながらねむりについた。",
+          "reading": "Mukashibanashi o kikinagara nemuri ni tsuita.",
+          "gloss": "I fell asleep listening to an old folk tale."
+        }
+      }
+    }
+  },
+  "め": {
+    "def": {
+      "en": "hiragana 'me'",
+      "zh-TW": "平假名「め」（me）",
+      "zh-CN": "平假名「め」（me）",
+      "ja": "ひらがな「め」",
+      "ko": "히라가나 'め' (me)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなマ行の文字。",
+        "phrases": [
+          {
+            "text": "めがね",
+            "reading": "めがね · megane",
+            "gloss": "glasses"
+          },
+          {
+            "text": "あめ",
+            "reading": "あめ · ame",
+            "gloss": "rain; candy"
+          },
+          {
+            "text": "ゆめ",
+            "reading": "ゆめ · yume",
+            "gloss": "dream"
+          }
+        ],
+        "sentence": {
+          "text": "あさのあめがやんで、めがねをふきました。",
+          "reading": "Asa no ame ga yande, megane o fukimashita.",
+          "gloss": "The morning rain stopped, and I wiped my glasses."
+        }
+      }
+    }
+  },
+  "も": {
+    "def": {
+      "en": "hiragana 'mo'",
+      "zh-TW": "平假名「も」（mo）",
+      "zh-CN": "平假名「も」（mo）",
+      "ja": "ひらがな「も」",
+      "ko": "히라가나 'も' (mo)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなマ行の最後の文字。「も」は並列の助詞としても頻出。",
+        "phrases": [
+          {
+            "text": "もり",
+            "reading": "もり · mori",
+            "gloss": "forest"
+          },
+          {
+            "text": "もも",
+            "reading": "もも · momo",
+            "gloss": "peach"
+          },
+          {
+            "text": "もの",
+            "reading": "もの · mono",
+            "gloss": "thing"
+          }
+        ],
+        "sentence": {
+          "text": "もりのなかをしずかにあるきました。",
+          "reading": "Mori no naka o shizuka ni arukimashita.",
+          "gloss": "I walked quietly through the forest."
+        }
+      }
+    }
+  },
+  "や": {
+    "def": {
+      "en": "hiragana 'ya'",
+      "zh-TW": "平假名「や」（ya）",
+      "zh-CN": "平假名「や」（ya）",
+      "ja": "ひらがな「や」",
+      "ko": "히라가나 'や' (ya)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなヤ行の最初の文字。",
+        "phrases": [
+          {
+            "text": "やま",
+            "reading": "やま · yama",
+            "gloss": "mountain"
+          },
+          {
+            "text": "やすみ",
+            "reading": "やすみ · yasumi",
+            "gloss": "holiday; rest"
+          },
+          {
+            "text": "やさい",
+            "reading": "やさい · yasai",
+            "gloss": "vegetable"
+          }
+        ],
+        "sentence": {
+          "text": "やすみのひはやまへハイキングにいきます。",
+          "reading": "Yasumi no hi wa yama e haikingu ni ikimasu.",
+          "gloss": "On my day off, I go hiking in the mountains."
+        }
+      }
+    }
+  },
+  "ゆ": {
+    "def": {
+      "en": "hiragana 'yu'",
+      "zh-TW": "平假名「ゆ」（yu）",
+      "zh-CN": "平假名「ゆ」（yu）",
+      "ja": "ひらがな「ゆ」",
+      "ko": "히라가나 'ゆ' (yu)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなヤ行の文字。",
+        "phrases": [
+          {
+            "text": "ゆき",
+            "reading": "ゆき · yuki",
+            "gloss": "snow"
+          },
+          {
+            "text": "ゆめ",
+            "reading": "ゆめ · yume",
+            "gloss": "dream"
+          },
+          {
+            "text": "ゆび",
+            "reading": "ゆび · yubi",
+            "gloss": "finger"
+          }
+        ],
+        "sentence": {
+          "text": "ゆきがしずかにふりつもりはじめた。",
+          "reading": "Yuki ga shizuka ni furitsumori hajimeta.",
+          "gloss": "Snow quietly began to pile up."
+        }
+      }
+    }
+  },
+  "よ": {
+    "def": {
+      "en": "hiragana 'yo'",
+      "zh-TW": "平假名「よ」（yo）",
+      "zh-CN": "平假名「よ」（yo）",
+      "ja": "ひらがな「よ」",
+      "ko": "히라가나 'よ' (yo)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなヤ行の最後の文字。",
+        "phrases": [
+          {
+            "text": "よる",
+            "reading": "よる · yoru",
+            "gloss": "night"
+          },
+          {
+            "text": "よむ",
+            "reading": "よむ · yomu",
+            "gloss": "read"
+          },
+          {
+            "text": "よい",
+            "reading": "よい · yoi",
+            "gloss": "good"
+          }
+        ],
+        "sentence": {
+          "text": "よるにすきなほんをよむじかんがしあわせだ。",
+          "reading": "Yoru ni suki na hon o yomu jikan ga shiawase da.",
+          "gloss": "Reading my favorite book at night makes me happy."
+        }
+      }
+    }
+  },
+  "ら": {
+    "def": {
+      "en": "hiragana 'ra'",
+      "zh-TW": "平假名「ら」（ra）",
+      "zh-CN": "平假名「ら」（ra）",
+      "ja": "ひらがな「ら」",
+      "ko": "히라가나 'ら' (ra)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなラ行の最初の文字。",
+        "phrases": [
+          {
+            "text": "そら",
+            "reading": "そら · sora",
+            "gloss": "sky"
+          },
+          {
+            "text": "らく",
+            "reading": "らく · raku",
+            "gloss": "comfortable"
+          },
+          {
+            "text": "さくら",
+            "reading": "さくら · sakura",
+            "gloss": "cherry blossom"
+          }
+        ],
+        "sentence": {
+          "text": "あおいそらにさくらのはなびらがまった。",
+          "reading": "Aoi sora ni sakura no hanabira ga matta.",
+          "gloss": "Cherry blossom petals danced in the blue sky."
+        }
+      }
+    }
+  },
+  "り": {
+    "def": {
+      "en": "hiragana 'ri'",
+      "zh-TW": "平假名「り」（ri）",
+      "zh-CN": "平假名「り」（ri）",
+      "ja": "ひらがな「り」",
+      "ko": "히라가나 'り' (ri)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなラ行の文字。",
+        "phrases": [
+          {
+            "text": "りんご",
+            "reading": "りんご · ringo",
+            "gloss": "apple"
+          },
+          {
+            "text": "りょこう",
+            "reading": "りょこう · ryokō",
+            "gloss": "travel"
+          },
+          {
+            "text": "とり",
+            "reading": "とり · tori",
+            "gloss": "bird"
+          }
+        ],
+        "sentence": {
+          "text": "あかいりんごをふたつかってかえりました。",
+          "reading": "Akai ringo o futatsu katte kaerimashita.",
+          "gloss": "I bought two red apples on my way home."
+        }
+      }
+    }
+  },
+  "る": {
+    "def": {
+      "en": "hiragana 'ru'",
+      "zh-TW": "平假名「る」（ru）",
+      "zh-CN": "平假名「る」（ru）",
+      "ja": "ひらがな「る」",
+      "ko": "히라가나 'る' (ru)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなラ行の文字。動詞の終止形で頻出。",
+        "phrases": [
+          {
+            "text": "くるま",
+            "reading": "くるま · kuruma",
+            "gloss": "car"
+          },
+          {
+            "text": "よる",
+            "reading": "よる · yoru",
+            "gloss": "night"
+          },
+          {
+            "text": "あるく",
+            "reading": "あるく · aruku",
+            "gloss": "walk"
+          }
+        ],
+        "sentence": {
+          "text": "ゆうがたにかわぞいをゆっくりあるく。",
+          "reading": "Yūgata ni kawazoi o yukkuri aruku.",
+          "gloss": "In the evening, I stroll slowly along the river."
+        }
+      }
+    }
+  },
+  "れ": {
+    "def": {
+      "en": "hiragana 're'",
+      "zh-TW": "平假名「れ」（re）",
+      "zh-CN": "平假名「れ」（re）",
+      "ja": "ひらがな「れ」",
+      "ko": "히라가나 'れ' (re)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなラ行の文字。",
+        "phrases": [
+          {
+            "text": "れい",
+            "reading": "れい · rei",
+            "gloss": "example; bow"
+          },
+          {
+            "text": "れんしゅう",
+            "reading": "れんしゅう · renshū",
+            "gloss": "practice"
+          },
+          {
+            "text": "きれい",
+            "reading": "きれい · kirei",
+            "gloss": "pretty; clean"
+          }
+        ],
+        "sentence": {
+          "text": "まいにちピアノのれんしゅうをしています。",
+          "reading": "Mainichi piano no renshū o shite imasu.",
+          "gloss": "I practice the piano every day."
+        }
+      }
+    }
+  },
+  "ろ": {
+    "def": {
+      "en": "hiragana 'ro'",
+      "zh-TW": "平假名「ろ」（ro）",
+      "zh-CN": "平假名「ろ」（ro）",
+      "ja": "ひらがな「ろ」",
+      "ko": "히라가나 'ろ' (ro)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなラ行の最後の文字。",
+        "phrases": [
+          {
+            "text": "いろ",
+            "reading": "いろ · iro",
+            "gloss": "color"
+          },
+          {
+            "text": "くろ",
+            "reading": "くろ · kuro",
+            "gloss": "black"
+          },
+          {
+            "text": "おふろ",
+            "reading": "おふろ · ofuro",
+            "gloss": "bath"
+          }
+        ],
+        "sentence": {
+          "text": "あったかいおふろにはいってほっとした。",
+          "reading": "Attakai ofuro ni haitte hotto shita.",
+          "gloss": "I felt relieved after soaking in a warm bath."
+        }
+      }
+    }
+  },
+  "わ": {
+    "def": {
+      "en": "hiragana 'wa'",
+      "zh-TW": "平假名「わ」（wa）",
+      "zh-CN": "平假名「わ」（wa）",
+      "ja": "ひらがな「わ」",
+      "ko": "히라가나 'わ' (wa)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなワ行の最初の文字。",
+        "phrases": [
+          {
+            "text": "わたし",
+            "reading": "わたし · watashi",
+            "gloss": "I; me"
+          },
+          {
+            "text": "かわ",
+            "reading": "かわ · kawa",
+            "gloss": "river"
+          },
+          {
+            "text": "わらう",
+            "reading": "わらう · warau",
+            "gloss": "laugh; smile"
+          }
+        ],
+        "sentence": {
+          "text": "わたしはかぞくといっしょにわらうのがすきだ。",
+          "reading": "Watashi wa kazoku to issho ni warau no ga suki da.",
+          "gloss": "I love laughing together with my family."
+        }
+      }
+    }
+  },
+  "を": {
+    "def": {
+      "en": "hiragana 'wo'",
+      "zh-TW": "平假名「を」（wo）",
+      "zh-CN": "平假名「を」（wo）",
+      "ja": "ひらがな「を」",
+      "ko": "히라가나 'を' (wo)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "目的語を示す助詞「を」。現代語では通常「お」と発音する。",
+        "phrases": [
+          {
+            "text": "ほんをよむ",
+            "reading": "ほんをよむ · hon o yomu",
+            "gloss": "read a book"
+          },
+          {
+            "text": "みずをのむ",
+            "reading": "みずをのむ · mizu o nomu",
+            "gloss": "drink water"
+          },
+          {
+            "text": "てをあらう",
+            "reading": "てをあらう · te o arau",
+            "gloss": "wash hands"
+          }
+        ],
+        "sentence": {
+          "text": "かえってきたらまずてをあらいます。",
+          "reading": "Kaette kitara mazu te o araimasu.",
+          "gloss": "When I get home, I wash my hands first."
+        }
+      }
+    }
+  },
+  "ん": {
+    "def": {
+      "en": "hiragana 'n'",
+      "zh-TW": "平假名「ん」（n）",
+      "zh-CN": "平假名「ん」（n）",
+      "ja": "ひらがな「ん」",
+      "ko": "히라가나 'ん' (n)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "撥音（はつおん）。語頭には立たず、後ろの音で発音が変化する。",
+        "phrases": [
+          {
+            "text": "ほん",
+            "reading": "ほん · hon",
+            "gloss": "book"
+          },
+          {
+            "text": "りんご",
+            "reading": "りんご · ringo",
+            "gloss": "apple"
+          },
+          {
+            "text": "さんぽ",
+            "reading": "さんぽ · sanpo",
+            "gloss": "walk; stroll"
+          }
+        ],
+        "sentence": {
+          "text": "あさのさんぽはきもちがいいですね。",
+          "reading": "Asa no sanpo wa kimochi ga ii desu ne.",
+          "gloss": "A morning walk feels so refreshing, doesn't it?"
+        }
+      }
+    }
+  },
+  "カ": {
+    "def": {
+      "en": "katakana 'ka'",
+      "zh-TW": "片假名「カ」（ka）",
+      "zh-CN": "片假名「カ」（ka）",
+      "ja": "カタカナ「カ」",
+      "ko": "가타카나 'カ' (ka)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのカ行最初の文字。",
+        "phrases": [
+          {
+            "text": "カメラ",
+            "reading": "かめら · kamera",
+            "gloss": "camera"
+          },
+          {
+            "text": "カフェ",
+            "reading": "かふぇ · kafe",
+            "gloss": "cafe"
+          },
+          {
+            "text": "カレー",
+            "reading": "かれー · karē",
+            "gloss": "curry"
+          }
+        ],
+        "sentence": {
+          "text": "しゅうまつにカフェでカレーをたべた。",
+          "reading": "Shūmatsu ni kafe de karē o tabeta.",
+          "gloss": "I ate curry at a cafe over the weekend."
+        }
+      }
+    }
+  },
+  "キ": {
+    "def": {
+      "en": "katakana 'ki'",
+      "zh-TW": "片假名「キ」（ki）",
+      "zh-CN": "片假名「キ」（ki）",
+      "ja": "カタカナ「キ」",
+      "ko": "가타카나 'キ' (ki)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのカ行の文字。",
+        "phrases": [
+          {
+            "text": "キー",
+            "reading": "きー · kī",
+            "gloss": "key"
+          },
+          {
+            "text": "キッチン",
+            "reading": "きっちん · kitchin",
+            "gloss": "kitchen"
+          },
+          {
+            "text": "キャンプ",
+            "reading": "きゃんぷ · kyanpu",
+            "gloss": "camping"
+          }
+        ],
+        "sentence": {
+          "text": "あきのキャンプはよるがすこしさむい。",
+          "reading": "Aki no kyanpu wa yoru ga sukoshi samui.",
+          "gloss": "Nights get a bit chilly when camping in autumn."
+        }
+      }
+    }
+  },
+  "ク": {
+    "def": {
+      "en": "katakana 'ku'",
+      "zh-TW": "片假名「ク」（ku）",
+      "zh-CN": "片假名「ク」（ku）",
+      "ja": "カタカナ「ク」",
+      "ko": "가타카나 'ク' (ku)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのカ行の文字。",
+        "phrases": [
+          {
+            "text": "クラス",
+            "reading": "くらす · kurasu",
+            "gloss": "class"
+          },
+          {
+            "text": "クリーム",
+            "reading": "くりーむ · kurīmu",
+            "gloss": "cream"
+          },
+          {
+            "text": "クイズ",
+            "reading": "くいず · kuizu",
+            "gloss": "quiz"
+          }
+        ],
+        "sentence": {
+          "text": "みんなでたのしくクイズにちょうせんした。",
+          "reading": "Minna de tanoshiku kuizu ni chōsen shita.",
+          "gloss": "Everyone had fun trying the quiz together."
+        }
+      }
+    }
+  },
+  "ケ": {
+    "def": {
+      "en": "katakana 'ke'",
+      "zh-TW": "片假名「ケ」（ke）",
+      "zh-CN": "片假名「ケ」（ke）",
+      "ja": "カタカナ「ケ」",
+      "ko": "가타카나 'ケ' (ke)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのカ行の文字。",
+        "phrases": [
+          {
+            "text": "ケーキ",
+            "reading": "けーき · kēki",
+            "gloss": "cake"
+          },
+          {
+            "text": "ケース",
+            "reading": "けーす · kēsu",
+            "gloss": "case"
+          },
+          {
+            "text": "ケチャップ",
+            "reading": "けちゃっぷ · kechappu",
+            "gloss": "ketchup"
+          }
+        ],
+        "sentence": {
+          "text": "たんじょうびにいちごのケーキをかった。",
+          "reading": "Tanjōbi ni ichigo no kēki o katta.",
+          "gloss": "I bought a strawberry cake for my birthday."
+        }
+      }
+    }
+  },
+  "コ": {
+    "def": {
+      "en": "katakana 'ko'",
+      "zh-TW": "片假名「コ」（ko）",
+      "zh-CN": "片假名「コ」（ko）",
+      "ja": "カタカナ「コ」",
+      "ko": "가타카나 'コ' (ko)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのカ行最後の文字。",
+        "phrases": [
+          {
+            "text": "コーヒー",
+            "reading": "こーひー · kōhī",
+            "gloss": "coffee"
+          },
+          {
+            "text": "コート",
+            "reading": "こーと · kōto",
+            "gloss": "coat"
+          },
+          {
+            "text": "コップ",
+            "reading": "こっぷ · koppu",
+            "gloss": "glass; cup"
+          }
+        ],
+        "sentence": {
+          "text": "あさにいれたてのコーヒーをのむ。",
+          "reading": "Asa ni iretate no kōhī o nomu.",
+          "gloss": "I drink freshly brewed coffee in the morning."
+        }
+      }
+    }
+  },
+  "サ": {
+    "def": {
+      "en": "katakana 'sa'",
+      "zh-TW": "片假名「サ」（sa）",
+      "zh-CN": "片假名「サ」（sa）",
+      "ja": "カタカナ「サ」",
+      "ko": "가타카나 'サ' (sa)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのサ行最初の文字。",
+        "phrases": [
+          {
+            "text": "サラダ",
+            "reading": "さらだ · sarada",
+            "gloss": "salad"
+          },
+          {
+            "text": "サッカー",
+            "reading": "さっかー · sakkā",
+            "gloss": "soccer"
+          },
+          {
+            "text": "サイン",
+            "reading": "さいん · sain",
+            "gloss": "signature"
+          }
+        ],
+        "sentence": {
+          "text": "しんせんなやさいのサラダをつくった。",
+          "reading": "Shinsen na yasai no sarada o tsukutta.",
+          "gloss": "I made a fresh vegetable salad."
+        }
+      }
+    }
+  },
+  "シ": {
+    "def": {
+      "en": "katakana 'shi'",
+      "zh-TW": "片假名「シ」（shi）",
+      "zh-CN": "片假名「シ」（shi）",
+      "ja": "カタカナ「シ」",
+      "ko": "가타카나 'シ' (shi)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのサ行の文字。「ツ」と点の向きが異なる。",
+        "phrases": [
+          {
+            "text": "シャツ",
+            "reading": "しゃつ · shatsu",
+            "gloss": "shirt"
+          },
+          {
+            "text": "シティ",
+            "reading": "してぃ · shiti",
+            "gloss": "city"
+          },
+          {
+            "text": "シンプル",
+            "reading": "しんぷる · shinpuru",
+            "gloss": "simple"
+          }
+        ],
+        "sentence": {
+          "text": "しろいシャツをきれいにあらった。",
+          "reading": "Shiroi shatsu o kirei ni aratta.",
+          "gloss": "I washed the white shirt cleanly."
+        }
+      }
+    }
+  },
+  "ス": {
+    "def": {
+      "en": "katakana 'su'",
+      "zh-TW": "片假名「ス」（su）",
+      "zh-CN": "片假名「ス」（su）",
+      "ja": "カタカナ「ス」",
+      "ko": "가타카나 'ス' (su)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのサ行の文字。",
+        "phrases": [
+          {
+            "text": "スープ",
+            "reading": "すーぷ · sūpu",
+            "gloss": "soup"
+          },
+          {
+            "text": "スマホ",
+            "reading": "すまほ · sumaho",
+            "gloss": "smartphone"
+          },
+          {
+            "text": "スポーツ",
+            "reading": "すぽーつ · supōtsu",
+            "gloss": "sports"
+          }
+        ],
+        "sentence": {
+          "text": "さむいひはあたたかいスープがいちばんだ。",
+          "reading": "Samui hi wa atatakai sūpu ga ichiban da.",
+          "gloss": "On a cold day, hot soup is the best."
+        }
+      }
+    }
+  },
+  "セ": {
+    "def": {
+      "en": "katakana 'se'",
+      "zh-TW": "片假名「セ」（se）",
+      "zh-CN": "片假名「セ」（se）",
+      "ja": "カタカナ「セ」",
+      "ko": "가타카나 'セ' (se)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのサ行の文字。",
+        "phrases": [
+          {
+            "text": "セーター",
+            "reading": "せーたー · sētā",
+            "gloss": "sweater"
+          },
+          {
+            "text": "セット",
+            "reading": "せっと · setto",
+            "gloss": "set"
+          },
+          {
+            "text": "センター",
+            "reading": "せんたー · sentā",
+            "gloss": "center"
+          }
+        ],
+        "sentence": {
+          "text": "あたたかいセーターをきてでかけた。",
+          "reading": "Atatakai sētā o kite dekaketa.",
+          "gloss": "I went out wearing a warm sweater."
+        }
+      }
+    }
+  },
+  "ソ": {
+    "def": {
+      "en": "katakana 'so'",
+      "zh-TW": "片假名「ソ」（so）",
+      "zh-CN": "片假名「ソ」（so）",
+      "ja": "カタカナ「ソ」",
+      "ko": "가타카나 'ソ' (so)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのサ行最後の文字。「ン」と払う角度が異なる。",
+        "phrases": [
+          {
+            "text": "ソファ",
+            "reading": "そふぁ · sofa",
+            "gloss": "sofa"
+          },
+          {
+            "text": "ソース",
+            "reading": "そーす · sōsu",
+            "gloss": "sauce"
+          },
+          {
+            "text": "ソフト",
+            "reading": "そふと · sofuto",
+            "gloss": "soft; software"
+          }
+        ],
+        "sentence": {
+          "text": "ソファにすわってゆっくりおんがくをきく。",
+          "reading": "Sofa ni suwatte yukkuri ongaku o kiku.",
+          "gloss": "I sit on the sofa and relax listening to music."
+        }
+      }
+    }
+  },
+  "タ": {
+    "def": {
+      "en": "katakana 'ta'",
+      "zh-TW": "片假名「タ」（ta）",
+      "zh-CN": "片假名「タ」（ta）",
+      "ja": "カタカナ「タ」",
+      "ko": "가타카나 'タ' (ta)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのタ行最初の文字。",
+        "phrases": [
+          {
+            "text": "タクシー",
+            "reading": "たくしー · takushī",
+            "gloss": "taxi"
+          },
+          {
+            "text": "タオル",
+            "reading": "たおる · taoru",
+            "gloss": "towel"
+          },
+          {
+            "text": "タイム",
+            "reading": "たいむ · taimu",
+            "gloss": "time"
+          }
+        ],
+        "sentence": {
+          "text": "あめがふってきたのでタクシーをよんだ。",
+          "reading": "Ame ga futte kita node takushī o yonda.",
+          "gloss": "It started raining, so I called a taxi."
+        }
+      }
+    }
+  },
+  "チ": {
+    "def": {
+      "en": "katakana 'chi'",
+      "zh-TW": "片假名「チ」（chi）",
+      "zh-CN": "片假名「チ」（chi）",
+      "ja": "カタカナ「チ」",
+      "ko": "가타카나 'チ' (chi)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのタ行の文字。",
+        "phrases": [
+          {
+            "text": "チーズ",
+            "reading": "ちーず · chīzu",
+            "gloss": "cheese"
+          },
+          {
+            "text": "チケット",
+            "reading": "ちけっと · chiketto",
+            "gloss": "ticket"
+          },
+          {
+            "text": "チーム",
+            "reading": "ちーむ · chīmu",
+            "gloss": "team"
+          }
+        ],
+        "sentence": {
+          "text": "コンサートのチケットがやっととどいた。",
+          "reading": "Konsāto no chiketto ga yatto todoita.",
+          "gloss": "The concert tickets finally arrived."
+        }
+      }
+    }
+  },
+  "ツ": {
+    "def": {
+      "en": "katakana 'tsu'",
+      "zh-TW": "片假名「ツ」（tsu）",
+      "zh-CN": "片假名「ツ」（tsu）",
+      "ja": "カタカナ「ツ」",
+      "ko": "가타카나 'ツ' (tsu)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのタ行の文字。「シ」と点の向きが異なる。",
+        "phrases": [
+          {
+            "text": "ツアー",
+            "reading": "つあー · tsuā",
+            "gloss": "tour"
+          },
+          {
+            "text": "ツナ",
+            "reading": "つな · tsuna",
+            "gloss": "tuna"
+          },
+          {
+            "text": "スポーツ",
+            "reading": "すぽーつ · supōtsu",
+            "gloss": "sports"
+          }
+        ],
+        "sentence": {
+          "text": "なつのツアーをもうしこみました。",
+          "reading": "Natsu no tsuā o mōshikomimashita.",
+          "gloss": "I signed up for a summer tour."
+        }
+      }
+    }
+  },
+  "テ": {
+    "def": {
+      "en": "katakana 'te'",
+      "zh-TW": "片假名「テ」（te）",
+      "zh-CN": "片假名「テ」（te）",
+      "ja": "カタカナ「テ」",
+      "ko": "가타카나 'テ' (te)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのタ行の文字。",
+        "phrases": [
+          {
+            "text": "テーブル",
+            "reading": "てーぶる · tēburu",
+            "gloss": "table"
+          },
+          {
+            "text": "テレビ",
+            "reading": "てれび · terebi",
+            "gloss": "TV"
+          },
+          {
+            "text": "テスト",
+            "reading": "てすと · tesuto",
+            "gloss": "test"
+          }
+        ],
+        "sentence": {
+          "text": "テーブルのうえにはなをかざりました。",
+          "reading": "Tēburu no ue ni hana o kazarimashita.",
+          "gloss": "I placed flowers on the table."
+        }
+      }
+    }
+  },
+  "ト": {
+    "def": {
+      "en": "katakana 'to'",
+      "zh-TW": "片假名「ト」（to）",
+      "zh-CN": "片假名「ト」（to）",
+      "ja": "カタカナ「ト」",
+      "ko": "가타카나 'ト' (to)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのタ行最後の文字。",
+        "phrases": [
+          {
+            "text": "トマト",
+            "reading": "とまと · tomato",
+            "gloss": "tomato"
+          },
+          {
+            "text": "トイレ",
+            "reading": "といれ · toire",
+            "gloss": "restroom"
+          },
+          {
+            "text": "トレイン",
+            "reading": "とれいん · torein",
+            "gloss": "train"
+          }
+        ],
+        "sentence": {
+          "text": "あかいトマトをつかったパスタがおいしい。",
+          "reading": "Akai tomato o tsukatta pasuta ga oishii.",
+          "gloss": "Pasta made with red tomatoes is delicious."
+        }
+      }
+    }
+  },
+  "ナ": {
+    "def": {
+      "en": "katakana 'na'",
+      "zh-TW": "片假名「ナ」（na）",
+      "zh-CN": "片假名「ナ」（na）",
+      "ja": "カタカナ「ナ」",
+      "ko": "가타카나 'ナ' (na)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのナ行最初の文字。",
+        "phrases": [
+          {
+            "text": "ナイフ",
+            "reading": "ないふ · naifu",
+            "gloss": "knife"
+          },
+          {
+            "text": "バナナ",
+            "reading": "ばなな · banana",
+            "gloss": "banana"
+          },
+          {
+            "text": "ナンバー",
+            "reading": "なんばー · nanbā",
+            "gloss": "number"
+          }
+        ],
+        "sentence": {
+          "text": "あさごはんにバナナとヨーグルトをたべた。",
+          "reading": "Asagohan ni banana to yōguruto o tabeta.",
+          "gloss": "I ate a banana and yogurt for breakfast."
+        }
+      }
+    }
+  },
+  "ニ": {
+    "def": {
+      "en": "katakana 'ni'",
+      "zh-TW": "片假名「ニ」（ni）",
+      "zh-CN": "片假名「ニ」（ni）",
+      "ja": "カタカナ「ニ」",
+      "ko": "가타카나 'ニ' (ni)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのナ行の文字。",
+        "phrases": [
+          {
+            "text": "ニュース",
+            "reading": "にゅーす · nyūsu",
+            "gloss": "news"
+          },
+          {
+            "text": "アニメ",
+            "reading": "あにめ · anime",
+            "gloss": "anime"
+          },
+          {
+            "text": "ニット",
+            "reading": "にっと · nitto",
+            "gloss": "knitwear"
+          }
+        ],
+        "sentence": {
+          "text": "あさのニュースでてんきをかくにんする。",
+          "reading": "Asa no nyūsu de tenki o kakunin suru.",
+          "gloss": "I check the weather on the morning news."
+        }
+      }
+    }
+  },
+  "ヌ": {
+    "def": {
+      "en": "katakana 'nu'",
+      "zh-TW": "片假名「ヌ」（nu）",
+      "zh-CN": "片假名「ヌ」（nu）",
+      "ja": "カタカナ「ヌ」",
+      "ko": "가타카나 'ヌ' (nu)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのナ行の文字。",
+        "phrases": [
+          {
+            "text": "ヌードル",
+            "reading": "ぬーどる · nūdoru",
+            "gloss": "noodle"
+          },
+          {
+            "text": "カヌー",
+            "reading": "かぬー · kanū",
+            "gloss": "canoe"
+          },
+          {
+            "text": "アイヌ",
+            "reading": "あいぬ · Ainu",
+            "gloss": "Ainu"
+          }
+        ],
+        "sentence": {
+          "text": "みずうみでカヌーをたのしみました。",
+          "reading": "Mizūmi de kanū o tanoshimimashita.",
+          "gloss": "I enjoyed canoeing on the lake."
+        }
+      }
+    }
+  },
+  "ネ": {
+    "def": {
+      "en": "katakana 'ne'",
+      "zh-TW": "片假名「ネ」（ne）",
+      "zh-CN": "片假名「ネ」（ne）",
+      "ja": "カタカナ「ネ」",
+      "ko": "가타카나 'ネ' (ne)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのナ行の文字。",
+        "phrases": [
+          {
+            "text": "ネット",
+            "reading": "ねっと · netto",
+            "gloss": "internet"
+          },
+          {
+            "text": "ネクタイ",
+            "reading": "ねくたい · nekutai",
+            "gloss": "necktie"
+          },
+          {
+            "text": "ネギ",
+            "reading": "ねぎ · negi",
+            "gloss": "scallion"
+          }
+        ],
+        "sentence": {
+          "text": "ネットでれきしのしらべものをした。",
+          "reading": "Netto de rekishi no shirabemono o shita.",
+          "gloss": "I looked up some history online."
+        }
+      }
+    }
+  },
+  "ノ": {
+    "def": {
+      "en": "katakana 'no'",
+      "zh-TW": "片假名「ノ」（no）",
+      "zh-CN": "片假名「ノ」（no）",
+      "ja": "カタカナ「ノ」",
+      "ko": "가타카나 'ノ' (no)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのナ行最後の文字。",
+        "phrases": [
+          {
+            "text": "ノート",
+            "reading": "のーと · nōto",
+            "gloss": "notebook"
+          },
+          {
+            "text": "ピアノ",
+            "reading": "ぴあの · piano",
+            "gloss": "piano"
+          },
+          {
+            "text": "ノイズ",
+            "reading": "のいず · noizu",
+            "gloss": "noise"
+          }
+        ],
+        "sentence": {
+          "text": "あたらしいノートにかんじをかいた。",
+          "reading": "Atarashii nōto ni kanji o kaita.",
+          "gloss": "I wrote kanji in a new notebook."
+        }
+      }
+    }
+  },
+  "ハ": {
+    "def": {
+      "en": "katakana 'ha'",
+      "zh-TW": "片假名「ハ」（ha）",
+      "zh-CN": "片假名「ハ」（ha）",
+      "ja": "カタカナ「ハ」",
+      "ko": "가타카나 'ハ' (ha)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのハ行最初の文字。",
+        "phrases": [
+          {
+            "text": "ハイキング",
+            "reading": "はいきんぐ · haikingu",
+            "gloss": "hiking"
+          },
+          {
+            "text": "ハンカチ",
+            "reading": "はんかち · hankachi",
+            "gloss": "handkerchief"
+          },
+          {
+            "text": "ハサミ",
+            "reading": "はさみ · hasami",
+            "gloss": "scissors"
+          }
+        ],
+        "sentence": {
+          "text": "いつもきれいなハンカチをもちあるく。",
+          "reading": "Itsumo kirei na hankachi o mochiaruku.",
+          "gloss": "I always carry a clean handkerchief."
+        }
+      }
+    }
+  },
+  "ヒ": {
+    "def": {
+      "en": "katakana 'hi'",
+      "zh-TW": "片假名「ヒ」（hi）",
+      "zh-CN": "片假名「ヒ」（hi）",
+      "ja": "カタカナ「ヒ」",
+      "ko": "가타카나 'ヒ' (hi)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのハ行の文字。",
+        "phrases": [
+          {
+            "text": "ヒント",
+            "reading": "ひんと · hinto",
+            "gloss": "hint"
+          },
+          {
+            "text": "ヒーロー",
+            "reading": "ひーろー · hīrō",
+            "gloss": "hero"
+          },
+          {
+            "text": "コーヒー",
+            "reading": "こーひー · kōhī",
+            "gloss": "coffee"
+          }
+        ],
+        "sentence": {
+          "text": "すこしヒントをもらってこたえがわかった。",
+          "reading": "Sukoshi hinto o moratte kotae ga wakatta.",
+          "gloss": "With a small hint, I figured out the answer."
+        }
+      }
+    }
+  },
+  "フ": {
+    "def": {
+      "en": "katakana 'fu'",
+      "zh-TW": "片假名「フ」（fu）",
+      "zh-CN": "片假名「フ」（fu）",
+      "ja": "カタカナ「フ」",
+      "ko": "가타카나 'フ' (fu)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのハ行の文字。",
+        "phrases": [
+          {
+            "text": "フルーツ",
+            "reading": "ふるーつ · furūtsu",
+            "gloss": "fruit"
+          },
+          {
+            "text": "フォーク",
+            "reading": "ふぉーく · fōku",
+            "gloss": "fork"
+          },
+          {
+            "text": "カフェ",
+            "reading": "かふぇ · kafe",
+            "gloss": "cafe"
+          }
+        ],
+        "sentence": {
+          "text": "きせつのフルーツをたっぷりたべた。",
+          "reading": "Kisetsu no furūtsu o tappuri tabeta.",
+          "gloss": "I ate plenty of seasonal fruit."
+        }
+      }
+    }
+  },
+  "ヘ": {
+    "def": {
+      "en": "katakana 'he'",
+      "zh-TW": "片假名「ヘ」（he）",
+      "zh-CN": "片假名「ヘ」（he）",
+      "ja": "カタカナ「ヘ」",
+      "ko": "가타카나 'ヘ' (he)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのハ行の文字。ひらがな「へ」とほぼ同形。",
+        "phrases": [
+          {
+            "text": "ヘルメット",
+            "reading": "へるめっと · herumetto",
+            "gloss": "helmet"
+          },
+          {
+            "text": "ヘリ",
+            "reading": "へり · heri",
+            "gloss": "helicopter"
+          },
+          {
+            "text": "ヘア",
+            "reading": "へあ · hea",
+            "gloss": "hair"
+          }
+        ],
+        "sentence": {
+          "text": "じてんしゃにのるときはヘルメットをつける。",
+          "reading": "Jitensha ni noru toki wa herumetto o tsukeru.",
+          "gloss": "I wear a helmet when riding a bicycle."
+        }
+      }
+    }
+  },
+  "ホ": {
+    "def": {
+      "en": "katakana 'ho'",
+      "zh-TW": "片假名「ホ」（ho）",
+      "zh-CN": "片假名「ホ」（ho）",
+      "ja": "カタカナ「ホ」",
+      "ko": "가타카나 'ホ' (ho)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのハ行最後の文字。",
+        "phrases": [
+          {
+            "text": "ホテル",
+            "reading": "ほてる · hoteru",
+            "gloss": "hotel"
+          },
+          {
+            "text": "ホーム",
+            "reading": "ほーむ · hōmu",
+            "gloss": "platform; home"
+          },
+          {
+            "text": "ホワイト",
+            "reading": "ほわいと · howaito",
+            "gloss": "white"
+          }
+        ],
+        "sentence": {
+          "text": "えきからちかいホテルをよやくした。",
+          "reading": "Eki kara chikai hoteru o yoyaku shita.",
+          "gloss": "I booked a hotel close to the station."
+        }
+      }
+    }
+  },
+  "マ": {
+    "def": {
+      "en": "katakana 'ma'",
+      "zh-TW": "片假名「マ」（ma）",
+      "zh-CN": "片假名「マ」（ma）",
+      "ja": "カタカナ「マ」",
+      "ko": "가타카나 'マ' (ma)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのマ行最初の文字。",
+        "phrases": [
+          {
+            "text": "マップ",
+            "reading": "まっぷ · mappu",
+            "gloss": "map"
+          },
+          {
+            "text": "マスク",
+            "reading": "ますく · masuku",
+            "gloss": "mask"
+          },
+          {
+            "text": "トマト",
+            "reading": "とまと · tomato",
+            "gloss": "tomato"
+          }
+        ],
+        "sentence": {
+          "text": "まちのマップをみながらさんぽした。",
+          "reading": "Machi no mappu o minagara sanpo shita.",
+          "gloss": "I strolled around looking at a map of the town."
+        }
+      }
+    }
+  },
+  "ミ": {
+    "def": {
+      "en": "katakana 'mi'",
+      "zh-TW": "片假名「ミ」（mi）",
+      "zh-CN": "片假名「ミ」（mi）",
+      "ja": "カタカナ「ミ」",
+      "ko": "가타카나 'ミ' (mi)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのマ行の文字。",
+        "phrases": [
+          {
+            "text": "ミルク",
+            "reading": "みるく · miruku",
+            "gloss": "milk"
+          },
+          {
+            "text": "ミント",
+            "reading": "みんと · minto",
+            "gloss": "mint"
+          },
+          {
+            "text": "ミュージック",
+            "reading": "みゅーじっく · myūjikku",
+            "gloss": "music"
+          }
+        ],
+        "sentence": {
+          "text": "あたたかいミルクをいれてのんだ。",
+          "reading": "Atatakai miruku o irete nonda.",
+          "gloss": "I heated up some milk and drank it."
+        }
+      }
+    }
+  },
+  "ム": {
+    "def": {
+      "en": "katakana 'mu'",
+      "zh-TW": "片假名「ム」（mu）",
+      "zh-CN": "片假名「ム」（mu）",
+      "ja": "カタカナ「ム」",
+      "ko": "가타카나 'ム' (mu)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのマ行の文字。",
+        "phrases": [
+          {
+            "text": "ムード",
+            "reading": "むーど · mūdo",
+            "gloss": "mood"
+          },
+          {
+            "text": "ゲーム",
+            "reading": "げーむ · gēmu",
+            "gloss": "game"
+          },
+          {
+            "text": "チーム",
+            "reading": "ちーむ · chīmu",
+            "gloss": "team"
+          }
+        ],
+        "sentence": {
+          "text": "かぞくでボードゲームをしてたのしんだ。",
+          "reading": "Kazoku de bōdo gēmu o shite tanoshinda.",
+          "gloss": "My family had fun playing a board game."
+        }
+      }
+    }
+  },
+  "メ": {
+    "def": {
+      "en": "katakana 'me'",
+      "zh-TW": "片假名「メ」（me）",
+      "zh-CN": "片假名「メ」（me）",
+      "ja": "カタカナ「メ」",
+      "ko": "가타카나 'メ' (me)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのマ行の文字。",
+        "phrases": [
+          {
+            "text": "メモ",
+            "reading": "めも · memo",
+            "gloss": "memo; note"
+          },
+          {
+            "text": "メール",
+            "reading": "めーる · mēru",
+            "gloss": "email"
+          },
+          {
+            "text": "メニュー",
+            "reading": "めにゅー · menyū",
+            "gloss": "menu"
+          }
+        ],
+        "sentence": {
+          "text": "だいじなことをメモにかきとめた。",
+          "reading": "Daiji na koto o memo ni kakitometa.",
+          "gloss": "I jotted down the important points in a memo."
+        }
+      }
+    }
+  },
+  "モ": {
+    "def": {
+      "en": "katakana 'mo'",
+      "zh-TW": "片假名「モ」（mo）",
+      "zh-CN": "片假名「モ」（mo）",
+      "ja": "カタカナ「モ」",
+      "ko": "가타카나 'モ' (mo)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのマ行最後の文字。",
+        "phrases": [
+          {
+            "text": "モデル",
+            "reading": "もでる · moderu",
+            "gloss": "model"
+          },
+          {
+            "text": "レモン",
+            "reading": "れもん · remon",
+            "gloss": "lemon"
+          },
+          {
+            "text": "モダン",
+            "reading": "もだん · modan",
+            "gloss": "modern"
+          }
+        ],
+        "sentence": {
+          "text": "みずにレモンをしぼった。",
+          "reading": "Mizu ni remon o shibotta.",
+          "gloss": "I squeezed fresh lemon into my glass of water."
+        }
+      }
+    }
+  },
+  "ヤ": {
+    "def": {
+      "en": "katakana 'ya'",
+      "zh-TW": "片假名「ヤ」（ya）",
+      "zh-CN": "片假名「ヤ」（ya）",
+      "ja": "カタカナ「ヤ」",
+      "ko": "가타카나 'ヤ' (ya)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのヤ行最初の文字。",
+        "phrases": [
+          {
+            "text": "ヤシ",
+            "reading": "やし · yashi",
+            "gloss": "palm tree"
+          },
+          {
+            "text": "タイヤ",
+            "reading": "たいや · taiya",
+            "gloss": "tire"
+          },
+          {
+            "text": "イヤホン",
+            "reading": "いやほん · iyahon",
+            "gloss": "earphones"
+          }
+        ],
+        "sentence": {
+          "text": "イヤホンでおきにいりのきょくをきく。",
+          "reading": "Iyahon de okiniiri no kyoku o kiku.",
+          "gloss": "I listen to my favorite song with earphones."
+        }
+      }
+    }
+  },
+  "ユ": {
+    "def": {
+      "en": "katakana 'yu'",
+      "zh-TW": "片假名「ユ」（yu）",
+      "zh-CN": "片假名「ユ」（yu）",
+      "ja": "カタカナ「ユ」",
+      "ko": "가타카나 'ユ' (yu)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのヤ行の文字。",
+        "phrases": [
+          {
+            "text": "ユニーク",
+            "reading": "ゆにーく · yunīku",
+            "gloss": "unique"
+          },
+          {
+            "text": "ユニット",
+            "reading": "ゆにっと · yunitto",
+            "gloss": "unit"
+          },
+          {
+            "text": "ユーモア",
+            "reading": "ゆーもあ · yūmoa",
+            "gloss": "humor"
+          }
+        ],
+        "sentence": {
+          "text": "このみせのメニューはとてもユニークだ。",
+          "reading": "Kono mise no menyū wa totemo yunīku da.",
+          "gloss": "This shop's menu is very unique."
+        }
+      }
+    }
+  },
+  "ヨ": {
+    "def": {
+      "en": "katakana 'yo'",
+      "zh-TW": "片假名「ヨ」（yo）",
+      "zh-CN": "片假名「ヨ」（yo）",
+      "ja": "カタカナ「ヨ」",
+      "ko": "가타카나 'ヨ' (yo)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのヤ行最後の文字。",
+        "phrases": [
+          {
+            "text": "ヨット",
+            "reading": "よっと · yotto",
+            "gloss": "yacht"
+          },
+          {
+            "text": "ヨーグルト",
+            "reading": "よーぐると · yōguruto",
+            "gloss": "yogurt"
+          },
+          {
+            "text": "マヨネーズ",
+            "reading": "まよねーず · mayonēzu",
+            "gloss": "mayonnaise"
+          }
+        ],
+        "sentence": {
+          "text": "あさごはんにヨーグルトとはちみつをあわせた。",
+          "reading": "Asagohan ni yōguruto to hachimitsu o awaseta.",
+          "gloss": "I paired yogurt with honey for breakfast."
+        }
+      }
+    }
+  },
+  "ラ": {
+    "def": {
+      "en": "katakana 'ra'",
+      "zh-TW": "片假名「ラ」（ra）",
+      "zh-CN": "片假名「ラ」（ra）",
+      "ja": "カタカナ「ラ」",
+      "ko": "가타카나 'ラ' (ra)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのラ行最初の文字。",
+        "phrases": [
+          {
+            "text": "ラジオ",
+            "reading": "らじお · rajio",
+            "gloss": "radio"
+          },
+          {
+            "text": "ラーメン",
+            "reading": "らーめん · rāmen",
+            "gloss": "ramen"
+          },
+          {
+            "text": "カメラ",
+            "reading": "かめら · kamera",
+            "gloss": "camera"
+          }
+        ],
+        "sentence": {
+          "text": "あめのひにあついラーメンをたべた。",
+          "reading": "Ame no hi ni atsui rāmen o tabeta.",
+          "gloss": "I ate hot ramen on a rainy day."
+        }
+      }
+    }
+  },
+  "リ": {
+    "def": {
+      "en": "katakana 'ri'",
+      "zh-TW": "片假名「リ」（ri）",
+      "zh-CN": "片假名「リ」（ri）",
+      "ja": "カタカナ「リ」",
+      "ko": "가타카나 'リ' (ri)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのラ行の文字。",
+        "phrases": [
+          {
+            "text": "リボン",
+            "reading": "りぼん · ribon",
+            "gloss": "ribbon"
+          },
+          {
+            "text": "リズム",
+            "reading": "りずむ · rizumu",
+            "gloss": "rhythm"
+          },
+          {
+            "text": "アプリ",
+            "reading": "あぷり · apuri",
+            "gloss": "app"
+          }
+        ],
+        "sentence": {
+          "text": "あかいリボンでプレゼントをつつんだ。",
+          "reading": "Akai ribon de purezento o tsutsunda.",
+          "gloss": "I wrapped the gift with a red ribbon."
+        }
+      }
+    }
+  },
+  "ル": {
+    "def": {
+      "en": "katakana 'ru'",
+      "zh-TW": "片假名「ル」（ru）",
+      "zh-CN": "片假名「ル」（ru）",
+      "ja": "カタカナ「ル」",
+      "ko": "가타카나 'ル' (ru)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのラ行の文字。",
+        "phrases": [
+          {
+            "text": "ルール",
+            "reading": "るーる · rūru",
+            "gloss": "rule"
+          },
+          {
+            "text": "ホテル",
+            "reading": "ほてる · hoteru",
+            "gloss": "hotel"
+          },
+          {
+            "text": "テーブル",
+            "reading": "てーぶる · tēburu",
+            "gloss": "table"
+          }
+        ],
+        "sentence": {
+          "text": "みんなでルールをまもってあそんだ。",
+          "reading": "Minna de rūru o mamotte asonda.",
+          "gloss": "Everyone followed the rules and played together."
+        }
+      }
+    }
+  },
+  "レ": {
+    "def": {
+      "en": "katakana 're'",
+      "zh-TW": "片假名「レ」（re）",
+      "zh-CN": "片假名「レ」（re）",
+      "ja": "カタカナ「レ」",
+      "ko": "가타카나 'レ' (re)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのラ行の文字。",
+        "phrases": [
+          {
+            "text": "レモン",
+            "reading": "れもん · remon",
+            "gloss": "lemon"
+          },
+          {
+            "text": "レストラン",
+            "reading": "れすとらん · resutoran",
+            "gloss": "restaurant"
+          },
+          {
+            "text": "レッスン",
+            "reading": "れっすん · ressun",
+            "gloss": "lesson"
+          }
+        ],
+        "sentence": {
+          "text": "しずかなレストランでゆうしょくをたべた。",
+          "reading": "Shizuka na resutoran de yūshoku o tabeta.",
+          "gloss": "I had dinner at a quiet restaurant."
+        }
+      }
+    }
+  },
+  "ロ": {
+    "def": {
+      "en": "katakana 'ro'",
+      "zh-TW": "片假名「ロ」（ro）",
+      "zh-CN": "片假名「ロ」（ro）",
+      "ja": "カタカナ「ロ」",
+      "ko": "가타카나 'ロ' (ro)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのラ行最後の文字。",
+        "phrases": [
+          {
+            "text": "ロボット",
+            "reading": "ろぼっと · robotto",
+            "gloss": "robot"
+          },
+          {
+            "text": "ロック",
+            "reading": "ろっく · rokku",
+            "gloss": "rock"
+          },
+          {
+            "text": "メロディー",
+            "reading": "めろでぃー · merodī",
+            "gloss": "melody"
+          }
+        ],
+        "sentence": {
+          "text": "やさしいメロディーにこころがやすらいだ。",
+          "reading": "Yasashii merodī ni kokoro ga yasuraida.",
+          "gloss": "My heart felt at ease listening to the gentle melody."
+        }
+      }
+    }
+  },
+  "ワ": {
+    "def": {
+      "en": "katakana 'wa'",
+      "zh-TW": "片假名「ワ」（wa）",
+      "zh-CN": "片假名「ワ」（wa）",
+      "ja": "カタカナ「ワ」",
+      "ko": "가타카나 'ワ' (wa)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナのワ行最初の文字。",
+        "phrases": [
+          {
+            "text": "ワイン",
+            "reading": "わいん · wain",
+            "gloss": "wine"
+          },
+          {
+            "text": "ワンちゃん",
+            "reading": "わんちゃん · wanchan",
+            "gloss": "puppy; doggy"
+          },
+          {
+            "text": "シャワー",
+            "reading": "しゃわー · shawā",
+            "gloss": "shower"
+          }
+        ],
+        "sentence": {
+          "text": "うんどうのあとでシャワーをあびた。",
+          "reading": "Undō no ato de shawā o abita.",
+          "gloss": "I took a shower after exercising."
+        }
+      }
+    }
+  },
+  "ヲ": {
+    "def": {
+      "en": "katakana 'wo'",
+      "zh-TW": "片假名「ヲ」（wo）",
+      "zh-CN": "片假名「ヲ」（wo）",
+      "ja": "カタカナ「ヲ」",
+      "ko": "가타카나 'ヲ' (wo)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの「ヲ」。現代では主に電報・特殊表記で助詞「を」に使う。",
+        "phrases": [
+          {
+            "text": "ヲタク",
+            "reading": "をたく · wotaku",
+            "gloss": "enthusiast (slang spelling)"
+          },
+          {
+            "text": "メモヲトル",
+            "reading": "めもをとる · memo o toru",
+            "gloss": "take notes (telegram style)"
+          },
+          {
+            "text": "ワヲン",
+            "reading": "わをん · waon",
+            "gloss": "kana mnemonic pair"
+          }
+        ],
+        "sentence": {
+          "text": "ふるいでんぽうではじょしにヲをつかった。",
+          "reading": "Furui denpō de wa joshi ni wo o tsukatta.",
+          "gloss": "Old Japanese telegrams used katakana wo for the object particle."
+        }
+      }
+    }
+  },
+  "ン": {
+    "def": {
+      "en": "katakana 'n'",
+      "zh-TW": "片假名「ン」（n）",
+      "zh-CN": "片假名「ン」（n）",
+      "ja": "カタカナ「ン」",
+      "ko": "가타카나 'ン' (n)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの撥音「ン」。「ソ」とは払いの向きが異なる。",
+        "phrases": [
+          {
+            "text": "パン",
+            "reading": "ぱん · pan",
+            "gloss": "bread"
+          },
+          {
+            "text": "ペン",
+            "reading": "ぺん · pen",
+            "gloss": "pen"
+          },
+          {
+            "text": "ランタン",
+            "reading": "らんたん · rantan",
+            "gloss": "lantern"
+          }
+        ],
+        "sentence": {
+          "text": "よるのまちにやさしいランタンがひかった。",
+          "reading": "Yoru no machi ni yasashii rantan ga hikatta.",
+          "gloss": "Gentle lanterns glowed in the evening town."
+        }
+      }
+    }
+  },
+  "嘅": {
+    "def": {
+      "en": "of; possessive particle (Cantonese)",
+      "zh-TW": "（粵語）的（領屬助詞）",
+      "zh-CN": "（粤语）的（领属助词）",
+      "ja": "（広東語）〜の（所有・修飾の助詞）",
+      "ko": "(광둥어) ~의 (소유·수식 조사)"
+    },
+    "regions": {
+      "hk": {
+        "meaning": "粵語最常見嘅結構助詞，相當於書面語嘅「的」。",
+        "phrases": [
+          {
+            "text": "我嘅書",
+            "reading": "ngo5 ge3 syu1",
+            "gloss": "my book"
+          },
+          {
+            "text": "咁嘅樣",
+            "reading": "gam2 ge3 joeng2",
+            "gloss": "looking like that"
+          },
+          {
+            "text": "食嘅嘢",
+            "reading": "sik6 ge3 je5",
+            "gloss": "things to eat"
+          }
+        ],
+        "sentence": {
+          "text": "呢間茶餐廳嘅奶茶真係好好飲。",
+          "reading": "Ni1 gaan1 caa4 caan1 teng1 ge3 naai5 caa4 zan1 hai6 hou2 hou2 jam2.",
+          "gloss": "The milk tea at this cha chaan teng is seriously delicious."
+        }
+      }
+    }
+  },
+  "咗": {
+    "def": {
+      "en": "completed aspect marker (Cantonese)",
+      "zh-TW": "（粵語）了（完成貌助詞）",
+      "zh-CN": "（粤语）了（完成体助词）",
+      "ja": "（広東語）〜した（完了を表す助詞）",
+      "ko": "(광둥어) ~했다 (완료 보조용언)"
+    },
+    "regions": {
+      "hk": {
+        "meaning": "放喺動詞後面表示動作已經完成，相當於「了」。",
+        "phrases": [
+          {
+            "text": "食咗飯",
+            "reading": "sik6 zo2 faan6",
+            "gloss": "already ate"
+          },
+          {
+            "text": "返咗屋企",
+            "reading": "faan1 zo2 uk1 kei2",
+            "gloss": "got back home"
+          },
+          {
+            "text": "買咗飛",
+            "reading": "maai5 zo2 fei1",
+            "gloss": "bought tickets"
+          }
+        ],
+        "sentence": {
+          "text": "我已經食咗飯，唔使等我喇。",
+          "reading": "Ngo5 ji5 ging1 sik6 zo2 faan6, m4 sai2 dang2 ngo5 laa3.",
+          "gloss": "I've already eaten, so no need to wait for me."
+        }
+      }
+    }
+  },
+  "喺": {
+    "def": {
+      "en": "at; in; on (Cantonese)",
+      "zh-TW": "（粵語）在",
+      "zh-CN": "（粤语）在",
+      "ja": "（広東語）〜にいる・〜にある",
+      "ko": "(광둥어) ~에 있다"
+    },
+    "regions": {
+      "hk": {
+        "meaning": "表示地點或者時間位置，相當於書面語嘅「在」。",
+        "phrases": [
+          {
+            "text": "喺屋企",
+            "reading": "hai2 uk1 kei2",
+            "gloss": "at home"
+          },
+          {
+            "text": "喺度",
+            "reading": "hai2 dou6",
+            "gloss": "here; right here"
+          },
+          {
+            "text": "喺香港",
+            "reading": "hai2 hoeng1 gong2",
+            "gloss": "in Hong Kong"
+          }
+        ],
+        "sentence": {
+          "text": "我而家喺中環站門口等你。",
+          "reading": "Ngo5 ji4 gaa1 hai2 Zung1 waan4 zaam6 mun4 hau2 dang2 nei5.",
+          "gloss": "I'm waiting for you at the entrance of Central Station right now."
+        }
+      }
+    }
+  },
+  "嘢": {
+    "def": {
+      "en": "thing; stuff (Cantonese)",
+      "zh-TW": "（粵語）東西、事情",
+      "zh-CN": "（粤语）东西、事情",
+      "ja": "（広東語）もの・こと",
+      "ko": "(광둥어) 것, 물건, 일"
+    },
+    "regions": {
+      "hk": {
+        "meaning": "泛指物件、食物或事情，相當於「東西」。",
+        "phrases": [
+          {
+            "text": "買嘢",
+            "reading": "maai5 je5",
+            "gloss": "go shopping"
+          },
+          {
+            "text": "食嘢",
+            "reading": "sik6 je5",
+            "gloss": "eat something"
+          },
+          {
+            "text": "好嘢",
+            "reading": "hou2 je5",
+            "gloss": "great; awesome!"
+          }
+        ],
+        "sentence": {
+          "text": "得閒一齊去旺角行街買嘢啦。",
+          "reading": "Dak1 haan4 jat1 cai4 heoi3 Wong6 gok3 haang4 gaai1 maai5 je5 laa1.",
+          "gloss": "When you're free, let's go shopping in Mong Kok together."
+        }
+      }
+    }
+  },
+  "冇": {
+    "def": {
+      "en": "not have; there isn't (Cantonese)",
+      "zh-TW": "（粵語）沒有",
+      "zh-CN": "（粤语）没有",
+      "ja": "（広東語）ない・持っていない",
+      "ko": "(광둥어) 없다"
+    },
+    "regions": {
+      "hk": {
+        "meaning": "表示唔存在或唔擁有，相當於書面語嘅「沒有」。",
+        "phrases": [
+          {
+            "text": "冇問題",
+            "reading": "mou5 man6 tai4",
+            "gloss": "no problem"
+          },
+          {
+            "text": "冇時間",
+            "reading": "mou5 si4 gaan3",
+            "gloss": "have no time"
+          },
+          {
+            "text": "有冇",
+            "reading": "jau5 mou5",
+            "gloss": "do you have...?"
+          }
+        ],
+        "sentence": {
+          "text": "唔緊要，聽日再傾都冇問題。",
+          "reading": "M4 gan2 jiu3, ting1 jat6 zoi3 king1 dou1 mou5 man6 tai4.",
+          "gloss": "No worries, it's totally fine to talk about it again tomorrow."
+        }
+      }
+    }
+  },
+  "佢": {
+    "def": {
+      "en": "he; she; they (singular, Cantonese)",
+      "zh-TW": "（粵語）他、她、牠",
+      "zh-CN": "（粤语）他、她、它",
+      "ja": "（広東語）彼・彼女",
+      "ko": "(광둥어) 그, 그녀"
+    },
+    "regions": {
+      "hk": {
+        "meaning": "粵語第三人稱單數代詞，男女同物都通用。",
+        "phrases": [
+          {
+            "text": "佢哋",
+            "reading": "keoi5 dei6",
+            "gloss": "they; them"
+          },
+          {
+            "text": "佢嘅",
+            "reading": "keoi5 ge3",
+            "gloss": "his / her"
+          },
+          {
+            "text": "搵佢",
+            "reading": "wan2 keoi5",
+            "gloss": "look for him/her"
+          }
+        ],
+        "sentence": {
+          "text": "佢今日放假，所以唔喺辦公室。",
+          "reading": "Keoi5 gam1 jat6 fong3 gaa3, so2 ji5 m4 hai2 baan6 gung1 sat1.",
+          "gloss": "They have the day off today, so they're not in the office."
+        }
+      }
+    }
+  },
+  "啲": {
+    "def": {
+      "en": "some; a bit; plural marker (Cantonese)",
+      "zh-TW": "（粵語）些、一點",
+      "zh-CN": "（粤语）些、一点",
+      "ja": "（広東語）いくつか・少し（複数）",
+      "ko": "(광둥어) 좀, 조금, 복수 표지"
+    },
+    "regions": {
+      "hk": {
+        "meaning": "表示少量、複數或比較程度，例如「快啲」。",
+        "phrases": [
+          {
+            "text": "快啲",
+            "reading": "faai3 di1",
+            "gloss": "hurry up; a bit faster"
+          },
+          {
+            "text": "好啲",
+            "reading": "hou2 di1",
+            "gloss": "better"
+          },
+          {
+            "text": "嗰啲",
+            "reading": "go2 di1",
+            "gloss": "those"
+          }
+        ],
+        "sentence": {
+          "text": "今日天氣涼返啲，出街舒服好多。",
+          "reading": "Gam1 jat6 tin1 hei3 loeng4 faan1 di1, ceot1 gaai1 syu1 fuk6 hou2 do1.",
+          "gloss": "The weather cooled down a bit today—it's much nicer outside."
+        }
+      }
+    }
+  },
+  "靚": {
+    "def": {
+      "en": "pretty; beautiful; great quality (Cantonese)",
+      "zh-TW": "（粵語）漂亮、好看",
+      "zh-CN": "（粤语）漂亮、好看",
+      "ja": "（広東語）きれい・美しい・いい感じ",
+      "ko": "(광둥어) 예쁘다, 멋지다"
+    },
+    "regions": {
+      "hk": {
+        "meaning": "形容風景、外表或者質素好好，例如「好靚」。",
+        "phrases": [
+          {
+            "text": "好靚",
+            "reading": "hou2 leng3",
+            "gloss": "very pretty"
+          },
+          {
+            "text": "靚景",
+            "reading": "leng3 ging2",
+            "gloss": "great view"
+          },
+          {
+            "text": "靚女",
+            "reading": "leng3 neoi5",
+            "gloss": "pretty woman"
+          }
+        ],
+        "sentence": {
+          "text": "太平山頂睇維港夜景真係好靚。",
+          "reading": "Taai3 ping4 saan1 deng2 tai2 Wai4 gong2 je6 ging2 zan1 hai6 hou2 leng3.",
+          "gloss": "The night view of Victoria Harbour from the Peak is truly gorgeous."
+        }
+      }
+    }
+  },
+  "咁": {
+    "def": {
+      "en": "so; like this; then (Cantonese)",
+      "zh-TW": "（粵語）這麼、那麼、這樣",
+      "zh-CN": "（粤语）这么、那么、这样",
+      "ja": "（広東語）そんなに・こんなに・じゃあ",
+      "ko": "(광둥어) 이렇게, 그렇게, 그럼"
+    },
+    "regions": {
+      "hk": {
+        "meaning": "表示程度或方式，相當於「這麼／那麼／這樣」。",
+        "phrases": [
+          {
+            "text": "咁快",
+            "reading": "gam3 faai3",
+            "gloss": "so fast"
+          },
+          {
+            "text": "咁樣",
+            "reading": "gam2 joeng2",
+            "gloss": "like this"
+          },
+          {
+            "text": "咁好",
+            "reading": "gam3 hou2",
+            "gloss": "so good"
+          }
+        ],
+        "sentence": {
+          "text": "原來已經咁夜，我哋早啲返屋企啦。",
+          "reading": "Jyun4 loi4 ji5 ging1 gam3 je6, ngo5 dei6 zou2 di1 faan1 uk1 kei2 laa1.",
+          "gloss": "Oh, it's already this late—let's head home early."
+        }
+      }
+    }
+  },
+  "嗰": {
+    "def": {
+      "en": "that (Cantonese demonstrative)",
+      "zh-TW": "（粵語）那",
+      "zh-CN": "（粤语）那",
+      "ja": "（広東語）あの・その",
+      "ko": "(광둥어) 저, 그"
+    },
+    "regions": {
+      "hk": {
+        "meaning": "遠指指示詞，相當於書面語嘅「那」。",
+        "phrases": [
+          {
+            "text": "嗰個",
+            "reading": "go2 go3",
+            "gloss": "that one"
+          },
+          {
+            "text": "嗰度",
+            "reading": "go2 dou6",
+            "gloss": "there; over there"
+          },
+          {
+            "text": "嗰日",
+            "reading": "go2 jat6",
+            "gloss": "that day"
+          }
+        ],
+        "sentence": {
+          "text": "嗰間餅店嘅蛋撻每日新鮮出爐。",
+          "reading": "Go2 gaan1 beng2 dim3 ge3 daan6 taat1 mui5 jat6 san1 sin1 ceot1 lou4.",
+          "gloss": "The egg tarts from that bakery come out fresh from the oven every day."
+        }
+      }
+    }
+  },
+  "搵": {
+    "def": {
+      "en": "find; look for (Cantonese)",
+      "zh-TW": "（粵語）找、尋找",
+      "zh-CN": "（粤语）找、寻找",
+      "ja": "（広東語）探す・見つける",
+      "ko": "(광둥어) 찾다"
+    },
+    "regions": {
+      "hk": {
+        "meaning": "表示尋找人、物件或者工作，相當於「找」。",
+        "phrases": [
+          {
+            "text": "搵食",
+            "reading": "wan2 sik6",
+            "gloss": "earn a living"
+          },
+          {
+            "text": "搵工",
+            "reading": "wan2 gung1",
+            "gloss": "look for a job"
+          },
+          {
+            "text": "搵唔到",
+            "reading": "wan2 m4 dou2",
+            "gloss": "can't find"
+          }
+        ],
+        "sentence": {
+          "text": "我搵唔到條鎖匙，唔知擺咗喺邊度。",
+          "reading": "Ngo5 wan2 m4 dou2 tiu4 so2 si4, m4 zi1 baai2 zo2 hai2 bin1 dou6.",
+          "gloss": "I can't find my keys—I don't know where I put them."
+        }
+      }
+    }
+  },
+  "嚟": {
+    "def": {
+      "en": "come (Cantonese)",
+      "zh-TW": "（粵語）來",
+      "zh-CN": "（粤语）来",
+      "ja": "（広東語）来る",
+      "ko": "(광둥어) 오다"
+    },
+    "regions": {
+      "hk": {
+        "meaning": "粵語口語寫法，相當於書面語嘅「來」。",
+        "phrases": [
+          {
+            "text": "入嚟",
+            "reading": "jap6 lai4",
+            "gloss": "come in"
+          },
+          {
+            "text": "返嚟",
+            "reading": "faan1 lai4",
+            "gloss": "come back"
+          },
+          {
+            "text": "出嚟",
+            "reading": "ceot1 lai4",
+            "gloss": "come out"
+          }
+        ],
+        "sentence": {
+          "text": "你幾時返嚟香港一齊飲茶呀？",
+          "reading": "Nei5 gei2 si4 faan1 lai4 Hoeng1 gong2 jat1 cai4 jam2 caa4 aa3?",
+          "gloss": "When are you coming back to Hong Kong so we can have dim sum together?"
+        }
+      }
+    }
+  },
+  "㗎": {
+    "def": {
+      "en": "sentence-final particle (Cantonese)",
+      "zh-TW": "（粵語）句末語氣詞（㗎）",
+      "zh-CN": "（粤语）句末语气词（㗎）",
+      "ja": "（広東語）文末の語気助詞（〜なんだよ）",
+      "ko": "(광둥어) 문말 어기사 (~야)"
+    },
+    "regions": {
+      "hk": {
+        "meaning": "由「嘅＋呀」合音而成，常用嚟強調或溫和解釋。",
+        "phrases": [
+          {
+            "text": "係㗎",
+            "reading": "hai6 gaa3",
+            "gloss": "that's right!"
+          },
+          {
+            "text": "唔係㗎",
+            "reading": "m4 hai6 gaa3",
+            "gloss": "no, it's not"
+          },
+          {
+            "text": "真㗎",
+            "reading": "zan1 gaa3",
+            "gloss": "really?"
+          }
+        ],
+        "sentence": {
+          "text": "唔使客氣，大家都係朋友㗎嘛。",
+          "reading": "M4 sai2 haak3 hei3, daai6 gaa1 dou1 hai6 pang4 jau5 gaa3 maa3.",
+          "gloss": "Don't be shy—we're all friends after all!"
+        }
+      }
+    }
+  },
+  "啩": {
+    "def": {
+      "en": "probably; I suppose (Cantonese particle)",
+      "zh-TW": "（粵語）吧、大概（句末語氣詞）",
+      "zh-CN": "（粤语）吧、大概（句末语气词）",
+      "ja": "（広東語）〜かな・たぶん〜だろう",
+      "ko": "(광둥어) ~겠지, 아마도"
+    },
+    "regions": {
+      "hk": {
+        "meaning": "放喺句末表示推測或半信半疑，相當於「吧」。",
+        "phrases": [
+          {
+            "text": "係啩",
+            "reading": "hai6 gwaa3",
+            "gloss": "probably yes"
+          },
+          {
+            "text": "夠啩",
+            "reading": "gau3 gwaa3",
+            "gloss": "probably enough"
+          },
+          {
+            "text": "唔會啩",
+            "reading": "m4 wui5 gwaa3",
+            "gloss": "surely not?"
+          }
+        ],
+        "sentence": {
+          "text": "個天咁黑，陣間應該會落雨啩。",
+          "reading": "Go3 tin1 gam3 hak1, zan6 gaan1 jing1 goi1 wui5 lok6 jyu5 gwaa3.",
+          "gloss": "The sky is so dark—it'll probably rain in a bit."
+        }
+      }
+    }
+  },
+  "攞": {
+    "def": {
+      "en": "take; fetch; pick up (Cantonese)",
+      "zh-TW": "（粵語）拿、取",
+      "zh-CN": "（粤语）拿、取",
+      "ja": "（広東語）取る・持ってくる",
+      "ko": "(광둥어) 집다, 가져오다"
+    },
+    "regions": {
+      "hk": {
+        "meaning": "表示用手去拿或領取，相當於書面語嘅「拿／取」。",
+        "phrases": [
+          {
+            "text": "攞嘢",
+            "reading": "lo2 je5",
+            "gloss": "pick up things"
+          },
+          {
+            "text": "攞假",
+            "reading": "lo2 gaa3",
+            "gloss": "take leave"
+          },
+          {
+            "text": "攞外賣",
+            "reading": "lo2 ngoi6 maai6",
+            "gloss": "pick up takeout"
+          }
+        ],
+        "sentence": {
+          "text": "麻煩幫我攞杯凍檸茶過嚟唔該。",
+          "reading": "Maa4 faan4 bong1 ngo5 lo2 bui1 dung3 ning4 caa4 gwo3 lai4 m4 goi1.",
+          "gloss": "Could you please pass me an iced lemon tea?"
+        }
+      }
+    }
+  },
+  "摷": {
+    "def": {
+      "en": "rummage; search through (Cantonese)",
+      "zh-TW": "（粵語）翻找、搜尋",
+      "zh-CN": "（粤语）翻找、搜寻",
+      "ja": "（広東語）かき回して探す",
+      "ko": "(광둥어) 뒤지다, 찾아 헤매다"
+    },
+    "regions": {
+      "hk": {
+        "meaning": "用手翻來翻去搵物件，相當於「翻找」。",
+        "phrases": [
+          {
+            "text": "摷嘢",
+            "reading": "caau3 je5",
+            "gloss": "rummage for things"
+          },
+          {
+            "text": "摷出嚟",
+            "reading": "caau3 ceot1 lai4",
+            "gloss": "dig out"
+          },
+          {
+            "text": "摷遍",
+            "reading": "caau3 pin3",
+            "gloss": "search everywhere"
+          }
+        ],
+        "sentence": {
+          "text": "我摷勻成個袋終於搵返副眼鏡。",
+          "reading": "Ngo5 caau3 wan4 sing4 go3 doi6 zung1 jyu1 wan2 faan1 fu3 ngaan5 geng2.",
+          "gloss": "I rummaged through my whole bag and finally found my glasses."
+        }
+      }
+    }
+  },
+  "噏": {
+    "def": {
+      "en": "chatter; mumble; talk nonsense (Cantonese)",
+      "zh-TW": "（粵語）說、胡說、嘮叨",
+      "zh-CN": "（粤语）说、胡说、唠叨",
+      "ja": "（広東語）しゃべる・ぶつぶつ言う",
+      "ko": "(광둥어) 말하다, 중얼거리다"
+    },
+    "regions": {
+      "hk": {
+        "meaning": "口語多用於「亂噏」或者「噏乜」，帶有輕鬆或吐槽語氣。",
+        "phrases": [
+          {
+            "text": "亂噏",
+            "reading": "lyun6 ngap1",
+            "gloss": "talk nonsense"
+          },
+          {
+            "text": "噏乜",
+            "reading": "ngap1 mat1",
+            "gloss": "what are you saying?"
+          },
+          {
+            "text": "係咁噏",
+            "reading": "hai6 gam2 ngap1",
+            "gloss": "keep talking on and on"
+          }
+        ],
+        "sentence": {
+          "text": "佢又喺度亂噏，聽完笑下就算啦。",
+          "reading": "Keoi5 jau6 hai2 dou6 lyun6 ngap1, teng1 jyun4 siu3 haa5 zau6 syun3 laa1.",
+          "gloss": "He's talking nonsense again—just laugh it off."
+        }
+      }
+    }
+  },
+  "啱": {
+    "def": {
+      "en": "right; exact; just now (Cantonese)",
+      "zh-TW": "（粵語）對、合適、剛剛",
+      "zh-CN": "（粤语）对、合适、刚刚",
+      "ja": "（広東語）正しい・ぴったり・ちょうど",
+      "ko": "(광둥어) 맞다, 어울리다, 방금"
+    },
+    "regions": {
+      "hk": {
+        "meaning": "意思包括正確、合身、合心意，亦可以指「剛剛」。",
+        "phrases": [
+          {
+            "text": "啱唔啱",
+            "reading": "ngaam1 m4 ngaam1",
+            "gloss": "right or not?"
+          },
+          {
+            "text": "啱啱",
+            "reading": "ngaam1 ngaam1",
+            "gloss": "just now"
+          },
+          {
+            "text": "啱用",
+            "reading": "ngaam1 jung6",
+            "gloss": "useful; just right"
+          }
+        ],
+        "sentence": {
+          "text": "我啱啱落咗車，行五分鐘就到。",
+          "reading": "Ngo5 ngaam1 ngaam1 lok6 zo2 ce1, haang4 ng5 fan1 zung1 zau6 dou3.",
+          "gloss": "I just got off the bus; I'll be there in a five-minute walk."
+        }
+      }
+    }
+  },
+  "哋": {
+    "def": {
+      "en": "plural pronoun suffix (Cantonese)",
+      "zh-TW": "（粵語）們（人稱代詞複數後綴）",
+      "zh-CN": "（粤语）们（人称代词复数后缀）",
+      "ja": "（広東語）〜たち（人称の複数）",
+      "ko": "(광둥어) ~들 (인칭대명사 복수 접미사)"
+    },
+    "regions": {
+      "hk": {
+        "meaning": "放喺我、你、佢後面構成複數，相當於「們」。",
+        "phrases": [
+          {
+            "text": "我哋",
+            "reading": "ngo5 dei6",
+            "gloss": "we; us"
+          },
+          {
+            "text": "你哋",
+            "reading": "nei5 dei6",
+            "gloss": "you (plural)"
+          },
+          {
+            "text": "佢哋",
+            "reading": "keoi5 dei6",
+            "gloss": "they; them"
+          }
+        ],
+        "sentence": {
+          "text": "我哋約好聽日一齊去行山。",
+          "reading": "Ngo5 dei6 joek3 hou2 ting1 jat6 jat1 cai4 heoi3 haang4 saan1.",
+          "gloss": "We made plans to go hiking together tomorrow."
+        }
+      }
+    }
+  },
+  "唞": {
+    "def": {
+      "en": "rest; take a break (Cantonese)",
+      "zh-TW": "（粵語）休息",
+      "zh-CN": "（粤语）休息",
+      "ja": "（広東語）休む・休憩する",
+      "ko": "(광둥어) 쉬다, 휴식하다"
+    },
+    "regions": {
+      "hk": {
+        "meaning": "意思係休息或者停低回氣，晚安亦會講「早唞」。",
+        "phrases": [
+          {
+            "text": "早唞",
+            "reading": "zou2 tau2",
+            "gloss": "good night"
+          },
+          {
+            "text": "唞下",
+            "reading": "tau2 haa5",
+            "gloss": "take a short rest"
+          },
+          {
+            "text": "唞唔到氣",
+            "reading": "tau2 m4 dou2 hei3",
+            "gloss": "can't catch one's breath"
+          }
+        ],
+        "sentence": {
+          "text": "今日好攰喇，快啲沖涼早唞啦。",
+          "reading": "Gam1 jat6 hou2 gui6 laa3, faai3 di1 cung1 loeng4 zou2 tau2 laa1.",
+          "gloss": "I'm really tired today—go shower and get some rest early."
+        }
+      }
+    }
+  },
+  "瞓": {
+    "def": {
+      "en": "sleep (Cantonese)",
+      "zh-TW": "（粵語）睡",
+      "zh-CN": "（粤语）睡",
+      "ja": "（広東語）寝る・眠る",
+      "ko": "(광둥어) 자다"
+    },
+    "regions": {
+      "hk": {
+        "meaning": "粵語口語常用字，相當於書面語嘅「睡」。",
+        "phrases": [
+          {
+            "text": "瞓覺",
+            "reading": "fan3 gaau3",
+            "gloss": "go to sleep"
+          },
+          {
+            "text": "好瞓",
+            "reading": "hou2 fan3",
+            "gloss": "sleep well"
+          },
+          {
+            "text": "瞓唔著",
+            "reading": "fan3 m4 zoek6",
+            "gloss": "can't fall asleep"
+          }
+        ],
+        "sentence": {
+          "text": "琴晚太興奮，搞到凌晨都瞓唔著。",
+          "reading": "Kam4 maan5 taai3 hing1 fan5, gaau2 dou3 ling4 san4 dou1 fan3 m4 zoek6.",
+          "gloss": "I was so excited last night that I couldn't fall asleep until the early hours."
+        }
+      }
+    }
+  },
+  "攰": {
+    "def": {
+      "en": "tired; exhausted (Cantonese)",
+      "zh-TW": "（粵語）累、疲倦",
+      "zh-CN": "（粤语）累、疲倦",
+      "ja": "（広東語）疲れた・くたくた",
+      "ko": "(광둥어) 피곤하다, 지치다"
+    },
+    "regions": {
+      "hk": {
+        "meaning": "形容身體或精神疲勞，相當於書面語嘅「累」。",
+        "phrases": [
+          {
+            "text": "好攰",
+            "reading": "hou2 gui6",
+            "gloss": "very tired"
+          },
+          {
+            "text": "行到攰",
+            "reading": "haang4 dou3 gui6",
+            "gloss": "tired from walking"
+          },
+          {
+            "text": "攰死",
+            "reading": "gui6 sei2",
+            "gloss": "exhausted to death"
+          }
+        ],
+        "sentence": {
+          "text": "行足成日街，隻腳真係有啲攰。",
+          "reading": "Haang4 zuk1 sing4 jat6 gaai1, zek3 goek3 zan1 hai6 jau5 di1 gui6.",
+          "gloss": "After walking around all day, my feet are genuinely a bit tired."
+        }
+      }
+    }
+  }
+}

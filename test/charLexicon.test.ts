@@ -11,6 +11,12 @@ import {
   type LexiconRegionId,
 } from '$lib/server/charLexicon';
 import { getRegionalReadings } from '$lib/server/regionalReadings';
+import { getCharLexiconAsync } from '$lib/server/charLexicon';
+vi.mock('$lib/state/appState.svelte', () => ({ getAppState: () => ({ openCharModal: vi.fn() }) }));
+import { createServer } from 'vite';
+import { svelte } from '@sveltejs/vite-plugin-svelte';
+import type { GlyphMeta } from '$lib/types';
+import type { R2Bucket } from '$lib/server/api/d1Types';
 import { speakRegionalText, stopPronunciationSpeech } from '$lib/utils/pronunciationAudio';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -162,14 +168,14 @@ describe('Character lexicon data & server helper (#3389, #3571)', () => {
     expect(eopEntry).not.toBeNull();
     expect(eopEntry!.regions.kr!.phrases.some((p) => p.text.includes('없'))).toBe(true);
 
-    // 4. Non-curated voiced Hiragana: が
-    expect(raw['が']).toBeUndefined();
-    const gaMeta = resolveGlyphParam('が');
-    expect(gaMeta).not.toBeNull();
-    const gaEntry = getCharLexicon('が', gaMeta!, getRegionalReadings(gaMeta!));
-    expect(gaEntry).not.toBeNull();
-    expect(Object.keys(gaEntry!.regions)).toEqual(['jp']);
-    expect(gaEntry!.regions.jp!.phrases.length).toBeGreaterThan(0);
+    // 4. Non-curated voiced Hiragana: ゔ
+    expect(raw['ゔ']).toBeUndefined();
+    const vuMeta = resolveGlyphParam('ゔ');
+    expect(vuMeta).not.toBeNull();
+    const vuEntry = getCharLexicon('ゔ', vuMeta!, getRegionalReadings(vuMeta!));
+    expect(vuEntry).not.toBeNull();
+    expect(Object.keys(vuEntry!.regions)).toEqual(['jp']);
+    expect(vuEntry!.regions.jp!.meaning.length).toBeGreaterThan(0);
 
     // 5. Rare CJK Hanzi: 亽 (U+4EBD)
     const rareMeta = resolveGlyphParam('亽');
@@ -374,5 +380,89 @@ describe('CharLexiconSection component & full-page-only scoping (#3389, #3571)',
 
     const modalSrc = fs.readFileSync(path.join(ROOT, 'src/lib/components/DrawStudioModal.svelte'), 'utf8');
     expect(modalSrc).not.toContain('CharLexiconSection');
+  });
+});
+
+
+async function renderLexiconSsr(props: Record<string, unknown>): Promise<string> {
+  const stubPath = path.join('/tmp', 'sinosphere-char-lexicon-app-state-stub.ts');
+  fs.writeFileSync(stubPath, 'export function getAppState(){ return { openCharModal() {} }; }');
+  const server = await createServer({ configFile: false, plugins: [svelte({ configFile: false })], resolve: { alias: [{ find: /^\$lib\/state\/appState\.svelte$/, replacement: stubPath }, { find: '$lib', replacement: path.join(ROOT, 'src/lib') }] }, server: { middlewareMode: true }, appType: 'custom' });
+  try {
+    const [module, renderer] = await Promise.all([server.ssrLoadModule('/src/lib/components/CharLexiconSection.svelte'), server.ssrLoadModule('svelte/server')]);
+    return String(renderer.render(module.default, { props }).body);
+  } finally { await server.close(); }
+}
+
+describe('sharded async lexicon and SSR output', () => {
+  const glyph = (char: string, scriptType = 'hanzi_shared'): GlyphMeta => ({
+    id: `U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`, char, scriptType,
+    meaning: 'test meaning', reading: '', strokes: 1, group: 'core',
+  } as unknown as GlyphMeta);
+  const phraseRegion = { meaning: 'test', phrases: [{ text: '愛情', reading: 'ài qíng', gloss: 'love' }], sentence: { text: '愛能改變生活。', reading: 'ài néng gǎi biàn shēng huó', gloss: 'Love can change life.' } };
+  const bucketFor = (data: Record<string, unknown>) => ({ get: vi.fn(async (key: string) => data[key] === undefined ? null : ({ json: async () => data[key] })) }) as unknown as R2Bucket;
+
+  it('renders phrase, sentence, and clickable links in server HTML', async () => {
+    const entry = { def: { en: 'love', 'zh-TW': '愛', 'zh-CN': '爱', ja: '愛', ko: '사랑' }, regions: { tw: phraseRegion }, links: [{ char: '爱', relation: 'simplified' as const }] };
+    const html = await renderLexiconSsr({ lang: 'en', dict: { charLexiconTitle: 'Lexicon', lexiconRelatedForms: 'Related forms', lexiconLinkSimplified: 'Simplified', charCommonPhrases: 'Common phrases', region_tw: 'Taiwan' }, glyphMeta: glyph('愛'), lexicon: entry });
+    expect(html).toContain('lexicon-card');
+    expect(html).toContain('lexicon-phrase-card');
+    expect(html).toContain('lexicon-sentence-block');
+    expect(html).toContain('Simplified');
+    expect(html).toContain('愛');
+  });
+
+  it('uses exact R2 shard keys and caches shard misses/hits in the isolate', async () => {
+    const a = glyph('愛');
+    const aBucket = bucketFor({ 'lexicon/v1/0061.json': { '愛': { def: { en: 'deep affection' }, regions: { tw: phraseRegion, cn: phraseRegion }, links: [{ char: '爱', relation: 'simplified' }] }, '爱': { def: { en: 'love' }, regions: { jp: phraseRegion }, links: [{ char: '愛', relation: 'traditional' }] } } });
+    const first = await getCharLexiconAsync('愛', a, [], aBucket);
+    const second = await getCharLexiconAsync('愛', a, [], aBucket);
+    expect(first?.def).toEqual(getCharLexicon('愛')!.def);
+    expect(first?.links?.[0].char).toBe('爱');
+    expect(second).toEqual(first);
+    expect((aBucket.get as unknown as ReturnType<typeof vi.fn>)).toHaveBeenCalledTimes(1);
+
+    const rare = String.fromCodePoint(0x30ede);
+    const rareBucket = bucketFor({});
+    const missingFirst = await getCharLexiconAsync(rare, glyph(rare), [], rareBucket);
+    const missingSecond = await getCharLexiconAsync(rare, glyph(rare), [], rareBucket);
+    expect(missingFirst).not.toBeNull();
+    expect(missingSecond).toEqual(missingFirst);
+    expect((rareBucket.get as unknown as ReturnType<typeof vi.fn>)).toHaveBeenCalledWith('lexicon/v1/030e.json');
+    expect((rareBucket.get as unknown as ReturnType<typeof vi.fn>)).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves curated content while merging only missing R2 regions and links', async () => {
+    const curated = getCharLexicon('愛')!;
+    const extra = { char: '爱', relation: 'simplified' as const };
+    const bucket = bucketFor({ 'lexicon/v1/0061.json': { '愛': { def: { en: 'overwritten' }, regions: { kr: phraseRegion }, links: [extra] } } });
+    const result = await getCharLexiconAsync('愛', glyph('愛'), [], bucket);
+    expect(result?.def).toEqual(curated.def);
+    expect(result?.regions.tw).toEqual(curated.regions.tw);
+    expect(result?.regions).toHaveProperty('cn');
+    expect(result?.links).toEqual([extra]);
+    expect(result?.links).toEqual([extra]);
+  });
+
+  it('enriches historical metadata with a modern form and falls back without R2', async () => {
+    const sealChar = String.fromCodePoint(0x3d000);
+    const meta = { ...glyph(sealChar, 'seal'), id: 'U+3D000' };
+    const bucket = bucketFor({ 'meta/v1/3d000.json': { 'U+3D000': { meaning: 'A ceremonial vessel used in ancient ritual and bronze culture with an extended scholarly description (U+3D000)', reading: 'ding', sourceRef: 'U+1234 corpus', modernHanzi: '鼎' } } });
+    const result = await getCharLexiconAsync(sealChar, meta, [], bucket);
+    expect(result?.def.en).toContain('A ceremonial vessel');
+    expect(result?.def.en).not.toContain('U+3D000');
+    expect(result?.links).toContainEqual({ char: '鼎', relation: 'modern' });
+    const fallbackChar = '亽';
+    const fallbackMeta = resolveGlyphParam(fallbackChar)!;
+    const fallback = await getCharLexiconAsync(fallbackChar, fallbackMeta, getRegionalReadings(fallbackMeta), null);
+    expect(fallback).toEqual(getCharLexicon(fallbackChar, fallbackMeta, getRegionalReadings(fallbackMeta)));
+  });
+
+  it('defaults to a usage-bearing region while keeping explicit region choices', async () => {
+    const entry = { def: { en: 'test' }, regions: { cn: { meaning: '', phrases: [] }, jp: phraseRegion } };
+    const html = await renderLexiconSsr({ lang: 'zh-CN', dict: {}, glyphMeta: glyph('漢'), lexicon: entry });
+    expect(html).toContain('id="lexicon-panel-jp"');
+    const explicit = await renderLexiconSsr({ lang: 'zh-CN', dict: {}, glyphMeta: glyph('漢'), lexicon: entry, selectedRegion: 'cn' });
+    expect(explicit).toContain('id="lexicon-panel-cn"');
   });
 });

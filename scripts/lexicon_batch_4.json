@@ -1,0 +1,5723 @@
+{
+  "ˊ": {
+    "def": {
+      "en": "Bopomofo second tone mark (rising tone, U+02CA)",
+      "zh-TW": "注音符號二聲調號（陽平，ˊ）",
+      "zh-CN": "注音符号二声调号（阳平，ˊ）",
+      "ja": "注音符号の第二声（陽平・上昇調）記号",
+      "ko": "주음부호 제2성(양평, 상승조) 성조 부호"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號的二聲（陽平）調號，讀音由中音往高音上揚，標示在音節右方。",
+        "phrases": [
+          {
+            "text": "ㄇㄚˊ（麻）",
+            "reading": "má · 2nd tone (rising)",
+            "gloss": "hemp; numb"
+          },
+          {
+            "text": "ㄊㄞˊ ㄨㄢ（台灣）",
+            "reading": "tái wān · 2nd + 1st tone",
+            "gloss": "Taiwan"
+          },
+          {
+            "text": "ㄔㄚˊ（茶）",
+            "reading": "chá · 2nd tone (rising)",
+            "gloss": "tea"
+          }
+        ],
+        "sentence": {
+          "text": "台灣人喜歡喝茶（ㄊㄞˊ ㄨㄢ ㄔㄚˊ）。",
+          "reading": "Táiwān rén xǐhuān hē chá (tái·chá with ˊ rising tone).",
+          "gloss": "People in Taiwan love drinking tea."
+        }
+      }
+    }
+  },
+  "ˇ": {
+    "def": {
+      "en": "Bopomofo third tone mark (dipping tone, U+02C7)",
+      "zh-TW": "注音符號三聲調號（上聲，ˇ）",
+      "zh-CN": "注音符号三声调号（上声，ˇ）",
+      "ja": "注音符号の第三声（上声・低く抑えて上げる）記号",
+      "ko": "주음부호 제3성(상성, 내렸다가 올리는 조) 성조 부호"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號的三聲（上聲）調號，讀音低抑曲折，單念時先降後升。",
+        "phrases": [
+          {
+            "text": "ㄇㄚˇ（馬）",
+            "reading": "mǎ · 3rd tone (dipping)",
+            "gloss": "horse"
+          },
+          {
+            "text": "ㄏㄠˇ（好）",
+            "reading": "hǎo · 3rd tone (dipping)",
+            "gloss": "good; well"
+          },
+          {
+            "text": "ㄕㄨㄟˇ（水）",
+            "reading": "shuǐ · 3rd tone (dipping)",
+            "gloss": "water"
+          }
+        ],
+        "sentence": {
+          "text": "你好（ㄋㄧˇ ㄏㄠˇ），今天想喝水嗎？",
+          "reading": "Nǐ hǎo, jīntiān xiǎng hē shuǐ ma? (ˇ marks the 3rd tone).",
+          "gloss": "Hello, would you like some water today?"
+        }
+      }
+    }
+  },
+  "ˋ": {
+    "def": {
+      "en": "Bopomofo fourth tone mark (falling tone, U+02CB)",
+      "zh-TW": "注音符號四聲調號（去聲，ˋ）",
+      "zh-CN": "注音符号四声调号（去声，ˋ）",
+      "ja": "注音符号の第四声（去声・下降調）記号",
+      "ko": "주음부호 제4성(거성, 하강조) 성조 부호"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號的四聲（去聲）調號，讀音由高音迅速往低音下降。",
+        "phrases": [
+          {
+            "text": "ㄇㄚˋ（罵）",
+            "reading": "mà · 4th tone (falling)",
+            "gloss": "to scold"
+          },
+          {
+            "text": "ㄕˋ ㄐㄧㄝˋ（世界）",
+            "reading": "shì jiè · 4th + 4th tone",
+            "gloss": "world"
+          },
+          {
+            "text": "ㄎㄨㄞˋ ㄌㄜˋ（快樂）",
+            "reading": "kuài lè · 4th + 4th tone",
+            "gloss": "happy"
+          }
+        ],
+        "sentence": {
+          "text": "祝你生日快樂（ㄎㄨㄞˋ ㄌㄜˋ）！",
+          "reading": "Zhù nǐ shēngrì kuàilè! (ˋ marks the falling 4th tone).",
+          "gloss": "Wishing you a happy birthday!"
+        }
+      }
+    }
+  },
+  "˙": {
+    "def": {
+      "en": "Bopomofo neutral tone mark (light tone, U+02D9)",
+      "zh-TW": "注音符號輕聲調號（˙）",
+      "zh-CN": "注音符号轻声调号（˙）",
+      "ja": "注音符号の軽声記号",
+      "ko": "주음부호 경성(약하고 짧은 성조) 부호"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "注音符號的輕聲調號，標示於橫式音節前方或直式音節上方，讀得輕而短。",
+        "phrases": [
+          {
+            "text": "ㄇㄚ˙（嗎）",
+            "reading": "ma · neutral tone",
+            "gloss": "question particle"
+          },
+          {
+            "text": "ㄅㄚ˙（吧）",
+            "reading": "ba · neutral tone",
+            "gloss": "suggestion particle"
+          },
+          {
+            "text": "ㄉㄜ˙（的）",
+            "reading": "de · neutral tone",
+            "gloss": "possessive particle"
+          }
+        ],
+        "sentence": {
+          "text": "這是你的（ㄉㄜ˙）書嗎（ㄇㄚ˙）？",
+          "reading": "Zhè shì nǐ de shū ma? (˙ marks the neutral tone).",
+          "gloss": "Is this your book?"
+        }
+      }
+    }
+  },
+  "が": {
+    "def": {
+      "en": "hiragana 'ga' (voiced ka-row)",
+      "zh-TW": "平假名「が」（ga，濁音か行）",
+      "zh-CN": "平假名「が」（ga，浊音か行）",
+      "ja": "ひらがな「が」（か行の濁音）",
+      "ko": "히라가나 'が' (ga, 탁음 か행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの濁音「が」（か行）。主格を表す助詞としても頻用。",
+        "phrases": [
+          {
+            "text": "がっこう",
+            "reading": "がっこう · gakkō",
+            "gloss": "school"
+          },
+          {
+            "text": "がんこ",
+            "reading": "がんこ · ganko",
+            "gloss": "stubborn"
+          },
+          {
+            "text": "てがみ",
+            "reading": "てがみ · tegami",
+            "gloss": "letter"
+          }
+        ],
+        "sentence": {
+          "text": "がっこうへいくとちゅうでともだちにあった。",
+          "reading": "Gakkō e iku tochū de tomodachi ni atta.",
+          "gloss": "I ran into a friend on the way to school."
+        }
+      }
+    }
+  },
+  "ぎ": {
+    "def": {
+      "en": "hiragana 'gi' (voiced ka-row)",
+      "zh-TW": "平假名「ぎ」（gi，濁音か行）",
+      "zh-CN": "平假名「ぎ」（gi，浊音か行）",
+      "ja": "ひらがな「ぎ」（か行の濁音）",
+      "ko": "히라가나 'ぎ' (gi, 탁음 か행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの濁音「ぎ」（か行）。",
+        "phrases": [
+          {
+            "text": "ぎんこう",
+            "reading": "ぎんこう · ginkō",
+            "gloss": "bank"
+          },
+          {
+            "text": "ぎゅうにゅう",
+            "reading": "ぎゅうにゅう · gyūnyū",
+            "gloss": "milk"
+          },
+          {
+            "text": "かぎ",
+            "reading": "かぎ · kagi",
+            "gloss": "key"
+          }
+        ],
+        "sentence": {
+          "text": "げんかんのかぎをわすれずにもっていった。",
+          "reading": "Genkan no kagi o wasurezu ni motte itta.",
+          "gloss": "I made sure to take the front door key with me."
+        }
+      }
+    }
+  },
+  "ぐ": {
+    "def": {
+      "en": "hiragana 'gu' (voiced ka-row)",
+      "zh-TW": "平假名「ぐ」（gu，濁音か行）",
+      "zh-CN": "平假名「ぐ」（gu，浊音か行）",
+      "ja": "ひらがな「ぐ」（か行の濁音）",
+      "ko": "히라가나 'ぐ' (gu, 탁음 か행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの濁音「ぐ」（か行）。",
+        "phrases": [
+          {
+            "text": "ぐあい",
+            "reading": "ぐあい · guai",
+            "gloss": "condition; health"
+          },
+          {
+            "text": "すぐ",
+            "reading": "すぐ · sugu",
+            "gloss": "soon; immediately"
+          },
+          {
+            "text": "ぐち",
+            "reading": "ぐち · guchi",
+            "gloss": "complaint"
+          }
+        ],
+        "sentence": {
+          "text": "きょうはからだがすこしぐあいがわるい。",
+          "reading": "Kyō wa karada ga sukoshi guai ga warui.",
+          "gloss": "I'm feeling a little unwell today."
+        }
+      }
+    }
+  },
+  "げ": {
+    "def": {
+      "en": "hiragana 'ge' (voiced ka-row)",
+      "zh-TW": "平假名「げ」（ge，濁音か行）",
+      "zh-CN": "平假名「げ」（ge，浊音か行）",
+      "ja": "ひらがな「げ」（か行の濁音）",
+      "ko": "히라가나 'げ' (ge, 탁음 か행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの濁音「げ」（か行）。",
+        "phrases": [
+          {
+            "text": "げんき",
+            "reading": "げんき · genki",
+            "gloss": "healthy; energetic"
+          },
+          {
+            "text": "げつようび",
+            "reading": "げつようび · getsuyōbi",
+            "gloss": "Monday"
+          },
+          {
+            "text": "かげ",
+            "reading": "かげ · kage",
+            "gloss": "shadow; shade"
+          }
+        ],
+        "sentence": {
+          "text": "げつようびのあさからとてもげんきだ。",
+          "reading": "Getsuyōbi no asa kara totemo genki da.",
+          "gloss": "I'm feeling very energetic since Monday morning."
+        }
+      }
+    }
+  },
+  "ご": {
+    "def": {
+      "en": "hiragana 'go' (voiced ka-row)",
+      "zh-TW": "平假名「ご」（go，濁音か行）",
+      "zh-CN": "平假名「ご」（go，浊音か行）",
+      "ja": "ひらがな「ご」（か行の濁音）",
+      "ko": "히라가나 'ご' (go, 탁음 か행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの濁音「ご」（か行）。丁寧の接頭辞にも使われる。",
+        "phrases": [
+          {
+            "text": "ごはん",
+            "reading": "ごはん · gohan",
+            "gloss": "cooked rice; meal"
+          },
+          {
+            "text": "ごご",
+            "reading": "ごご · gogo",
+            "gloss": "afternoon"
+          },
+          {
+            "text": "りんご",
+            "reading": "りんご · ringo",
+            "gloss": "apple"
+          }
+        ],
+        "sentence": {
+          "text": "ごごのおやつにあかいりんごをたべた。",
+          "reading": "Gogo no oyatsu ni akai ringo o tabeta.",
+          "gloss": "I ate a red apple for my afternoon snack."
+        }
+      }
+    }
+  },
+  "ざ": {
+    "def": {
+      "en": "hiragana 'za' (voiced sa-row)",
+      "zh-TW": "平假名「ざ」（za，濁音さ行）",
+      "zh-CN": "平假名「ざ」（za，浊音さ行）",
+      "ja": "ひらがな「ざ」（さ行の濁音）",
+      "ko": "히라가나 'ざ' (za, 탁음 さ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの濁音「ざ」（さ行）。",
+        "phrases": [
+          {
+            "text": "ざっし",
+            "reading": "ざっし · zasshi",
+            "gloss": "magazine"
+          },
+          {
+            "text": "ざぶとん",
+            "reading": "ざぶとん · zabuton",
+            "gloss": "floor cushion"
+          },
+          {
+            "text": "かざり",
+            "reading": "かざり · kazari",
+            "gloss": "decoration"
+          }
+        ],
+        "sentence": {
+          "text": "リビングでざっしをよみながらくつろいだ。",
+          "reading": "Ribingu de zasshi o yominagara kutsuroida.",
+          "gloss": "I relaxed in the living room while reading a magazine."
+        }
+      }
+    }
+  },
+  "じ": {
+    "def": {
+      "en": "hiragana 'ji' (voiced sa-row)",
+      "zh-TW": "平假名「じ」（ji，濁音さ行）",
+      "zh-CN": "平假名「じ」（ji，浊音さ行）",
+      "ja": "ひらがな「じ」（さ行の濁音）",
+      "ko": "히라가나 'じ' (ji, 탁음 さ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの濁音「じ」（さ行）。現代仮名遣いでは通常「じ」を使う。",
+        "phrases": [
+          {
+            "text": "じかん",
+            "reading": "じかん · jikan",
+            "gloss": "time"
+          },
+          {
+            "text": "じしょ",
+            "reading": "じしょ · jisho",
+            "gloss": "dictionary"
+          },
+          {
+            "text": "もじ",
+            "reading": "もじ · moji",
+            "gloss": "character; letter"
+          }
+        ],
+        "sentence": {
+          "text": "じかんがあるときにじしょでしらべます。",
+          "reading": "Jikan ga aru toki ni jisho de shirabemasu.",
+          "gloss": "I'll look it up in the dictionary when I have time."
+        }
+      }
+    }
+  },
+  "ず": {
+    "def": {
+      "en": "hiragana 'zu' (voiced sa-row)",
+      "zh-TW": "平假名「ず」（zu，濁音さ行）",
+      "zh-CN": "平假名「ず」（zu，浊音さ行）",
+      "ja": "ひらがな「ず」（さ行の濁音）",
+      "ko": "히라가나 'ず' (zu, 탁음 さ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの濁音「ず」（さ行）。",
+        "phrases": [
+          {
+            "text": "みず",
+            "reading": "みず · mizu",
+            "gloss": "water"
+          },
+          {
+            "text": "ずっと",
+            "reading": "ずっと · zutto",
+            "gloss": "all the time; much"
+          },
+          {
+            "text": "ちず",
+            "reading": "ちず · chizu",
+            "gloss": "map"
+          }
+        ],
+        "sentence": {
+          "text": "ちずをみながらみずをのんでひとやすみした。",
+          "reading": "Chizu o minagara mizu o nonde hitoyasumi shita.",
+          "gloss": "I drank some water and took a break while looking at the map."
+        }
+      }
+    }
+  },
+  "ぜ": {
+    "def": {
+      "en": "hiragana 'ze' (voiced sa-row)",
+      "zh-TW": "平假名「ぜ」（ze，濁音さ行）",
+      "zh-CN": "平假名「ぜ」（ze，浊音さ行）",
+      "ja": "ひらがな「ぜ」（さ行の濁音）",
+      "ko": "히라가나 'ぜ' (ze, 탁음 さ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの濁音「ぜ」（さ行）。",
+        "phrases": [
+          {
+            "text": "かぜ",
+            "reading": "かぜ · kaze",
+            "gloss": "wind; a cold"
+          },
+          {
+            "text": "ぜんぶ",
+            "reading": "ぜんぶ · zenbu",
+            "gloss": "all; everything"
+          },
+          {
+            "text": "なぜ",
+            "reading": "なぜ · naze",
+            "gloss": "why"
+          }
+        ],
+        "sentence": {
+          "text": "つよいかぜがふいて、はっぱがぜんぶおちた。",
+          "reading": "Tsuyoi kaze ga fuite, happa ga zenbu ochita.",
+          "gloss": "A strong wind blew and all the leaves fell."
+        }
+      }
+    }
+  },
+  "ぞ": {
+    "def": {
+      "en": "hiragana 'zo' (voiced sa-row)",
+      "zh-TW": "平假名「ぞ」（zo，濁音さ行）",
+      "zh-CN": "平假名「ぞ」（zo，浊音さ行）",
+      "ja": "ひらがな「ぞ」（さ行の濁音）",
+      "ko": "히라가나 'ぞ' (zo, 탁음 さ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの濁音「ぞ」（さ行）。",
+        "phrases": [
+          {
+            "text": "かぞく",
+            "reading": "かぞく · kazoku",
+            "gloss": "family"
+          },
+          {
+            "text": "ぞう",
+            "reading": "ぞう · zō",
+            "gloss": "elephant"
+          },
+          {
+            "text": "どうぞ",
+            "reading": "どうぞ · dōzo",
+            "gloss": "please; go ahead"
+          }
+        ],
+        "sentence": {
+          "text": "かぞくみんなでどうぶつえんのぞうをみた。",
+          "reading": "Kazoku minna de dōbutsuen no zō o mita.",
+          "gloss": "My whole family saw the elephants at the zoo."
+        }
+      }
+    }
+  },
+  "だ": {
+    "def": {
+      "en": "hiragana 'da' (voiced ta-row)",
+      "zh-TW": "平假名「だ」（da，濁音た行）",
+      "zh-CN": "平假名「だ」（da，浊音た行）",
+      "ja": "ひらがな「だ」（た行の濁音）",
+      "ko": "히라가나 'だ' (da, 탁음 た행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの濁音「だ」（た行）。断定の助動詞としても使う。",
+        "phrases": [
+          {
+            "text": "だいがく",
+            "reading": "だいがく · daigaku",
+            "gloss": "university"
+          },
+          {
+            "text": "ともだち",
+            "reading": "ともだち · tomodachi",
+            "gloss": "friend"
+          },
+          {
+            "text": "だれ",
+            "reading": "だれ · dare",
+            "gloss": "who"
+          }
+        ],
+        "sentence": {
+          "text": "だいがくでできたともだちとごはんをたべた。",
+          "reading": "Daigaku de dekita tomodachi to gohan o tabeta.",
+          "gloss": "I ate with a friend I made at university."
+        }
+      }
+    }
+  },
+  "ぢ": {
+    "def": {
+      "en": "hiragana 'ji / di' (voiced ta-row (yotsugana))",
+      "zh-TW": "平假名「ぢ」（ji / di，濁音た行・四つ仮名）",
+      "zh-CN": "平假名「ぢ」（ji / di，浊音た行・四つ仮名）",
+      "ja": "ひらがな「ぢ」（た行の濁音（四つ仮名））",
+      "ko": "히라가나 'ぢ' (ji / di, 탁음 た행 (요쓰가나))"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの濁音「ぢ」（た行）。連濁や同音連続の語（ちぢむ・はなぢ等）に用いる。",
+        "phrases": [
+          {
+            "text": "ちぢむ",
+            "reading": "ちぢむ · chijimu",
+            "gloss": "to shrink"
+          },
+          {
+            "text": "はなぢ",
+            "reading": "はなぢ · hanaji",
+            "gloss": "nosebleed"
+          },
+          {
+            "text": "みぢか",
+            "reading": "みぢか · mijika",
+            "gloss": "close; familiar"
+          }
+        ],
+        "sentence": {
+          "text": "せんたくしたらセーターがちぢんでしまった。",
+          "reading": "Sentaku shitara sētā ga chijinde shimatta.",
+          "gloss": "My sweater shrank after I washed it."
+        }
+      }
+    }
+  },
+  "づ": {
+    "def": {
+      "en": "hiragana 'zu / du' (voiced ta-row (yotsugana))",
+      "zh-TW": "平假名「づ」（zu / du，濁音た行・四つ仮名）",
+      "zh-CN": "平假名「づ」（zu / du，浊音た行・四つ仮名）",
+      "ja": "ひらがな「づ」（た行の濁音（四つ仮名））",
+      "ko": "히라가나 'づ' (zu / du, 탁음 た행 (요쓰가나))"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの濁音「づ」（た行）。連濁や同音連続の語（つづく・みかづき等）に用いる。",
+        "phrases": [
+          {
+            "text": "つづく",
+            "reading": "つづく · tsuzuku",
+            "gloss": "to continue"
+          },
+          {
+            "text": "みかづき",
+            "reading": "みかづき · mikazuki",
+            "gloss": "crescent moon"
+          },
+          {
+            "text": "きづかう",
+            "reading": "きづかう · kizukau",
+            "gloss": "to be considerate of"
+          }
+        ],
+        "sentence": {
+          "text": "あしたもよいおてんきがつづくそうです。",
+          "reading": "Ashita mo yoi otenki ga tsuzuku sō desu.",
+          "gloss": "They say the good weather will continue tomorrow too."
+        }
+      }
+    }
+  },
+  "で": {
+    "def": {
+      "en": "hiragana 'de' (voiced ta-row)",
+      "zh-TW": "平假名「で」（de，濁音た行）",
+      "zh-CN": "平假名「で」（de，浊音た行）",
+      "ja": "ひらがな「で」（た行の濁音）",
+      "ko": "히라가나 'で' (de, 탁음 た행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの濁音「で」（た行）。場所や手段を表す助詞としても頻用。",
+        "phrases": [
+          {
+            "text": "でんしゃ",
+            "reading": "でんしゃ · densha",
+            "gloss": "train"
+          },
+          {
+            "text": "でかける",
+            "reading": "でかける · dekakeru",
+            "gloss": "to go out"
+          },
+          {
+            "text": "でんわ",
+            "reading": "でんわ · denwa",
+            "gloss": "telephone"
+          }
+        ],
+        "sentence": {
+          "text": "あしたはでんしゃでまちへでかけます。",
+          "reading": "Ashita wa densha de machi e dekakemasu.",
+          "gloss": "Tomorrow I'll take the train to go downtown."
+        }
+      }
+    }
+  },
+  "ど": {
+    "def": {
+      "en": "hiragana 'do' (voiced ta-row)",
+      "zh-TW": "平假名「ど」（do，濁音た行）",
+      "zh-CN": "平假名「ど」（do，浊音た行）",
+      "ja": "ひらがな「ど」（た行の濁音）",
+      "ko": "히라가나 'ど' (do, 탁음 た행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの濁音「ど」（た行）。",
+        "phrases": [
+          {
+            "text": "どこ",
+            "reading": "どこ · doko",
+            "gloss": "where"
+          },
+          {
+            "text": "どようび",
+            "reading": "どようび · doyōbi",
+            "gloss": "Saturday"
+          },
+          {
+            "text": "まど",
+            "reading": "まど · mado",
+            "gloss": "window"
+          }
+        ],
+        "sentence": {
+          "text": "どようびのあさはまどをあけてかぜをいれた。",
+          "reading": "Doyōbi no asa wa mado o akete kaze o ireta.",
+          "gloss": "On Saturday morning I opened the window to let the breeze in."
+        }
+      }
+    }
+  },
+  "ば": {
+    "def": {
+      "en": "hiragana 'ba' (voiced ha-row)",
+      "zh-TW": "平假名「ば」（ba，濁音は行）",
+      "zh-CN": "平假名「ば」（ba，浊音は行）",
+      "ja": "ひらがな「ば」（は行の濁音）",
+      "ko": "히라가나 'ば' (ba, 탁음 は행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの濁音「ば」（は行）。",
+        "phrases": [
+          {
+            "text": "ばしょ",
+            "reading": "ばしょ · basho",
+            "gloss": "place; location"
+          },
+          {
+            "text": "ばなな",
+            "reading": "ばなな · banana",
+            "gloss": "banana"
+          },
+          {
+            "text": "かばん",
+            "reading": "かばん · kaban",
+            "gloss": "bag"
+          }
+        ],
+        "sentence": {
+          "text": "あたらしいかばんをもってばしょをさがした。",
+          "reading": "Atarashii kaban o motte basho o sagashita.",
+          "gloss": "I carried my new bag and looked for the location."
+        }
+      }
+    }
+  },
+  "び": {
+    "def": {
+      "en": "hiragana 'bi' (voiced ha-row)",
+      "zh-TW": "平假名「び」（bi，濁音は行）",
+      "zh-CN": "平假名「び」（bi，浊音は行）",
+      "ja": "ひらがな「び」（は行の濁音）",
+      "ko": "히라가나 'び' (bi, 탁음 は행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの濁音「び」（は行）。",
+        "phrases": [
+          {
+            "text": "びょういん",
+            "reading": "びょういん · byōin",
+            "gloss": "hospital"
+          },
+          {
+            "text": "びじゅつかん",
+            "reading": "びじゅつかん · bijutsukan",
+            "gloss": "art museum"
+          },
+          {
+            "text": "えび",
+            "reading": "えび · ebi",
+            "gloss": "shrimp; prawn"
+          }
+        ],
+        "sentence": {
+          "text": "しゅうまつにびじゅつかんへいきました。",
+          "reading": "Shūmatsu ni bijutsukan e ikimashita.",
+          "gloss": "I went to the art museum on the weekend."
+        }
+      }
+    }
+  },
+  "ぶ": {
+    "def": {
+      "en": "hiragana 'bu' (voiced ha-row)",
+      "zh-TW": "平假名「ぶ」（bu，濁音は行）",
+      "zh-CN": "平假名「ぶ」（bu，浊音は行）",
+      "ja": "ひらがな「ぶ」（は行の濁音）",
+      "ko": "히라가나 'ぶ' (bu, 탁음 は행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの濁音「ぶ」（は行）。",
+        "phrases": [
+          {
+            "text": "ぶたにく",
+            "reading": "ぶたにく · butaniku",
+            "gloss": "pork"
+          },
+          {
+            "text": "ぶどう",
+            "reading": "ぶどう · budō",
+            "gloss": "grapes"
+          },
+          {
+            "text": "しんぶん",
+            "reading": "しんぶん · shinbun",
+            "gloss": "newspaper"
+          }
+        ],
+        "sentence": {
+          "text": "あさ、しんぶんをよみながらぶどうをたべた。",
+          "reading": "Asa, shinbun o yominagara budō o tabeta.",
+          "gloss": "In the morning I ate grapes while reading the newspaper."
+        }
+      }
+    }
+  },
+  "べ": {
+    "def": {
+      "en": "hiragana 'be' (voiced ha-row)",
+      "zh-TW": "平假名「べ」（be，濁音は行）",
+      "zh-CN": "平假名「べ」（be，浊音は行）",
+      "ja": "ひらがな「べ」（は行の濁音）",
+      "ko": "히라가나 'べ' (be, 탁음 は행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの濁音「べ」（は行）。",
+        "phrases": [
+          {
+            "text": "べんきょう",
+            "reading": "べんきょう · benkyō",
+            "gloss": "study"
+          },
+          {
+            "text": "べんり",
+            "reading": "べんり · benri",
+            "gloss": "convenient"
+          },
+          {
+            "text": "たべる",
+            "reading": "たべる · taberu",
+            "gloss": "to eat"
+          }
+        ],
+        "sentence": {
+          "text": "まいにちすこしずつにほんごをべんきょうしている。",
+          "reading": "Mainichi sukoshizutsu nihongo o benkyō shite iru.",
+          "gloss": "I study Japanese a little bit every day."
+        }
+      }
+    }
+  },
+  "ぼ": {
+    "def": {
+      "en": "hiragana 'bo' (voiced ha-row)",
+      "zh-TW": "平假名「ぼ」（bo，濁音は行）",
+      "zh-CN": "平假名「ぼ」（bo，浊音は行）",
+      "ja": "ひらがな「ぼ」（は行の濁音）",
+      "ko": "히라가나 'ぼ' (bo, 탁음 は행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの濁音「ぼ」（は行）。",
+        "phrases": [
+          {
+            "text": "ぼうし",
+            "reading": "ぼうし · bōshi",
+            "gloss": "hat; cap"
+          },
+          {
+            "text": "ぼく",
+            "reading": "ぼく · boku",
+            "gloss": "I (casual masculine)"
+          },
+          {
+            "text": "とんぼ",
+            "reading": "とんぼ · tonbo",
+            "gloss": "dragonfly"
+          }
+        ],
+        "sentence": {
+          "text": "なつのひはぼうしをかぶってでかける。",
+          "reading": "Natsu no hi wa bōshi o kabutte dekakeru.",
+          "gloss": "On summer days I put on a hat before going out."
+        }
+      }
+    }
+  },
+  "ぱ": {
+    "def": {
+      "en": "hiragana 'pa' (semi-voiced ha-row)",
+      "zh-TW": "平假名「ぱ」（pa，半濁音は行）",
+      "zh-CN": "平假名「ぱ」（pa，半浊音は行）",
+      "ja": "ひらがな「ぱ」（は行の半濁音）",
+      "ko": "히라가나 'ぱ' (pa, 반탁음 は행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの半濁音「ぱ」（は行）。",
+        "phrases": [
+          {
+            "text": "ぱん",
+            "reading": "ぱん · pan",
+            "gloss": "bread"
+          },
+          {
+            "text": "らっぱ",
+            "reading": "らっぱ · rappa",
+            "gloss": "trumpet; bugle"
+          },
+          {
+            "text": "いっぱい",
+            "reading": "いっぱい · ippai",
+            "gloss": "full; a lot"
+          }
+        ],
+        "sentence": {
+          "text": "あさからやきたてのぱんをいっぱいたべた。",
+          "reading": "Asa kara yakitate no pan o ippai tabeta.",
+          "gloss": "I ate lots of freshly baked bread in the morning."
+        }
+      }
+    }
+  },
+  "ぴ": {
+    "def": {
+      "en": "hiragana 'pi' (semi-voiced ha-row)",
+      "zh-TW": "平假名「ぴ」（pi，半濁音は行）",
+      "zh-CN": "平假名「ぴ」（pi，半浊音は行）",
+      "ja": "ひらがな「ぴ」（は行の半濁音）",
+      "ko": "히라가나 'ぴ' (pi, 반탁음 は행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの半濁音「ぴ」（は行）。",
+        "phrases": [
+          {
+            "text": "えんぴつ",
+            "reading": "えんぴつ · enpitsu",
+            "gloss": "pencil"
+          },
+          {
+            "text": "ぴかぴか",
+            "reading": "ぴかぴか · pikapika",
+            "gloss": "shiny; sparkling"
+          },
+          {
+            "text": "ぴょんぴょん",
+            "reading": "ぴょんぴょん · pyonpyon",
+            "gloss": "hopping"
+          }
+        ],
+        "sentence": {
+          "text": "そうじをしたらゆかがぴかぴかになった。",
+          "reading": "Sōji o shitara yuka ga pikapika ni natta.",
+          "gloss": "After cleaning, the floor became sparkling clean."
+        }
+      }
+    }
+  },
+  "ぷ": {
+    "def": {
+      "en": "hiragana 'pu' (semi-voiced ha-row)",
+      "zh-TW": "平假名「ぷ」（pu，半濁音は行）",
+      "zh-CN": "平假名「ぷ」（pu，半浊音は行）",
+      "ja": "ひらがな「ぷ」（は行の半濁音）",
+      "ko": "히라가나 'ぷ' (pu, 반탁음 は행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの半濁音「ぷ」（は行）。",
+        "phrases": [
+          {
+            "text": "てんぷら",
+            "reading": "てんぷら · tenpura",
+            "gloss": "tempura"
+          },
+          {
+            "text": "きっぷ",
+            "reading": "きっぷ · kippu",
+            "gloss": "ticket"
+          },
+          {
+            "text": "おんぷ",
+            "reading": "おんぷ · onpu",
+            "gloss": "musical note"
+          }
+        ],
+        "sentence": {
+          "text": "えきできっぷをかってからでんしゃにのった。",
+          "reading": "Eki de kippu o katte kara densha ni notta.",
+          "gloss": "I bought a ticket at the station and got on the train."
+        }
+      }
+    }
+  },
+  "ぺ": {
+    "def": {
+      "en": "hiragana 'pe' (semi-voiced ha-row)",
+      "zh-TW": "平假名「ぺ」（pe，半濁音は行）",
+      "zh-CN": "平假名「ぺ」（pe，半浊音は行）",
+      "ja": "ひらがな「ぺ」（は行の半濁音）",
+      "ko": "히라가나 'ぺ' (pe, 반탁음 は행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの半濁音「ぺ」（は行）。",
+        "phrases": [
+          {
+            "text": "ぺこぺこ",
+            "reading": "ぺこぺこ · pekopeko",
+            "gloss": "starving; rumbling"
+          },
+          {
+            "text": "ほっぺ",
+            "reading": "ほっぺ · hoppe",
+            "gloss": "cheek"
+          },
+          {
+            "text": "しっぺ",
+            "reading": "しっぺ · shippe",
+            "gloss": "wrist flick"
+          }
+        ],
+        "sentence": {
+          "text": "おなかがぺこぺこでなにかたべたい。",
+          "reading": "Onaka ga pekopeko de nanika tabetai.",
+          "gloss": "I'm starving and want something to eat."
+        }
+      }
+    }
+  },
+  "ぽ": {
+    "def": {
+      "en": "hiragana 'po' (semi-voiced ha-row)",
+      "zh-TW": "平假名「ぽ」（po，半濁音は行）",
+      "zh-CN": "平假名「ぽ」（po，半浊音は行）",
+      "ja": "ひらがな「ぽ」（は行の半濁音）",
+      "ko": "히라가나 'ぽ' (po, 반탁음 は행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの半濁音「ぽ」（は行）。",
+        "phrases": [
+          {
+            "text": "さんぽ",
+            "reading": "さんぽ · sanpo",
+            "gloss": "walk; stroll"
+          },
+          {
+            "text": "しっぽ",
+            "reading": "しっぽ · shippo",
+            "gloss": "tail"
+          },
+          {
+            "text": "ぽかぽか",
+            "reading": "ぽかぽか · pokapoka",
+            "gloss": "warm and cozy"
+          }
+        ],
+        "sentence": {
+          "text": "ぽかぽかとあたたかいひにさんぽをした。",
+          "reading": "Pokapoka to atatakai hi ni sanpo o shita.",
+          "gloss": "I went for a walk on a warm, cozy day."
+        }
+      }
+    }
+  },
+  "ぁ": {
+    "def": {
+      "en": "hiragana 'small a' (small kana)",
+      "zh-TW": "平假名「ぁ」（small a，小書き仮名）",
+      "zh-CN": "平假名「ぁ」（small a，小写假名）",
+      "ja": "ひらがな「ぁ」（小書きの「あ」（捨て仮名））",
+      "ko": "히라가나 'ぁ' (small a, 작은 가나)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの小書き文字「ぁ」。外来音や感嘆の伸ばし音を表す。",
+        "phrases": [
+          {
+            "text": "ふぁいと",
+            "reading": "ふぁいと · faito",
+            "gloss": "you can do it; fight"
+          },
+          {
+            "text": "まあぁ",
+            "reading": "まあぁ · maa",
+            "gloss": "oh my; well"
+          },
+          {
+            "text": "ふぁいる",
+            "reading": "ふぁいる · fairu",
+            "gloss": "file"
+          }
+        ],
+        "sentence": {
+          "text": "きょうもいちにち、ふぁいとー！",
+          "reading": "Kyō mo ichinichi, faitō!",
+          "gloss": "Let's give it our best today too!"
+        }
+      }
+    }
+  },
+  "ぃ": {
+    "def": {
+      "en": "hiragana 'small i' (small kana)",
+      "zh-TW": "平假名「ぃ」（small i，小書き仮名）",
+      "zh-CN": "平假名「ぃ」（small i，小写假名）",
+      "ja": "ひらがな「ぃ」（小書きの「い」（捨て仮名））",
+      "ko": "히라가나 'ぃ' (small i, 작은 가나)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの小書き文字「ぃ」。外来音や口語的な引き音に用いる。",
+        "phrases": [
+          {
+            "text": "ふぃるむ",
+            "reading": "ふぃるむ · firumu",
+            "gloss": "film"
+          },
+          {
+            "text": "でぃすく",
+            "reading": "でぃすく · disuku",
+            "gloss": "disc"
+          },
+          {
+            "text": "ねぇぃ",
+            "reading": "ねぇぃ · neei",
+            "gloss": "hey (drawn-out)"
+          }
+        ],
+        "sentence": {
+          "text": "お気に入りのふぃるむでしゃしんをとった。",
+          "reading": "Okiniiri no firumu de shashin o totta.",
+          "gloss": "I took photos with my favorite film."
+        }
+      }
+    }
+  },
+  "ぅ": {
+    "def": {
+      "en": "hiragana 'small u' (small kana)",
+      "zh-TW": "平假名「ぅ」（small u，小書き仮名）",
+      "zh-CN": "平假名「ぅ」（small u，小写假名）",
+      "ja": "ひらがな「ぅ」（小書きの「う」（捨て仮名））",
+      "ko": "히라가나 'ぅ' (small u, 작은 가나)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの小書き文字「ぅ」。外来音やうなり・余韻の表現に使う。",
+        "phrases": [
+          {
+            "text": "とぅ",
+            "reading": "とぅ · tu",
+            "gloss": "tu sound"
+          },
+          {
+            "text": "ぐぅ",
+            "reading": "ぐぅ · guu",
+            "gloss": "stomach growling"
+          },
+          {
+            "text": "どぅー",
+            "reading": "どぅー · dū",
+            "gloss": "do sound"
+          }
+        ],
+        "sentence": {
+          "text": "おなかがぐぅとなった。",
+          "reading": "Onaka ga guu to natta.",
+          "gloss": "My stomach let out a little growl."
+        }
+      }
+    }
+  },
+  "ぇ": {
+    "def": {
+      "en": "hiragana 'small e' (small kana)",
+      "zh-TW": "平假名「ぇ」（small e，小書き仮名）",
+      "zh-CN": "平假名「ぇ」（small e，小写假名）",
+      "ja": "ひらがな「ぇ」（小書きの「え」（捨て仮名））",
+      "ko": "히라가나 'ぇ' (small e, 작은 가나)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの小書き文字「ぇ」。外来音や呼びかけの伸ばし音に用いる。",
+        "phrases": [
+          {
+            "text": "ねぇ",
+            "reading": "ねぇ · nē",
+            "gloss": "hey; say"
+          },
+          {
+            "text": "ちぇっ",
+            "reading": "ちぇっ · che",
+            "gloss": "tch; darn"
+          },
+          {
+            "text": "しぇあ",
+            "reading": "しぇあ · shea",
+            "gloss": "share"
+          }
+        ],
+        "sentence": {
+          "text": "ねぇ、あしたのよていはどうする？",
+          "reading": "Nē, ashita no yotei wa dō suru?",
+          "gloss": "Hey, what are we doing tomorrow?"
+        }
+      }
+    }
+  },
+  "ぉ": {
+    "def": {
+      "en": "hiragana 'small o' (small kana)",
+      "zh-TW": "平假名「ぉ」（small o，小書き仮名）",
+      "zh-CN": "平假名「ぉ」（small o，小写假名）",
+      "ja": "ひらがな「ぉ」（小書きの「お」（捨て仮名））",
+      "ko": "히라가나 'ぉ' (small o, 작은 가나)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの小書き文字「ぉ」。感嘆や外来音（ふぉ等）を表す。",
+        "phrases": [
+          {
+            "text": "ふぉと",
+            "reading": "ふぉと · foto",
+            "gloss": "photo"
+          },
+          {
+            "text": "おおぉ",
+            "reading": "おおぉ · oo",
+            "gloss": "whoa; oh"
+          },
+          {
+            "text": "ふぉるだ",
+            "reading": "ふぉるだ · foruda",
+            "gloss": "folder"
+          }
+        ],
+        "sentence": {
+          "text": "おおぉ、これはすごいけしきだね。",
+          "reading": "Ooo, kore wa sugoi keshiki da ne.",
+          "gloss": "Whoa, what an amazing view!"
+        }
+      }
+    }
+  },
+  "ゃ": {
+    "def": {
+      "en": "hiragana 'small ya' (palatalized yōon)",
+      "zh-TW": "平假名「ゃ」（small ya，拗音・小書き仮名）",
+      "zh-CN": "平假名「ゃ」（small ya，拗音・小写假名）",
+      "ja": "ひらがな「ゃ」（拗音を作る小書きの「や」）",
+      "ko": "히라가나 'ゃ' (small ya, 요음 작은 가나)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの小書き文字「ゃ」。直前のい段と結びつき拗音を作る。",
+        "phrases": [
+          {
+            "text": "きゃべつ",
+            "reading": "きゃべつ · kyabetsu",
+            "gloss": "cabbage"
+          },
+          {
+            "text": "しゃしん",
+            "reading": "しゃしん · shashin",
+            "gloss": "photograph"
+          },
+          {
+            "text": "おちゃ",
+            "reading": "おちゃ · ocha",
+            "gloss": "tea"
+          }
+        ],
+        "sentence": {
+          "text": "あたたかいおちゃをのみながらしゃしんをみた。",
+          "reading": "Atatakai ocha o nominagara shashin o mita.",
+          "gloss": "I looked at photos while drinking warm tea."
+        }
+      }
+    }
+  },
+  "ゅ": {
+    "def": {
+      "en": "hiragana 'small yu' (palatalized yōon)",
+      "zh-TW": "平假名「ゅ」（small yu，拗音・小書き仮名）",
+      "zh-CN": "平假名「ゅ」（small yu，拗音・小写假名）",
+      "ja": "ひらがな「ゅ」（拗音を作る小書きの「ゆ」）",
+      "ko": "히라가나 'ゅ' (small yu, 요음 작은 가나)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの小書き文字「ゅ」。直前のい段と結びつき拗音を作る。",
+        "phrases": [
+          {
+            "text": "しゅくだい",
+            "reading": "しゅくだい · shukudai",
+            "gloss": "homework"
+          },
+          {
+            "text": "じゅぎょう",
+            "reading": "じゅぎょう · jugyō",
+            "gloss": "class; lesson"
+          },
+          {
+            "text": "ちゅうい",
+            "reading": "ちゅうい · chūi",
+            "gloss": "caution; attention"
+          }
+        ],
+        "sentence": {
+          "text": "じゅぎょうがおわったらすぐしゅくだいをした。",
+          "reading": "Jugyō ga owattara sugu shukudai o shita.",
+          "gloss": "I did my homework right after class ended."
+        }
+      }
+    }
+  },
+  "ょ": {
+    "def": {
+      "en": "hiragana 'small yo' (palatalized yōon)",
+      "zh-TW": "平假名「ょ」（small yo，拗音・小書き仮名）",
+      "zh-CN": "平假名「ょ」（small yo，拗音・小写假名）",
+      "ja": "ひらがな「ょ」（拗音を作る小書きの「よ」）",
+      "ko": "히라가나 'ょ' (small yo, 요음 작은 가나)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの小書き文字「ょ」。直前のい段と結びつき拗音を作る。",
+        "phrases": [
+          {
+            "text": "りょこう",
+            "reading": "りょこう · ryokō",
+            "gloss": "travel; trip"
+          },
+          {
+            "text": "きょう",
+            "reading": "きょう · kyō",
+            "gloss": "today"
+          },
+          {
+            "text": "ちょっと",
+            "reading": "ちょっと · chotto",
+            "gloss": "a little"
+          }
+        ],
+        "sentence": {
+          "text": "きょうはちょっとだけりょこうのけいかくをたてた。",
+          "reading": "Kyō wa chotto dake ryokō no keikaku o tateta.",
+          "gloss": "Today I spent a little time planning a trip."
+        }
+      }
+    }
+  },
+  "っ": {
+    "def": {
+      "en": "hiragana 'small tsu' (geminate sokuon)",
+      "zh-TW": "平假名「っ」（small tsu，促音・小書き仮名）",
+      "zh-CN": "平假名「っ」（small tsu，促音・小写假名）",
+      "ja": "ひらがな「っ」（促音を表す小書きの「つ」）",
+      "ko": "히라가나 'っ' (small tsu, 촉음 작은 가나)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの促音「っ」。直後の子音を重ね、1拍の無音区間を作る。",
+        "phrases": [
+          {
+            "text": "きって",
+            "reading": "きって · kitte",
+            "gloss": "postage stamp"
+          },
+          {
+            "text": "がっこう",
+            "reading": "がっこう · gakkō",
+            "gloss": "school"
+          },
+          {
+            "text": "まっすぐ",
+            "reading": "まっすぐ · massugu",
+            "gloss": "straight ahead"
+          }
+        ],
+        "sentence": {
+          "text": "このみちをまっすぐいくとがっこうがある。",
+          "reading": "Kono michi o massugu iku to gakkō ga aru.",
+          "gloss": "If you go straight down this road, there's a school."
+        }
+      }
+    }
+  },
+  "ゎ": {
+    "def": {
+      "en": "hiragana 'small wa' (small kana)",
+      "zh-TW": "平假名「ゎ」（small wa，小書き仮名）",
+      "zh-CN": "平假名「ゎ」（small wa，小写假名）",
+      "ja": "ひらがな「ゎ」（小書きの「わ」（歴史的・方言表記等））",
+      "ko": "히라가나 'ゎ' (small wa, 작은 가나)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "ひらがなの小書き文字「ゎ」。合拗音（くゎ等）や方言・古い表記に用いる。",
+        "phrases": [
+          {
+            "text": "くゎし",
+            "reading": "くゎし · kwashi",
+            "gloss": "sweets (historical orthography)"
+          },
+          {
+            "text": "ぐゎんたん",
+            "reading": "ぐゎんたん · gwantan",
+            "gloss": "New Year's Day (historical)"
+          },
+          {
+            "text": "しーくゎーさー",
+            "reading": "しーくゎーさー · shīkwāsā",
+            "gloss": "shekwasha citrus (Okinawan)"
+          }
+        ],
+        "sentence": {
+          "text": "おきなわのしーくゎーさーはさわやかなかおりだ。",
+          "reading": "Okinawa no shīkwāsā wa sawayaka na kaori da.",
+          "gloss": "Okinawan shīkwāsā has a refreshing aroma."
+        }
+      }
+    }
+  },
+  "ゐ": {
+    "def": {
+      "en": "hiragana 'wi' (historical wa-row)",
+      "zh-TW": "平假名「ゐ」（wi，歴史的仮名遣い（わ行））",
+      "zh-CN": "平假名「ゐ」（wi，历史假名（わ行））",
+      "ja": "ひらがな「ゐ」（わ行の「ゐ」（歴史的仮名遣い））",
+      "ko": "히라가나 'ゐ' (wi, 역사적 가나 (わ행))"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "歴史的仮名遣いのひらがな「ゐ」。現代仮名遣いでは「い」と書く。",
+        "phrases": [
+          {
+            "text": "ゐど",
+            "reading": "ゐど · wido (hist.)",
+            "gloss": "well (historical kana for 井戸)"
+          },
+          {
+            "text": "ゐる",
+            "reading": "ゐる · wiru (hist.)",
+            "gloss": "to be; exist (classical)"
+          },
+          {
+            "text": "ゐなか",
+            "reading": "ゐなか · winaka (hist.)",
+            "gloss": "countryside (historical kana)"
+          }
+        ],
+        "sentence": {
+          "text": "ふるいほんには「ゐど」のようなかなづかいがみられる。",
+          "reading": "Furui hon ni wa 'wido' no yō na kanazukai ga mirareru.",
+          "gloss": "In old books you can find historical kana spellings like 'wido' (well)."
+        }
+      }
+    }
+  },
+  "ゑ": {
+    "def": {
+      "en": "hiragana 'we' (historical wa-row)",
+      "zh-TW": "平假名「ゑ」（we，歴史的仮名遣い（わ行））",
+      "zh-CN": "平假名「ゑ」（we，历史假名（わ行））",
+      "ja": "ひらがな「ゑ」（わ行の「ゑ」（歴史的仮名遣い））",
+      "ko": "히라가나 'ゑ' (we, 역사적 가나 (わ행))"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "歴史的仮名遣いのひらがな「ゑ」。現代仮名遣いでは「え」と書く。",
+        "phrases": [
+          {
+            "text": "ゑびす",
+            "reading": "ゑびす · webisu (hist.)",
+            "gloss": "Ebisu (deity/traditional name)"
+          },
+          {
+            "text": "こゑ",
+            "reading": "こゑ · kowe (hist.)",
+            "gloss": "voice (historical kana for 声)"
+          },
+          {
+            "text": "ゑ",
+            "reading": "ゑ · we (hist.)",
+            "gloss": "picture (historical kana for 絵)"
+          }
+        ],
+        "sentence": {
+          "text": "こてんのぶんがくでは「こゑ」とかくことがある。",
+          "reading": "Koten no bungaku de wa 'kowe' to kaku koto ga aru.",
+          "gloss": "In classical literature, 'voice' is sometimes written 'kowe'."
+        }
+      }
+    }
+  },
+  "ガ": {
+    "def": {
+      "en": "katakana 'ga' (voiced ka-row)",
+      "zh-TW": "片假名「ガ」（ga，濁音カ行）",
+      "zh-CN": "片假名「ガ」（ga，浊音カ行）",
+      "ja": "カタカナ「ガ」（カ行の濁音）",
+      "ko": "가타카나 'ガ' (ga, 탁음 カ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの濁音「ガ」（カ行）。",
+        "phrases": [
+          {
+            "text": "ガラス",
+            "reading": "ガラス · garasu",
+            "gloss": "glass"
+          },
+          {
+            "text": "ガス",
+            "reading": "ガス · gasu",
+            "gloss": "gas"
+          },
+          {
+            "text": "ハンバーガー",
+            "reading": "ハンバーガー · hanbāgā",
+            "gloss": "hamburger"
+          }
+        ],
+        "sentence": {
+          "text": "ひるごはんにハンバーガーをたべた。",
+          "reading": "Hirugohan ni hanbāgā o tabeta.",
+          "gloss": "I ate a hamburger for lunch."
+        }
+      }
+    }
+  },
+  "ギ": {
+    "def": {
+      "en": "katakana 'gi' (voiced ka-row)",
+      "zh-TW": "片假名「ギ」（gi，濁音カ行）",
+      "zh-CN": "片假名「ギ」（gi，浊音カ行）",
+      "ja": "カタカナ「ギ」（カ行の濁音）",
+      "ko": "가타카나 'ギ' (gi, 탁음 カ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの濁音「ギ」（カ行）。",
+        "phrases": [
+          {
+            "text": "ギター",
+            "reading": "ギター · gitā",
+            "gloss": "guitar"
+          },
+          {
+            "text": "ギフト",
+            "reading": "ギフト · gifuto",
+            "gloss": "gift"
+          },
+          {
+            "text": "エネルギー",
+            "reading": "エネルギー · enerugī",
+            "gloss": "energy"
+          }
+        ],
+        "sentence": {
+          "text": "しゅうまつにギターをれんしゅうしている。",
+          "reading": "Shūmatsu ni gitā o renshū shite iru.",
+          "gloss": "I practice guitar on the weekends."
+        }
+      }
+    }
+  },
+  "グ": {
+    "def": {
+      "en": "katakana 'gu' (voiced ka-row)",
+      "zh-TW": "片假名「グ」（gu，濁音カ行）",
+      "zh-CN": "片假名「グ」（gu，浊音カ行）",
+      "ja": "カタカナ「グ」（カ行の濁音）",
+      "ko": "가타카나 'グ' (gu, 탁음 カ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの濁音「グ」（カ行）。",
+        "phrases": [
+          {
+            "text": "グラス",
+            "reading": "グラス · gurasu",
+            "gloss": "drinking glass"
+          },
+          {
+            "text": "グループ",
+            "reading": "グループ · gurūpu",
+            "gloss": "group"
+          },
+          {
+            "text": "バッグ",
+            "reading": "バッグ · baggu",
+            "gloss": "bag"
+          }
+        ],
+        "sentence": {
+          "text": "つめたいみずをグラスにそそいだ。",
+          "reading": "Tsumetai mizu o gurasu ni sosoida.",
+          "gloss": "I poured cold water into a glass."
+        }
+      }
+    }
+  },
+  "ゲ": {
+    "def": {
+      "en": "katakana 'ge' (voiced ka-row)",
+      "zh-TW": "片假名「ゲ」（ge，濁音カ行）",
+      "zh-CN": "片假名「ゲ」（ge，浊音カ行）",
+      "ja": "カタカナ「ゲ」（カ行の濁音）",
+      "ko": "가타카나 'ゲ' (ge, 탁음 カ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの濁音「ゲ」（カ行）。",
+        "phrases": [
+          {
+            "text": "ゲーム",
+            "reading": "ゲーム · gēmu",
+            "gloss": "game"
+          },
+          {
+            "text": "ゲスト",
+            "reading": "ゲスト · gesuto",
+            "gloss": "guest"
+          },
+          {
+            "text": "ターゲット",
+            "reading": "ターゲット · tāgetto",
+            "gloss": "target"
+          }
+        ],
+        "sentence": {
+          "text": "よるはともだちとオンラインでゲームをした。",
+          "reading": "Yoru wa tomodachi to onrain de gēmu o shita.",
+          "gloss": "At night I played games online with friends."
+        }
+      }
+    }
+  },
+  "ゴ": {
+    "def": {
+      "en": "katakana 'go' (voiced ka-row)",
+      "zh-TW": "片假名「ゴ」（go，濁音カ行）",
+      "zh-CN": "片假名「ゴ」（go，浊音カ行）",
+      "ja": "カタカナ「ゴ」（カ行の濁音）",
+      "ko": "가타카나 'ゴ' (go, 탁음 カ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの濁音「ゴ」（カ行）。",
+        "phrases": [
+          {
+            "text": "ゴルフ",
+            "reading": "ゴルフ · gorufu",
+            "gloss": "golf"
+          },
+          {
+            "text": "ゴール",
+            "reading": "ゴール · gōru",
+            "gloss": "goal"
+          },
+          {
+            "text": "マンゴー",
+            "reading": "マンゴー · mangō",
+            "gloss": "mango"
+          }
+        ],
+        "sentence": {
+          "text": "デザートにあまいマンゴーをたべた。",
+          "reading": "Dezāto ni amai mangō o tabeta.",
+          "gloss": "I ate sweet mango for dessert."
+        }
+      }
+    }
+  },
+  "ザ": {
+    "def": {
+      "en": "katakana 'za' (voiced sa-row)",
+      "zh-TW": "片假名「ザ」（za，濁音サ行）",
+      "zh-CN": "片假名「ザ」（za，浊音サ行）",
+      "ja": "カタカナ「ザ」（サ行の濁音）",
+      "ko": "가타카나 'ザ' (za, 탁음 サ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの濁音「ザ」（サ行）。",
+        "phrases": [
+          {
+            "text": "ピザ",
+            "reading": "ピザ · piza",
+            "gloss": "pizza"
+          },
+          {
+            "text": "デザイン",
+            "reading": "デザイン · dezain",
+            "gloss": "design"
+          },
+          {
+            "text": "レザー",
+            "reading": "レザー · rezā",
+            "gloss": "leather"
+          }
+        ],
+        "sentence": {
+          "text": "きょうのよるはみんなでピザをかこんだ。",
+          "reading": "Kyō no yoru wa minna de piza o kakonda.",
+          "gloss": "Tonight we all gathered around a pizza."
+        }
+      }
+    }
+  },
+  "ジ": {
+    "def": {
+      "en": "katakana 'ji' (voiced sa-row)",
+      "zh-TW": "片假名「ジ」（ji，濁音サ行）",
+      "zh-CN": "片假名「ジ」（ji，浊音サ行）",
+      "ja": "カタカナ「ジ」（サ行の濁音）",
+      "ko": "가타카나 'ジ' (ji, 탁음 サ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの濁音「ジ」（サ行）。",
+        "phrases": [
+          {
+            "text": "ジュース",
+            "reading": "ジュース · jūsu",
+            "gloss": "juice"
+          },
+          {
+            "text": "ジム",
+            "reading": "ジム · jimu",
+            "gloss": "gym"
+          },
+          {
+            "text": "ページ",
+            "reading": "ページ · pēji",
+            "gloss": "page"
+          }
+        ],
+        "sentence": {
+          "text": "ジムのかえりにオレンジジュースをのんだ。",
+          "reading": "Jimu no kaeri ni orenji jūsu o nonda.",
+          "gloss": "I drank orange juice on the way home from the gym."
+        }
+      }
+    }
+  },
+  "ズ": {
+    "def": {
+      "en": "katakana 'zu' (voiced sa-row)",
+      "zh-TW": "片假名「ズ」（zu，濁音サ行）",
+      "zh-CN": "片假名「ズ」（zu，浊音サ行）",
+      "ja": "カタカナ「ズ」（サ行の濁音）",
+      "ko": "가타카나 'ズ' (zu, 탁음 サ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの濁音「ズ」（サ行）。",
+        "phrases": [
+          {
+            "text": "チーズ",
+            "reading": "チーズ · chīzu",
+            "gloss": "cheese"
+          },
+          {
+            "text": "サイズ",
+            "reading": "サイズ · saizu",
+            "gloss": "size"
+          },
+          {
+            "text": "クイズ",
+            "reading": "クイズ · kuizu",
+            "gloss": "quiz"
+          }
+        ],
+        "sentence": {
+          "text": "このサイズでぴったりです。",
+          "reading": "Kono saizu de pittari desu.",
+          "gloss": "This size fits perfectly."
+        }
+      }
+    }
+  },
+  "ゼ": {
+    "def": {
+      "en": "katakana 'ze' (voiced sa-row)",
+      "zh-TW": "片假名「ゼ」（ze，濁音サ行）",
+      "zh-CN": "片假名「ゼ」（ze，浊音サ行）",
+      "ja": "カタカナ「ゼ」（サ行の濁音）",
+      "ko": "가타카나 'ゼ' (ze, 탁음 サ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの濁音「ゼ」（サ行）。",
+        "phrases": [
+          {
+            "text": "ゼロ",
+            "reading": "ゼロ · zero",
+            "gloss": "zero"
+          },
+          {
+            "text": "ゼリー",
+            "reading": "ゼリー · zerī",
+            "gloss": "jelly"
+          },
+          {
+            "text": "プレゼント",
+            "reading": "プレゼント · purezento",
+            "gloss": "present; gift"
+          }
+        ],
+        "sentence": {
+          "text": "たんじょうびのプレゼントをえらんでいる。",
+          "reading": "Tanjōbi no purezento o erande iru.",
+          "gloss": "I'm picking out a birthday present."
+        }
+      }
+    }
+  },
+  "ゾ": {
+    "def": {
+      "en": "katakana 'zo' (voiced sa-row)",
+      "zh-TW": "片假名「ゾ」（zo，濁音サ行）",
+      "zh-CN": "片假名「ゾ」（zo，浊音サ行）",
+      "ja": "カタカナ「ゾ」（サ行の濁音）",
+      "ko": "가타카나 'ゾ' (zo, 탁음 サ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの濁音「ゾ」（サ行）。",
+        "phrases": [
+          {
+            "text": "リゾート",
+            "reading": "リゾート · rizōto",
+            "gloss": "resort"
+          },
+          {
+            "text": "ゾーン",
+            "reading": "ゾーン · zōn",
+            "gloss": "zone"
+          },
+          {
+            "text": "アマゾン",
+            "reading": "アマゾン · Amazon",
+            "gloss": "Amazon"
+          }
+        ],
+        "sentence": {
+          "text": "なつやすみはうみべのリゾートでゆっくりしたい。",
+          "reading": "Natsuyasumi wa umibe no rizōto de yukkuri shitai.",
+          "gloss": "I want to relax at a seaside resort during summer vacation."
+        }
+      }
+    }
+  },
+  "ダ": {
+    "def": {
+      "en": "katakana 'da' (voiced ta-row)",
+      "zh-TW": "片假名「ダ」（da，濁音タ行）",
+      "zh-CN": "片假名「ダ」（da，浊音タ行）",
+      "ja": "カタカナ「ダ」（タ行の濁音）",
+      "ko": "가타카나 'ダ' (da, 탁음 タ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの濁音「ダ」（タ行）。",
+        "phrases": [
+          {
+            "text": "ダンス",
+            "reading": "ダンス · dansu",
+            "gloss": "dance"
+          },
+          {
+            "text": "サラダ",
+            "reading": "サラダ · sarada",
+            "gloss": "salad"
+          },
+          {
+            "text": "メダル",
+            "reading": "メダル · medaru",
+            "gloss": "medal"
+          }
+        ],
+        "sentence": {
+          "text": "やさいたっぷりのサラダをつくった。",
+          "reading": "Yasai tappuri no sarada o tsukutta.",
+          "gloss": "I made a salad packed with vegetables."
+        }
+      }
+    }
+  },
+  "ヂ": {
+    "def": {
+      "en": "katakana 'ji / di' (voiced ta-row (yotsugana))",
+      "zh-TW": "片假名「ヂ」（ji / di，濁音タ行・四つ仮名）",
+      "zh-CN": "片假名「ヂ」（ji / di，浊音タ行・四つ仮名）",
+      "ja": "カタカナ「ヂ」（タ行の濁音（四つ仮名））",
+      "ko": "가타카나 'ヂ' (ji / di, 탁음 タ행 (요쓰가나))"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの濁音「ヂ」（タ行）。歴史的・動植物名や連濁の表記に用いる。",
+        "phrases": [
+          {
+            "text": "ハナヂ",
+            "reading": "ハナヂ · hanaji",
+            "gloss": "nosebleed (katakana)"
+          },
+          {
+            "text": "チヂミ",
+            "reading": "チヂミ · chijimi",
+            "gloss": "Korean savory pancake"
+          },
+          {
+            "text": "マメヂカ",
+            "reading": "マメヂカ · mamejika",
+            "gloss": "mouse-deer (zoology)"
+          }
+        ],
+        "sentence": {
+          "text": "よるごはんにカリッとしたチヂミをやいた。",
+          "reading": "Yorugohan ni karitto shita chijimi o yaita.",
+          "gloss": "I pan-fried crispy chijimi for dinner."
+        }
+      }
+    }
+  },
+  "ヅ": {
+    "def": {
+      "en": "katakana 'zu / du' (voiced ta-row (yotsugana))",
+      "zh-TW": "片假名「ヅ」（zu / du，濁音タ行・四つ仮名）",
+      "zh-CN": "片假名「ヅ」（zu / du，浊音タ行・四つ仮名）",
+      "ja": "カタカナ「ヅ」（タ行の濁音（四つ仮名））",
+      "ko": "가타카나 'ヅ' (zu / du, 탁음 タ행 (요쓰가나))"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの濁音「ヅ」（タ行）。連濁や動植物名・地名等で用いる。",
+        "phrases": [
+          {
+            "text": "ミカヅキ",
+            "reading": "ミカヅキ · mikazuki",
+            "gloss": "crescent moon (katakana)"
+          },
+          {
+            "text": "アオヅラ",
+            "reading": "アオヅラ · aozura",
+            "gloss": "blue-faced (bird name)"
+          },
+          {
+            "text": "ヒヅメ",
+            "reading": "ヒヅメ · hizume",
+            "gloss": "hoof"
+          }
+        ],
+        "sentence": {
+          "text": "うまのヒヅメのおとがしずかにひびいた。",
+          "reading": "Uma no hizume no oto ga shizuka ni hibiita.",
+          "gloss": "The sound of the horse's hooves echoed quietly."
+        }
+      }
+    }
+  },
+  "デ": {
+    "def": {
+      "en": "katakana 'de' (voiced ta-row)",
+      "zh-TW": "片假名「デ」（de，濁音タ行）",
+      "zh-CN": "片假名「デ」（de，浊音タ行）",
+      "ja": "カタカナ「デ」（タ行の濁音）",
+      "ko": "가타카나 'デ' (de, 탁음 タ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの濁音「デ」（タ行）。",
+        "phrases": [
+          {
+            "text": "デザート",
+            "reading": "デザート · dezāto",
+            "gloss": "dessert"
+          },
+          {
+            "text": "データ",
+            "reading": "データ · dēta",
+            "gloss": "data"
+          },
+          {
+            "text": "デスク",
+            "reading": "デスク · desuku",
+            "gloss": "desk"
+          }
+        ],
+        "sentence": {
+          "text": "デスクのうえをきれいにせいりした。",
+          "reading": "Desuku no ue o kirei ni seiri shita.",
+          "gloss": "I neatly organized the top of my desk."
+        }
+      }
+    }
+  },
+  "ド": {
+    "def": {
+      "en": "katakana 'do' (voiced ta-row)",
+      "zh-TW": "片假名「ド」（do，濁音タ行）",
+      "zh-CN": "片假名「ド」（do，浊音タ行）",
+      "ja": "カタカナ「ド」（タ行の濁音）",
+      "ko": "가타카나 'ド' (do, 탁음 タ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの濁音「ド」（タ行）。",
+        "phrases": [
+          {
+            "text": "ドア",
+            "reading": "ドア · doa",
+            "gloss": "door"
+          },
+          {
+            "text": "ドリンク",
+            "reading": "ドリンク · dorinku",
+            "gloss": "drink"
+          },
+          {
+            "text": "カード",
+            "reading": "カード · kādo",
+            "gloss": "card"
+          }
+        ],
+        "sentence": {
+          "text": "ドアをあけるとすずしいかぜがはいってきた。",
+          "reading": "Doa o akeru to suzushii kaze ga haitte kita.",
+          "gloss": "When I opened the door, a cool breeze came in."
+        }
+      }
+    }
+  },
+  "バ": {
+    "def": {
+      "en": "katakana 'ba' (voiced ha-row)",
+      "zh-TW": "片假名「バ」（ba，濁音ハ行）",
+      "zh-CN": "片假名「バ」（ba，浊音ハ行）",
+      "ja": "カタカナ「バ」（ハ行の濁音）",
+      "ko": "가타카나 'バ' (ba, 탁음 ハ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの濁音「バ」（ハ行）。",
+        "phrases": [
+          {
+            "text": "バス",
+            "reading": "バス · basu",
+            "gloss": "bus"
+          },
+          {
+            "text": "バナナ",
+            "reading": "バナナ · banana",
+            "gloss": "banana"
+          },
+          {
+            "text": "アルバム",
+            "reading": "アルバム · arubamu",
+            "gloss": "album"
+          }
+        ],
+        "sentence": {
+          "text": "えきからバスにのってかえります。",
+          "reading": "Eki kara basu ni notte kaerimasu.",
+          "gloss": "I'll take the bus home from the station."
+        }
+      }
+    }
+  },
+  "ビ": {
+    "def": {
+      "en": "katakana 'bi' (voiced ha-row)",
+      "zh-TW": "片假名「ビ」（bi，濁音ハ行）",
+      "zh-CN": "片假名「ビ」（bi，浊音ハ行）",
+      "ja": "カタカナ「ビ」（ハ行の濁音）",
+      "ko": "가타카나 'ビ' (bi, 탁음 ハ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの濁音「ビ」（ハ行）。",
+        "phrases": [
+          {
+            "text": "ビール",
+            "reading": "ビール · bīru",
+            "gloss": "beer"
+          },
+          {
+            "text": "ビル",
+            "reading": "ビル · biru",
+            "gloss": "building"
+          },
+          {
+            "text": "ビデオ",
+            "reading": "ビデオ · bideo",
+            "gloss": "video"
+          }
+        ],
+        "sentence": {
+          "text": "しごとおわりのビールがおいしい。",
+          "reading": "Shigoto-owari no bīru ga oishii.",
+          "gloss": "A beer after work tastes great."
+        }
+      }
+    }
+  },
+  "ブ": {
+    "def": {
+      "en": "katakana 'bu' (voiced ha-row)",
+      "zh-TW": "片假名「ブ」（bu，濁音ハ行）",
+      "zh-CN": "片假名「ブ」（bu，浊音ハ行）",
+      "ja": "カタカナ「ブ」（ハ行の濁音）",
+      "ko": "가타카나 'ブ' (bu, 탁음 ハ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの濁音「ブ」（ハ行）。",
+        "phrases": [
+          {
+            "text": "ブログ",
+            "reading": "ブログ · burogu",
+            "gloss": "blog"
+          },
+          {
+            "text": "テーブル",
+            "reading": "テーブル · tēburu",
+            "gloss": "table"
+          },
+          {
+            "text": "クラブ",
+            "reading": "クラブ · kurabu",
+            "gloss": "club"
+          }
+        ],
+        "sentence": {
+          "text": "テーブルのうえにあついコーヒーをおいた。",
+          "reading": "Tēburu no ue ni atsui kōhī o oita.",
+          "gloss": "I placed hot coffee on the table."
+        }
+      }
+    }
+  },
+  "ベ": {
+    "def": {
+      "en": "katakana 'be' (voiced ha-row)",
+      "zh-TW": "片假名「ベ」（be，濁音ハ行）",
+      "zh-CN": "片假名「ベ」（be，浊音ハ行）",
+      "ja": "カタカナ「ベ」（ハ行の濁音）",
+      "ko": "가타카나 'ベ' (be, 탁음 ハ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの濁音「ベ」（ハ行）。",
+        "phrases": [
+          {
+            "text": "ベッド",
+            "reading": "ベッド · beddo",
+            "gloss": "bed"
+          },
+          {
+            "text": "ベルト",
+            "reading": "ベルト · beruto",
+            "gloss": "belt"
+          },
+          {
+            "text": "イベント",
+            "reading": "イベント · ibento",
+            "gloss": "event"
+          }
+        ],
+        "sentence": {
+          "text": "つかれたのでベッドですぐにねむった。",
+          "reading": "Tsukareta node beddo de sugu ni nemutta.",
+          "gloss": "I was tired, so I fell asleep right away in bed."
+        }
+      }
+    }
+  },
+  "ボ": {
+    "def": {
+      "en": "katakana 'bo' (voiced ha-row)",
+      "zh-TW": "片假名「ボ」（bo，濁音ハ行）",
+      "zh-CN": "片假名「ボ」（bo，浊音ハ行）",
+      "ja": "カタカナ「ボ」（ハ行の濁音）",
+      "ko": "가타카나 'ボ' (bo, 탁음 ハ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの濁音「ボ」（ハ行）。",
+        "phrases": [
+          {
+            "text": "ボール",
+            "reading": "ボール · bōru",
+            "gloss": "ball"
+          },
+          {
+            "text": "ボタン",
+            "reading": "ボタン · botan",
+            "gloss": "button"
+          },
+          {
+            "text": "ボトル",
+            "reading": "ボトル · botoru",
+            "gloss": "bottle"
+          }
+        ],
+        "sentence": {
+          "text": "こうえんでこどもたちがボールであそんでいる。",
+          "reading": "Kōen de kodomotachi ga bōru de asonde iru.",
+          "gloss": "The children are playing with a ball in the park."
+        }
+      }
+    }
+  },
+  "パ": {
+    "def": {
+      "en": "katakana 'pa' (semi-voiced ha-row)",
+      "zh-TW": "片假名「パ」（pa，半濁音ハ行）",
+      "zh-CN": "片假名「パ」（pa，半浊音ハ行）",
+      "ja": "カタカナ「パ」（ハ行の半濁音）",
+      "ko": "가타카나 'パ' (pa, 반탁음 ハ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの半濁音「パ」（ハ行）。",
+        "phrases": [
+          {
+            "text": "パン",
+            "reading": "パン · pan",
+            "gloss": "bread"
+          },
+          {
+            "text": "パソコン",
+            "reading": "パソコン · pasokon",
+            "gloss": "personal computer"
+          },
+          {
+            "text": "パスタ",
+            "reading": "パスタ · pasuta",
+            "gloss": "pasta"
+          }
+        ],
+        "sentence": {
+          "text": "パソコンでしごとをしてからランチにパスタをたべた。",
+          "reading": "Pasokon de shigoto o shite kara ranchi ni pasuta o tabeta.",
+          "gloss": "I worked on my computer and then had pasta for lunch."
+        }
+      }
+    }
+  },
+  "ピ": {
+    "def": {
+      "en": "katakana 'pi' (semi-voiced ha-row)",
+      "zh-TW": "片假名「ピ」（pi，半濁音ハ行）",
+      "zh-CN": "片假名「ピ」（pi，半浊音ハ行）",
+      "ja": "カタカナ「ピ」（ハ行の半濁音）",
+      "ko": "가타카나 'ピ' (pi, 반탁음 ハ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの半濁音「ピ」（ハ行）。",
+        "phrases": [
+          {
+            "text": "ピアノ",
+            "reading": "ピアノ · piano",
+            "gloss": "piano"
+          },
+          {
+            "text": "ピンク",
+            "reading": "ピンク · pinku",
+            "gloss": "pink"
+          },
+          {
+            "text": "スピード",
+            "reading": "スピード · supīdo",
+            "gloss": "speed"
+          }
+        ],
+        "sentence": {
+          "text": "まいにちさんじゅっぷんピアノをひいています。",
+          "reading": "Mainichi sanjuppun piano o hiite imasu.",
+          "gloss": "I play the piano for thirty minutes every day."
+        }
+      }
+    }
+  },
+  "プ": {
+    "def": {
+      "en": "katakana 'pu' (semi-voiced ha-row)",
+      "zh-TW": "片假名「プ」（pu，半濁音ハ行）",
+      "zh-CN": "片假名「プ」（pu，半浊音ハ行）",
+      "ja": "カタカナ「プ」（ハ行の半濁音）",
+      "ko": "가타카나 'プ' (pu, 반탁음 ハ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの半濁音「プ」（ハ行）。",
+        "phrases": [
+          {
+            "text": "プール",
+            "reading": "プール · pūru",
+            "gloss": "swimming pool"
+          },
+          {
+            "text": "プリン",
+            "reading": "プリン · purin",
+            "gloss": "pudding; custard"
+          },
+          {
+            "text": "プラン",
+            "reading": "プラン · puran",
+            "gloss": "plan"
+          }
+        ],
+        "sentence": {
+          "text": "なつはよくプールでおよぎます。",
+          "reading": "Natsu wa yoku pūru de oyogimasu.",
+          "gloss": "In summer I often swim in the pool."
+        }
+      }
+    }
+  },
+  "ペ": {
+    "def": {
+      "en": "katakana 'pe' (semi-voiced ha-row)",
+      "zh-TW": "片假名「ペ」（pe，半濁音ハ行）",
+      "zh-CN": "片假名「ペ」（pe，半浊音ハ行）",
+      "ja": "カタカナ「ペ」（ハ行の半濁音）",
+      "ko": "가타카나 'ペ' (pe, 반탁음 ハ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの半濁音「ペ」（ハ行）。",
+        "phrases": [
+          {
+            "text": "ペン",
+            "reading": "ペン · pen",
+            "gloss": "pen"
+          },
+          {
+            "text": "ペット",
+            "reading": "ペット · petto",
+            "gloss": "pet"
+          },
+          {
+            "text": "ペース",
+            "reading": "ペース · pēsu",
+            "gloss": "pace"
+          }
+        ],
+        "sentence": {
+          "text": "あたらしいペンでメモをかいた。",
+          "reading": "Atarashii pen de memo o kaita.",
+          "gloss": "I wrote a memo with a new pen."
+        }
+      }
+    }
+  },
+  "ポ": {
+    "def": {
+      "en": "katakana 'po' (semi-voiced ha-row)",
+      "zh-TW": "片假名「ポ」（po，半濁音ハ行）",
+      "zh-CN": "片假名「ポ」（po，半浊音ハ行）",
+      "ja": "カタカナ「ポ」（ハ行の半濁音）",
+      "ko": "가타카나 'ポ' (po, 반탁음 ハ행)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの半濁音「ポ」（ハ行）。",
+        "phrases": [
+          {
+            "text": "ポスト",
+            "reading": "ポスト · posuto",
+            "gloss": "mailbox; post"
+          },
+          {
+            "text": "ポケット",
+            "reading": "ポケット · poketto",
+            "gloss": "pocket"
+          },
+          {
+            "text": "ポイント",
+            "reading": "ポイント · pointo",
+            "gloss": "point"
+          }
+        ],
+        "sentence": {
+          "text": "てがみをあかいポストにいれてきた。",
+          "reading": "Tegami o akai posuto ni irete kita.",
+          "gloss": "I dropped the letter into the red mailbox."
+        }
+      }
+    }
+  },
+  "ヴ": {
+    "def": {
+      "en": "katakana 'vu' (voiced u (loanwords))",
+      "zh-TW": "片假名「ヴ」（vu，外来語「ヴ」）",
+      "zh-CN": "片假名「ヴ」（vu，外来语「ヴ」）",
+      "ja": "カタカナ「ヴ」（外来音の「ヴ」）",
+      "ko": "가타카나 'ヴ' (vu, 외래어 'ヴ')"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "「ウ」に濁点を付けた外来語表記。英語などの v 音を表す。",
+        "phrases": [
+          {
+            "text": "ヴァイオリン",
+            "reading": "ヴァイオリン · vaiorin",
+            "gloss": "violin"
+          },
+          {
+            "text": "ヴィーガン",
+            "reading": "ヴィーガン · vīgan",
+            "gloss": "vegan"
+          },
+          {
+            "text": "ヴェネチア",
+            "reading": "ヴェネチア · Venechia",
+            "gloss": "Venice"
+          }
+        ],
+        "sentence": {
+          "text": "コンサートでうつくしいヴァイオリンのねいろをきいた。",
+          "reading": "Konsāto de utsukushii vaiorin no neiro o kiita.",
+          "gloss": "I heard the beautiful tone of a violin at the concert."
+        }
+      }
+    }
+  },
+  "ァ": {
+    "def": {
+      "en": "katakana 'small a' (small kana)",
+      "zh-TW": "片假名「ァ」（small a，小書き仮名）",
+      "zh-CN": "片假名「ァ」（small a，小写假名）",
+      "ja": "カタカナ「ァ」（小書きの「ア」）",
+      "ko": "가타카나 'ァ' (small a, 작은 가나)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの小書き文字「ァ」。外来音（ファ・ヴァ等）を表す。",
+        "phrases": [
+          {
+            "text": "ファッション",
+            "reading": "ファッション · fasshon",
+            "gloss": "fashion"
+          },
+          {
+            "text": "ソファ",
+            "reading": "ソファ · sofa",
+            "gloss": "sofa"
+          },
+          {
+            "text": "ファイル",
+            "reading": "ファイル · fairu",
+            "gloss": "file"
+          }
+        ],
+        "sentence": {
+          "text": "このファッションはことしのりゅうこうです。",
+          "reading": "Kono fasshon wa kotoshi no ryūkō desu.",
+          "gloss": "This fashion is trending this year."
+        }
+      }
+    }
+  },
+  "ィ": {
+    "def": {
+      "en": "katakana 'small i' (small kana)",
+      "zh-TW": "片假名「ィ」（small i，小書き仮名）",
+      "zh-CN": "片假名「ィ」（small i，小写假名）",
+      "ja": "カタカナ「ィ」（小書きの「イ」）",
+      "ko": "가타카나 'ィ' (small i, 작은 가나)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの小書き文字「ィ」。外来音（ティ・フィ等）を表す。",
+        "phrases": [
+          {
+            "text": "パーティー",
+            "reading": "パーティー · pātī",
+            "gloss": "party"
+          },
+          {
+            "text": "ティー",
+            "reading": "ティー · tī",
+            "gloss": "tea"
+          },
+          {
+            "text": "メディア",
+            "reading": "メディア · media",
+            "gloss": "media"
+          }
+        ],
+        "sentence": {
+          "text": "しゅうまつにともだちのうちでパーティーがある。",
+          "reading": "Shūmatsu ni tomodachi no uchi de pātī ga aru.",
+          "gloss": "There's a party at my friend's house this weekend."
+        }
+      }
+    }
+  },
+  "ゥ": {
+    "def": {
+      "en": "katakana 'small u' (small kana)",
+      "zh-TW": "片假名「ゥ」（small u，小書き仮名）",
+      "zh-CN": "片假名「ゥ」（small u，小写假名）",
+      "ja": "カタカナ「ゥ」（小書きの「ウ」）",
+      "ko": "가타카나 'ゥ' (small u, 작은 가나)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの小書き文字「ゥ」。外来音（トゥ・ドゥ等）を表す。",
+        "phrases": [
+          {
+            "text": "トゥモロー",
+            "reading": "トゥモロー · tumorō",
+            "gloss": "tomorrow (loanword)"
+          },
+          {
+            "text": "ドゥ",
+            "reading": "ドゥ · du",
+            "gloss": "do (phonetic loanword)"
+          },
+          {
+            "text": "トゥーン",
+            "reading": "トゥーン · tūn",
+            "gloss": "toon / cartoon"
+          }
+        ],
+        "sentence": {
+          "text": "トゥモローはあしたをいみするがいらいごだ。",
+          "reading": "Tumorō wa ashita o imi suru gairaigo da.",
+          "gloss": "'Tumorō' is a loanword meaning tomorrow."
+        }
+      }
+    }
+  },
+  "ェ": {
+    "def": {
+      "en": "katakana 'small e' (small kana)",
+      "zh-TW": "片假名「ェ」（small e，小書き仮名）",
+      "zh-CN": "片假名「ェ」（small e，小写假名）",
+      "ja": "カタカナ「ェ」（小書きの「エ」）",
+      "ko": "가타카나 'ェ' (small e, 작은 가나)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの小書き文字「ェ」。外来音（チェ・シェ・フェ等）を表す。",
+        "phrases": [
+          {
+            "text": "チェック",
+            "reading": "チェック · chekku",
+            "gloss": "check"
+          },
+          {
+            "text": "カフェ",
+            "reading": "カフェ · kafe",
+            "gloss": "cafe"
+          },
+          {
+            "text": "シェフ",
+            "reading": "シェフ · shefu",
+            "gloss": "chef"
+          }
+        ],
+        "sentence": {
+          "text": "しゅっぱつのまえにチェックリストをかくにんした。",
+          "reading": "Shuppatsu no mae ni chekkurisuto o kakunin shita.",
+          "gloss": "I checked the checklist before departing."
+        }
+      }
+    }
+  },
+  "ォ": {
+    "def": {
+      "en": "katakana 'small o' (small kana)",
+      "zh-TW": "片假名「ォ」（small o，小書き仮名）",
+      "zh-CN": "片假名「ォ」（small o，小写假名）",
+      "ja": "カタカナ「ォ」（小書きの「オ」）",
+      "ko": "가타카나 'ォ' (small o, 작은 가나)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの小書き文字「ォ」。外来音（フォ・ヴォ・ウォ等）を表す。",
+        "phrases": [
+          {
+            "text": "フォト",
+            "reading": "フォト · foto",
+            "gloss": "photo"
+          },
+          {
+            "text": "フォーク",
+            "reading": "フォーク · fōku",
+            "gloss": "fork"
+          },
+          {
+            "text": "ウォーター",
+            "reading": "ウォーター · wōtā",
+            "gloss": "water"
+          }
+        ],
+        "sentence": {
+          "text": "パスタをフォークでくるくるとまいた。",
+          "reading": "Pasuta o fōku de kurukuru to maita.",
+          "gloss": "I twirled the pasta around my fork."
+        }
+      }
+    }
+  },
+  "ャ": {
+    "def": {
+      "en": "katakana 'small ya' (palatalized yōon)",
+      "zh-TW": "片假名「ャ」（small ya，拗音・小書き仮名）",
+      "zh-CN": "片假名「ャ」（small ya，拗音・小写假名）",
+      "ja": "カタカナ「ャ」（拗音を作る小書きの「ヤ」）",
+      "ko": "가타카나 'ャ' (small ya, 요음 작은 가나)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの小書き文字「ャ」。直前のイ段と結びつき拗音を作る。",
+        "phrases": [
+          {
+            "text": "シャツ",
+            "reading": "シャツ · shatsu",
+            "gloss": "shirt"
+          },
+          {
+            "text": "キャッシュレス",
+            "reading": "キャッシュレス · kyasshuresu",
+            "gloss": "cashless"
+          },
+          {
+            "text": "チャイ",
+            "reading": "チャイ · chai",
+            "gloss": "chai tea"
+          }
+        ],
+        "sentence": {
+          "text": "しろいシャツをアイロンでのばした。",
+          "reading": "Shiroi shatsu o airon de nobashita.",
+          "gloss": "I ironed the white shirt flat."
+        }
+      }
+    }
+  },
+  "ュ": {
+    "def": {
+      "en": "katakana 'small yu' (palatalized yōon)",
+      "zh-TW": "片假名「ュ」（small yu，拗音・小書き仮名）",
+      "zh-CN": "片假名「ュ」（small yu，拗音・小写假名）",
+      "ja": "カタカナ「ュ」（拗音を作る小書きの「ユ」）",
+      "ko": "가타카나 'ュ' (small yu, 요음 작은 가나)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの小書き文字「ュ」。直前のイ段と結びつき拗音を作る。",
+        "phrases": [
+          {
+            "text": "ニュース",
+            "reading": "ニュース · nyūsu",
+            "gloss": "news"
+          },
+          {
+            "text": "メニュー",
+            "reading": "メニュー · menyū",
+            "gloss": "menu"
+          },
+          {
+            "text": "シューズ",
+            "reading": "シューズ · shūzu",
+            "gloss": "shoes"
+          }
+        ],
+        "sentence": {
+          "text": "あさはコーヒーをのみながらニュースをみる。",
+          "reading": "Asa wa kōhī o nominagara nyūsu o miru.",
+          "gloss": "In the morning I watch the news while drinking coffee."
+        }
+      }
+    }
+  },
+  "ョ": {
+    "def": {
+      "en": "katakana 'small yo' (palatalized yōon)",
+      "zh-TW": "片假名「ョ」（small yo，拗音・小書き仮名）",
+      "zh-CN": "片假名「ョ」（small yo，拗音・小写假名）",
+      "ja": "カタカナ「ョ」（拗音を作る小書きの「ヨ」）",
+      "ko": "가타카나 'ョ' (small yo, 요음 작은 가나)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの小書き文字「ョ」。直前のイ段と結びつき拗音を作る。",
+        "phrases": [
+          {
+            "text": "ショッピング",
+            "reading": "ショッピング · shoppingu",
+            "gloss": "shopping"
+          },
+          {
+            "text": "チョコレート",
+            "reading": "チョコレート · chokorēto",
+            "gloss": "chocolate"
+          },
+          {
+            "text": "ショー",
+            "reading": "ショー · shō",
+            "gloss": "show"
+          }
+        ],
+        "sentence": {
+          "text": "しゅうまつにショッピングへでかけた。",
+          "reading": "Shūmatsu ni shoppingu e dekaketa.",
+          "gloss": "I went out shopping on the weekend."
+        }
+      }
+    }
+  },
+  "ッ": {
+    "def": {
+      "en": "katakana 'small tsu' (geminate sokuon)",
+      "zh-TW": "片假名「ッ」（small tsu，促音・小書き仮名）",
+      "zh-CN": "片假名「ッ」（small tsu，促音・小写假名）",
+      "ja": "カタカナ「ッ」（促音を表す小書きの「ツ」）",
+      "ko": "가타카나 'ッ' (small tsu, 촉음 작은 가나)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの促音「ッ」。直後の子音を重ね、1拍の無音区間を作る。",
+        "phrases": [
+          {
+            "text": "ネット",
+            "reading": "ネット · netto",
+            "gloss": "internet"
+          },
+          {
+            "text": "カップ",
+            "reading": "カップ · kappu",
+            "gloss": "cup"
+          },
+          {
+            "text": "ベッド",
+            "reading": "ベッド · beddo",
+            "gloss": "bed"
+          }
+        ],
+        "sentence": {
+          "text": "ネットであたらしいカップをちゅうもんした。",
+          "reading": "Netto de atarashii kappu o chūmon shita.",
+          "gloss": "I ordered a new cup online."
+        }
+      }
+    }
+  },
+  "ヮ": {
+    "def": {
+      "en": "katakana 'small wa' (small kana)",
+      "zh-TW": "片假名「ヮ」（small wa，小書き仮名）",
+      "zh-CN": "片假名「ヮ」（small wa，小写假名）",
+      "ja": "カタカナ「ヮ」（小書きの「ワ」）",
+      "ko": "가타카나 'ヮ' (small wa, 작은 가나)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "カタカナの小書き文字「ヮ」。合拗音や外来音・方言音を表す。",
+        "phrases": [
+          {
+            "text": "クヮルテット",
+            "reading": "クヮルテット · kwarutetto",
+            "gloss": "quartet (historical loanword)"
+          },
+          {
+            "text": "シークヮーサー",
+            "reading": "シークヮーサー · shīkwāsā",
+            "gloss": "shekwasha citrus"
+          },
+          {
+            "text": "クヮイエット",
+            "reading": "クヮイエット · kwaietto",
+            "gloss": "quiet (archaic spelling)"
+          }
+        ],
+        "sentence": {
+          "text": "おきなわさんシークヮーサーのジュースをのんだ。",
+          "reading": "Okinawa-san shīkwāsā no jūsu o nonda.",
+          "gloss": "I drank Okinawan shīkwāsā juice."
+        }
+      }
+    }
+  },
+  "ヵ": {
+    "def": {
+      "en": "katakana 'small ka' (counter small ka)",
+      "zh-TW": "片假名「ヵ」（small ka，小書き「ヵ」（助数詞））",
+      "zh-CN": "片假名「ヵ」（small ka，小写「ヵ」（量词））",
+      "ja": "カタカナ「ヵ」（数量・期間を表す小書きの「ヵ」）",
+      "ko": "가타카나 'ヵ' (small ka, 수량 작은 가나)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "「箇・個」の代わりに数量・期間（一ヵ月・三ヵ所等）で用いる小書き文字。",
+        "phrases": [
+          {
+            "text": "一ヵ月",
+            "reading": "いっかげつ · ikkagetsu",
+            "gloss": "one month"
+          },
+          {
+            "text": "三ヵ所",
+            "reading": "さんかしょ · sankasho",
+            "gloss": "three places"
+          },
+          {
+            "text": "数ヵ国",
+            "reading": "すうかこく · sūkakoku",
+            "gloss": "several countries"
+          }
+        ],
+        "sentence": {
+          "text": "このプロジェクトは約三ヵ月かかります。",
+          "reading": "Kono purojekuto wa yaku sankagetsu kakarimasu.",
+          "gloss": "This project will take about three months."
+        }
+      }
+    }
+  },
+  "ヶ": {
+    "def": {
+      "en": "katakana 'small ke' (counter / place small ke)",
+      "zh-TW": "片假名「ヶ」（small ke，小書き「ヶ」（助数詞・地名））",
+      "zh-CN": "片假名「ヶ」（small ke，小写「ヶ」（量词・地名））",
+      "ja": "カタカナ「ヶ」（助数詞や地名に使う小書きの「ヶ」）",
+      "ko": "가타카나 'ヶ' (small ke, 수량·지명 작은 가나)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "「箇・個」の略記や地名の「が」を表す小書き文字（一ヶ月・霞ヶ関等）。",
+        "phrases": [
+          {
+            "text": "一ヶ月",
+            "reading": "いっかげつ · ikkagetsu",
+            "gloss": "one month"
+          },
+          {
+            "text": "霞ヶ関",
+            "reading": "かすみがせき · Kasumigaseki",
+            "gloss": "Kasumigaseki (Tokyo district)"
+          },
+          {
+            "text": "関ヶ原",
+            "reading": "せきがはら · Sekigahara",
+            "gloss": "Sekigahara (historical battlefield)"
+          }
+        ],
+        "sentence": {
+          "text": "にほんごのべんきょうをはじめて一ヶ月になります。",
+          "reading": "Nihongo no benkyō o hajimete ikkagetsu ni narimasu.",
+          "gloss": "It has been one month since I started studying Japanese."
+        }
+      }
+    }
+  },
+  "ヰ": {
+    "def": {
+      "en": "katakana 'wi' (historical wa-row)",
+      "zh-TW": "片假名「ヰ」（wi，歴史的仮名遣い（ワ行））",
+      "zh-CN": "片假名「ヰ」（wi，历史假名（ワ行））",
+      "ja": "カタカナ「ヰ」（ワ行の「ヰ」（歴史的仮名遣い））",
+      "ko": "가타카나 'ヰ' (wi, 역사적 가나 (ワ행))"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "歴史的仮名遣いのカタカナ「ヰ」。固有名詞やブランド名に残る。",
+        "phrases": [
+          {
+            "text": "ニッカウヰスキー",
+            "reading": "ニッカウヰスキー · Nikka Uisukī",
+            "gloss": "Nikka Whisky"
+          },
+          {
+            "text": "ヰセキ",
+            "reading": "ヰセキ · Iseki",
+            "gloss": "Iseki (brand name)"
+          },
+          {
+            "text": "ヰタ・セクスアリス",
+            "reading": "ヰタ・セクスアリス · Wita Sekusuarisu",
+            "gloss": "Vita Sexualis (novel by Mori Ōgai)"
+          }
+        ],
+        "sentence": {
+          "text": "ニッカウヰスキーはほっかいどうのよいちにじょうりゅうじょがある。",
+          "reading": "Nikka Uisukī wa Hokkaidō no Yoichi ni jōryūjo ga aru.",
+          "gloss": "Nikka Whisky has a distillery in Yoichi, Hokkaido."
+        }
+      }
+    }
+  },
+  "ヱ": {
+    "def": {
+      "en": "katakana 'we' (historical wa-row)",
+      "zh-TW": "片假名「ヱ」（we，歴史的仮名遣い（ワ行））",
+      "zh-CN": "片假名「ヱ」（we，历史假名（ワ行））",
+      "ja": "カタカナ「ヱ」（ワ行の「ヱ」（歴史的仮名遣い））",
+      "ko": "가타카나 'ヱ' (we, 역사적 가나 (ワ행))"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "歴史的仮名遣いのカタカナ「ヱ」。ブランド名や地名などに残る。",
+        "phrases": [
+          {
+            "text": "ヱビスビール",
+            "reading": "ヱビスビール · Yebisu Bīru",
+            "gloss": "Yebisu Beer"
+          },
+          {
+            "text": "ヱヴァンゲリヲン",
+            "reading": "ヱヴァンゲリヲン · Evangerion",
+            "gloss": "Evangelion (stylized title)"
+          },
+          {
+            "text": "ヱビス",
+            "reading": "ヱビス · Ebisu",
+            "gloss": "Ebisu (historical spelling)"
+          }
+        ],
+        "sentence": {
+          "text": "ときどきおみせでヱビスビールをえらびます。",
+          "reading": "Tokidoki omise de Yebisu Bīru o erabimasu.",
+          "gloss": "Sometimes I pick Yebisu Beer at the shop."
+        }
+      }
+    }
+  },
+  "。": {
+    "def": {
+      "en": "ideographic full stop (period)",
+      "zh-TW": "句號（全形空心圓點）",
+      "zh-CN": "句号（全角空心圆点）",
+      "ja": "句点（まる）",
+      "ko": "고리점 (한자·일본어 마침표)"
+    },
+    "regions": {
+      "cn": {
+        "meaning": "表示一句话的结束，写在句末。",
+        "phrases": [
+          {
+            "text": "你好。",
+            "reading": "nǐ hǎo.",
+            "gloss": "Hello."
+          },
+          {
+            "text": "我知道了。",
+            "reading": "wǒ zhīdào le.",
+            "gloss": "I understand."
+          },
+          {
+            "text": "谢谢你。",
+            "reading": "xièxie nǐ.",
+            "gloss": "Thank you."
+          }
+        ],
+        "sentence": {
+          "text": "今天天气真好。",
+          "reading": "Jīntiān tiānqì zhēn hǎo.",
+          "gloss": "The weather is really nice today."
+        }
+      },
+      "tw": {
+        "meaning": "標示一個完整句子的結束。",
+        "phrases": [
+          {
+            "text": "你好。",
+            "reading": "nǐ hǎo.",
+            "gloss": "Hello."
+          },
+          {
+            "text": "我知道了。",
+            "reading": "wǒ zhīdào le.",
+            "gloss": "I got it."
+          },
+          {
+            "text": "謝謝你。",
+            "reading": "xièxie nǐ.",
+            "gloss": "Thank you."
+          }
+        ],
+        "sentence": {
+          "text": "今天天氣很好。",
+          "reading": "Jīntiān tiānqì hěn hǎo.",
+          "gloss": "The weather is very nice today."
+        }
+      },
+      "hk": {
+        "meaning": "標示一句完整句子嘅結束。",
+        "phrases": [
+          {
+            "text": "你好。",
+            "reading": "nei5 hou2.",
+            "gloss": "Hello."
+          },
+          {
+            "text": "我知道喇。",
+            "reading": "ngo5 zi1 dou6 laa3.",
+            "gloss": "I got it."
+          },
+          {
+            "text": "唔該你。",
+            "reading": "m4 goi1 nei5.",
+            "gloss": "Thank you."
+          }
+        ],
+        "sentence": {
+          "text": "今日天氣好好。",
+          "reading": "Gam1 jat6 tin1 hei3 hou2 hou2.",
+          "gloss": "The weather is great today."
+        }
+      },
+      "jp": {
+        "meaning": "文の終わりを示す句点（くてん）。",
+        "phrases": [
+          {
+            "text": "はい。",
+            "reading": "hai.",
+            "gloss": "Yes."
+          },
+          {
+            "text": "ありがとう。",
+            "reading": "arigatō.",
+            "gloss": "Thank you."
+          },
+          {
+            "text": "おやすみなさい。",
+            "reading": "oyasuminasai.",
+            "gloss": "Good night."
+          }
+        ],
+        "sentence": {
+          "text": "今日はいい天気です。",
+          "reading": "Kyō wa ii tenki desu.",
+          "gloss": "It's nice weather today."
+        }
+      }
+    }
+  },
+  "、": {
+    "def": {
+      "en": "ideographic comma (enumeration in Chinese; clause comma in Japanese)",
+      "zh-TW": "頓號（並列詞語分隔；日文用作逗號）",
+      "zh-CN": "顿号（并列词语分隔；日文用作逗号）",
+      "ja": "読点（てん。中国語では並列を区切る頓号）",
+      "ko": "모점 (중국어 병렬 쉼표, 일본어 쉼표)"
+    },
+    "regions": {
+      "cn": {
+        "meaning": "顿号，用来隔开句中并列的词语。",
+        "phrases": [
+          {
+            "text": "苹果、香蕉",
+            "reading": "píngguǒ, xiāngjiāo",
+            "gloss": "apples and bananas"
+          },
+          {
+            "text": "中、日、韩",
+            "reading": "Zhōng, Rì, Hán",
+            "gloss": "China, Japan, and Korea"
+          },
+          {
+            "text": "红、黄、蓝",
+            "reading": "hóng, huáng, lán",
+            "gloss": "red, yellow, and blue"
+          }
+        ],
+        "sentence": {
+          "text": "我买了苹果、香蕉和橙子。",
+          "reading": "Wǒ mǎi le píngguǒ, xiāngjiāo hé chéngzi.",
+          "gloss": "I bought apples, bananas, and oranges."
+        }
+      },
+      "tw": {
+        "meaning": "頓號，用來隔開並列詞語或短語。",
+        "phrases": [
+          {
+            "text": "台北、台中、高雄",
+            "reading": "Táiběi, Táizhōng, Gāoxióng",
+            "gloss": "Taipei, Taichung, and Kaohsiung"
+          },
+          {
+            "text": "春、夏、秋、冬",
+            "reading": "chūn, xià, qiū, dōng",
+            "gloss": "spring, summer, autumn, and winter"
+          },
+          {
+            "text": "茶、咖啡",
+            "reading": "chá, kāfēi",
+            "gloss": "tea and coffee"
+          }
+        ],
+        "sentence": {
+          "text": "桌上有茶、咖啡和點心。",
+          "reading": "Zhuō shàng yǒu chá, kāfēi hé diǎnxīn.",
+          "gloss": "There is tea, coffee, and snacks on the table."
+        }
+      },
+      "hk": {
+        "meaning": "頓號，用嚟分隔並列詞語。",
+        "phrases": [
+          {
+            "text": "港島、九龍、新界",
+            "reading": "Gong2 dou2, Gau2 lung4, San1 gaai3",
+            "gloss": "Hong Kong Island, Kowloon, and New Territories"
+          },
+          {
+            "text": "茶餐廳、點心",
+            "reading": "caa4 caan1 teng1, dim2 sam1",
+            "gloss": "cha chaan teng and dim sum"
+          },
+          {
+            "text": "紅、白、藍",
+            "reading": "hung4, baak6, laam4",
+            "gloss": "red, white, and blue"
+          }
+        ],
+        "sentence": {
+          "text": "我鍾意食蘋果、橙同提子。",
+          "reading": "Ngo5 zung1 ji3 sik6 ping4 gwo2, caang2 tung4 tai4 zi2.",
+          "gloss": "I like eating apples, oranges, and grapes."
+        }
+      },
+      "jp": {
+        "meaning": "読点（とうてん）。文中の語句の切れ目や息継ぎを示す通常のコンマ。",
+        "phrases": [
+          {
+            "text": "しかし、",
+            "reading": "shikashi,",
+            "gloss": "however,"
+          },
+          {
+            "text": "朝起きて、",
+            "reading": "asa okite,",
+            "gloss": "waking up in the morning,"
+          },
+          {
+            "text": "つまり、",
+            "reading": "tsumari,",
+            "gloss": "in other words,"
+          }
+        ],
+        "sentence": {
+          "text": "朝起きて、あたたかいコーヒーを飲んだ。",
+          "reading": "Asa okite, atatakai kōhī o nonda.",
+          "gloss": "I woke up in the morning and drank hot coffee."
+        }
+      }
+    }
+  },
+  "「": {
+    "def": {
+      "en": "left corner bracket (opening quotation mark)",
+      "zh-TW": "左單引號（直式與台灣橫式標準引號開頭）",
+      "zh-CN": "左直角引号（港台及日本常用）",
+      "ja": "始めかぎ括弧",
+      "ko": "여는 낫표 (인용·강조 부호)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "標準引號的開頭符號，用於引述話語或強調詞語。",
+        "phrases": [
+          {
+            "text": "「你好」",
+            "reading": "“nǐ hǎo”",
+            "gloss": "“Hello”"
+          },
+          {
+            "text": "「台灣」",
+            "reading": "“Táiwān”",
+            "gloss": "“Taiwan”"
+          },
+          {
+            "text": "「謝謝」",
+            "reading": "“xièxie”",
+            "gloss": "“Thank you”"
+          }
+        ],
+        "sentence": {
+          "text": "他笑著說：「早安！」",
+          "reading": "Tā xiàozhe shuō: “Zǎo'ān!”",
+          "gloss": "He smiled and said, “Good morning!”"
+        }
+      },
+      "hk": {
+        "meaning": "標準引號嘅開頭符號，用嚟引用說話或強調字詞。",
+        "phrases": [
+          {
+            "text": "「早晨」",
+            "reading": "“zou2 san4”",
+            "gloss": "“Good morning”"
+          },
+          {
+            "text": "「香港」",
+            "reading": "“Hoeng1 gong2”",
+            "gloss": "“Hong Kong”"
+          },
+          {
+            "text": "「唔該」",
+            "reading": "“m4 goi1”",
+            "gloss": "“Please / Thank you”"
+          }
+        ],
+        "sentence": {
+          "text": "佢話：「我陣間就到。」",
+          "reading": "Keoi5 waa6: “Ngo5 zan6 gaan1 zau6 dou3.”",
+          "gloss": "They said, “I'll be there shortly.”"
+        }
+      },
+      "jp": {
+        "meaning": "会話や引用、強調の始まりを示すかぎ括弧。",
+        "phrases": [
+          {
+            "text": "「おはよう」",
+            "reading": "“ohayō”",
+            "gloss": "“Good morning”"
+          },
+          {
+            "text": "「日本」",
+            "reading": "“Nihon”",
+            "gloss": "“Japan”"
+          },
+          {
+            "text": "「ありがとう」",
+            "reading": "“arigatō”",
+            "gloss": "“Thank you”"
+          }
+        ],
+        "sentence": {
+          "text": "先生は「ここが大切です」と言った。",
+          "reading": "Sensei wa “koko ga taisetsu desu” to itta.",
+          "gloss": "The teacher said, “This part is important.”"
+        }
+      }
+    }
+  },
+  "」": {
+    "def": {
+      "en": "right corner bracket (closing quotation mark)",
+      "zh-TW": "右單引號（標準引號結尾）",
+      "zh-CN": "右直角引号（港台及日本常用）",
+      "ja": "終わりかぎ括弧",
+      "ko": "닫는 낫표 (인용·강조 부호)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "標準引號的結尾符號，與「成對使用。",
+        "phrases": [
+          {
+            "text": "「再見」",
+            "reading": "“zàijiàn”",
+            "gloss": "“Goodbye”"
+          },
+          {
+            "text": "「沒問題」",
+            "reading": "“méi wèntí”",
+            "gloss": "“No problem”"
+          },
+          {
+            "text": "「加油」",
+            "reading": "“jiāyóu”",
+            "gloss": "“Keep it up”"
+          }
+        ],
+        "sentence": {
+          "text": "她輕聲說：「謝謝你的幫忙。」",
+          "reading": "Tā qīngshēng shuō: “Xièxie nǐ de bāngmáng.”",
+          "gloss": "She softly said, “Thank you for your help.”"
+        }
+      },
+      "hk": {
+        "meaning": "標準引號嘅結尾符號，同「成對使用。",
+        "phrases": [
+          {
+            "text": "「拜拜」",
+            "reading": "“baai1 baai3”",
+            "gloss": "“Bye-bye”"
+          },
+          {
+            "text": "「冇問題」",
+            "reading": "“mou5 man6 tai4”",
+            "gloss": "“No problem”"
+          },
+          {
+            "text": "「加油」",
+            "reading": "“gaa1 jau4”",
+            "gloss": "“Keep going”"
+          }
+        ],
+        "sentence": {
+          "text": "朋友講：「聽日見啦！」",
+          "reading": "Pang4 jau5 gong2: “Ting1 jat6 gin3 laa1!”",
+          "gloss": "My friend said, “See you tomorrow!”"
+        }
+      },
+      "jp": {
+        "meaning": "会話や引用、強調の終わりを示すかぎ括弧。",
+        "phrases": [
+          {
+            "text": "「さようなら」",
+            "reading": "“sayōnara”",
+            "gloss": "“Goodbye”"
+          },
+          {
+            "text": "「了解」",
+            "reading": "“ryōkai”",
+            "gloss": "“Understood”"
+          },
+          {
+            "text": "「おいしい」",
+            "reading": "“oishii”",
+            "gloss": "“Delicious”"
+          }
+        ],
+        "sentence": {
+          "text": "店員は「ありがとうございます」と答えた。",
+          "reading": "Ten'in wa “arigatō gozaimasu” to kotaeta.",
+          "gloss": "The clerk replied, “Thank you very much.”"
+        }
+      }
+    }
+  },
+  "『": {
+    "def": {
+      "en": "left white corner bracket (nested/double opening quote)",
+      "zh-TW": "左雙引號（引號內再引述用）",
+      "zh-CN": "左空心直角引号（港台及日本常用）",
+      "ja": "始め二重かぎ括弧",
+      "ko": "여는 겹낫표 (중첩 인용·작품명)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "雙引號開頭，常用於引號中的嵌套引述。",
+        "phrases": [
+          {
+            "text": "『台北』",
+            "reading": "‘Táiběi’",
+            "gloss": "‘Taipei’"
+          },
+          {
+            "text": "『你好』",
+            "reading": "‘nǐ hǎo’",
+            "gloss": "‘hello’"
+          },
+          {
+            "text": "『小王子』",
+            "reading": "‘Xiǎo Wángzǐ’",
+            "gloss": "‘The Little Prince’"
+          }
+        ],
+        "sentence": {
+          "text": "她說：「我最喜歡『你好』這句話。」",
+          "reading": "Tā shuō: “Wǒ zuì xǐhuān ‘nǐ hǎo’ zhè jù huà.”",
+          "gloss": "She said, “I like the phrase ‘hello’ the most.”"
+        }
+      },
+      "hk": {
+        "meaning": "雙引號開頭，常用喺引號入面再引用。",
+        "phrases": [
+          {
+            "text": "『香港』",
+            "reading": "‘Hoeng1 gong2’",
+            "gloss": "‘Hong Kong’"
+          },
+          {
+            "text": "『早唞』",
+            "reading": "‘zou2 tau2’",
+            "gloss": "‘good night’"
+          },
+          {
+            "text": "『點心』",
+            "reading": "‘dim2 sam1’",
+            "gloss": "‘dim sum’"
+          }
+        ],
+        "sentence": {
+          "text": "老師話：「記住『準時』好緊要。」",
+          "reading": "Lou5 si1 waa6: “Gei3 zyu6 ‘zeon2 si4’ hou2 gan2 jiu3.”",
+          "gloss": "The teacher said, “Remember ‘being on time’ is important.”"
+        }
+      },
+      "jp": {
+        "meaning": "書籍名・作品名や、かぎ括弧の中の引用の始まりを示す。",
+        "phrases": [
+          {
+            "text": "『吾輩は猫である』",
+            "reading": "Wagahai wa Neko de Aru",
+            "gloss": "“I Am a Cat”"
+          },
+          {
+            "text": "『坊っちゃん』",
+            "reading": "Botchan",
+            "gloss": "“Botchan”"
+          },
+          {
+            "text": "『雪国』",
+            "reading": "Yukiguni",
+            "gloss": "“Snow Country”"
+          }
+        ],
+        "sentence": {
+          "text": "夏休みに『坊っちゃん』を読んだ。",
+          "reading": "Natsuyasumi ni Botchan o yonda.",
+          "gloss": "I read Botchan during summer vacation."
+        }
+      }
+    }
+  },
+  "』": {
+    "def": {
+      "en": "right white corner bracket (nested/double closing quote)",
+      "zh-TW": "右雙引號（引號內再引述結尾）",
+      "zh-CN": "右空心直角引号（港台及日本常用）",
+      "ja": "終わり二重かぎ括弧",
+      "ko": "닫는 겹낫표 (중첩 인용·작품명)"
+    },
+    "regions": {
+      "tw": {
+        "meaning": "雙引號結尾，與『成對使用。",
+        "phrases": [
+          {
+            "text": "『自由』",
+            "reading": "‘zìyóu’",
+            "gloss": "‘freedom’"
+          },
+          {
+            "text": "『夢想』",
+            "reading": "‘mèngxiǎng’",
+            "gloss": "‘dream’"
+          },
+          {
+            "text": "『感謝』",
+            "reading": "‘gǎnxiè’",
+            "gloss": "‘gratitude’"
+          }
+        ],
+        "sentence": {
+          "text": "他寫道：「『感謝』是最好的態度。」",
+          "reading": "Tā xiědào: “‘Gǎnxiè’ shì zuì hǎo de tàidù.”",
+          "gloss": "He wrote, “‘Gratitude’ is the best attitude.”"
+        }
+      },
+      "hk": {
+        "meaning": "雙引號結尾，同『成對使用。",
+        "phrases": [
+          {
+            "text": "『開心』",
+            "reading": "‘hoi1 sam1’",
+            "gloss": "‘happy’"
+          },
+          {
+            "text": "『努力』",
+            "reading": "‘nou5 lik6’",
+            "gloss": "‘hard work’"
+          },
+          {
+            "text": "『朋友』",
+            "reading": "‘pang4 jau5’",
+            "gloss": "‘friend’"
+          }
+        ],
+        "sentence": {
+          "text": "佢話：「『開心』最緊要。」",
+          "reading": "Keoi5 waa6: “‘Hoi1 sam1’ zeoi3 gan2 jiu3.”",
+          "gloss": "They said, “‘Being happy’ matters most.”"
+        }
+      },
+      "jp": {
+        "meaning": "書籍名・作品名や二重引用の終わりを示す。",
+        "phrases": [
+          {
+            "text": "『こころ』",
+            "reading": "Kokoro",
+            "gloss": "“Kokoro”"
+          },
+          {
+            "text": "『羅生門』",
+            "reading": "Rashōmon",
+            "gloss": "“Rashomon”"
+          },
+          {
+            "text": "『ノルウェイの森』",
+            "reading": "Noruwei no Mori",
+            "gloss": "“Norwegian Wood”"
+          }
+        ],
+        "sentence": {
+          "text": "図書館で『こころ』を借りた。",
+          "reading": "Toshokan de Kokoro o karita.",
+          "gloss": "I borrowed Kokoro from the library."
+        }
+      }
+    }
+  },
+  "《": {
+    "def": {
+      "en": "left double angle bracket (opening book title mark)",
+      "zh-TW": "左雙書名號",
+      "zh-CN": "左双书名号",
+      "ja": "始め二重山括弧（中国語・韓国語の書名号）",
+      "ko": "여는 겹화살괄호 (책·신문 제목)"
+    },
+    "regions": {
+      "cn": {
+        "meaning": "书名号开头，标示书名、电影、文章等作品名。",
+        "phrases": [
+          {
+            "text": "《红楼梦》",
+            "reading": "Hónglóumèng",
+            "gloss": "Dream of the Red Chamber"
+          },
+          {
+            "text": "《西游记》",
+            "reading": "Xīyóujì",
+            "gloss": "Journey to the West"
+          },
+          {
+            "text": "《论语》",
+            "reading": "Lúnyǔ",
+            "gloss": "The Analects"
+          }
+        ],
+        "sentence": {
+          "text": "我最近在读《红楼梦》。",
+          "reading": "Wǒ zuìjìn zài dú Hónglóumèng.",
+          "gloss": "I've been reading Dream of the Red Chamber lately."
+        }
+      },
+      "tw": {
+        "meaning": "雙書名號開頭，標示書籍、報刊、影片等名稱。",
+        "phrases": [
+          {
+            "text": "《紅樓夢》",
+            "reading": "Hónglóumèng",
+            "gloss": "Dream of the Red Chamber"
+          },
+          {
+            "text": "《小王子》",
+            "reading": "Xiǎo Wángzǐ",
+            "gloss": "The Little Prince"
+          },
+          {
+            "text": "《論語》",
+            "reading": "Lúnyǔ",
+            "gloss": "The Analects"
+          }
+        ],
+        "sentence": {
+          "text": "老師推薦我們閱讀《小王子》。",
+          "reading": "Lǎoshī tuījiàn wǒmen yuèdú Xiǎo Wángzǐ.",
+          "gloss": "The teacher recommended that we read The Little Prince."
+        }
+      },
+      "hk": {
+        "meaning": "雙書名號開頭，標示書籍、電影等作品名稱。",
+        "phrases": [
+          {
+            "text": "《紅樓夢》",
+            "reading": "Hung4 lau4 mung6",
+            "gloss": "Dream of the Red Chamber"
+          },
+          {
+            "text": "《小王子》",
+            "reading": "Siu2 wong4 zi2",
+            "gloss": "The Little Prince"
+          },
+          {
+            "text": "《三國演義》",
+            "reading": "Saam1 gwok3 jin2 ji6",
+            "gloss": "Romance of the Three Kingdoms"
+          }
+        ],
+        "sentence": {
+          "text": "我最近睇緊《三國演義》。",
+          "reading": "Ngo5 zeoi3 gan6 tai2 gan2 Saam1 gwok3 jin2 ji6.",
+          "gloss": "I've been reading Romance of the Three Kingdoms recently."
+        }
+      },
+      "kr": {
+        "meaning": "책 제목이나 신문 이름 등을 나타낼 때 여는 겹화살괄호.",
+        "phrases": [
+          {
+            "text": "《조선일보》",
+            "reading": "Joseon Ilbo",
+            "gloss": "Chosun Ilbo (newspaper)"
+          },
+          {
+            "text": "《훈민정음》",
+            "reading": "Hunminjeongeum",
+            "gloss": "Hunminjeongeum"
+          },
+          {
+            "text": "《삼국사기》",
+            "reading": "Samguk Sagi",
+            "gloss": "History of the Three Kingdoms"
+          }
+        ],
+        "sentence": {
+          "text": "도서관에서 《삼국사기》를 찾아보았다.",
+          "reading": "Doseogwaneseo Samguk Sagireul chajaboatda.",
+          "gloss": "I looked up Samguk Sagi at the library."
+        }
+      }
+    }
+  },
+  "》": {
+    "def": {
+      "en": "right double angle bracket (closing book title mark)",
+      "zh-TW": "右雙書名號",
+      "zh-CN": "右双书名号",
+      "ja": "終わり二重山括弧（中国語・韓国語の書名号）",
+      "ko": "닫는 겹화살괄호 (책·신문 제목)"
+    },
+    "regions": {
+      "cn": {
+        "meaning": "书名号结尾，与《成对使用。",
+        "phrases": [
+          {
+            "text": "《三国演义》",
+            "reading": "Sānguó Yǎnyì",
+            "gloss": "Romance of the Three Kingdoms"
+          },
+          {
+            "text": "《水浒传》",
+            "reading": "Shuǐhǔ Zhuàn",
+            "gloss": "Water Margin"
+          },
+          {
+            "text": "《诗经》",
+            "reading": "Shījīng",
+            "gloss": "Classic of Poetry"
+          }
+        ],
+        "sentence": {
+          "text": "他买了《诗经》送给朋友。",
+          "reading": "Tā mǎi le Shījīng sònggěi péngyǒu.",
+          "gloss": "He bought the Classic of Poetry as a gift for a friend."
+        }
+      },
+      "tw": {
+        "meaning": "雙書名號結尾，與《成對使用。",
+        "phrases": [
+          {
+            "text": "《三國演義》",
+            "reading": "Sānguó Yǎnyì",
+            "gloss": "Romance of the Three Kingdoms"
+          },
+          {
+            "text": "《水滸傳》",
+            "reading": "Shuǐhǔ Zhuàn",
+            "gloss": "Water Margin"
+          },
+          {
+            "text": "《詩經》",
+            "reading": "Shījīng",
+            "gloss": "Classic of Poetry"
+          }
+        ],
+        "sentence": {
+          "text": "她非常喜歡《詩經》裡的詩句。",
+          "reading": "Tā fēicháng xǐhuān Shījīng lǐ de shījù.",
+          "gloss": "She really loves the verses in the Classic of Poetry."
+        }
+      },
+      "hk": {
+        "meaning": "雙書名號結尾，同《成對使用。",
+        "phrases": [
+          {
+            "text": "《水滸傳》",
+            "reading": "Seoi2 wu2 zyun6",
+            "gloss": "Water Margin"
+          },
+          {
+            "text": "《西遊記》",
+            "reading": "Sai1 jau4 gei3",
+            "gloss": "Journey to the West"
+          },
+          {
+            "text": "《論語》",
+            "reading": "Leon6 jyu5",
+            "gloss": "The Analects"
+          }
+        ],
+        "sentence": {
+          "text": "我買咗本《西遊記》。",
+          "reading": "Ngo5 maai5 zo2 bun2 Sai1 jau4 gei3.",
+          "gloss": "I bought a copy of Journey to the West."
+        }
+      },
+      "kr": {
+        "meaning": "책 제목이나 신문 이름을 닫는 겹화살괄호.",
+        "phrases": [
+          {
+            "text": "《동아일보》",
+            "reading": "Donga Ilbo",
+            "gloss": "Dong-A Ilbo (newspaper)"
+          },
+          {
+            "text": "《난중일기》",
+            "reading": "Nanjung Ilgi",
+            "gloss": "War Diary of Yi Sun-sin"
+          },
+          {
+            "text": "《명심보감》",
+            "reading": "Myeongsimbogam",
+            "gloss": "Precious Mirror for Enlightening the Mind"
+          }
+        ],
+        "sentence": {
+          "text": "《난중일기》는 소중한 역사 자료다.",
+          "reading": "Nanjung Ilgineun sojunghan yeoksa jaryoda.",
+          "gloss": "Nanjung Ilgi is a precious historical document."
+        }
+      }
+    }
+  },
+  "〈": {
+    "def": {
+      "en": "left angle bracket (opening single title mark)",
+      "zh-TW": "左單書名號（篇名號）",
+      "zh-CN": "左单书名号（嵌套书名用）",
+      "ja": "始め山括弧",
+      "ko": "여는 홑화살괄호 (소제목·작품명)"
+    },
+    "regions": {
+      "cn": {
+        "meaning": "单书名号开头，用于双书名号内部嵌套的作品名。",
+        "phrases": [
+          {
+            "text": "〈静夜思〉",
+            "reading": "Jìngyèsī",
+            "gloss": "Quiet Night Thought (poem)"
+          },
+          {
+            "text": "〈春晓〉",
+            "reading": "Chūnxiǎo",
+            "gloss": "Spring Dawn (poem)"
+          },
+          {
+            "text": "〈背影〉",
+            "reading": "Bèiyǐng",
+            "gloss": "The Sight of Father's Back (essay)"
+          }
+        ],
+        "sentence": {
+          "text": "我最喜欢的诗是〈静夜思〉。",
+          "reading": "Wǒ zuì xǐhuān de shī shì Jìngyèsī.",
+          "gloss": "My favorite poem is Quiet Night Thought."
+        }
+      },
+      "tw": {
+        "meaning": "單書名號開頭，常用於篇名或嵌套書名。",
+        "phrases": [
+          {
+            "text": "〈靜夜思〉",
+            "reading": "Jìngyèsī",
+            "gloss": "Quiet Night Thought"
+          },
+          {
+            "text": "〈春曉〉",
+            "reading": "Chūnxiǎo",
+            "gloss": "Spring Dawn"
+          },
+          {
+            "text": "〈桃花源記〉",
+            "reading": "Táohuāyuán Jì",
+            "gloss": "Peach Blossom Spring"
+          }
+        ],
+        "sentence": {
+          "text": "課文今天教到〈桃花源記〉。",
+          "reading": "Kèwén jīntiān jiāo dào Táohuāyuán Jì.",
+          "gloss": "Today's lesson covers Peach Blossom Spring."
+        }
+      },
+      "hk": {
+        "meaning": "單書名號開頭，用喺篇名或巢狀書名。",
+        "phrases": [
+          {
+            "text": "〈靜夜思〉",
+            "reading": "Zing6 je6 si1",
+            "gloss": "Quiet Night Thought"
+          },
+          {
+            "text": "〈春曉〉",
+            "reading": "Ceon1 hiu2",
+            "gloss": "Spring Dawn"
+          },
+          {
+            "text": "〈背影〉",
+            "reading": "Bui3 jing2",
+            "gloss": "The Sight of Father's Back"
+          }
+        ],
+        "sentence": {
+          "text": "佢背得出成首〈春曉〉。",
+          "reading": "Keoi5 bui6 dak1 ceot1 sing4 sau2 Ceon1 hiu2.",
+          "gloss": "They can recite all of Spring Dawn by heart."
+        }
+      },
+      "kr": {
+        "meaning": "작품명이나 기사 제목 등을 나타내는 여는 홑화살괄호.",
+        "phrases": [
+          {
+            "text": "〈소나기〉",
+            "reading": "Sonagi",
+            "gloss": "The Shower (short story)"
+          },
+          {
+            "text": "〈진달래꽃〉",
+            "reading": "Jindallaekkot",
+            "gloss": "Azaleas (poem)"
+          },
+          {
+            "text": "〈메밀꽃 필 무렵〉",
+            "reading": "Memilkkot Pil Muryeop",
+            "gloss": "When Buckwheat Flowers Bloom"
+          }
+        ],
+        "sentence": {
+          "text": "어릴 때 소설 〈소나기〉를 읽었다.",
+          "reading": "Eoril ttae soseol Sonagireul ilgeotda.",
+          "gloss": "When I was young I read the short story The Shower."
+        }
+      }
+    }
+  },
+  "〉": {
+    "def": {
+      "en": "right angle bracket (closing single title mark)",
+      "zh-TW": "右單書名號（篇名號）",
+      "zh-CN": "右单书名号（嵌套书名用）",
+      "ja": "終わり山括弧",
+      "ko": "닫는 홑화살괄호 (소제목·작품명)"
+    },
+    "regions": {
+      "cn": {
+        "meaning": "单书名号结尾，与〈成对使用。",
+        "phrases": [
+          {
+            "text": "〈登鹳雀楼〉",
+            "reading": "Dēng Guànquèlóu",
+            "gloss": "Climbing Stork Tower"
+          },
+          {
+            "text": "〈望庐山瀑布〉",
+            "reading": "Wàng Lúshān Pùbù",
+            "gloss": "Viewing the Waterfall at Mount Lu"
+          },
+          {
+            "text": "〈岳阳楼记〉",
+            "reading": "Yuèyánglóu Jì",
+            "gloss": "Memorial to Yueyang Tower"
+          }
+        ],
+        "sentence": {
+          "text": "我们学习了范仲淹的〈岳阳楼记〉。",
+          "reading": "Wǒmen xuéxí le Fàn Zhòngyān de Yuèyánglóu Jì.",
+          "gloss": "We studied Fan Zhongyan's Memorial to Yueyang Tower."
+        }
+      },
+      "tw": {
+        "meaning": "單書名號結尾，與〈成對使用。",
+        "phrases": [
+          {
+            "text": "〈登鸛雀樓〉",
+            "reading": "Dēng Guànquèlóu",
+            "gloss": "Climbing Stork Tower"
+          },
+          {
+            "text": "〈岳陽樓記〉",
+            "reading": "Yuèyánglóu Jì",
+            "gloss": "Memorial to Yueyang Tower"
+          },
+          {
+            "text": "〈醉翁亭記〉",
+            "reading": "Zuìwēngtíng Jì",
+            "gloss": "Pavilion of the Old Drunkard"
+          }
+        ],
+        "sentence": {
+          "text": "這本書收錄了〈醉翁亭記〉。",
+          "reading": "Zhè běn shū shōulù le Zuìwēngtíng Jì.",
+          "gloss": "This book includes Pavilion of the Old Drunkard."
+        }
+      },
+      "hk": {
+        "meaning": "單書名號結尾，同〈成對使用。",
+        "phrases": [
+          {
+            "text": "〈登鸛雀樓〉",
+            "reading": "Dang1 gun3 zoek3 lau4",
+            "gloss": "Climbing Stork Tower"
+          },
+          {
+            "text": "〈岳陽樓記〉",
+            "reading": "Ngok6 joeng4 lau4 gei3",
+            "gloss": "Memorial to Yueyang Tower"
+          },
+          {
+            "text": "〈出師表〉",
+            "reading": "Ceot1 si1 biu2",
+            "gloss": "Memorial on Sending Out the Troops"
+          }
+        ],
+        "sentence": {
+          "text": "呢篇〈出師表〉好有感情。",
+          "reading": "Ni1 pin1 Ceot1 si1 biu2 hou2 jau5 gam2 cing4.",
+          "gloss": "This essay Memorial on Sending Out the Troops is very moving."
+        }
+      },
+      "kr": {
+        "meaning": "작품명이나 기사 제목을 닫는 홑화살괄호.",
+        "phrases": [
+          {
+            "text": "〈별 헤는 밤〉",
+            "reading": "Byeol Heneun Bam",
+            "gloss": "Counting Stars at Night"
+          },
+          {
+            "text": "〈광야〉",
+            "reading": "Gwangya",
+            "gloss": "The Wilderness (poem)"
+          },
+          {
+            "text": "〈서시〉",
+            "reading": "Seosi",
+            "gloss": "Prologue (poem by Yun Dong-ju)"
+          }
+        ],
+        "sentence": {
+          "text": "윤동주 시인의 〈서시〉를 좋아한다.",
+          "reading": "Yun Dong-ju siinui Seosireul joahanda.",
+          "gloss": "I love poet Yun Dong-ju's poem Prologue."
+        }
+      }
+    }
+  },
+  "ー": {
+    "def": {
+      "en": "katakana-hiragana prolonged sound mark (chōonpu)",
+      "zh-TW": "日文長音符號（ー）",
+      "zh-CN": "日文长音符号（ー）",
+      "ja": "長音符（のばし棒）",
+      "ko": "장음 부호 (일본어 카타카나 길게 늘임표)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "直前の母音を1拍のばす記号。主にカタカナ語で用いる。",
+        "phrases": [
+          {
+            "text": "コーヒー",
+            "reading": "コーヒー · kōhī",
+            "gloss": "coffee"
+          },
+          {
+            "text": "ラーメン",
+            "reading": "ラーメン · rāmen",
+            "gloss": "ramen"
+          },
+          {
+            "text": "ケーキ",
+            "reading": "ケーキ · kēki",
+            "gloss": "cake"
+          }
+        ],
+        "sentence": {
+          "text": "あさからあたたかいコーヒーとケーキをたのしんだ。",
+          "reading": "Asa kara atatakai kōhī to kēki o tanoshinda.",
+          "gloss": "I enjoyed hot coffee and cake in the morning."
+        }
+      }
+    }
+  },
+  "々": {
+    "def": {
+      "en": "ideographic iteration mark (kanji repeater)",
+      "zh-TW": "疊字符號（日文漢字重複符號）",
+      "zh-CN": "叠字符号（日文汉字重复符号）",
+      "ja": "踊り字（同の字点）。直前の漢字を繰り返す",
+      "ko": "한자 반복 부호 (오도리지)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "直前の漢字1字を繰り返して書くための記号。",
+        "phrases": [
+          {
+            "text": "人々",
+            "reading": "ひとびと · hitobito",
+            "gloss": "people"
+          },
+          {
+            "text": "時々",
+            "reading": "ときどき · tokidoki",
+            "gloss": "sometimes"
+          },
+          {
+            "text": "様々",
+            "reading": "さまざま · samazama",
+            "gloss": "various"
+          }
+        ],
+        "sentence": {
+          "text": "街には様々な人々が集まっている。",
+          "reading": "Machi ni wa samazama na hitobito ga atsumatte iru.",
+          "gloss": "Various people gather in the city."
+        }
+      }
+    }
+  },
+  "・": {
+    "def": {
+      "en": "katakana middle dot (nakaguro)",
+      "zh-TW": "日文中點（中黑，・）",
+      "zh-CN": "日文中点（中黑，・）",
+      "ja": "中黒（なかぐろ）。並列や外来語の人名の区切り",
+      "ko": "가운뎃점 (일본어 나카구로)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "並列する語句や、カタカナ表記の姓名の間を区切る記号。",
+        "phrases": [
+          {
+            "text": "パン・ごはん",
+            "reading": "パン・ごはん · pan / gohan",
+            "gloss": "bread and rice"
+          },
+          {
+            "text": "東京・大阪",
+            "reading": "とうきょう・おおさか · Tokyo / Osaka",
+            "gloss": "Tokyo and Osaka"
+          },
+          {
+            "text": "デザイン・アート",
+            "reading": "デザイン・アート · dezain / āto",
+            "gloss": "design and art"
+          }
+        ],
+        "sentence": {
+          "text": "週末に東京・横浜のカフェをめぐった。",
+          "reading": "Shūmatsu ni Tōkyō・Yokohama no kafe o megutta.",
+          "gloss": "Over the weekend I visited cafes in Tokyo and Yokohama."
+        }
+      }
+    }
+  },
+  "〆": {
+    "def": {
+      "en": "shime mark (closing / deadline symbol in Japanese)",
+      "zh-TW": "日文「〆」符號（締め・截止）",
+      "zh-CN": "日文「〆」符号（締め・截止）",
+      "ja": "「しめ」の記号。締切・封緘・料理の〆などに用いる",
+      "ko": "마감·봉인 부호 (일본어 시메)"
+    },
+    "regions": {
+      "jp": {
+        "meaning": "「締め（しめ）」の略記。締切や封筒の裏の封じ目などに使う。",
+        "phrases": [
+          {
+            "text": "〆切",
+            "reading": "しめきり · shimekiri",
+            "gloss": "deadline"
+          },
+          {
+            "text": "〆さば",
+            "reading": "しめさば · shimesaba",
+            "gloss": "cured mackerel"
+          },
+          {
+            "text": "〆のラーメン",
+            "reading": "しめのラーメン · shime no rāmen",
+            "gloss": "final bowl of ramen to wrap up a meal"
+          }
+        ],
+        "sentence": {
+          "text": "レポートの〆切は来週の月曜日です。",
+          "reading": "Repōto no shimekiri wa raishū no getsuyōbi desu.",
+          "gloss": "The report deadline is next Monday."
+        }
+      }
+    }
+  },
+  "！": {
+    "def": {
+      "en": "fullwidth exclamation mark",
+      "zh-TW": "全形驚嘆號",
+      "zh-CN": "全角感叹号",
+      "ja": "全角の感嘆符（びっくりマーク）",
+      "ko": "전각 느낌표"
+    },
+    "regions": {
+      "cn": {
+        "meaning": "表示强烈的情感、感叹或命令。",
+        "phrases": [
+          {
+            "text": "太好了！",
+            "reading": "tài hǎo le!",
+            "gloss": "That's great!"
+          },
+          {
+            "text": "加油！",
+            "reading": "jiāyóu!",
+            "gloss": "Keep it up!"
+          },
+          {
+            "text": "快点！",
+            "reading": "kuài diǎn!",
+            "gloss": "Hurry up!"
+          }
+        ],
+        "sentence": {
+          "text": "我们终于成功了！",
+          "reading": "Wǒmen zhōngyú chénggōng le!",
+          "gloss": "We finally succeeded!"
+        }
+      },
+      "tw": {
+        "meaning": "表達驚喜、讚嘆、鼓勵等強烈語氣。",
+        "phrases": [
+          {
+            "text": "太棒了！",
+            "reading": "tài bàng le!",
+            "gloss": "Awesome!"
+          },
+          {
+            "text": "加油！",
+            "reading": "jiāyóu!",
+            "gloss": "You got this!"
+          },
+          {
+            "text": "早安！",
+            "reading": "zǎo'ān!",
+            "gloss": "Good morning!"
+          }
+        ],
+        "sentence": {
+          "text": "今天的夕陽真美！",
+          "reading": "Jīntiān de xīyáng zhēn měi!",
+          "gloss": "Today's sunset is so beautiful!"
+        }
+      },
+      "hk": {
+        "meaning": "表達驚喜、興奮或者強烈語氣。",
+        "phrases": [
+          {
+            "text": "好正呀！",
+            "reading": "hou2 zeng3 aa3!",
+            "gloss": "So awesome!"
+          },
+          {
+            "text": "加油呀！",
+            "reading": "gaa1 jau4 aa3!",
+            "gloss": "Keep going!"
+          },
+          {
+            "text": "早晨！",
+            "reading": "zou2 san4!",
+            "gloss": "Good morning!"
+          }
+        ],
+        "sentence": {
+          "text": "呢間餐廳啲嘢食真係好好味！",
+          "reading": "Ni1 gaan1 caan1 teng1 di1 je5 sik6 zan1 hai6 hou2 hou2 mei6!",
+          "gloss": "The food at this restaurant is genuinely delicious!"
+        }
+      },
+      "jp": {
+        "meaning": "驚きや喜び、強い感情を表す全角の感嘆符。",
+        "phrases": [
+          {
+            "text": "すごい！",
+            "reading": "sugoi!",
+            "gloss": "Amazing!"
+          },
+          {
+            "text": "やった！",
+            "reading": "yatta!",
+            "gloss": "I did it!"
+          },
+          {
+            "text": "がんばれ！",
+            "reading": "ganbare!",
+            "gloss": "Good luck!"
+          }
+        ],
+        "sentence": {
+          "text": "いよいよ明日が出発の日だ！",
+          "reading": "Iyoiyo ashita ga shuppatsu no hi da!",
+          "gloss": "Tomorrow is finally departure day!"
+        }
+      }
+    }
+  },
+  "？": {
+    "def": {
+      "en": "fullwidth question mark",
+      "zh-TW": "全形問號",
+      "zh-CN": "全角问号",
+      "ja": "全角の疑問符（はてなマーク）",
+      "ko": "전각 물음표"
+    },
+    "regions": {
+      "cn": {
+        "meaning": "表示疑问或反问语气。",
+        "phrases": [
+          {
+            "text": "你好吗？",
+            "reading": "nǐ hǎo ma?",
+            "gloss": "How are you?"
+          },
+          {
+            "text": "真的吗？",
+            "reading": "zhēn de ma?",
+            "gloss": "Really?"
+          },
+          {
+            "text": "这是什么？",
+            "reading": "zhè shì shénme?",
+            "gloss": "What is this?"
+          }
+        ],
+        "sentence": {
+          "text": "你周末有什么计划？",
+          "reading": "Nǐ zhōumò yǒu shénme jìhuà?",
+          "gloss": "What plans do you have for the weekend?"
+        }
+      },
+      "tw": {
+        "meaning": "標示疑問句的結尾。",
+        "phrases": [
+          {
+            "text": "你好嗎？",
+            "reading": "nǐ hǎo ma?",
+            "gloss": "How are you?"
+          },
+          {
+            "text": "真的嗎？",
+            "reading": "zhēn de ma?",
+            "gloss": "Really?"
+          },
+          {
+            "text": "幾點了？",
+            "reading": "jǐ diǎn le?",
+            "gloss": "What time is it?"
+          }
+        ],
+        "sentence": {
+          "text": "明天要不要一起去喝咖啡？",
+          "reading": "Míngtiān yào bú yào yìqǐ qù hē kāfēi?",
+          "gloss": "Do you want to grab coffee together tomorrow?"
+        }
+      },
+      "hk": {
+        "meaning": "標示疑問句嘅結尾。",
+        "phrases": [
+          {
+            "text": "你食咗飯未？",
+            "reading": "nei5 sik6 zo2 faan6 mei6?",
+            "gloss": "Have you eaten yet?"
+          },
+          {
+            "text": "真唔真呀？",
+            "reading": "zan1 m4 zan1 aa3?",
+            "gloss": "Is that true?"
+          },
+          {
+            "text": "幾點呀？",
+            "reading": "gei2 dim2 aa3?",
+            "gloss": "What time is it?"
+          }
+        ],
+        "sentence": {
+          "text": "你今晚得唔得閒出嚟食飯？",
+          "reading": "Nei5 gam1 maan5 dak1 m4 dak1 haan4 ceot1 lai4 sik6 faan6?",
+          "gloss": "Are you free to go out for dinner tonight?"
+        }
+      },
+      "jp": {
+        "meaning": "疑問や問いかけを表す全角の疑問符。",
+        "phrases": [
+          {
+            "text": "本当？",
+            "reading": "hontō?",
+            "gloss": "Really?"
+          },
+          {
+            "text": "大丈夫？",
+            "reading": "daijōbu?",
+            "gloss": "Are you okay?"
+          },
+          {
+            "text": "何時？",
+            "reading": "nanji?",
+            "gloss": "What time?"
+          }
+        ],
+        "sentence": {
+          "text": "明日の天気はどうかな？",
+          "reading": "Ashita no tenki wa dō kana?",
+          "gloss": "I wonder how the weather will be tomorrow?"
+        }
+      }
+    }
+  },
+  "…": {
+    "def": {
+      "en": "horizontal ellipsis",
+      "zh-TW": "刪節號（……）",
+      "zh-CN": "省略号（……）",
+      "ja": "三点リーダー（……）",
+      "ko": "말줄임표"
+    },
+    "regions": {
+      "cn": {
+        "meaning": "表示话语未完、停顿或省略（中文常成对写作……）。",
+        "phrases": [
+          {
+            "text": "等等……",
+            "reading": "děngdeng...",
+            "gloss": "Wait a second..."
+          },
+          {
+            "text": "那个……",
+            "reading": "nàge...",
+            "gloss": "Um... / well..."
+          },
+          {
+            "text": "春、夏、秋……",
+            "reading": "chūn, xià, qiū...",
+            "gloss": "spring, summer, autumn..."
+          }
+        ],
+        "sentence": {
+          "text": "我想想……还是明天去吧。",
+          "reading": "Wǒ xiǎngxiang... háishì míngtiān qù ba.",
+          "gloss": "Let me think... maybe let's go tomorrow instead."
+        }
+      },
+      "tw": {
+        "meaning": "表示語氣停頓、話未說完或內容省略。",
+        "phrases": [
+          {
+            "text": "那個……",
+            "reading": "nàge...",
+            "gloss": "Um..."
+          },
+          {
+            "text": "慢慢來……",
+            "reading": "mànmàn lái...",
+            "gloss": "Take it slow..."
+          },
+          {
+            "text": "總之……",
+            "reading": "zǒngzhī...",
+            "gloss": "Anyway..."
+          }
+        ],
+        "sentence": {
+          "text": "嗯……這件事我們再討論一下吧。",
+          "reading": "Ēn... zhè jiàn shì wǒmen zài tǎolùn yíxià ba.",
+          "gloss": "Hmm... let's discuss this a bit more."
+        }
+      },
+      "hk": {
+        "meaning": "表示停頓、未講完或者省略。",
+        "phrases": [
+          {
+            "text": "等等先……",
+            "reading": "dang2 dang2 sin1...",
+            "gloss": "Hold on a second..."
+          },
+          {
+            "text": "其實……",
+            "reading": "kei4 sat6...",
+            "gloss": "Actually..."
+          },
+          {
+            "text": "唔知點講……",
+            "reading": "m4 zi1 dim2 gong2...",
+            "gloss": "Not sure how to say it..."
+          }
+        ],
+        "sentence": {
+          "text": "等我諗吓……好似唔錯喎。",
+          "reading": "Dang2 ngo5 nam2 haa5... hou2 ci5 m4 co3 wo3.",
+          "gloss": "Let me think... sounds pretty good."
+        }
+      },
+      "jp": {
+        "meaning": "余韻・沈黙・省略を表す三点リーダー（通常2個つなげて「……」と書く）。",
+        "phrases": [
+          {
+            "text": "まあ……",
+            "reading": "mā...",
+            "gloss": "well..."
+          },
+          {
+            "text": "あの……",
+            "reading": "ano...",
+            "gloss": "um..."
+          },
+          {
+            "text": "いつか……",
+            "reading": "itsuka...",
+            "gloss": "someday..."
+          }
+        ],
+        "sentence": {
+          "text": "うーん……もう一度考えてみよう。",
+          "reading": "Ūn... mō ichido kangaete miyō.",
+          "gloss": "Hmm... let's think about it one more time."
+        }
+      },
+      "kr": {
+        "meaning": "말의 여운, 침묵, 생략을 나타내는 말줄임표.",
+        "phrases": [
+          {
+            "text": "잠깐만…",
+            "reading": "jamkkanman...",
+            "gloss": "Wait a moment..."
+          },
+          {
+            "text": "글쎄…",
+            "reading": "geulsse...",
+            "gloss": "Well..."
+          },
+          {
+            "text": "어쩌면…",
+            "reading": "eojjeomyeon...",
+            "gloss": "Maybe..."
+          }
+        ],
+        "sentence": {
+          "text": "음… 조금 더 생각해 볼게.",
+          "reading": "Eum... jogeum deo saenggakhae bolge.",
+          "gloss": "Hmm... I'll think about it a little more."
+        }
+      }
+    }
+  },
+  "—": {
+    "def": {
+      "en": "em dash",
+      "zh-TW": "破折號（——）",
+      "zh-CN": "破折号（——）",
+      "ja": "ダッシュ（——）",
+      "ko": "줄표 (엠 대시)"
+    },
+    "regions": {
+      "cn": {
+        "meaning": "解释说明、转折或拉长声音（中文通常成对写作——）。",
+        "phrases": [
+          {
+            "text": "中国——北京",
+            "reading": "Zhōngguó — Běijīng",
+            "gloss": "China — Beijing"
+          },
+          {
+            "text": "啊——",
+            "reading": "a——",
+            "gloss": "ah——"
+          },
+          {
+            "text": "第一——第二",
+            "reading": "dì-yī — dì-èr",
+            "gloss": "first — second"
+          }
+        ],
+        "sentence": {
+          "text": "他最喜欢的城市——上海，总是充满活力。",
+          "reading": "Tā zuì xǐhuān de chéngshì — Shànghǎi, zǒngshì chōngmǎn huólì.",
+          "gloss": "His favorite city — Shanghai — is always full of energy."
+        }
+      },
+      "tw": {
+        "meaning": "用於補充說明、語氣轉折或延伸。",
+        "phrases": [
+          {
+            "text": "台灣——台北",
+            "reading": "Táiwān — Táiběi",
+            "gloss": "Taiwan — Taipei"
+          },
+          {
+            "text": "終於——",
+            "reading": "zhōngyú —",
+            "gloss": "finally —"
+          },
+          {
+            "text": "其實——",
+            "reading": "qíshí —",
+            "gloss": "actually —"
+          }
+        ],
+        "sentence": {
+          "text": "我最想念的地方——家，永遠最溫暖。",
+          "reading": "Wǒ zuì xiǎngniàn de dìfāng — jiā, yǒngyuǎn zuì wēnnuǎn.",
+          "gloss": "The place I miss most — home — is always the warmest."
+        }
+      },
+      "hk": {
+        "meaning": "用嚟補充說明或者語氣轉折。",
+        "phrases": [
+          {
+            "text": "香港——維港",
+            "reading": "Hoeng1 gong2 — Wai4 gong2",
+            "gloss": "Hong Kong — Victoria Harbour"
+          },
+          {
+            "text": "終於——",
+            "reading": "zung1 jyu1 —",
+            "gloss": "finally —"
+          },
+          {
+            "text": "記住——",
+            "reading": "gei3 zyu6 —",
+            "gloss": "remember —"
+          }
+        ],
+        "sentence": {
+          "text": "呢條路——皇后大道中，日日都好熱鬧。",
+          "reading": "Ni1 tiu4 lou6 — Wong4 hau6 daai6 dou6 zung1, jat6 jat6 dou1 hou2 jit6 naau6.",
+          "gloss": "This road — Queen's Road Central — is bustling every day."
+        }
+      },
+      "jp": {
+        "meaning": "説明の挿入や言い換え、余韻を表すダッシュ。",
+        "phrases": [
+          {
+            "text": "東京——京都",
+            "reading": "Tōkyō — Kyōto",
+            "gloss": "Tokyo — Kyoto"
+          },
+          {
+            "text": "つまり——",
+            "reading": "tsumari —",
+            "gloss": "that is —"
+          },
+          {
+            "text": "そして——",
+            "reading": "soshite —",
+            "gloss": "and then —"
+          }
+        ],
+        "sentence": {
+          "text": "春の京都——桜が本当に美しかった。",
+          "reading": "Haru no Kyōto — sakura ga hontō ni utsukushikatta.",
+          "gloss": "Kyoto in spring — the cherry blossoms were truly beautiful."
+        }
+      },
+      "kr": {
+        "meaning": "보충 설명, 전환, 강조를 나타내는 줄표.",
+        "phrases": [
+          {
+            "text": "서울 — 부산",
+            "reading": "Seoul — Busan",
+            "gloss": "Seoul — Busan"
+          },
+          {
+            "text": "결국 —",
+            "reading": "gyeolguk —",
+            "gloss": "in the end —"
+          },
+          {
+            "text": "즉 —",
+            "reading": "jeuk —",
+            "gloss": "in other words —"
+          }
+        ],
+        "sentence": {
+          "text": "그날의 하늘 — 정말 맑고 푸르렀다.",
+          "reading": "Geunarui haneul — jeongmal malkgo pureureotda.",
+          "gloss": "The sky that day — it was truly clear and blue."
+        }
+      }
+    }
+  },
+  "（": {
+    "def": {
+      "en": "fullwidth left parenthesis",
+      "zh-TW": "全形左圓括號",
+      "zh-CN": "全角左圆括号",
+      "ja": "全角の始め丸括弧",
+      "ko": "전각 여는 괄호"
+    },
+    "regions": {
+      "cn": {
+        "meaning": "表示注释、补充说明的左括号。",
+        "phrases": [
+          {
+            "text": "（注）",
+            "reading": "(zhù)",
+            "gloss": "(note)"
+          },
+          {
+            "text": "（例）",
+            "reading": "(lì)",
+            "gloss": "(example)"
+          },
+          {
+            "text": "（一）",
+            "reading": "(yī)",
+            "gloss": "(1)"
+          }
+        ],
+        "sentence": {
+          "text": "请带好证件（身份证或护照）。",
+          "reading": "Qǐng dàihǎo zhèngjiàn (shēnfènzhèng huò hùzhào).",
+          "gloss": "Please bring your ID (ID card or passport)."
+        }
+      },
+      "tw": {
+        "meaning": "用於補充說明、註解的左括號。",
+        "phrases": [
+          {
+            "text": "（註）",
+            "reading": "(zhù)",
+            "gloss": "(note)"
+          },
+          {
+            "text": "（例）",
+            "reading": "(lì)",
+            "gloss": "(example)"
+          },
+          {
+            "text": "（含稅）",
+            "reading": "(hán shuì)",
+            "gloss": "(tax included)"
+          }
+        ],
+        "sentence": {
+          "text": "活動時間為週六（10月12日）。",
+          "reading": "Huódòng shíjiān wéi zhōuliù (10 yuè 12 rì).",
+          "gloss": "The event is on Saturday (October 12)."
+        }
+      },
+      "hk": {
+        "meaning": "用嚟補充說明或者註解嘅左括號。",
+        "phrases": [
+          {
+            "text": "（註）",
+            "reading": "(zyu3)",
+            "gloss": "(note)"
+          },
+          {
+            "text": "（例）",
+            "reading": "(lai6)",
+            "gloss": "(example)"
+          },
+          {
+            "text": "（只限堂食）",
+            "reading": "(zi2 haan6 tong4 sik6)",
+            "gloss": "(dine-in only)"
+          }
+        ],
+        "sentence": {
+          "text": "今日優惠價（只限堂食）好抵食。",
+          "reading": "Gam1 jat6 jau1 wai6 gaa3 (zi2 haan6 tong4 sik6) hou2 dai2 sik6.",
+          "gloss": "Today's special price (dine-in only) is a great deal."
+        }
+      },
+      "jp": {
+        "meaning": "補足説明や読み仮名などを入れる始め括弧。",
+        "phrases": [
+          {
+            "text": "（例）",
+            "reading": "(rei)",
+            "gloss": "(example)"
+          },
+          {
+            "text": "（注）",
+            "reading": "(chū)",
+            "gloss": "(note)"
+          },
+          {
+            "text": "（税込）",
+            "reading": "(zeikomi)",
+            "gloss": "(tax included)"
+          }
+        ],
+        "sentence": {
+          "text": "東京（とうきょう）は日本の首都です。",
+          "reading": "Tōkyō (Tōkyō) wa Nihon no shuto desu.",
+          "gloss": "Tokyo (Tōkyō) is the capital of Japan."
+        }
+      }
+    }
+  },
+  "）": {
+    "def": {
+      "en": "fullwidth right parenthesis",
+      "zh-TW": "全形右圓括號",
+      "zh-CN": "全角右圆括号",
+      "ja": "全角の終わり丸括弧",
+      "ko": "전각 닫는 괄호"
+    },
+    "regions": {
+      "cn": {
+        "meaning": "表示注释、补充说明的右括号，与（成对使用。",
+        "phrases": [
+          {
+            "text": "（完）",
+            "reading": "(wán)",
+            "gloss": "(end)"
+          },
+          {
+            "text": "（图1）",
+            "reading": "(tú 1)",
+            "gloss": "(Fig. 1)"
+          },
+          {
+            "text": "（免费）",
+            "reading": "(miǎnfèi)",
+            "gloss": "(free)"
+          }
+        ],
+        "sentence": {
+          "text": "本次展览（免费）对外开放。",
+          "reading": "Běncì zhǎnlǎn (miǎnfèi) duìwài kāifàng.",
+          "gloss": "This exhibition (free) is open to the public."
+        }
+      },
+      "tw": {
+        "meaning": "用於補充說明、註解的右括號，與（成對使用。",
+        "phrases": [
+          {
+            "text": "（完）",
+            "reading": "(wán)",
+            "gloss": "(end)"
+          },
+          {
+            "text": "（免費）",
+            "reading": "(miǎnfèi)",
+            "gloss": "(free)"
+          },
+          {
+            "text": "（單位：元）",
+            "reading": "(dānwèi: yuán)",
+            "gloss": "(unit: NTD)"
+          }
+        ],
+        "sentence": {
+          "text": "報名方式請參閱簡章（免費）。",
+          "reading": "Bàomíng fāngshì qǐng cānyuè jiǎnzhāng (miǎnfèi).",
+          "gloss": "Please see the brochure for registration details (free)."
+        }
+      },
+      "hk": {
+        "meaning": "用嚟補充說明嘅右括號，同（成對使用。",
+        "phrases": [
+          {
+            "text": "（完）",
+            "reading": "(jyun4)",
+            "gloss": "(end)"
+          },
+          {
+            "text": "（免費）",
+            "reading": "(min5 fai3)",
+            "gloss": "(free)"
+          },
+          {
+            "text": "（加一）",
+            "reading": "(gaa1 jat1)",
+            "gloss": "(plus 10% service charge)"
+          }
+        ],
+        "sentence": {
+          "text": "呢個展覽（免費）好值得去睇。",
+          "reading": "Ni1 go3 zin2 laam5 (min5 fai3) hou2 zik6 dak1 heoi3 tai2.",
+          "gloss": "This exhibition (free) is really worth visiting."
+        }
+      },
+      "jp": {
+        "meaning": "補足説明を閉じる丸括弧。",
+        "phrases": [
+          {
+            "text": "（了）",
+            "reading": "(ryō)",
+            "gloss": "(end)"
+          },
+          {
+            "text": "（無料）",
+            "reading": "(muryō)",
+            "gloss": "(free)"
+          },
+          {
+            "text": "（予定）",
+            "reading": "(yotei)",
+            "gloss": "(tentative)"
+          }
+        ],
+        "sentence": {
+          "text": "入場は誰でも参加できます（無料）。",
+          "reading": "Nyūjō wa daredemo sanka dekimasu (muryō).",
+          "gloss": "Anyone can attend (free admission)."
+        }
+      }
+    }
+  },
+  "【": {
+    "def": {
+      "en": "left black lenticular bracket",
+      "zh-TW": "左實心方頭括號",
+      "zh-CN": "左实心方头括号",
+      "ja": "始め隅付き括弧",
+      "ko": "여는 묵괄호 (강조·항목 표기)"
+    },
+    "regions": {
+      "cn": {
+        "meaning": "常用于标示标题、栏目、标签的左括号。",
+        "phrases": [
+          {
+            "text": "【通知】",
+            "reading": "[Notice]",
+            "gloss": "[Notice]"
+          },
+          {
+            "text": "【重点】",
+            "reading": "[Key Point]",
+            "gloss": "[Key Point]"
+          },
+          {
+            "text": "【推荐】",
+            "reading": "[Recommended]",
+            "gloss": "[Recommended]"
+          }
+        ],
+        "sentence": {
+          "text": "【通知】明天上午举行会议。",
+          "reading": "[Tōngzhī] Míngtiān shàngwǔ jǔxíng huìyì.",
+          "gloss": "[Notice] There will be a meeting tomorrow morning."
+        }
+      },
+      "tw": {
+        "meaning": "常用於標題、分類標籤或重點提示。",
+        "phrases": [
+          {
+            "text": "【公告】",
+            "reading": "[Announcement]",
+            "gloss": "[Announcement]"
+          },
+          {
+            "text": "【重要】",
+            "reading": "[Important]",
+            "gloss": "[Important]"
+          },
+          {
+            "text": "【推薦】",
+            "reading": "[Recommended]",
+            "gloss": "[Recommended]"
+          }
+        ],
+        "sentence": {
+          "text": "【公告】圖書館本週日休館一天。",
+          "reading": "[Gōnggào] Túshūguǎn běn zhōurì xiūguǎn yì tiān.",
+          "gloss": "[Announcement] The library will be closed this Sunday."
+        }
+      },
+      "hk": {
+        "meaning": "常用於標題、通知或者重點標記。",
+        "phrases": [
+          {
+            "text": "【通知】",
+            "reading": "[Notice]",
+            "gloss": "[Notice]"
+          },
+          {
+            "text": "【重要】",
+            "reading": "[Important]",
+            "gloss": "[Important]"
+          },
+          {
+            "text": "【推介】",
+            "reading": "[Featured]",
+            "gloss": "[Featured]"
+          }
+        ],
+        "sentence": {
+          "text": "【通知】聽日早會改期到十點。",
+          "reading": "[Tung1 zi1] Ting1 jat6 zou2 wui6 goi2 kei4 dou3 sap6 dim2.",
+          "gloss": "[Notice] Tomorrow's morning meeting is moved to 10 AM."
+        }
+      },
+      "jp": {
+        "meaning": "見出しや強調、項目名の始まりに使う隅付き括弧。",
+        "phrases": [
+          {
+            "text": "【重要】",
+            "reading": "[Important]",
+            "gloss": "[Important]"
+          },
+          {
+            "text": "【お知らせ】",
+            "reading": "[Notice]",
+            "gloss": "[Notice]"
+          },
+          {
+            "text": "【限定】",
+            "reading": "[Limited]",
+            "gloss": "[Limited]"
+          }
+        ],
+        "sentence": {
+          "text": "【重要】提出期限をご確認ください。",
+          "reading": "[Jūyō] Teishutsu kigen o gokakunin kudasai.",
+          "gloss": "[Important] Please check the submission deadline."
+        }
+      }
+    }
+  },
+  "】": {
+    "def": {
+      "en": "right black lenticular bracket",
+      "zh-TW": "右實心方頭括號",
+      "zh-CN": "右实心方头括号",
+      "ja": "終わり隅付き括弧",
+      "ko": "닫는 묵괄호 (강조·항목 표기)"
+    },
+    "regions": {
+      "cn": {
+        "meaning": "常用于标示标题、栏目、标签的右括号，与【成对使用。",
+        "phrases": [
+          {
+            "text": "【新闻】",
+            "reading": "[News]",
+            "gloss": "[News]"
+          },
+          {
+            "text": "【最新】",
+            "reading": "[Latest]",
+            "gloss": "[Latest]"
+          },
+          {
+            "text": "【活动】",
+            "reading": "[Event]",
+            "gloss": "[Event]"
+          }
+        ],
+        "sentence": {
+          "text": "【最新】新版本已经发布。",
+          "reading": "[Zuìxīn] Xīn bǎnběn yǐjīng fābù.",
+          "gloss": "[Latest] The new version has been released."
+        }
+      },
+      "tw": {
+        "meaning": "常用於標題、分類標籤的結尾，與【成對使用。",
+        "phrases": [
+          {
+            "text": "【新聞】",
+            "reading": "[News]",
+            "gloss": "[News]"
+          },
+          {
+            "text": "【最新】",
+            "reading": "[Latest]",
+            "gloss": "[Latest]"
+          },
+          {
+            "text": "【活動】",
+            "reading": "[Event]",
+            "gloss": "[Event]"
+          }
+        ],
+        "sentence": {
+          "text": "【活動】報名將於本週五截止。",
+          "reading": "[Huódòng] Bàomíng jiāng yú běn zhōuwǔ jiézhǐ.",
+          "gloss": "[Event] Registration closes this Friday."
+        }
+      },
+      "hk": {
+        "meaning": "常用於標題、分類標籤嘅結尾，同【成對使用。",
+        "phrases": [
+          {
+            "text": "【新聞】",
+            "reading": "[News]",
+            "gloss": "[News]"
+          },
+          {
+            "text": "【最新】",
+            "reading": "[Latest]",
+            "gloss": "[Latest]"
+          },
+          {
+            "text": "【優惠】",
+            "reading": "[Offer]",
+            "gloss": "[Offer]"
+          }
+        ],
+        "sentence": {
+          "text": "【優惠】全場飲品買一送一。",
+          "reading": "[Jau1 wai6] Cyun4 coeng4 jam2 ban2 maai5 jat1 sung3 jat1.",
+          "gloss": "[Offer] Buy one get one free on all drinks."
+        }
+      },
+      "jp": {
+        "meaning": "見出しや強調、項目名の終わりに使う隅付き括弧。",
+        "phrases": [
+          {
+            "text": "【速報】",
+            "reading": "[Breaking]",
+            "gloss": "[Breaking]"
+          },
+          {
+            "text": "【新着】",
+            "reading": "[New]",
+            "gloss": "[New]"
+          },
+          {
+            "text": "【募集】",
+            "reading": "[Hiring / Open]",
+            "gloss": "[Hiring / Open]"
+          }
+        ],
+        "sentence": {
+          "text": "【新着】新しい記事を公開しました。",
+          "reading": "[Shinchaku] Atarashii kiji o kōkai shimashita.",
+          "gloss": "[New] We published a new article."
+        }
+      }
+    }
+  },
+  "～": {
+    "def": {
+      "en": "fullwidth wave dash (range / elongated tone)",
+      "zh-TW": "全形波浪號（範圍、拉長音）",
+      "zh-CN": "全角波浪号（范围、拉长音）",
+      "ja": "波ダッシュ（範囲・長音）",
+      "ko": "전각 물결표 (범위·늘임표)"
+    },
+    "regions": {
+      "cn": {
+        "meaning": "表示数值范围或舒缓、拉长的语气。",
+        "phrases": [
+          {
+            "text": "9:00～17:00",
+            "reading": "9:00 to 17:00",
+            "gloss": "9:00 to 17:00"
+          },
+          {
+            "text": "好呀～",
+            "reading": "hǎo ya~",
+            "gloss": "Sure~"
+          },
+          {
+            "text": "周一～周五",
+            "reading": "zhōuyī ~ zhōuwǔ",
+            "gloss": "Mon–Fri"
+          }
+        ],
+        "sentence": {
+          "text": "营业时间是9:00～18:00。",
+          "reading": "Yíngyè shíjiān shì 9:00–18:00.",
+          "gloss": "Business hours are 9:00 to 18:00."
+        }
+      },
+      "tw": {
+        "meaning": "表示時間範圍、區間或柔和語氣。",
+        "phrases": [
+          {
+            "text": "10:00～21:00",
+            "reading": "10:00 to 21:00",
+            "gloss": "10:00 to 21:00"
+          },
+          {
+            "text": "早安～",
+            "reading": "zǎo'ān~",
+            "gloss": "Good morning~"
+          },
+          {
+            "text": "3～5天",
+            "reading": "3 to 5 days",
+            "gloss": "3 to 5 days"
+          }
+        ],
+        "sentence": {
+          "text": "快遞預計3～5天送達。",
+          "reading": "Kuàidì yùjì 3–5 tiān sòngdá.",
+          "gloss": "The parcel is expected to arrive in 3–5 days."
+        }
+      },
+      "hk": {
+        "meaning": "表示範圍或者輕鬆拉長語氣。",
+        "phrases": [
+          {
+            "text": "11:00～22:00",
+            "reading": "11:00 to 22:00",
+            "gloss": "11:00 to 22:00"
+          },
+          {
+            "text": "拜拜～",
+            "reading": "baai1 baai3~",
+            "gloss": "Bye-bye~"
+          },
+          {
+            "text": "2～3日",
+            "reading": "2 to 3 days",
+            "gloss": "2 to 3 days"
+          }
+        ],
+        "sentence": {
+          "text": "店舖營業時間係11:00～22:00。",
+          "reading": "Dim3 pou3 jing4 jip6 si4 gaan3 hai6 11:00–22:00.",
+          "gloss": "Store hours are 11:00 to 22:00."
+        }
+      },
+      "jp": {
+        "meaning": "期間・数値の範囲や、やわらかい長音を示す記号。",
+        "phrases": [
+          {
+            "text": "9時～17時",
+            "reading": "kuji kara jūshichiji",
+            "gloss": "9:00 to 17:00"
+          },
+          {
+            "text": "月～金",
+            "reading": "getsu ~ kin",
+            "gloss": "Mon–Fri"
+          },
+          {
+            "text": "ありがとう～",
+            "reading": "arigatō~",
+            "gloss": "thanks~"
+          }
+        ],
+        "sentence": {
+          "text": "営業時間は10時～20時です。",
+          "reading": "Eigyō jikan wa jūji kara nijūji desu.",
+          "gloss": "Business hours are from 10:00 to 20:00."
+        }
+      },
+      "kr": {
+        "meaning": "범위나 친근하게 늘이는 어조를 나타내는 물결표.",
+        "phrases": [
+          {
+            "text": "9시～18시",
+            "reading": "ahop-si ~ yeolyeodeol-si",
+            "gloss": "9:00 to 18:00"
+          },
+          {
+            "text": "안녕～",
+            "reading": "annyeong~",
+            "gloss": "hi~"
+          },
+          {
+            "text": "2～3일",
+            "reading": "i ~ samil",
+            "gloss": "2 to 3 days"
+          }
+        ],
+        "sentence": {
+          "text": "배송은 보통 2～3일 정도 걸립니다.",
+          "reading": "Baesongeun botong i-samil jeongdo geollmnida.",
+          "gloss": "Delivery usually takes about 2–3 days."
+        }
+      }
+    }
+  },
+  "：": {
+    "def": {
+      "en": "fullwidth colon",
+      "zh-TW": "全形冒號",
+      "zh-CN": "全角冒号",
+      "ja": "全角のコロン",
+      "ko": "전각 쌍점"
+    },
+    "regions": {
+      "cn": {
+        "meaning": "用于提示下文、引出说话内容或解释说明。",
+        "phrases": [
+          {
+            "text": "他说：",
+            "reading": "tā shuō:",
+            "gloss": "he said:"
+          },
+          {
+            "text": "例如：",
+            "reading": "lìrú:",
+            "gloss": "for example:"
+          },
+          {
+            "text": "时间：",
+            "reading": "shíjiān:",
+            "gloss": "time:"
+          }
+        ],
+        "sentence": {
+          "text": "老师说：请打开课本。",
+          "reading": "Lǎoshī shuō: Qǐng dǎkāi kèběn.",
+          "gloss": "The teacher said: Please open your textbooks."
+        }
+      },
+      "tw": {
+        "meaning": "用於引出下文、說明或對話。",
+        "phrases": [
+          {
+            "text": "他說：",
+            "reading": "tā shuō:",
+            "gloss": "he said:"
+          },
+          {
+            "text": "例如：",
+            "reading": "lìrú:",
+            "gloss": "for example:"
+          },
+          {
+            "text": "地點：",
+            "reading": "dìdiǎn:",
+            "gloss": "location:"
+          }
+        ],
+        "sentence": {
+          "text": "活動地點：台北車站大廳。",
+          "reading": "Huódòng dìdiǎn: Táiběi chēzhàn dàtīng.",
+          "gloss": "Event location: Taipei Main Station hall."
+        }
+      },
+      "hk": {
+        "meaning": "用嚟帶出下文、對話或者解釋。",
+        "phrases": [
+          {
+            "text": "佢話：",
+            "reading": "keoi5 waa6:",
+            "gloss": "they said:"
+          },
+          {
+            "text": "例如：",
+            "reading": "lai6 jyu4:",
+            "gloss": "for example:"
+          },
+          {
+            "text": "時間：",
+            "reading": "si4 gaan3:",
+            "gloss": "time:"
+          }
+        ],
+        "sentence": {
+          "text": "集合時間：聽朝九點。",
+          "reading": "Zaap6 hap6 si4 gaan3: ting1 ziu1 gau2 dim2.",
+          "gloss": "Meeting time: 9 AM tomorrow morning."
+        }
+      },
+      "jp": {
+        "meaning": "見出しの後ろや時刻、項目の説明を示すコロン。",
+        "phrases": [
+          {
+            "text": "日時：",
+            "reading": "nichiji:",
+            "gloss": "date & time:"
+          },
+          {
+            "text": "場所：",
+            "reading": "basho:",
+            "gloss": "location:"
+          },
+          {
+            "text": "備考：",
+            "reading": "bikō:",
+            "gloss": "notes:"
+          }
+        ],
+        "sentence": {
+          "text": "場所：東京駅丸の内中央口。",
+          "reading": "Basho: Tōkyō-eki Marunouchi chūōguchi.",
+          "gloss": "Location: Tokyo Station Marunouchi Central Exit."
+        }
+      }
+    }
+  },
+  "；": {
+    "def": {
+      "en": "fullwidth semicolon",
+      "zh-TW": "全形分號",
+      "zh-CN": "全角分号",
+      "ja": "全角のセミコロン",
+      "ko": "전각 쌍반점"
+    },
+    "regions": {
+      "cn": {
+        "meaning": "表示并列分句之间较长的停顿。",
+        "phrases": [
+          {
+            "text": "去；留",
+            "reading": "qù; liú",
+            "gloss": "go; stay"
+          },
+          {
+            "text": "早上读书；晚上运动",
+            "reading": "zǎoshang dúshū; wǎnshang yùndòng",
+            "gloss": "read in the morning; exercise at night"
+          },
+          {
+            "text": "春花；秋月",
+            "reading": "chūnhuā; qiūyuè",
+            "gloss": "spring flowers; autumn moon"
+          }
+        ],
+        "sentence": {
+          "text": "早晨空气清新；傍晚微风徐徐。",
+          "reading": "Zǎochén kōngqì qīngxīn; bàngwǎn wēifēng xúxú.",
+          "gloss": "The air is fresh in the morning; the breeze is gentle at dusk."
+        }
+      },
+      "tw": {
+        "meaning": "用於分隔並列的分句，停頓比逗號長、比句號短。",
+        "phrases": [
+          {
+            "text": "讀書；寫字",
+            "reading": "dúshū; xiězì",
+            "gloss": "reading; writing"
+          },
+          {
+            "text": "春耕；夏耘",
+            "reading": "chūngēng; xiàyún",
+            "gloss": "spring plowing; summer weeding"
+          },
+          {
+            "text": "白天工作；晚上休息",
+            "reading": "báitiān gōngzuò; wǎnshang xiūxí",
+            "gloss": "work by day; rest at night"
+          }
+        ],
+        "sentence": {
+          "text": "山上涼爽宜人；海邊波光粼粼。",
+          "reading": "Shānshàng liángshuǎng yírén; hǎibiān bōguāng línlín.",
+          "gloss": "It is cool and pleasant in the mountains; the sea sparkles by the shore."
+        }
+      },
+      "hk": {
+        "meaning": "分隔並列分句，停頓介乎逗號同句號之間。",
+        "phrases": [
+          {
+            "text": "早上返工；夜晚休息",
+            "reading": "zou2 soeng6 faan1 gung1; je6 maan5 jau1 sik1",
+            "gloss": "work in the morning; rest at night"
+          },
+          {
+            "text": "春去；秋來",
+            "reading": "ceon1 heoi3; cau1 loi4",
+            "gloss": "spring goes; autumn comes"
+          },
+          {
+            "text": "山高；水長",
+            "reading": "saan1 gou1; seoi2 coeng4",
+            "gloss": "high mountains; long rivers"
+          }
+        ],
+        "sentence": {
+          "text": "呢邊好靜；嗰邊好熱鬧。",
+          "reading": "Ni1 bin1 hou2 zing6; go2 bin1 hou2 jit6 naau6.",
+          "gloss": "This side is very quiet; that side is lively."
+        }
+      },
+      "jp": {
+        "meaning": "語句や項目の区切りに使う全角のセミコロン（主に学術・技術文書で使用）。",
+        "phrases": [
+          {
+            "text": "赤；青",
+            "reading": "aka; ao",
+            "gloss": "red; blue"
+          },
+          {
+            "text": "A；B",
+            "reading": "A; B",
+            "gloss": "A; B"
+          },
+          {
+            "text": "晴れ；曇り",
+            "reading": "hare; kumori",
+            "gloss": "sunny; cloudy"
+          }
+        ],
+        "sentence": {
+          "text": "前半は理論；後半は実践を扱う。",
+          "reading": "Zenhan wa riron; kōhan wa jissen o atsukau.",
+          "gloss": "The first half covers theory; the second half covers practice."
+        }
+      }
+    }
+  },
+  "，": {
+    "def": {
+      "en": "fullwidth comma",
+      "zh-TW": "全形逗號",
+      "zh-CN": "全角逗号",
+      "ja": "全角カンマ（横書き公用文・技術文書で使用）",
+      "ko": "전각 쉼표"
+    },
+    "regions": {
+      "cn": {
+        "meaning": "表示句子内部的短暂停顿。",
+        "phrases": [
+          {
+            "text": "你好，",
+            "reading": "nǐ hǎo,",
+            "gloss": "hello,"
+          },
+          {
+            "text": "其实，",
+            "reading": "qíshí,",
+            "gloss": "actually,"
+          },
+          {
+            "text": "此外，",
+            "reading": "cǐwài,",
+            "gloss": "in addition,"
+          }
+        ],
+        "sentence": {
+          "text": "今天风很大，记得多穿一点。",
+          "reading": "Jīntiān fēng hěn dà, jìde duō chuān yìdiǎn.",
+          "gloss": "It's very windy today, so remember to wear more layers."
+        }
+      },
+      "tw": {
+        "meaning": "標示句子內部的短暫停頓。",
+        "phrases": [
+          {
+            "text": "你好，",
+            "reading": "nǐ hǎo,",
+            "gloss": "hello,"
+          },
+          {
+            "text": "不過，",
+            "reading": "búguò,",
+            "gloss": "however,"
+          },
+          {
+            "text": "另外，",
+            "reading": "lìngwài,",
+            "gloss": "in addition,"
+          }
+        ],
+        "sentence": {
+          "text": "雨停了，我們一起出門散步吧。",
+          "reading": "Yǔ tíng le, wǒmen yìqǐ chūmén sànbù ba.",
+          "gloss": "The rain stopped, let's go out for a walk together."
+        }
+      },
+      "hk": {
+        "meaning": "標示句子入面嘅短暫停頓。",
+        "phrases": [
+          {
+            "text": "你好，",
+            "reading": "nei5 hou2,",
+            "gloss": "hello,"
+          },
+          {
+            "text": "不過，",
+            "reading": "bat1 gwo3,",
+            "gloss": "however,"
+          },
+          {
+            "text": "另外，",
+            "reading": "ling6 ngoi6,",
+            "gloss": "also,"
+          }
+        ],
+        "sentence": {
+          "text": "唔使急，慢慢行就得。",
+          "reading": "M4 sai2 gap1, maan6 maan6 haang4 zau6 dak1.",
+          "gloss": "No need to rush, just walk slowly."
+        }
+      },
+      "jp": {
+        "meaning": "横書きの公用文や学術・技術文書で「、」の代わりに用いられる全角カンマ。",
+        "phrases": [
+          {
+            "text": "なお，",
+            "reading": "nao,",
+            "gloss": "furthermore,"
+          },
+          {
+            "text": "また，",
+            "reading": "mata,",
+            "gloss": "in addition,"
+          },
+          {
+            "text": "ただし，",
+            "reading": "tadashi,",
+            "gloss": "however,"
+          }
+        ],
+        "sentence": {
+          "text": "本資料では，基本設計と検証結果を報告する。",
+          "reading": "Hon shiryō de wa, kihon sekkei to kenshō kekka o hōkoku suru.",
+          "gloss": "This document reports the basic design and verification results."
+        }
+      }
+    }
+  },
+  "“": {
+    "def": {
+      "en": "left double quotation mark",
+      "zh-TW": "左彎雙引號（簡體中文・韓文常用）",
+      "zh-CN": "左双引号（标准开头引号）",
+      "ja": "左ダブルクォーテーションマーク",
+      "ko": "여는 큰따옴표"
+    },
+    "regions": {
+      "cn": {
+        "meaning": "标准双引号的开头符号，用于引用话语或强调词语。",
+        "phrases": [
+          {
+            "text": "“你好”",
+            "reading": "“nǐ hǎo”",
+            "gloss": "“Hello”"
+          },
+          {
+            "text": "“北京”",
+            "reading": "“Běijīng”",
+            "gloss": "“Beijing”"
+          },
+          {
+            "text": "“谢谢”",
+            "reading": "“xièxie”",
+            "gloss": "“Thank you”"
+          }
+        ],
+        "sentence": {
+          "text": "他笑着说：“明天见！”",
+          "reading": "Tā xiàozhe shuō: “Míngtiān jiàn!”",
+          "gloss": "He smiled and said, “See you tomorrow!”"
+        }
+      },
+      "kr": {
+        "meaning": "대화나 직접 인용의 시작을 나타내는 큰따옴표.",
+        "phrases": [
+          {
+            "text": "“안녕하세요”",
+            "reading": "“annyeonghaseyo”",
+            "gloss": "“Hello”"
+          },
+          {
+            "text": "“고마워요”",
+            "reading": "“gomawoyo”",
+            "gloss": "“Thank you”"
+          },
+          {
+            "text": "“서울”",
+            "reading": "“Seoul”",
+            "gloss": "“Seoul”"
+          }
+        ],
+        "sentence": {
+          "text": "그녀는 “정말 좋아요!”라고 말했다.",
+          "reading": "Geunyeoneun “jeongmal joayo!”rago malhaetda.",
+          "gloss": "She said, “I really like it!”"
+        }
+      }
+    }
+  },
+  "”": {
+    "def": {
+      "en": "right double quotation mark",
+      "zh-TW": "右彎雙引號（簡體中文・韓文常用）",
+      "zh-CN": "右双引号（标准结尾引号）",
+      "ja": "右ダブルクォーテーションマーク",
+      "ko": "닫는 큰따옴표"
+    },
+    "regions": {
+      "cn": {
+        "meaning": "标准双引号的结尾符号，与“成对使用。",
+        "phrases": [
+          {
+            "text": "“再见”",
+            "reading": "“zàijiàn”",
+            "gloss": "“Goodbye”"
+          },
+          {
+            "text": "“没关系”",
+            "reading": "“méi guānxi”",
+            "gloss": "“It's okay”"
+          },
+          {
+            "text": "“加油”",
+            "reading": "“jiāyóu”",
+            "gloss": "“Keep it up”"
+          }
+        ],
+        "sentence": {
+          "text": "妈妈说：“早点休息吧。”",
+          "reading": "Māma shuō: “Zǎodiǎn xiūxí ba.”",
+          "gloss": "Mom said, “Get some rest early.”"
+        }
+      },
+      "kr": {
+        "meaning": "대화나 직접 인용의 끝을 나타내는 큰따옴표.",
+        "phrases": [
+          {
+            "text": "“잘 가요”",
+            "reading": "“jal gayo”",
+            "gloss": "“Goodbye”"
+          },
+          {
+            "text": "“괜찮아”",
+            "reading": "“gwaenchana”",
+            "gloss": "“It's okay”"
+          },
+          {
+            "text": "“화이팅”",
+            "reading": "“hwaiting”",
+            "gloss": "“Fighting / You got this”"
+          }
+        ],
+        "sentence": {
+          "text": "친구가 “내일 보자”라고 인사했다.",
+          "reading": "Chinguga “naeil boja”rago insahaetda.",
+          "gloss": "My friend said, “See you tomorrow.”"
+        }
+      }
+    }
+  },
+  "‘": {
+    "def": {
+      "en": "left single quotation mark",
+      "zh-TW": "左彎單引號（簡體中文嵌套引號・韓文常用）",
+      "zh-CN": "左单引号（嵌套引用开头）",
+      "ja": "左シングルクォーテーションマーク",
+      "ko": "여는 작은따옴표"
+    },
+    "regions": {
+      "cn": {
+        "meaning": "单引号开头，用于双引号内部的嵌套引用。",
+        "phrases": [
+          {
+            "text": "‘上海’",
+            "reading": "‘Shànghǎi’",
+            "gloss": "‘Shanghai’"
+          },
+          {
+            "text": "‘早安’",
+            "reading": "‘zǎo'ān’",
+            "gloss": "‘good morning’"
+          },
+          {
+            "text": "‘友谊’",
+            "reading": "‘yǒuyì’",
+            "gloss": "‘friendship’"
+          }
+        ],
+        "sentence": {
+          "text": "她说：“我最喜欢‘早安’这个词。”",
+          "reading": "Tā shuō: “Wǒ zuì xǐhuān ‘zǎo'ān’ zhège cí.”",
+          "gloss": "She said, “I like the word ‘good morning’ the most.”"
+        }
+      },
+      "kr": {
+        "meaning": "강조하거나 큰따옴표 안의 인용을 시작할 때 쓰는 작은따옴표.",
+        "phrases": [
+          {
+            "text": "‘봄’",
+            "reading": "‘bom’",
+            "gloss": "‘spring’"
+          },
+          {
+            "text": "‘행복’",
+            "reading": "‘haengbok’",
+            "gloss": "‘happiness’"
+          },
+          {
+            "text": "‘꿈’",
+            "reading": "‘kkum’",
+            "gloss": "‘dream’"
+          }
+        ],
+        "sentence": {
+          "text": "선생님은 ‘노력’의 중요성을 강조했다.",
+          "reading": "Seonsaengnimeun ‘noryeog’ui jungyoseongeul gangjohaetda.",
+          "gloss": "The teacher emphasized the importance of ‘effort’."
+        }
+      }
+    }
+  },
+  "’": {
+    "def": {
+      "en": "right single quotation mark",
+      "zh-TW": "右彎單引號（簡體中文嵌套引號・韓文常用）",
+      "zh-CN": "右单引号（嵌套引用结尾）",
+      "ja": "右シングルクォーテーションマーク",
+      "ko": "닫는 작은따옴표"
+    },
+    "regions": {
+      "cn": {
+        "meaning": "单引号结尾，与‘成对使用。",
+        "phrases": [
+          {
+            "text": "‘未来’",
+            "reading": "‘wèilái’",
+            "gloss": "‘future’"
+          },
+          {
+            "text": "‘希望’",
+            "reading": "‘xīwàng’",
+            "gloss": "‘hope’"
+          },
+          {
+            "text": "‘和平’",
+            "reading": "‘hépíng’",
+            "gloss": "‘peace’"
+          }
+        ],
+        "sentence": {
+          "text": "他写道：“‘希望’永远在前方。”",
+          "reading": "Tā xiědào: “‘Xīwàng’ yǒngyuǎn zài qiánfāng.”",
+          "gloss": "He wrote, “‘Hope’ is always ahead.”"
+        }
+      },
+      "kr": {
+        "meaning": "강조나 작은따옴표 안의 인용을 닫을 때 쓰는 작은따옴표.",
+        "phrases": [
+          {
+            "text": "‘사랑’",
+            "reading": "‘sarang’",
+            "gloss": "‘love’"
+          },
+          {
+            "text": "‘평화’",
+            "reading": "‘pyeonghwa’",
+            "gloss": "‘peace’"
+          },
+          {
+            "text": "‘미래’",
+            "reading": "‘mirae’",
+            "gloss": "‘future’"
+          }
+        ],
+        "sentence": {
+          "text": "그 책에는 ‘희망’이라는 단어가 자주 나온다.",
+          "reading": "Geu chaegeneun ‘huimang’iraneun daneoga jaju naonda.",
+          "gloss": "The word ‘hope’ appears often in that book."
+        }
+      }
+    }
+  }
+}

@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { compactMeta, getRelatedGlyphs, resolveGlyphParam } from '$lib/server/catalogQuery';
-import { getCharLexicon } from '$lib/server/charLexicon';
+import { getCharLexiconAsync } from '$lib/server/charLexicon';
 import { getRegionalReadings } from '$lib/server/regionalReadings';
 import { fetchAtlasBatch, fetchGlyphDetail, getRequestBootstrap } from '$lib/server/upstream';
 import { buildCharSeo } from '$lib/server/seo';
@@ -20,14 +20,13 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
   const rawRegion = String(url.searchParams.get('region') || '').trim().toLowerCase();
   const selectedRegion = VALID_SHOWDOWN_REGIONS.has(rawRegion) ? rawRegion : null;
 
-  const [detailRes, bootstrap] = await Promise.all([
-    fetchGlyphDetail(locals.upstreamOrigin, resolved.id, locals.db, locals.ctx),
-    getRequestBootstrap(locals),
-  ]);
-
   const meta = compactMeta(resolved);
   const regionalReadings = getRegionalReadings(resolved);
-  const lexicon = getCharLexicon(resolved.char, resolved, regionalReadings);
+  const [detailRes, bootstrap, lexicon] = await Promise.all([
+    fetchGlyphDetail(locals.upstreamOrigin, resolved.id, locals.db, locals.ctx),
+    getRequestBootstrap(locals),
+    getCharLexiconAsync(resolved.char, resolved, regionalReadings, locals.bucket, locals.ctx),
+  ]);
   const related = getRelatedGlyphs(resolved, bootstrap.counts || {}, 12);
 
   const relatedAtlas: Record<string, AtlasEntry> = {};
