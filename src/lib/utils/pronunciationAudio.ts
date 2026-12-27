@@ -131,6 +131,7 @@ const TTS_MAX_TEXT_LENGTH = 200;
 let speakSeq = 0;
 let activeTimer: ReturnType<typeof setTimeout> | null = null;
 let sharedAudio: HTMLAudioElement | null = null;
+let activeAudioUrl: string | null = null;
 let activeUtterance: SpeechSynthesisUtterance | null = null;
 let cachedVoices: SpeechSynthesisVoice[] = [];
 let voicesWarmed = false;
@@ -190,7 +191,7 @@ export function kanaToSpeakable(char: string): string | null {
 
 /** Resolves a Pinyin reading token (e.g. `hē`, `biáng`) to a common BMP Mandarin homophone. */
 export function pinyinToMandarinChar(reading: string): string | null {
-  const token = extractFirstReadingToken(reading).toLowerCase();
+  const token = extractFirstReadingToken(reading).normalize('NFC').toLowerCase();
   if (!token) return null;
   let base = '';
   let tone = 0;
@@ -254,6 +255,7 @@ export function romanizedKoreanToHangul(raw: string): string | null {
 
 export function hepburnToHiragana(raw: string): string | null {
   const s = raw
+    .normalize('NFC')
     .trim()
     .toLowerCase()
     .replace(/ā/g, 'aa')
@@ -343,7 +345,28 @@ export function resolveSpeechTarget(item: RegionalReading, char: string, uiLang?
     return { lang: 'ja-JP', text, voiceLangPrefixes: ['ja-jp', 'ja'] };
   }
 
+  if (hasHk && !hasTw && !hasCn) {
+    return {
+      lang: 'zh-HK',
+      text: bopomofoToSpeakable(char) ?? char,
+      voiceLangPrefixes: ['zh-hk', 'yue-hk', 'yue', 'zh-hant-hk'],
+    };
+  }
   if (hasHk) {
+    if (uiLang === 'zh-TW' && hasTw) {
+      return {
+        lang: 'zh-TW',
+        text: resolveMandarinCharText(char, reading),
+        voiceLangPrefixes: ['zh-tw', 'zh-hant-tw', 'zh-hant'],
+      };
+    }
+    if (uiLang === 'zh-CN' && hasCn) {
+      return {
+        lang: 'zh-CN',
+        text: resolveMandarinCharText(char, reading),
+        voiceLangPrefixes: ['zh-cn', 'zh-hans-cn', 'zh-hans', 'zh'],
+      };
+    }
     return {
       lang: 'zh-HK',
       text: bopomofoToSpeakable(char) ?? char,
@@ -394,6 +417,13 @@ export function resolveSpeechTarget(item: RegionalReading, char: string, uiLang?
           char;
     return { lang: 'ko-KR', text, voiceLangPrefixes: ['ko-kr', 'ko'] };
   }
+  if (uiLang === 'zh-HK') {
+    return {
+      lang: 'zh-HK',
+      text: bopomofoToSpeakable(char) ?? char,
+      voiceLangPrefixes: ['zh-hk', 'yue-hk', 'yue', 'zh-hant-hk'],
+    };
+  }
   return {
     lang: 'zh-CN',
     text: resolveMandarinCharText(char, reading),
@@ -441,8 +471,12 @@ export function pickBestVoice(voices: SpeechSynthesisVoice[], prefixes: string[]
 
 const TTS_API_LANG_BY_BCP47: Readonly<Record<string, string>> = {
   'zh-tw': 'zh-TW',
+  'zh-hant-tw': 'zh-TW',
   'zh-cn': 'zh-CN',
   'zh-hk': 'zh-HK',
+  'zh-hant-hk': 'zh-HK',
+  'yue-hk': 'zh-HK',
+  yue: 'zh-HK',
   'ja-jp': 'ja',
   'ko-kr': 'ko',
 };
@@ -513,6 +547,7 @@ function canUseServerTtsAudio(): boolean {
 export function resetPronunciationAudioStateForTest(): void {
   stopPronunciationSpeech();
   sharedAudio = null;
+  activeAudioUrl = null;
   cachedVoices = [];
   voicesWarmed = false;
   serverTtsUnavailableUntil = 0;
@@ -528,7 +563,9 @@ export function stopPronunciationSpeech(): void {
   if (sharedAudio) {
     detachSharedAudioHandlers(sharedAudio);
     try { sharedAudio.pause(); } catch { /* ignore */ }
-    try { sharedAudio.currentTime = 0; } catch { /* ignore */ }
+    if (sharedAudio.readyState !== 0) {
+      try { sharedAudio.currentTime = 0; } catch { /* ignore */ }
+    }
   }
   if (typeof window === 'undefined' || !('speechSynthesis' in window) || !window.speechSynthesis) return;
   cancelSpeechSynthesisSafely(window.speechSynthesis);
@@ -611,6 +648,12 @@ function speakTarget(
   if (!sharedAudio) {
     sharedAudio = new Audio();
     sharedAudio.preload = 'auto';
+    if ('playsInline' in sharedAudio) {
+      try { (sharedAudio as HTMLAudioElement & { playsInline: boolean }).playsInline = true; } catch { /* ignore */ }
+    }
+    if (typeof sharedAudio.setAttribute === 'function') {
+      try { sharedAudio.setAttribute('playsinline', ''); } catch { /* ignore */ }
+    }
   }
   const audio = sharedAudio;
   let started = false;
@@ -664,7 +707,17 @@ function speakTarget(
   audio.onerror = () => fallbackToWebSpeech(true);
 
   activeTimer = setTimeout(finish, Math.max(timeoutMs, 4000));
-  audio.src = ttsUrl;
+  const canReuseLoadedSrc =
+    activeAudioUrl === ttsUrl &&
+    !audio.error &&
+    typeof audio.readyState === 'number' &&
+    audio.readyState >= 2;
+  if (canReuseLoadedSrc) {
+    try { audio.currentTime = 0; } catch { /* ignore */ }
+  } else {
+    activeAudioUrl = ttsUrl;
+    audio.src = ttsUrl;
+  }
 
   try {
     // Must call play() synchronously inside the user gesture so iPadOS/iOS Safari unlocks audio.

@@ -457,9 +457,9 @@ describe('Stroke-count breakdown pills & CharDetailPanel UI (#2795)', () => {
     const fallbackStandaloneHtml = await renderVariants({ totalDrawings: 30, strokeCountBreakdown: undefined, embedded: false });
     expect(fallbackStandaloneHtml).toContain('23 of 30 drawings used 6 strokes');
 
-    const expectedPill: Record<LangCode, string> = { en: '6 strokes', 'zh-TW': '6 畫', 'zh-CN': '6 画', ja: '6画', ko: '6획' };
-    const expectedOrder: Record<LangCode, string> = { en: 'Order 1', 'zh-TW': '筆順 1', 'zh-CN': '笔顺 1', ja: '書き順 1', ko: '획순 1' };
-    for (const lang of ['en', 'zh-TW', 'zh-CN', 'ja', 'ko'] as const) {
+    const expectedPill: Record<LangCode, string> = { en: '6 strokes', 'zh-TW': '6 畫', 'zh-HK': '6 畫', 'zh-CN': '6 画', ja: '6画', ko: '6획' };
+    const expectedOrder: Record<LangCode, string> = { en: 'Order 1', 'zh-TW': '筆順 1', 'zh-HK': '筆順 1', 'zh-CN': '笔顺 1', ja: '書き順 1', ko: '획순 1' };
+    for (const lang of ['en', 'zh-TW', 'zh-HK', 'zh-CN', 'ja', 'ko'] as const) {
       const locHtml = await renderVariants({
         lang,
         totalDrawings: 64,

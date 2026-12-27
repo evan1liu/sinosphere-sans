@@ -14,14 +14,45 @@ const SCRIPTS_DIR = path.join(ROOT, 'scripts');
 const OUT_PATH = path.join(ROOT, 'src/lib/server/data/charLexiconData.json');
 
 const REQUIRED_LANGS = ['en', 'zh-TW', 'zh-CN', 'ja', 'ko'];
+const OPTIONAL_DEF_LANGS = ['zh-HK'];
+const VALID_T_LANGS = ['zh-TW', 'zh-HK', 'zh-CN', 'ja', 'ko'];
+const VALID_T_LANG_SET = new Set(VALID_T_LANGS);
 const VALID_REGIONS = ['cn', 'tw', 'hk', 'jp', 'kr'];
 const VALID_REGION_SET = new Set(VALID_REGIONS);
+const CJK_OR_PHONETIC_RE =
+  /[\u3040-\u30FF\u3105-\u312F\u3131-\u3163\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7A3\uF900-\uFAFF\u{20000}-\u{323AF}]/u;
 
 function requireNonEmptyString(value, ctx) {
   if (typeof value !== 'string' || !value.trim()) {
     throw new Error(`Invalid or empty string at ${ctx}`);
   }
   return value.trim();
+}
+
+function isLikelyRawEnglish(value) {
+  if (!value) return false;
+  if (CJK_OR_PHONETIC_RE.test(value)) return false;
+  return /[A-Za-z]{2,}/.test(value);
+}
+
+function normalizeTranslations(rawT, ctx) {
+  if (rawT === undefined || rawT === null) return undefined;
+  if (typeof rawT !== 'object' || Array.isArray(rawT)) {
+    throw new Error(`${ctx}.t: must be an object`);
+  }
+  const out = {};
+  for (const [k, v] of Object.entries(rawT)) {
+    if (!VALID_T_LANG_SET.has(k)) {
+      throw new Error(`${ctx}.t.${k}: invalid translation language key`);
+    }
+    if (v === undefined || v === null) continue;
+    const str = requireNonEmptyString(v, `${ctx}.t.${k}`);
+    if (isLikelyRawEnglish(str)) {
+      throw new Error(`${ctx}.t.${k}: raw English not allowed in translation ("${str}")`);
+    }
+    out[k] = str;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 function validateAndNormalizeEntry(char, raw, fileName) {
@@ -35,6 +66,11 @@ function validateAndNormalizeEntry(char, raw, fileName) {
   const def = {};
   for (const lang of REQUIRED_LANGS) {
     def[lang] = requireNonEmptyString(raw.def[lang], `${prefix}.def.${lang}`);
+  }
+  for (const lang of OPTIONAL_DEF_LANGS) {
+    if (typeof raw.def[lang] === 'string' && raw.def[lang].trim()) {
+      def[lang] = raw.def[lang].trim();
+    }
   }
 
   if (!raw.regions || typeof raw.regions !== 'object' || Array.isArray(raw.regions)) {
@@ -67,11 +103,15 @@ function validateAndNormalizeEntry(char, raw, fileName) {
       if (!p || typeof p !== 'object' || Array.isArray(p)) {
         throw new Error(`${rCtx}.phrases[${idx}]: must be an object`);
       }
-      return {
-        text: requireNonEmptyString(p.text, `${rCtx}.phrases[${idx}].text`),
-        reading: requireNonEmptyString(p.reading, `${rCtx}.phrases[${idx}].reading`),
-        gloss: requireNonEmptyString(p.gloss, `${rCtx}.phrases[${idx}].gloss`),
+      const pCtx = `${rCtx}.phrases[${idx}]`;
+      const norm = {
+        text: requireNonEmptyString(p.text, `${pCtx}.text`),
+        reading: requireNonEmptyString(p.reading, `${pCtx}.reading`),
+        gloss: requireNonEmptyString(p.gloss, `${pCtx}.gloss`),
       };
+      const tObj = normalizeTranslations(p.t, pCtx);
+      if (tObj) norm.t = tObj;
+      return norm;
     });
     if (!reg.sentence || typeof reg.sentence !== 'object' || Array.isArray(reg.sentence)) {
       throw new Error(`${rCtx}.sentence: must be an object`);
@@ -81,6 +121,8 @@ function validateAndNormalizeEntry(char, raw, fileName) {
       reading: requireNonEmptyString(reg.sentence.reading, `${rCtx}.sentence.reading`),
       gloss: requireNonEmptyString(reg.sentence.gloss, `${rCtx}.sentence.gloss`),
     };
+    const sentT = normalizeTranslations(reg.sentence.t, `${rCtx}.sentence`);
+    if (sentT) sentence.t = sentT;
     regions[r] = { meaning, phrases, sentence };
   }
 
@@ -122,10 +164,16 @@ function main() {
 
   const regionCounts = Object.fromEntries(VALID_REGIONS.map((r) => [r, 0]));
   let totalRegionEntries = 0;
+  let translatedPhrases = 0;
+  let translatedSents = 0;
   for (const entry of Object.values(merged)) {
-    for (const r of Object.keys(entry.regions)) {
+    for (const [r, reg] of Object.entries(entry.regions)) {
       regionCounts[r] += 1;
       totalRegionEntries += 1;
+      for (const p of reg.phrases) {
+        if (p.t && Object.keys(p.t).length > 0) translatedPhrases += 1;
+      }
+      if (reg.sentence?.t && Object.keys(reg.sentence.t).length > 0) translatedSents += 1;
     }
   }
 
@@ -136,7 +184,7 @@ function main() {
   const charCount = Object.keys(merged).length;
   const kb = (Buffer.byteLength(minified, 'utf8') / 1024).toFixed(1);
   console.log(
-    `[build_char_lexicon] Merged ${batchFiles.length} batch(es) (${perBatchCounts.join(', ')}) -> ${charCount} chars, ${totalRegionEntries} regional entries (${VALID_REGIONS.map((r) => `${r}:${regionCounts[r]}`).join(', ')})` +
+    `[build_char_lexicon] Merged ${batchFiles.length} batch(es) (${perBatchCounts.join(', ')}) -> ${charCount} chars, ${totalRegionEntries} regional entries (${VALID_REGIONS.map((r) => `${r}:${regionCounts[r]}`).join(', ')}), t-phrases=${translatedPhrases}, t-sents=${translatedSents}` +
       (overwritten > 0 ? ` [${overwritten} updated from later batch]` : '') +
       ` -> ${path.relative(ROOT, OUT_PATH)} (${kb} KB)`
   );

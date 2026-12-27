@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { isHistoricalGlyph } from '$lib/domain/catalogRanges';
   import { replaceState } from '$app/navigation';
   import { page } from '$app/state';
   import type { PageData } from './$types';
@@ -61,7 +62,7 @@
   <header class="char-page-header">
     <div class="char-page-title-row">
       <h1 class="char-page-h1">
-        <span class="char-page-h1-glyph">{data.meta.char}</span>
+        <span class="char-page-h1-glyph {isHistoricalGlyph(data.meta) ? 'is-historical' : ''}">{data.meta.char}</span>
       </h1>
       <span style="font-size:18px;letter-spacing:1.5px;">{data.meta.flags}</span>
     </div>

@@ -4,21 +4,25 @@ import { metaV1SliceSlug } from '$lib/domain/catalogRanges';
 import { edgeKey, getEdgeCache } from './api/routerCache';
 import { lookupGlyphByChar, SCRIPT_LABELS } from './catalog';
 import { getRegionalReadings } from './regionalReadings';
+import { isLikelyRawEnglish, pinyinToZhuyin } from '$lib/utils/zhuyin';
+import { hepburnToHiragana, romanizedKoreanToHangul } from '$lib/utils/pronunciationAudio';
 import rawLexiconData from './data/charLexiconData.json';
 import rawEverydayPhrases from './data/everydayPhrasesData.json';
 
-export type LexiconRegionId = 'cn' | 'tw' | 'hk' | 'jp' | 'kr';
+export type LexiconRegionId = 'cn' | 'jp' | 'kr' | 'tw' | 'hk';
 
 export interface CharLexiconPhrase {
   text: string;
   reading: string;
   gloss: string;
+  t?: Partial<Record<LangCode, string>>;
 }
 
 export interface CharLexiconSentence {
   text: string;
   reading: string;
   gloss: string;
+  t?: Partial<Record<LangCode, string>>;
 }
 
 export interface CharLexiconRegionEntry {
@@ -48,10 +52,10 @@ export interface CharLexiconEntry {
 type RawPhraseTuple = [text: string, freq: number, gloss: string];
 type RawPhrasesByRegion = Record<LexiconRegionId, RawPhraseTuple[]>;
 
-const LEXICON_DATA = rawLexiconData as Record<string, CharLexiconEntry>;
+const LEXICON_DATA = rawLexiconData as unknown as Record<string, CompactCharLexiconEntry>;
 const LEXICON_COUNT = Object.keys(LEXICON_DATA).length;
 const EVERYDAY_PHRASES = rawEverydayPhrases as RawPhrasesByRegion;
-const ALL_REGIONS: ReadonlyArray<LexiconRegionId> = ['tw', 'hk', 'cn', 'jp', 'kr'];
+export const ALL_REGIONS: ReadonlyArray<LexiconRegionId> = ['cn', 'jp', 'kr', 'tw', 'hk'];
 
 const HISTORICAL_SCRIPTS = new Set([
   'seal',
@@ -61,13 +65,42 @@ const HISTORICAL_SCRIPTS = new Set([
   'nushu',
 ]);
 
-const REGION_FLAGS: ReadonlyArray<readonly [string, LexiconRegionId]> = [
-  ['🇹🇼', 'tw'],
-  ['🇭🇰', 'hk'],
+export const REGION_FLAGS: ReadonlyArray<readonly [string, LexiconRegionId]> = [
   ['🇨🇳', 'cn'],
   ['🇯🇵', 'jp'],
   ['🇰🇷', 'kr'],
+  ['🇹🇼', 'tw'],
+  ['🇭🇰', 'hk'],
 ];
+
+const REGION_TO_LANG: Readonly<Record<LexiconRegionId, LangCode>> = {
+  cn: 'zh-CN',
+  jp: 'ja',
+  kr: 'ko',
+  tw: 'zh-TW',
+  hk: 'zh-HK',
+};
+
+/** Derives a character's exact flagged regions from `meta.groups` / `meta.flags` in canonical population order. */
+export function deriveFlaggedRegions(
+  meta: Pick<GlyphMeta, 'groups' | 'flags' | 'scriptType'> | null | undefined
+): LexiconRegionId[] {
+  if (!meta) return [];
+  const st = String(meta.scriptType || '').toLowerCase();
+  if (HISTORICAL_SCRIPTS.has(st)) return [];
+  const groups = new Set<string>(Array.isArray(meta.groups) ? meta.groups : []);
+  const flags = String(meta.flags || '');
+  const out: LexiconRegionId[] = [];
+  for (const [flag, region] of REGION_FLAGS) {
+    const inGroup =
+      groups.has(region) ||
+      ((region === 'tw' || region === 'hk') && groups.has('tw_hk'));
+    if (inGroup || flags.includes(flag)) {
+      out.push(region);
+    }
+  }
+  return out;
+}
 
 const HANGUL_CHO = [
   'ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ',
@@ -297,6 +330,9 @@ function resolveFallbackRegions(
   if (st === 'bopomofo') return ['tw'];
   if (HISTORICAL_SCRIPTS.has(st)) return [];
 
+  const flagged = deriveFlaggedRegions(meta);
+  if (flagged.length > 0) return flagged;
+
   const isGenericUnicodeCjk = Boolean(meta.originNote?.startsWith('Unicode CJK'));
   if (isGenericUnicodeCjk) {
     const index = getPhraseIndex();
@@ -304,140 +340,185 @@ function resolveFallbackRegions(
       (r) => Boolean(readingMap[r]) || Boolean(index.byRegionChar[r].get(char)?.length)
     );
   }
-
-  const flags = meta.flags || '';
-  const groups = new Set(meta.groups || []);
-  const regions: LexiconRegionId[] = [];
-  if (flags.includes('🇹🇼') || groups.has('tw') || groups.has('tw_hk')) regions.push('tw');
-  if (flags.includes('🇭🇰') || groups.has('hk') || groups.has('tw_hk')) regions.push('hk');
-  if (flags.includes('🇨🇳') || groups.has('cn')) regions.push('cn');
-  if (flags.includes('🇯🇵') || groups.has('jp')) regions.push('jp');
-  if (flags.includes('🇰🇷') || groups.has('kr')) regions.push('kr');
-  return regions;
+  return [];
 }
 
-function buildHangulSyllableFallback(
-  char: string,
-  meta: GlyphMeta
-): CharLexiconEntry | null {
+function formatScriptCharLabel(scriptType: string, char: string, lang: LangCode, reading = ''): string {
+  const label = scriptLabel(scriptType, lang);
+  if (lang === 'en') return reading ? `${label} "${char}" (${reading})` : `${label} "${char}"`;
+  if (lang === 'ko') return reading ? `${label} '${char}' (${reading})` : `${label} '${char}'`;
+  return reading ? `${label}「${char}」（${reading}）` : `${label}「${char}」`;
+}
+
+function buildHangulSyllableFallback(char: string, meta: GlyphMeta): CharLexiconEntry | null {
   const dec = decomposeHangulSyllable(char);
   if (!dec) return null;
-
   const jamoParts = dec.jong ? `${dec.cho} + ${dec.jung} + ${dec.jong}` : `${dec.cho} + ${dec.jung}`;
   const rawMeaning = (meta.meaning || '').trim();
-  const isGenericMeaning = !rawMeaning || /^Hangul syllable\b/i.test(rawMeaning);
-  const glossSuffix = isGenericMeaning ? '' : ` — ${rawMeaning}`;
-  const romanLabel = dec.roman;
-
+  const baseEn = `Hangul syllable "${dec.roman}" (${jamoParts})`;
   const def: Record<LangCode, string> = {
-    en: isGenericMeaning
-      ? `Hangul syllable "${romanLabel}" (${jamoParts})`
-      : `Hangul syllable "${romanLabel}" (${jamoParts}): ${rawMeaning}`,
-    'zh-TW': `韓文音節「${char}」（${romanLabel}，${jamoParts}）${glossSuffix}`,
-    'zh-CN': `韩文音节「${char}」（${romanLabel}，${jamoParts}）${glossSuffix}`,
-    ja: `ハングル音節「${char}」（${romanLabel}、${jamoParts}）${glossSuffix}`,
-    ko: `한글 음절 '${char}' (${jamoParts})`,
+    en: !rawMeaning || /^Hangul syllable\b/i.test(rawMeaning) ? baseEn : `${baseEn}: ${rawMeaning}`,
+    'zh-TW': formatScriptCharLabel('hangul_syllable', char, 'zh-TW', jamoParts),
+    'zh-HK': formatScriptCharLabel('hangul_syllable', char, 'zh-HK', jamoParts),
+    'zh-CN': formatScriptCharLabel('hangul_syllable', char, 'zh-CN', jamoParts),
+    ja: formatScriptCharLabel('hangul_syllable', char, 'ja', jamoParts),
+    ko: formatScriptCharLabel('hangul_syllable', char, 'ko', jamoParts),
   };
-
   const meaning = dec.jong
-    ? `한글 음절 '${char}' (초성 ${dec.cho}, 중성 ${dec.jung}, 종성 ${dec.jong} — 로마자 ${romanLabel})`
-    : `한글 음절 '${char}' (초성 ${dec.cho}, 중성 ${dec.jung} — 로마자 ${romanLabel})`;
-
-  const phrases = matchPhrasesForRegion(char, 'kr', MAX_FALLBACK_PHRASES);
-  return {
-    def,
-    regions: {
-      kr: {
-        meaning,
-        phrases,
-      },
-    },
-  };
+    ? `한글 음절 '${char}' (초성 ${dec.cho}, 중성 ${dec.jung}, 종성 ${dec.jong})`
+    : `한글 음절 '${char}' (초성 ${dec.cho}, 중성 ${dec.jung})`;
+  return { def, regions: { kr: { meaning, phrases: matchPhrasesForRegion(char, 'kr', MAX_FALLBACK_PHRASES) } } };
 }
 
-function buildLocalizedDef(
-  char: string,
-  meta: GlyphMeta,
-  readingMap: Partial<Record<LexiconRegionId, string>>
-): Record<LangCode, string> {
+const firstReadingToken = (raw: string | undefined): string => String(raw || '').split('/')[0].trim();
+
+const LANG_READING_FALLBACKS: Readonly<Record<Exclude<LangCode, 'en'>, ReadonlyArray<LexiconRegionId>>> = {
+  'zh-TW': ['tw', 'cn', 'hk', 'jp', 'kr'],
+  'zh-HK': ['hk', 'tw', 'cn', 'jp', 'kr'],
+  'zh-CN': ['cn', 'tw', 'hk', 'jp', 'kr'],
+  ja: ['jp', 'tw', 'cn', 'hk', 'kr'],
+  ko: ['kr', 'tw', 'cn', 'hk', 'jp'],
+};
+
+function convertNativeReading(raw: string, region: LexiconRegionId, scriptType: string): string {
+  if (!raw) return '';
+  if (region === 'tw' && scriptType !== 'bopomofo') return pinyinToZhuyin(raw) || '';
+  if (region === 'jp' && scriptType !== 'hiragana' && scriptType !== 'katakana') return hepburnToHiragana(raw) || raw;
+  if (region === 'kr' && scriptType !== 'hangul_syllable' && scriptType !== 'hangul_jamo') return romanizedKoreanToHangul(raw) || raw;
+  return raw;
+}
+
+function nativeReadingForLang(lang: LangCode, meta: GlyphMeta, readingMap: Partial<Record<LexiconRegionId, string>>): string {
+  if (lang === 'en') {
+    return firstReadingToken(meta.reading || readingMap.tw || readingMap.cn || readingMap.jp || readingMap.kr || readingMap.hk);
+  }
+  const order = LANG_READING_FALLBACKS[lang];
+  if (lang === 'zh-TW') {
+    const mandarin = firstReadingToken(readingMap.tw || readingMap.cn);
+    const zh = mandarin ? convertNativeReading(mandarin, 'tw', meta.scriptType) : '';
+    if (zh) return zh;
+    return firstReadingToken(readingMap.hk || readingMap.jp || readingMap.kr);
+  }
+  const primary = firstReadingToken(readingMap[order[0]]);
+  if (primary) return convertNativeReading(primary, order[0], meta.scriptType) || primary;
+  for (let i = 1; i < order.length; i++) {
+    const tok = firstReadingToken(readingMap[order[i]]);
+    if (tok) return tok;
+  }
+  return '';
+}
+
+function buildLocalizedDef(char: string, meta: GlyphMeta, readingMap: Partial<Record<LexiconRegionId, string>>): Record<LangCode, string> {
   const meaning = (meta.meaning || '').trim();
-  const baseReading = (meta.reading || readingMap.tw || readingMap.cn || readingMap.jp || readingMap.kr || readingMap.hk || '')
-    .split('/')[0]
-    .trim();
   const codeLabel = meta.id || `U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}`;
-  const paren = baseReading ? `${baseReading}` : codeLabel;
-
-  const build = (lang: LangCode): string => {
-    const label = scriptLabel(meta.scriptType, lang);
-    if (meaning) {
-      if (lang === 'en') return meaning;
-      return `${label}「${char}」（${paren}）— ${meaning}`;
-    }
-    if (lang === 'en') return `${label} "${char}" (${paren})`;
-    return `${label}「${char}」（${paren}）`;
-  };
-
+  const mk = (lang: Exclude<LangCode, 'en'>) => formatScriptCharLabel(meta.scriptType, char, lang, nativeReadingForLang(lang, meta, readingMap));
   return {
-    en: build('en'),
-    'zh-TW': build('zh-TW'),
-    'zh-CN': build('zh-CN'),
-    ja: build('ja'),
-    ko: build('ko'),
+    en: meaning || formatScriptCharLabel(meta.scriptType, char, 'en', nativeReadingForLang('en', meta, readingMap) || codeLabel),
+    'zh-TW': mk('zh-TW'),
+    'zh-HK': mk('zh-HK'),
+    'zh-CN': mk('zh-CN'),
+    ja: mk('ja'),
+    ko: mk('ko'),
   };
 }
 
-function buildRegionMeaning(
+function buildSynthesizedRegionMeaning(
   char: string,
   region: LexiconRegionId,
   meta: GlyphMeta,
-  readingMap: Partial<Record<LexiconRegionId, string>>
+  readingMap: Partial<Record<LexiconRegionId, string>>,
+  def?: Partial<Record<LangCode, string>>
 ): string {
-  const regReading = readingMap[region] || '';
-  const meaning = (meta.meaning || '').trim();
-  if (regReading && meaning) return `(${regReading}) ${meaning}`;
-  if (regReading) return regReading;
-  if (meaning) return meaning;
-  const labelLang: LangCode =
-    region === 'tw' || region === 'hk'
-      ? 'zh-TW'
-      : region === 'cn'
-        ? 'zh-CN'
-        : region === 'jp'
-          ? 'ja'
-          : 'ko';
-  return `${scriptLabel(meta.scriptType, labelLang)}「${char}」`;
+  const regionLang = REGION_TO_LANG[region];
+  const rawReading = firstReadingToken(readingMap[region]);
+  const nativeReading = convertNativeReading(rawReading, region, meta.scriptType) || rawReading;
+  const directDef = def?.[regionLang]?.trim() || (regionLang === 'zh-HK' ? def?.['zh-TW']?.trim() : '') || '';
+  const nativeDef = directDef && !isLikelyRawEnglish(directDef) ? directDef : formatScriptCharLabel(meta.scriptType, char, regionLang);
+  return nativeReading && nativeDef && !nativeDef.includes(nativeReading) ? `(${nativeReading}) ${nativeDef}` : nativeDef || nativeReading;
 }
 
-function buildFallbackLexicon(
+function ensureRegionParity(
+  entry: CharLexiconEntry,
   char: string,
-  meta: GlyphMeta,
+  meta: GlyphMeta | null,
   regionalReadings?: ReadonlyArray<RegionalReading> | null
-): CharLexiconEntry | null {
-  const cp = char.codePointAt(0);
-  if (cp === undefined) return null;
-
-  if (isHangulSyllableCode(cp)) {
-    return buildHangulSyllableFallback(char, meta);
+): CharLexiconEntry {
+  const flagged = deriveFlaggedRegions(meta);
+  if (!meta || flagged.length === 0) {
+    const ordered: Partial<Record<LexiconRegionId, CharLexiconRegionEntry>> = {};
+    for (const r of ALL_REGIONS) if (entry.regions[r]) ordered[r] = entry.regions[r];
+    return { ...entry, regions: ordered };
   }
-
-  const resolvedReadings = regionalReadings ?? getRegionalReadings(meta);
-  const readingMap = buildRegionReadingMap(resolvedReadings);
-  const allowedRegions = resolveFallbackRegions(char, meta, readingMap);
-
-  const regions: Partial<Record<LexiconRegionId, CharLexiconRegionEntry>> = {};
-  for (const r of allowedRegions) {
-    const phrases = matchPhrasesForRegion(char, r, MAX_FALLBACK_PHRASES);
-    const meaning = buildRegionMeaning(char, r, meta, readingMap);
-    if (meaning || phrases.length > 0) {
-      regions[r] = {
-        meaning,
-        phrases,
+  let readingMap: Partial<Record<LexiconRegionId, string>> | null = null;
+  const getReadingMap = () => (readingMap ??= buildRegionReadingMap(regionalReadings?.length ? regionalReadings : getRegionalReadings(meta)));
+  const nextRegions: Partial<Record<LexiconRegionId, CharLexiconRegionEntry>> = {};
+  for (const r of flagged) {
+    const existing = entry.regions[r];
+    if (existing) {
+      const backfilled = !existing.phrases?.length ? matchPhrasesForRegion(char, r, MAX_FALLBACK_PHRASES) : [];
+      nextRegions[r] = backfilled.length ? { ...existing, phrases: backfilled } : existing;
+    } else {
+      nextRegions[r] = {
+        meaning: buildSynthesizedRegionMeaning(char, r, meta, getReadingMap(), entry.def),
+        phrases: matchPhrasesForRegion(char, r, MAX_FALLBACK_PHRASES),
       };
     }
   }
+  return { ...entry, regions: nextRegions };
+}
 
-  const def = buildLocalizedDef(char, meta, readingMap);
-  return { def, regions };
+function buildRegionMeaning(char: string, region: LexiconRegionId, meta: GlyphMeta, readingMap: Partial<Record<LexiconRegionId, string>>): string {
+  const regReading = readingMap[region] || '';
+  const meaning = (meta.meaning || '').trim();
+  if (regReading && meaning) return `(${regReading}) ${meaning}`;
+  return regReading || meaning || formatScriptCharLabel(meta.scriptType, char, REGION_TO_LANG[region]);
+}
+
+function buildFallbackLexicon(char: string, meta: GlyphMeta, regionalReadings?: ReadonlyArray<RegionalReading> | null): CharLexiconEntry | null {
+  const cp = char.codePointAt(0);
+  if (cp === undefined) return null;
+  if (isHangulSyllableCode(cp)) return buildHangulSyllableFallback(char, meta);
+  const readingMap = buildRegionReadingMap(regionalReadings ?? getRegionalReadings(meta));
+  const regions: Partial<Record<LexiconRegionId, CharLexiconRegionEntry>> = {};
+  for (const r of resolveFallbackRegions(char, meta, readingMap)) {
+    const phrases = matchPhrasesForRegion(char, r, MAX_FALLBACK_PHRASES);
+    const meaning = buildRegionMeaning(char, r, meta, readingMap);
+    if (meaning || phrases.length > 0) regions[r] = { meaning, phrases };
+  }
+  return { def: buildLocalizedDef(char, meta, readingMap), regions };
+}
+
+function normalizeEntryDef(
+  rawDef: CompactCharLexiconEntry['def'] | undefined,
+  fallback: Record<LangCode, string>,
+  guardRawEnglish: boolean
+): Record<LangCode, string> {
+  const pick = (lang: Exclude<LangCode, 'en'>): string => {
+    const direct = rawDef?.[lang]?.trim();
+    if (direct && (!guardRawEnglish || !isLikelyRawEnglish(direct))) return direct;
+    if (lang === 'zh-HK') {
+      const tw = rawDef?.['zh-TW']?.trim();
+      if (tw && (!guardRawEnglish || !isLikelyRawEnglish(tw))) return tw;
+    }
+    return fallback[lang];
+  };
+  return {
+    en: rawDef?.en?.trim() || fallback.en,
+    'zh-TW': pick('zh-TW'),
+    'zh-HK': pick('zh-HK'),
+    'zh-CN': pick('zh-CN'),
+    ja: pick('ja'),
+    ko: pick('ko'),
+  };
+}
+
+function normalizeCuratedEntry(entry: CompactCharLexiconEntry): CharLexiconEntry {
+  const en = entry.def.en;
+  return {
+    def: normalizeEntryDef(entry.def, { en, 'zh-TW': en, 'zh-HK': en, 'zh-CN': en, ja: en, ko: en }, false),
+    regions: entry.regions,
+    ...(entry.links?.length ? { links: entry.links } : {}),
+  };
 }
 
 export function getCharLexicon(
@@ -447,15 +528,17 @@ export function getCharLexicon(
 ): CharLexiconEntry | null {
   const key = String(char || '').trim();
   if (!key) return null;
+  const resolvedMeta = meta ?? (Array.from(key).length === 1 ? lookupGlyphByChar(key) ?? null : null);
   if (Object.prototype.hasOwnProperty.call(LEXICON_DATA, key)) {
-    return LEXICON_DATA[key] ?? null;
+    return LEXICON_DATA[key]
+      ? ensureRegionParity(normalizeCuratedEntry(LEXICON_DATA[key]), key, resolvedMeta, regionalReadings)
+      : null;
   }
   if (Array.from(key).length !== 1) return null;
-
-  const resolvedMeta = meta ?? lookupGlyphByChar(key) ?? null;
   if (!resolvedMeta) return null;
 
-  return buildFallbackLexicon(key, resolvedMeta, regionalReadings);
+  const fallback = buildFallbackLexicon(key, resolvedMeta, regionalReadings);
+  return fallback ? ensureRegionParity(fallback, key, resolvedMeta, regionalReadings) : null;
 }
 
 
@@ -505,9 +588,22 @@ async function readJsonObject<T>(key: string, bucket: R2Bucket | null | undefine
   }
 }
 
-function normalizeCompactEntry(entry: CompactCharLexiconEntry): CharLexiconEntry {
-  const en = entry.def?.en || '';
-  return { def: { en, 'zh-TW': entry.def?.['zh-TW'] || en, 'zh-CN': entry.def?.['zh-CN'] || en, ja: entry.def?.ja || en, ko: entry.def?.ko || en }, regions: entry.regions || {}, ...(entry.links?.length ? { links: entry.links } : {}) };
+function normalizeCompactEntry(
+  entry: CompactCharLexiconEntry,
+  char: string,
+  meta: GlyphMeta,
+  regionalReadings?: ReadonlyArray<RegionalReading> | null
+): CharLexiconEntry {
+  const readingMap = buildRegionReadingMap(regionalReadings?.length ? regionalReadings : getRegionalReadings(meta));
+  for (const r of ALL_REGIONS) {
+    const m = !readingMap[r] ? /^\(([^)]+)\)/.exec(entry.regions?.[r]?.meaning || '') : null;
+    if (m?.[1]?.trim()) readingMap[r] = m[1].trim();
+  }
+  return {
+    def: normalizeEntryDef(entry.def, buildLocalizedDef(char, meta, readingMap), true),
+    regions: entry.regions || {},
+    ...(entry.links?.length ? { links: entry.links } : {}),
+  };
 }
 
 function hasUsage(entry: CharLexiconEntry): boolean {
@@ -535,9 +631,9 @@ export async function getCharLexiconAsync(
   const resolvedMeta = meta ?? lookupGlyphByChar(key) ?? null;
   if (!resolvedMeta) return null;
   const file = `${Math.floor(cp / 256).toString(16).padStart(4, '0')}.json`;
-  const shard = await readJsonObject<Record<string, CompactCharLexiconEntry>>(`lexicon/v1/${file}`, bucket, ctx, `/__internal/lexicon/v1/${file}`, shardCache);
+  const shard = await readJsonObject<Record<string, CompactCharLexiconEntry>>(`lexicon/v1/${file}`, bucket, ctx, `/__internal/lexicon/v1/${file}?rev=3`, shardCache);
   const r2Entry = shard?.[key];
-  const curated = Object.prototype.hasOwnProperty.call(LEXICON_DATA, key) ? LEXICON_DATA[key] : null;
+  const curated = Object.prototype.hasOwnProperty.call(LEXICON_DATA, key) ? normalizeCuratedEntry(LEXICON_DATA[key]) : null;
   let result: CharLexiconEntry | null;
   if (curated) {
     result = { ...curated, regions: { ...curated.regions }, ...(curated.links ? { links: curated.links } : {}) };
@@ -553,7 +649,7 @@ export async function getCharLexiconAsync(
         if (links.length) result.links = links;
       }
     }
-  } else if (r2Entry) result = normalizeCompactEntry(r2Entry);
+  } else if (r2Entry) result = normalizeCompactEntry(r2Entry, key, resolvedMeta, regionalReadings);
   else result = buildFallbackLexicon(key, resolvedMeta, regionalReadings);
 
   const slug = metaV1SliceSlug(cp);
@@ -575,7 +671,7 @@ export async function getCharLexiconAsync(
       }
     }
   }
-  return result;
+  return result ? ensureRegionParity(result, key, resolvedMeta, regionalReadings) : null;
 }
 
 export function getCharLexiconCount(): number {

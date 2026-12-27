@@ -23,6 +23,8 @@ const LANG_MAP: Readonly<Record<string, TtsUpstreamLang>> = {
   // whereas `tl=yue` returns genuine Cantonese audio.
   'zh-hk': 'yue',
   'zh-hant-hk': 'yue',
+  'zh-mo': 'yue',
+  'zh-hant-mo': 'yue',
   'yue-hk': 'yue',
   yue: 'yue',
   hk: 'yue',

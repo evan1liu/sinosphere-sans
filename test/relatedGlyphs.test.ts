@@ -330,6 +330,10 @@ describe('Modal Related Characters API & Svelte 5 component compliance (#2829)',
     expect(charPageSrc).toContain('<RelatedCharactersGrid');
     expect(charPageSrc).not.toContain('related-chars-grid');
 
+    // #3809: Related characters belong ONLY on /char/[char], NOT inside the floating DrawStudioModal
+    const modalSrc = fs.readFileSync(path.join(ROOT, 'src/lib/components/DrawStudioModal.svelte'), 'utf8');
+    expect(modalSrc).not.toContain('RelatedCharactersGrid');
+
     const indexCss = fs.readFileSync(path.join(ROOT, 'src/lib/styles/index.css'), 'utf8');
     expect(indexCss).toContain('.related-chars-section.is-modal');
     expect(indexCss).toContain('repeat(6, minmax(0, 1fr))');

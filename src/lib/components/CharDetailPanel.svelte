@@ -1,6 +1,14 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { ORDER_PALETTE, ORDER_PALETTE_DARK, REGION_FLAG_MAP, parseOrderKey } from '$lib/constants';
+  import {
+    FLAG_POPULATION_ORDER,
+    ORDER_PALETTE,
+    ORDER_PALETTE_DARK,
+    REGION_FLAG_MAP,
+    SCRIPT_LABELS,
+    parseOrderKey,
+    sortFlagsByPopulation,
+  } from '$lib/constants';
   import { OVERFLOW_ORDER_KEY } from '$lib/domain/averagingTypes';
   import { getRegionalEntry } from '$lib/domain/regionalShowdown';
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
@@ -8,7 +16,14 @@
   import { t, type Dict } from '$lib/i18n';
   import { formatCount } from '$lib/utils/formatNumber';
   import { submitDrawingApi } from '$lib/utils/drawApi';
-  import { resolveSpeechTarget, speakRegionalReading, stopPronunciationSpeech } from '$lib/utils/pronunciationAudio';
+  import {
+    hepburnToHiragana,
+    resolveSpeechTarget,
+    romanizedKoreanToHangul,
+    speakRegionalReading,
+    stopPronunciationSpeech,
+  } from '$lib/utils/pronunciationAudio';
+  import { isLikelyRawEnglish, pinyinToZhuyin } from '$lib/utils/zhuyin';
   import { trackEvent } from '$lib/utils/telemetry';
   import {
     cleanVisibleUcdText,
@@ -98,6 +113,9 @@
   let sealAncestor = $state<SmallSealAncestor | null>(null);
   let speakingIdx = $state<number | null>(null);
 
+  const glyphId = $derived(glyphMeta.id);
+  const glyphChar = $derived(glyphMeta.char);
+  const glyphScriptType = $derived(glyphMeta.scriptType);
   const quickDrawOpen = $derived(externalQuickDrawOpen || internalQuickDraw);
   const activeRegion = $derived(onSelectRegion ? (selectedRegion ?? null) : internalRegion);
   const activeRegionEntry = $derived(getRegionalEntry(glyphDetail?.regionalShowdown, activeRegion));
@@ -318,12 +336,12 @@
   });
 
   $effect(() => {
-    void glyphMeta.id;
+    void glyphId;
     activeRightTab = 'order';
   });
 
   $effect(() => {
-    void glyphMeta.id;
+    void glyphId;
     speakingIdx = null;
     stopPronunciationSpeech();
     return () => {
@@ -333,7 +351,7 @@
   });
 
   $effect(() => {
-    void glyphMeta.id; void activeRegion;
+    void glyphId; void activeRegion;
     selectedOrderKey = null;
     selectedDrawing = null;
     selectedStrokeCount = null;
@@ -342,7 +360,7 @@
   });
 
   $effect(() => {
-    void glyphMeta.id;
+    void glyphId;
     void activeRegion;
     void writingsReloadNonce;
     styleOrderSeq += 1;
@@ -354,7 +372,7 @@
   });
 
   $effect(() => {
-    const id = glyphMeta.id;
+    const id = glyphId;
     const target = selectedStrokeCount;
     const isRegion = Boolean(activeRegionEntry);
     const domCount = strokeCount;
@@ -384,9 +402,9 @@
   });
 
   $effect(() => {
-    const id = glyphMeta.id;
-    const ch = glyphMeta.char;
-    const scriptType = glyphMeta.scriptType;
+    const id = glyphId;
+    const ch = glyphChar;
+    const scriptType = glyphScriptType;
     ucdMeta = null;
     sealAncestor = null;
     if (typeof window === 'undefined') return;
@@ -467,15 +485,81 @@
     }
   }
 
-  function readingAudioLabel(item: RegionalReading): string {
-    const { lang: speechLang } = resolveSpeechTarget(item, glyphMeta.char, lang);
+  interface DisplayReading extends RegionalReading {
+    speechItem: RegionalReading;
+  }
+
+  function convertSlashTokens(raw: string, fn: (tok: string) => string | null): string | null {
+    const parts = raw.split('/').map((p) => p.trim()).filter(Boolean);
+    if (!parts.length) return null;
+    const converted = parts.map(fn);
+    return converted.every((c): c is string => Boolean(c)) ? converted.join(' / ') : null;
+  }
+
+  function flagPopulationRank(flags: string): number {
+    const idx = FLAG_POPULATION_ORDER.findIndex((f) => flags.includes(f));
+    return idx === -1 ? 99 : idx;
+  }
+
+  function localizeSingleFlagReading(normFlags: string, reading: string, scriptType: string): string | null {
+    if (lang === 'ja' && normFlags === '🇯🇵' && scriptType !== 'hiragana' && scriptType !== 'katakana') {
+      return convertSlashTokens(reading, hepburnToHiragana);
+    }
+    if (lang === 'ko' && normFlags === '🇰🇷' && scriptType !== 'hangul_syllable' && scriptType !== 'hangul_jamo') {
+      return convertSlashTokens(reading, romanizedKoreanToHangul);
+    }
+    return null;
+  }
+
+  const displayReadings = $derived.by((): DisplayReading[] => {
+    const out: DisplayReading[] = [];
+    for (const item of regionalReadings) {
+      const normFlags = sortFlagsByPopulation(item.flags);
+      if (lang === 'zh-TW' && glyphMeta.scriptType !== 'bopomofo' && normFlags.includes('🇹🇼')) {
+        const zh = pinyinToZhuyin(item.reading);
+        if (zh) {
+          const otherFlags = sortFlagsByPopulation(normFlags.replace(/🇹🇼/g, ''));
+          if (otherFlags) out.push({ flags: otherFlags, reading: item.reading, speechItem: { flags: otherFlags, reading: item.reading } });
+          out.push({ flags: '🇹🇼', reading: zh, speechItem: { flags: '🇹🇼', reading: item.reading } });
+          continue;
+        }
+      }
+      const localized = localizeSingleFlagReading(normFlags, item.reading, glyphMeta.scriptType);
+      const speechItem = localized ? item : { flags: normFlags, reading: item.reading };
+      out.push({ flags: normFlags, reading: localized ?? item.reading, speechItem });
+    }
+    return out
+      .map((entry, idx) => ({ entry, idx, rank: flagPopulationRank(entry.flags) }))
+      .sort((a, b) => (a.rank - b.rank) || (a.idx - b.idx))
+      .map((item) => item.entry);
+  });
+
+  const visibleUcdReading = $derived.by(() => {
+    const raw = cleanVisibleUcdText(ucdMeta?.reading);
+    if (!raw || lang !== 'zh-TW' || glyphMeta.scriptType === 'bopomofo') return raw;
+    const isTw = Boolean(glyphMeta.groups?.includes('tw') || glyphMeta.groups?.includes('tw_hk') || glyphMeta.flags?.includes('🇹🇼'));
+    return (isTw && pinyinToZhuyin(raw)) || raw;
+  });
+
+  const visibleUcdScript = $derived.by(() => {
+    const raw = ucdMeta?.script?.trim() || '';
+    return raw && lang !== 'en' && isLikelyRawEnglish(raw) ? (SCRIPT_LABELS[glyphMeta.scriptType]?.[lang] || raw) : raw;
+  });
+
+  const visibleUcdMeaning = $derived.by(() => {
+    const raw = cleanVisibleUcdText(ucdMeta?.meaning);
+    return raw && lang !== 'en' && isLikelyRawEnglish(raw) ? '' : raw;
+  });
+
+  function readingAudioLabel(item: DisplayReading): string {
+    const { lang: speechLang } = resolveSpeechTarget(item.speechItem, glyphMeta.char, lang);
     return `Play ${glyphMeta.char} (${item.reading}, ${speechLang})`;
   }
 
-  function handleSpeakReading(item: RegionalReading, idx: number): void {
+  function handleSpeakReading(item: DisplayReading, idx: number): void {
     let ended = false;
     speakingIdx = idx;
-    const started = speakRegionalReading(item, glyphMeta.char, lang, {
+    const started = speakRegionalReading(item.speechItem, glyphMeta.char, lang, {
       onStart: () => { if (!ended) speakingIdx = idx; },
       onEnd: () => {
         ended = true;
@@ -512,9 +596,9 @@
   }
 </script>
 
-{#if regionalReadings.length > 0}
+{#if displayReadings.length > 0}
   <div class="regional-readings-bar" id="modal-regional-readings" aria-label="Pronunciation by region">
-    {#each regionalReadings as item, idx (`${item.flags}-${idx}`)}
+    {#each displayReadings as item, idx (`${item.flags}-${idx}`)}
       <button
         type="button"
         class="regional-reading-chip regional-reading-btn {speakingIdx === idx ? 'is-speaking' : ''}"
@@ -530,16 +614,16 @@
   </div>
 {/if}
 
-{#if ucdMeta || sealAncestor}
+{#if visibleUcdScript || visibleUcdReading || visibleUcdMeaning || ucdMeta?.sourceRef || ucdMeta?.modernHanzi || sealAncestor}
   <div class="char-ucd-meta-strip" id="char-ucd-meta-strip">
-    {#if ucdMeta?.script}
-      <span class="char-ucd-chip">{ucdMeta.script}</span>
+    {#if visibleUcdScript}
+      <span class="char-ucd-chip">{visibleUcdScript}</span>
     {/if}
-    {#if ucdMeta?.reading}
-      <span class="char-ucd-chip char-ucd-mono">{cleanVisibleUcdText(ucdMeta.reading)}</span>
+    {#if visibleUcdReading}
+      <span class="char-ucd-chip char-ucd-mono">{visibleUcdReading}</span>
     {/if}
-    {#if ucdMeta?.meaning}
-      <span class="char-ucd-chip">{cleanVisibleUcdText(ucdMeta.meaning)}</span>
+    {#if visibleUcdMeaning}
+      <span class="char-ucd-chip">{visibleUcdMeaning}</span>
     {/if}
     {#if ucdMeta?.sourceRef}
       <span class="char-ucd-chip char-ucd-muted">{cleanVisibleUcdText(ucdMeta.sourceRef)}</span>

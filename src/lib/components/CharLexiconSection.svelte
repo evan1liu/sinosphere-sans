@@ -1,12 +1,20 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { REGION_FLAG_MAP } from '$lib/constants';
+  import { REGION_FLAG_MAP, SCRIPT_LABELS } from '$lib/constants';
   import { t, type Dict } from '$lib/i18n';
   import type { CharLexiconEntry, CharLexiconVariantLink, LexiconRegionId } from '$lib/server/charLexicon';
   import { getAppState } from '$lib/state/appState.svelte';
   import type { GlyphMeta, LangCode } from '$lib/types';
   import { speakRegionalText, stopPronunciationSpeech } from '$lib/utils/pronunciationAudio';
+  import {
+    alignZhuyinToText,
+    formatReadingForLocale,
+    formatRegionMeaningForLocale,
+    isLikelyRawEnglish,
+    pinyinToZhuyin,
+  } from '$lib/utils/zhuyin';
   import Icon from './Icon.svelte';
+  import ZhuyinRuby from './ZhuyinRuby.svelte';
 
   interface Props {
     lang: LangCode;
@@ -16,21 +24,41 @@
     selectedRegion?: string | null;
   }
 
-  const REGION_ORDER: ReadonlyArray<LexiconRegionId> = ['tw', 'hk', 'cn', 'jp', 'kr'];
+  const REGION_ORDER: ReadonlyArray<LexiconRegionId> = ['cn', 'jp', 'kr', 'tw', 'hk'];
 
   const LANG_DEFAULT_REGION: Partial<Record<LangCode, LexiconRegionId>> = {
-    'zh-TW': 'tw',
     'zh-CN': 'cn',
     ja: 'jp',
     ko: 'kr',
+    'zh-TW': 'tw',
+    'zh-HK': 'hk',
   };
+
+  function deriveMetaFlaggedRegions(
+    meta: Pick<GlyphMeta, 'groups' | 'flags' | 'scriptType'> | null | undefined
+  ): LexiconRegionId[] {
+    if (!meta) return [];
+    const groups = new Set<string>(Array.isArray(meta.groups) ? meta.groups : []);
+    const flags = String(meta.flags || '');
+    const out: LexiconRegionId[] = [];
+    for (const r of REGION_ORDER) {
+      const flag = REGION_FLAG_MAP[r];
+      const inGroup = groups.has(r) || ((r === 'tw' || r === 'hk') && groups.has('tw_hk'));
+      if (inGroup || (flag && flags.includes(flag))) {
+        out.push(r);
+      }
+    }
+    return out;
+  }
 
   let { lang, dict, glyphMeta, lexicon, selectedRegion = null }: Props = $props();
   const appState = getAppState();
 
   let availableRegions = $derived.by((): LexiconRegionId[] => {
     if (!lexicon?.regions) return [];
-    return REGION_ORDER.filter((r) => Boolean(lexicon.regions[r]));
+    const flagged = deriveMetaFlaggedRegions(glyphMeta);
+    const allowed = flagged.length > 0 ? new Set<LexiconRegionId>(flagged) : null;
+    return REGION_ORDER.filter((r) => Boolean(lexicon.regions[r]) && (!allowed || allowed.has(r)));
   });
 
   function pickPreferredRegion(
@@ -41,6 +69,7 @@
     if (regions.length === 0) return null;
     const norm = String(sel || '').trim().toLowerCase();
     if (norm === 'tw_hk') {
+      if (uiLang === 'zh-HK' && regions.includes('hk')) return 'hk';
       if (regions.includes('tw')) return 'tw';
       if (regions.includes('hk')) return 'hk';
     } else if (regions.includes(norm as LexiconRegionId)) {
@@ -73,15 +102,78 @@
 
   onDestroy(() => stopPronunciationSpeech());
 
+  function buildLocalizedFallbackDef(): string {
+    const labelEntry = SCRIPT_LABELS[glyphMeta.scriptType] || SCRIPT_LABELS.cjk_symbol;
+    const label = labelEntry?.[lang] || labelEntry?.en || '';
+    const rawReading = String(glyphMeta.reading || '').split('/')[0].trim();
+    const regionReadingMatch = activeEntry?.meaning ? /^\(([^)]+)\)/.exec(activeEntry.meaning) : null;
+    const candidateReading = regionReadingMatch?.[1]?.trim() || rawReading;
+    let formattedReading = '';
+    if (candidateReading) {
+      if (lang === 'zh-TW' && glyphMeta.scriptType !== 'bopomofo') {
+        formattedReading = pinyinToZhuyin(candidateReading) || candidateReading;
+      } else if (activeRegion) {
+        formattedReading = formatReadingForLocale(candidateReading, activeRegion, lang);
+      } else {
+        formattedReading = candidateReading;
+      }
+    }
+    if (lang === 'ko') {
+      return formattedReading ? `${label} '${glyphMeta.char}' (${formattedReading})` : `${label} '${glyphMeta.char}'`;
+    }
+    return formattedReading ? `${label}「${glyphMeta.char}」（${formattedReading}）` : `${label}「${glyphMeta.char}」`;
+  }
+
   let activeEntry = $derived(activeRegion && lexicon?.regions ? lexicon.regions[activeRegion] ?? null : null);
   let sentenceKey = $derived(activeRegion ? `${activeRegion}:sentence` : '');
   let sentenceSpeaking = $derived(Boolean(sentenceKey) && speakingKey === sentenceKey);
-  let primaryDef = $derived(lexicon ? lexicon.def[lang] || lexicon.def.en || '' : '');
-  let englishSubtitle = $derived(
-    lexicon && lang !== 'en' && lexicon.def.en && lexicon.def.en !== primaryDef ? lexicon.def.en : ''
+  let primaryDef = $derived.by(() => {
+    if (!lexicon) return '';
+    if (lang === 'en') return lexicon.def.en || '';
+    const direct = lexicon.def[lang] || (lang === 'zh-HK' ? lexicon.def['zh-TW'] : '') || '';
+    if (direct && !isLikelyRawEnglish(direct)) return direct;
+    return buildLocalizedFallbackDef();
+  });
+  let fallbackMeaning = $derived.by(() => {
+    if (lexicon) return '';
+    const m = glyphMeta.meaning?.trim() || '';
+    if (!m) return '';
+    if (lang === 'en' || !isLikelyRawEnglish(m)) return m;
+    return buildLocalizedFallbackDef();
+  });
+  let visibleOriginNote = $derived(
+    availableRegions.length === 0 &&
+      glyphMeta.originNote &&
+      (lang === 'en' || !isLikelyRawEnglish(glyphMeta.originNote))
+      ? glyphMeta.originNote
+      : ''
   );
-  let fallbackMeaning = $derived(!lexicon ? glyphMeta.meaning?.trim() || '' : '');
+  let displayMeaning = $derived.by(() => {
+    if (!activeRegion || !activeEntry?.meaning) return '';
+    const formatted = formatRegionMeaningForLocale(activeEntry.meaning, activeRegion, lang);
+    if (!formatted || !primaryDef) return formatted;
+    const paren = /^\(([^)]+)\)\s*(.+)$/.exec(formatted);
+    if (paren && paren[2].trim() === primaryDef.trim()) return paren[1].trim();
+    if (formatted.trim() === primaryDef.trim()) return '';
+    return formatted;
+  });
+  let useInlineZhuyin = $derived(activeRegion === 'tw' && glyphMeta.scriptType !== 'bopomofo');
   let hasContent = $derived(Boolean(lexicon || fallbackMeaning));
+
+  function resolveLocalizedGloss(
+    item: { text: string; gloss?: string; t?: Partial<Record<LangCode, string>> },
+    region: LexiconRegionId,
+    uiLang: LangCode
+  ): string {
+    if (uiLang === 'en') {
+      return (item.t?.en || item.gloss || '').trim();
+    }
+    const raw = (item.t?.[uiLang] || (uiLang === 'zh-HK' ? item.t?.['zh-TW'] : '') || '').trim();
+    if (!raw || isLikelyRawEnglish(raw)) return '';
+    const ownRegion = LANG_DEFAULT_REGION[uiLang];
+    if (region === ownRegion && raw === item.text.trim()) return '';
+    return raw;
+  }
 
   function regionLabel(r: LexiconRegionId): string {
     return t(dict, `region_${r}`);
@@ -184,9 +276,6 @@
         <h2 class="lexicon-eyebrow">{t(dict, 'charLexiconTitle')}</h2>
         {#if lexicon}
           <p class="lexicon-def-main">{primaryDef}</p>
-          {#if englishSubtitle}
-            <p class="lexicon-def-sub">{englishSubtitle}</p>
-          {/if}
           {#if lexicon.links?.length}
             <div class="lexicon-links" aria-label={t(dict, 'lexiconRelatedForms')}>
               {#each lexicon.links as link (`${link.relation}-${link.char}`)}
@@ -196,8 +285,8 @@
               {/each}
             </div>
           {/if}
-          {#if availableRegions.length === 0 && glyphMeta.originNote}
-            <p class="lexicon-def-sub">{glyphMeta.originNote}</p>
+          {#if visibleOriginNote}
+            <p class="lexicon-def-sub">{visibleOriginNote}</p>
           {/if}
         {:else if fallbackMeaning}
           <p class="lexicon-def-main">{fallbackMeaning}</p>
@@ -236,8 +325,8 @@
         role={availableRegions.length > 1 ? 'tabpanel' : undefined}
         aria-labelledby={availableRegions.length > 1 ? `lexicon-tab-${activeRegion}` : undefined}
       >
-        {#if activeEntry.meaning}
-          <p class="lexicon-meaning-text">{activeEntry.meaning}</p>
+        {#if displayMeaning}
+          <p class="lexicon-meaning-text">{displayMeaning}</p>
         {/if}
 
         {#if activeEntry.phrases.length > 0}
@@ -247,21 +336,53 @@
             {#each activeEntry.phrases as phrase, idx (`${activeRegion}-p-${idx}`)}
               {const audioKey = $derived(`${activeRegion}:phrase:${idx}`)}
               {const isSpeaking = $derived(speakingKey === audioKey)}
+              {const zhuyinAlign = $derived(useInlineZhuyin ? alignZhuyinToText(phrase.text, phrase.reading) : null)}
+              {const displayPhraseReading = $derived(
+                zhuyinAlign
+                  ? (zhuyinAlign.aligned ? '' : zhuyinAlign.fallbackZhuyin)
+                  : formatReadingForLocale(phrase.reading, activeRegion!, lang)
+              )}
+              {const phraseGloss = $derived(resolveLocalizedGloss(phrase, activeRegion!, lang))}
               <div class="lexicon-phrase-card">
                 <div class="lexicon-phrase-top">
-                  <div class="lexicon-phrase-text">
-                    {#each splitTextChars(phrase.text) as tok, cIdx (cIdx)}
-                      {#if tok.clickable}
-                        <button
-                          type="button"
-                          class="lexicon-char-btn {tok.isTarget ? 'is-target' : ''}"
-                          title={t(dict, 'playInspectChar')}
-                          onclick={() => handleCharClick(tok.ch)}
-                        >{tok.ch}</button>
-                      {:else}
-                        <span class="lexicon-punct">{tok.ch}</span>
-                      {/if}
-                    {/each}
+                  <div class="lexicon-phrase-text {zhuyinAlign?.aligned ? 'has-inline-zhuyin' : ''}">
+                    {#if zhuyinAlign?.aligned}
+                      {#each zhuyinAlign.aligned as tok, cIdx (cIdx)}
+                        {#if tok.zhuyin}
+                          <span class="lexicon-char-zhuyin-pair">
+                            <button
+                              type="button"
+                              class="lexicon-char-btn {matchesTargetChar(tok.ch, glyphMeta.char) ? 'is-target' : ''}"
+                              title={t(dict, 'playInspectChar')}
+                              onclick={() => handleCharClick(tok.ch)}
+                            >{tok.ch}</button>
+                            <ZhuyinRuby zhuyin={tok.zhuyin} />
+                          </span>
+                        {:else if isSinosphereChar(tok.ch)}
+                          <button
+                            type="button"
+                            class="lexicon-char-btn {matchesTargetChar(tok.ch, glyphMeta.char) ? 'is-target' : ''}"
+                            title={t(dict, 'playInspectChar')}
+                            onclick={() => handleCharClick(tok.ch)}
+                          >{tok.ch}</button>
+                        {:else}
+                          <span class="lexicon-punct">{tok.ch}</span>
+                        {/if}
+                      {/each}
+                    {:else}
+                      {#each splitTextChars(phrase.text) as tok, cIdx (cIdx)}
+                        {#if tok.clickable}
+                          <button
+                            type="button"
+                            class="lexicon-char-btn {tok.isTarget ? 'is-target' : ''}"
+                            title={t(dict, 'playInspectChar')}
+                            onclick={() => handleCharClick(tok.ch)}
+                          >{tok.ch}</button>
+                        {:else}
+                          <span class="lexicon-punct">{tok.ch}</span>
+                        {/if}
+                      {/each}
+                    {/if}
                   </div>
                   <button
                     type="button"
@@ -273,11 +394,11 @@
                     <Icon name="volume-2" size={14} class="lexicon-audio-icon" />
                   </button>
                 </div>
-                {#if phrase.reading}
-                  <div class="lexicon-phrase-reading">{phrase.reading}</div>
+                {#if displayPhraseReading}
+                  <div class="lexicon-phrase-reading">{displayPhraseReading}</div>
                 {/if}
-                {#if phrase.gloss}
-                  <div class="lexicon-phrase-gloss">{phrase.gloss}</div>
+                {#if phraseGloss}
+                  <div class="lexicon-phrase-gloss">{phraseGloss}</div>
                 {/if}
               </div>
             {/each}
@@ -286,6 +407,13 @@
         {/if}
 
         {#if activeEntry.sentence}
+        {const sentenceZhuyin = $derived(useInlineZhuyin ? alignZhuyinToText(activeEntry.sentence.text, activeEntry.sentence.reading) : null)}
+        {const displaySentenceReading = $derived(
+          sentenceZhuyin
+            ? (sentenceZhuyin.aligned ? '' : sentenceZhuyin.fallbackZhuyin)
+            : formatReadingForLocale(activeEntry.sentence.reading, activeRegion!, lang)
+        )}
+        {const sentenceGloss = $derived(resolveLocalizedGloss(activeEntry.sentence, activeRegion!, lang))}
         <div class="lexicon-block lexicon-sentence-block">
           <div class="lexicon-sentence-head">
             <h3 class="lexicon-sublabel">{t(dict, 'charExampleSentence')}</h3>
@@ -300,23 +428,56 @@
               <span>{t(dict, 'playPronounceChar')}</span>
             </button>
           </div>
-          <p class="lexicon-sentence-text">
-            {#each splitTextChars(activeEntry.sentence.text) as tok, cIdx (cIdx)}
-              {#if tok.clickable}
-                <button
-                  type="button"
-                  class="lexicon-char-btn {tok.isTarget ? 'is-target' : ''}"
-                  title={t(dict, 'playInspectChar')}
-                  onclick={() => handleCharClick(tok.ch)}
-                >{tok.ch}</button>
-              {:else}
-                <span class="lexicon-punct">{tok.ch}</span>
-              {/if}
-            {/each}
+          <p class="lexicon-sentence-text {sentenceZhuyin?.aligned ? 'has-inline-zhuyin' : ''}">
+            {#if sentenceZhuyin?.aligned}
+              {#each sentenceZhuyin.aligned as tok, cIdx (cIdx)}
+                {#if tok.zhuyin}
+                  <span class="lexicon-char-zhuyin-pair">
+                    <button
+                      type="button"
+                      class="lexicon-char-btn {matchesTargetChar(tok.ch, glyphMeta.char) ? 'is-target' : ''}"
+                      title={t(dict, 'playInspectChar')}
+                      onclick={() => handleCharClick(tok.ch)}
+                    >{tok.ch}</button>
+                    <ZhuyinRuby zhuyin={tok.zhuyin} />
+                  </span>
+                {:else if isSinosphereChar(tok.ch)}
+                  <button
+                    type="button"
+                    class="lexicon-char-btn {matchesTargetChar(tok.ch, glyphMeta.char) ? 'is-target' : ''}"
+                    title={t(dict, 'playInspectChar')}
+                    onclick={() => handleCharClick(tok.ch)}
+                  >{tok.ch}</button>
+                {:else}
+                  <span class="lexicon-punct">{tok.ch}</span>
+                {/if}
+              {/each}
+            {:else}
+              {#each splitTextChars(activeEntry.sentence.text) as tok, cIdx (cIdx)}
+                {#if tok.clickable}
+                  <button
+                    type="button"
+                    class="lexicon-char-btn {tok.isTarget ? 'is-target' : ''}"
+                    title={t(dict, 'playInspectChar')}
+                    onclick={() => handleCharClick(tok.ch)}
+                  >{tok.ch}</button>
+                {:else}
+                  <span class="lexicon-punct">{tok.ch}</span>
+                {/if}
+              {/each}
+            {/if}
           </p>
-          <p class="lexicon-sentence-reading">{activeEntry.sentence.reading}</p>
-          <p class="lexicon-sentence-gloss">{activeEntry.sentence.gloss}</p>
+          {#if displaySentenceReading}
+            <p class="lexicon-sentence-reading">{displaySentenceReading}</p>
+          {/if}
+          {#if sentenceGloss}
+            <p class="lexicon-sentence-gloss">{sentenceGloss}</p>
+          {/if}
         </div>
+        {/if}
+
+        {#if activeEntry.phrases.length === 0 && !activeEntry.sentence}
+          <p class="lexicon-rare-note">{t(dict, 'lexiconRareNoUsage')}</p>
         {/if}
       </div>
     {/if}
@@ -538,6 +699,30 @@
 
   .lexicon-punct {
     white-space: pre-wrap;
+  }
+
+  .lexicon-phrase-text.has-inline-zhuyin {
+    align-items: center;
+    row-gap: 4px;
+  }
+
+  .lexicon-sentence-text.has-inline-zhuyin {
+    line-height: 1.75;
+  }
+
+  .lexicon-char-zhuyin-pair {
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    margin-right: 2px;
+    vertical-align: middle;
+  }
+
+  .lexicon-rare-note {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: var(--ink-muted);
   }
 
   .lexicon-phrase-reading {

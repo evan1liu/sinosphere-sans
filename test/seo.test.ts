@@ -124,7 +124,7 @@ describe('SEO builders, sitemaps, llms.txt & hooks.server.ts 301/noindex rules',
 
     const core = buildCoreSitemapXml(ORIGIN);
     expect((core.match(/<url>/g) || []).length).toBe(6);
-    for (const p of ['/', '/letter', '/history', '/contributors', '/about', '/donations']) {
+    for (const p of ['/', '/my-font', '/history', '/contributors', '/about', '/donations']) {
       expect(core).toContain(`<loc>${ORIGIN}${p}</loc>`);
     }
     expect(core).not.toContain('#');
@@ -144,8 +144,11 @@ describe('SEO builders, sitemaps, llms.txt & hooks.server.ts 301/noindex rules',
     expect(home.canonical).toBe(`${ORIGIN}/`);
     expect(home.description).toContain('2,5000 drawings');
     const homeLd = parseJsonLd(home.jsonLdScript);
+    const appNode = homeLd['@graph'].find((n: { '@type': string }) => n['@type'] === 'WebApplication');
     const datasetNode = homeLd['@graph'].find((n: { '@type': string }) => n['@type'] === 'Dataset');
+    expect(appNode?.inLanguage).toEqual(['en', 'zh-CN', 'ja', 'ko', 'zh-TW', 'zh-HK']);
     expect(datasetNode).toBeTruthy();
+    expect(datasetNode.inLanguage).toEqual(['en', 'zh-CN', 'ja', 'ko', 'zh-TW', 'zh-HK']);
     expect(datasetNode.creator).toEqual({
       '@type': 'Person',
       name: 'Evan Liu',

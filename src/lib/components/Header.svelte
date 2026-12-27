@@ -43,9 +43,6 @@
 
   const NAV_ITEMS = [
     { href: '/', labelKey: 'navMatrix', fallback: 'Characters', match: (p: string) => p === '/' || p.startsWith('/char/') },
-    { href: '/play', labelKey: 'navPlay', fallback: 'Draw', match: (p: string) => p.startsWith('/play') },
-    { href: '/my-font', labelKey: 'navMyFont', fallback: 'My Font', match: (p: string) => p.startsWith('/my-font') },
-    { href: '/letter', labelKey: 'navLetter', fallback: 'Write a Letter', match: (p: string) => p.startsWith('/letter') || p.startsWith('/l/') },
     { href: '/contributors', labelKey: 'navContributors', fallback: 'Contributors', match: (p: string) => p.startsWith('/contributors') || p === '/history' },
     { href: '/about', labelKey: 'navNotes', fallback: 'About', match: (p: string) => p === '/about' },
     ...(stripeUrl ? [{ href: '/donations', labelKey: 'navDonations', fallback: 'Support', match: (p: string) => p === '/donations' }] : []),

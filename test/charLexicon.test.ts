@@ -2,22 +2,37 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compile } from 'svelte/compiler';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveGlyphParam } from '$lib/server/catalogQuery';
+import { LANGUAGES as CLIENT_LANGUAGES } from '$lib/constants';
+import { LANGUAGES as SERVER_LANGUAGES } from '$lib/server/i18nStrings';
 import {
+  ALL_REGIONS,
+  REGION_FLAGS,
+  deriveFlaggedRegions,
   getCharLexicon,
+  getCharLexiconAsync,
   getCharLexiconCount,
   type CharLexiconEntry,
   type LexiconRegionId,
 } from '$lib/server/charLexicon';
 import { getRegionalReadings } from '$lib/server/regionalReadings';
-import { getCharLexiconAsync } from '$lib/server/charLexicon';
 vi.mock('$lib/state/appState.svelte', () => ({ getAppState: () => ({ openCharModal: vi.fn() }) }));
 import { createServer } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import type { GlyphMeta } from '$lib/types';
 import type { R2Bucket } from '$lib/server/api/d1Types';
 import { speakRegionalText, stopPronunciationSpeech } from '$lib/utils/pronunciationAudio';
+import {
+  alignZhuyinToText,
+  formatReadingForLocale,
+  formatRegionMeaningForLocale,
+  isLikelyRawEnglish,
+  pinyinSyllableToZhuyin,
+  pinyinToZhuyin,
+  pinyinToZhuyinSyllables,
+  segmentPinyinWord,
+} from '$lib/utils/zhuyin';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA_PATH = path.join(ROOT, 'src/lib/server/data/charLexiconData.json');
@@ -366,9 +381,26 @@ describe('CharLexiconSection component & full-page-only scoping (#3389, #3571)',
       expect(out.warnings, `${rel} (${target})`).toEqual([]);
     }
 
+    const zhuyinRel = 'src/lib/components/ZhuyinRuby.svelte';
+    const zhuyinSrc = fs.readFileSync(path.join(ROOT, zhuyinRel), 'utf8');
+    for (const target of ['server', 'client'] as const) {
+      const out = compile(zhuyinSrc, { filename: zhuyinRel, generate: target });
+      expect(out.warnings, `${zhuyinRel} (${target})`).toEqual([]);
+    }
+
+    const detailRel = 'src/lib/components/CharDetailPanel.svelte';
+    const detailSrc = fs.readFileSync(path.join(ROOT, detailRel), 'utf8');
+    for (const target of ['server', 'client'] as const) {
+      const out = compile(detailSrc, { filename: detailRel, generate: target });
+      expect(out.warnings, `${detailRel} (${target})`).toEqual([]);
+    }
+
     expect(src).toContain('{#if activeEntry.sentence}');
     expect(src).toContain('{#if activeEntry.phrases.length > 0}');
     expect(src).toContain('matchesTargetChar');
+    expect(src).toContain("const REGION_ORDER: ReadonlyArray<LexiconRegionId> = ['cn', 'jp', 'kr', 'tw', 'hk']");
+    expect(detailSrc).toContain("normFlags.includes('🇹🇼')");
+    expect(detailSrc).toContain('FLAG_POPULATION_ORDER');
 
     const pageSrc = fs.readFileSync(path.join(ROOT, 'src/routes/char/[char]/+page.svelte'), 'utf8');
     const detailIdx = pageSrc.indexOf('<CharDetailPanel');
@@ -384,15 +416,25 @@ describe('CharLexiconSection component & full-page-only scoping (#3389, #3571)',
 });
 
 
+let sharedLexiconServer: Awaited<ReturnType<typeof createServer>> | null = null;
+let sharedLexiconMod: { module: any; renderer: any } | null = null;
 async function renderLexiconSsr(props: Record<string, unknown>): Promise<string> {
-  const stubPath = path.join('/tmp', 'sinosphere-char-lexicon-app-state-stub.ts');
-  fs.writeFileSync(stubPath, 'export function getAppState(){ return { openCharModal() {} }; }');
-  const server = await createServer({ configFile: false, plugins: [svelte({ configFile: false })], resolve: { alias: [{ find: /^\$lib\/state\/appState\.svelte$/, replacement: stubPath }, { find: '$lib', replacement: path.join(ROOT, 'src/lib') }] }, server: { middlewareMode: true }, appType: 'custom' });
-  try {
-    const [module, renderer] = await Promise.all([server.ssrLoadModule('/src/lib/components/CharLexiconSection.svelte'), server.ssrLoadModule('svelte/server')]);
-    return String(renderer.render(module.default, { props }).body);
-  } finally { await server.close(); }
+  if (!sharedLexiconServer) {
+    const stubPath = path.join('/tmp', 'sinosphere-char-lexicon-app-state-stub.ts');
+    fs.writeFileSync(stubPath, 'export function getAppState(){ return { openCharModal() {} }; }');
+    sharedLexiconServer = await createServer({ configFile: false, plugins: [svelte({ configFile: false })], resolve: { alias: [{ find: /^\$lib\/state\/appState\.svelte$/, replacement: stubPath }, { find: '$lib', replacement: path.join(ROOT, 'src/lib') }] }, server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+    const [module, renderer] = await Promise.all([sharedLexiconServer.ssrLoadModule('/src/lib/components/CharLexiconSection.svelte'), sharedLexiconServer.ssrLoadModule('svelte/server')]);
+    sharedLexiconMod = { module, renderer };
+  }
+  return String(sharedLexiconMod!.renderer.render(sharedLexiconMod!.module.default, { props }).body);
 }
+afterAll(async () => {
+  if (sharedLexiconServer) {
+    await sharedLexiconServer.close();
+    sharedLexiconServer = null;
+    sharedLexiconMod = null;
+  }
+});
 
 describe('sharded async lexicon and SSR output', () => {
   const glyph = (char: string, scriptType = 'hanzi_shared'): GlyphMeta => ({
@@ -403,13 +445,170 @@ describe('sharded async lexicon and SSR output', () => {
   const bucketFor = (data: Record<string, unknown>) => ({ get: vi.fn(async (key: string) => data[key] === undefined ? null : ({ json: async () => data[key] })) }) as unknown as R2Bucket;
 
   it('renders phrase, sentence, and clickable links in server HTML', async () => {
-    const entry = { def: { en: 'love', 'zh-TW': '愛', 'zh-CN': '爱', ja: '愛', ko: '사랑' }, regions: { tw: phraseRegion }, links: [{ char: '爱', relation: 'simplified' as const }] };
+    const entry = { def: { en: 'love', 'zh-TW': '愛', 'zh-HK': '愛', 'zh-CN': '爱', ja: '愛', ko: '사랑' }, regions: { tw: phraseRegion }, links: [{ char: '爱', relation: 'simplified' as const }] };
     const html = await renderLexiconSsr({ lang: 'en', dict: { charLexiconTitle: 'Lexicon', lexiconRelatedForms: 'Related forms', lexiconLinkSimplified: 'Simplified', charCommonPhrases: 'Common phrases', region_tw: 'Taiwan' }, glyphMeta: glyph('愛'), lexicon: entry });
     expect(html).toContain('lexicon-card');
     expect(html).toContain('lexicon-phrase-card');
     expect(html).toContain('lexicon-sentence-block');
     expect(html).toContain('Simplified');
     expect(html).toContain('愛');
+  });
+
+  it('converts Pinyin to Zhuyin, aligns syllables to Hanzi, and enforces native locale phonetics with zero English leaks', async () => {
+    // 1. Unit tests for zhuyin.ts
+    expect(pinyinSyllableToZhuyin('bà')).toBe('ㄅㄚˋ');
+    expect(pinyinSyllableToZhuyin('ba')).toBe('˙ㄅㄚ');
+    expect(pinyinSyllableToZhuyin('ba5')).toBe('˙ㄅㄚ');
+    expect(pinyinSyllableToZhuyin('lǎo')).toBe('ㄌㄠˇ');
+    expect(pinyinSyllableToZhuyin('nǚ')).toBe('ㄋㄩˇ');
+    expect(pinyinSyllableToZhuyin('lüè')).toBe('ㄌㄩㄝˋ');
+    expect(pinyinSyllableToZhuyin('qù')).toBe('ㄑㄩˋ');
+    expect(pinyinSyllableToZhuyin('zhī')).toBe('ㄓ');
+    expect(pinyinSyllableToZhuyin('yī')).toBe('ㄧ');
+    expect(pinyinSyllableToZhuyin('yuán')).toBe('ㄩㄢˊ');
+    expect(segmentPinyinWord('bàba')).toEqual(['bà', 'ba']);
+    expect(segmentPinyinWord('chéngshì')).toEqual(['chéng', 'shì']);
+    expect(segmentPinyinWord("Xī'ān")).toEqual(['Xī', 'ān']);
+    expect(pinyinToZhuyin('bà ba · ㄅㄚˋ ˙ㄅㄚ')).toBe('ㄅㄚˋ ˙ㄅㄚ');
+    expect(pinyinToZhuyin('xíng / háng')).toBe('ㄒㄧㄥˊ / ㄏㄤˊ');
+    expect(pinyinToZhuyin('Nǐ bàba hǎo ma? Nǐ māma ne?')).toBe('ㄋㄧˇ ㄅㄚˋ ˙ㄅㄚ ㄏㄠˇ ˙ㄇㄚ ㄋㄧˇ ㄇㄚ ˙ㄇㄚ ˙ㄋㄜ');
+
+    const alignedSentence = alignZhuyinToText('你爸爸好嗎？你媽媽呢？', 'Nǐ bàba hǎo ma? Nǐ māma ne?');
+    expect(alignedSentence.aligned).not.toBeNull();
+    expect(alignedSentence.aligned!.filter((t) => t.isHanzi).map((t) => t.zhuyin)).toEqual([
+      'ㄋㄧˇ', 'ㄅㄚˋ', '˙ㄅㄚ', 'ㄏㄠˇ', '˙ㄇㄚ', 'ㄋㄧˇ', 'ㄇㄚ', '˙ㄇㄚ', '˙ㄋㄜ',
+    ]);
+
+    expect(isLikelyRawEnglish('crafty; artful')).toBe(true);
+    expect(isLikelyRawEnglish('(maai4) crafty; artful')).toBe(true);
+    expect(isLikelyRawEnglish('愛、喜愛、珍惜')).toBe(false);
+    expect(formatReadingForLocale('あいじょう (aijō)', 'jp', 'ja')).toBe('あいじょう');
+    expect(formatReadingForLocale('Asa okite, atsui ocha o nomimashita.', 'jp', 'ja')).toBe('');
+    expect(formatReadingForLocale('aejeong', 'kr', 'ko')).toBe('');
+    expect(formatReadingForLocale('bà ba · ㄅㄚˋ ˙ㄅㄚ', 'tw', 'zh-TW')).toBe('ㄅㄚˋ ˙ㄅㄚ');
+    expect(formatRegionMeaningForLocale('(bà) father, papa', 'tw', 'zh-TW')).toBe('ㄅㄚˋ');
+    expect(formatRegionMeaningForLocale('(maai4) crafty; artful', 'hk', 'zh-HK')).toBe('maai4');
+    expect(formatRegionMeaningForLocale('(bà · ㄅㄚˋ) 稱謂。子女對父親的稱呼。', 'tw', 'zh-TW')).toBe('(ㄅㄚˋ) 稱謂。子女對父親的稱呼。');
+    expect(formatRegionMeaningForLocale('(mái · ㄇㄞˊ) 【集韻】莫佳切，音䁲。意黠也。', 'tw', 'zh-TW')).toBe('(ㄇㄞˊ) 【集韻】莫佳切，音䁲。意黠也。');
+    expect(formatRegionMeaningForLocale('crafty; artful', 'hk', 'zh-TW')).toBe('');
+
+    // 2. R2 shard for 爸 (English-only def.en, mixed Pinyin+Zhuyin phrases, compound Pinyin sentence)
+    const baShard = {
+      def: { en: 'father, papa' },
+      regions: {
+        tw: {
+          meaning: '(bà) father, papa',
+          phrases: [
+            { text: '爸爸', reading: 'bà ba · ㄅㄚˋ ˙ㄅㄚ', gloss: '(coll.) father; dad' },
+            { text: '老爸', reading: 'lǎo bà · ㄌㄠˇ ㄅㄚˋ', gloss: 'father; dad' },
+          ],
+          sentence: { text: '你爸爸好嗎？你媽媽呢？', reading: 'Nǐ bàba hǎo ma? Nǐ māma ne?', gloss: 'How is your father? And your mom?' },
+        },
+        hk: {
+          meaning: '(baa1) father, papa',
+          phrases: [{ text: '爸爸', reading: 'baa1 baa1', gloss: '(coll.) father; dad' }],
+          sentence: { text: '佢細個嗰陣爸爸好縱佢。', reading: 'keoi5 sai3 go3 go2 zan6 baa1 baa1 hou2 zung3 keoi5.', gloss: 'As a child, dad spoiled them.' },
+        },
+        cn: {
+          meaning: '(bà) father, papa',
+          phrases: [{ text: '爸爸', reading: 'bà ba', gloss: '(coll.) father; dad' }],
+          sentence: { text: '你爸爸好吗？', reading: 'Nǐ bàba hǎo ma?', gloss: 'How is your father?' },
+        },
+      },
+    };
+    const baMeta = resolveGlyphParam('爸')!;
+    const baEntry = await getCharLexiconAsync('爸', baMeta, getRegionalReadings(baMeta), bucketFor({ 'lexicon/v1/0072.json': { '爸': baShard } }));
+    expect(baEntry).not.toBeNull();
+    expect(baEntry!.def.en).toBe('father, papa');
+    expect(baEntry!.def['zh-TW']).toContain('ㄅㄚˋ');
+    expect(baEntry!.def['zh-TW']).not.toContain('father');
+    expect(baEntry!.def['zh-HK']).toContain('baa1');
+    expect(baEntry!.def['zh-HK']).not.toContain('father');
+
+    // zh-TW SSR on 爸: inline Zhuyin beside chars, ZERO Pinyin, ZERO English
+    const twHtml = await renderLexiconSsr({
+      lang: 'zh-TW',
+      dict: { charLexiconTitle: '字義與用法', charCommonPhrases: '常見詞語', charExampleSentence: '例句', region_tw: '臺灣', region_hk: '香港', region_cn: '中國', playPronounceChar: '朗讀發音', playInspectChar: '查看字形詳情' },
+      glyphMeta: baMeta,
+      lexicon: baEntry,
+    });
+    expect(twHtml).toContain('id="lexicon-panel-tw"');
+    expect(twHtml).toContain('lexicon-char-zhuyin-pair');
+    expect(twHtml).toContain('zhuyin-ruby');
+    expect(twHtml).toContain('ㄅ');
+    expect(twHtml).not.toContain('bà ba');
+    expect(twHtml).not.toContain('Nǐ bàba');
+    expect(twHtml).not.toContain('father');
+    expect(twHtml).not.toContain('How is your father');
+    expect(twHtml).not.toContain('lexicon-phrase-gloss');
+    expect(twHtml).not.toContain('lexicon-sentence-gloss');
+    expect(twHtml).not.toContain('lexicon-def-sub');
+
+    // zh-HK SSR on 爸: defaults to HK tab, Jyutping only, ZERO Pinyin, ZERO English
+    const hkHtml = await renderLexiconSsr({
+      lang: 'zh-HK',
+      dict: { charLexiconTitle: '字義與用法', charCommonPhrases: '常見詞語', charExampleSentence: '例句', region_tw: '臺灣', region_hk: '香港', region_cn: '中國', playPronounceChar: '朗讀發音', playInspectChar: '查看字形詳情' },
+      glyphMeta: baMeta,
+      lexicon: baEntry,
+    });
+    expect(hkHtml).toContain('id="lexicon-panel-hk"');
+    expect(hkHtml).toContain('baa1 baa1');
+    expect(hkHtml).not.toContain('father');
+    expect(hkHtml).not.toContain('bà ba');
+    expect(hkHtml).not.toContain('spoiled');
+
+    // ja SSR on 愛: Kana only, ZERO (aijō) romaji, ZERO English
+    const aiCurated = getCharLexicon('愛')!;
+    const jaHtml = await renderLexiconSsr({
+      lang: 'ja',
+      dict: { charLexiconTitle: '意味と用例', charCommonPhrases: 'よく使う言葉', charExampleSentence: '例文', region_jp: '日本', playPronounceChar: '発音を聞く', playInspectChar: '字形を見る' },
+      glyphMeta: glyph('愛'),
+      lexicon: aiCurated,
+    });
+    expect(jaHtml).toContain('id="lexicon-panel-jp"');
+    expect(jaHtml).toContain('あいじょう');
+    expect(jaHtml).not.toContain('aijō');
+    expect(jaHtml).not.toContain('Ai o komete');
+    expect(jaHtml).not.toContain('affection');
+
+    // ko SSR on 花 (flagged across all 5 regions including kr): Hangul only, ZERO romaji, ZERO English
+    const huaCurated = getCharLexicon('花')!;
+    const koHtml = await renderLexiconSsr({
+      lang: 'ko',
+      dict: { charLexiconTitle: '뜻과 용례', charCommonPhrases: '자주 쓰이는 표현', charExampleSentence: '예문', region_cn: '중국', region_jp: '일본', region_kr: '한국', region_tw: '대만', region_hk: '홍콩', playPronounceChar: '발음 듣기', playInspectChar: '글자 정보 보기' },
+      glyphMeta: resolveGlyphParam('花')!,
+      lexicon: huaCurated,
+    });
+    expect(koHtml).toContain('id="lexicon-panel-kr"');
+    expect(koHtml).not.toContain('hwabyeong');
+    expect(koHtml).not.toContain('flower');
+
+    // 3. Rare char 㜥 (U+3725) with English-only R2 shard and no phrases/sentences
+    const rareChar = '㜥';
+    const rareMeta = resolveGlyphParam(rareChar)!;
+    const rareBucket = bucketFor({
+      'lexicon/v1/0037.json': {
+        '㜥': {
+          def: { en: 'crafty; artful' },
+          regions: { hk: { meaning: '(maai4) crafty; artful', phrases: [] } },
+        },
+      },
+    });
+    const rareEntry = await getCharLexiconAsync(rareChar, rareMeta, getRegionalReadings(rareMeta), rareBucket);
+    expect(rareEntry).not.toBeNull();
+    expect(rareEntry!.def.en).toBe('crafty; artful');
+    for (const l of ['zh-TW', 'zh-HK', 'zh-CN', 'ja', 'ko'] as const) {
+      expect(rareEntry!.def[l]).not.toMatch(/crafty|artful/i);
+    }
+    const rareTwHtml = await renderLexiconSsr({
+      lang: 'zh-TW',
+      dict: { charLexiconTitle: '字義與用法', region_hk: '香港', lexiconRareNoUsage: '罕用字或古字，現代日常用語中較少見常見詞語與例句。' },
+      glyphMeta: rareMeta,
+      lexicon: rareEntry,
+    });
+    expect(rareTwHtml).not.toMatch(/crafty|artful/i);
+    expect(rareTwHtml).toContain('罕用字或古字');
+    expect(rareTwHtml).toContain('lexicon-rare-note');
   });
 
   it('uses exact R2 shard keys and caches shard misses/hits in the isolate', async () => {
@@ -464,5 +663,223 @@ describe('sharded async lexicon and SSR output', () => {
     expect(html).toContain('id="lexicon-panel-jp"');
     const explicit = await renderLexiconSsr({ lang: 'zh-CN', dict: {}, glyphMeta: glyph('漢'), lexicon: entry, selectedRegion: 'cn' });
     expect(explicit).toContain('id="lexicon-panel-cn"');
+  });
+
+  it('enforces canonical CN -> JP -> KR -> TW -> HK order across LANGUAGES, ALL_REGIONS, REGION_FLAGS, and SSR tabs (#3813)', async () => {
+    const expectedLangs = ['en', 'zh-CN', 'ja', 'ko', 'zh-TW', 'zh-HK'];
+    expect(CLIENT_LANGUAGES.map((l) => l.code)).toEqual(expectedLangs);
+    expect(SERVER_LANGUAGES.map((l) => l.code)).toEqual(expectedLangs);
+    expect(ALL_REGIONS).toEqual(['cn', 'jp', 'kr', 'tw', 'hk']);
+    expect(REGION_FLAGS).toEqual([
+      ['🇨🇳', 'cn'],
+      ['🇯🇵', 'jp'],
+      ['🇰🇷', 'kr'],
+      ['🇹🇼', 'tw'],
+      ['🇭🇰', 'hk'],
+    ]);
+
+    const huaMeta = resolveGlyphParam('花')!;
+    const huaLex = getCharLexicon('花', huaMeta, getRegionalReadings(huaMeta))!;
+    const twHtml = await renderLexiconSsr({
+      lang: 'zh-TW',
+      dict: { region_cn: '中國', region_jp: '日本', region_kr: '韓國', region_tw: '臺灣', region_hk: '香港' },
+      glyphMeta: huaMeta,
+      lexicon: huaLex,
+    });
+    const tabIds = Array.from(twHtml.matchAll(/id="lexicon-tab-(cn|jp|kr|tw|hk)"/g)).map((m) => m[1]);
+    expect(tabIds).toEqual(['cn', 'jp', 'kr', 'tw', 'hk']);
+    // Still auto-selects Taiwan tab when UI language is zh-TW
+    expect(twHtml).toContain('id="lexicon-panel-tw"');
+  });
+
+  it('rejects Hokkien POJ/Jyutping/English gibberish and eliminates Pinyin leaks on Taiwan tab (#3810)', async () => {
+    // Structural rejection of Hokkien POJ, Jyutping, Hanzi, and English prose
+    expect(pinyinToZhuyinSyllables('Chit ê lâng si̍t-chāi bē-khuai-tit.')).toEqual([]);
+    expect(pinyinToZhuyinSyllables('si̍t-chāi')).toEqual([]);
+    expect(pinyinToZhuyinSyllables('bē-khuai-tit')).toEqual([]);
+    expect(pinyinToZhuyinSyllables('[Announcement]')).toEqual([]);
+    expect(pinyinToZhuyinSyllables('faa6 maai6')).toEqual([]);
+    expect(pinyinToZhuyinSyllables('漢字 huā')).toEqual([]);
+    expect(alignZhuyinToText('這個人實在袂佝得。', 'Chit ê lâng si̍t-chāi bē-khuai-tit.')).toEqual({
+      aligned: null,
+      fallbackZhuyin: '',
+    });
+
+    // Pure Zhuyin without Pinyin on Taiwan meaning & readings across locales
+    expect(formatRegionMeaningForLocale('huā · ㄏㄨㄚ', 'tw', 'zh-TW')).toBe('ㄏㄨㄚ');
+    expect(formatRegionMeaningForLocale('(huā · ㄏㄨㄚ) 花朵', 'tw', 'zh-TW')).toBe('(ㄏㄨㄚ) 花朵');
+    expect(formatRegionMeaningForLocale('（huā · ㄏㄨㄚ）花朵', 'tw', 'zh-TW')).toBe('(ㄏㄨㄚ) 花朵');
+    expect(formatReadingForLocale('huā yuán · ㄏㄨㄚ ㄩㄢˊ', 'tw', 'en')).toBe('ㄏㄨㄚ ㄩㄢˊ');
+
+    // SSR on 花 Taiwan tab even under English UI shows vertical Zhuyin with ZERO Pinyin while keeping English gloss
+    const huaMeta = resolveGlyphParam('花')!;
+    const huaLex = getCharLexicon('花', huaMeta, getRegionalReadings(huaMeta))!;
+    const enTwHtml = await renderLexiconSsr({
+      lang: 'en',
+      dict: { region_cn: 'China', region_jp: 'Japan', region_kr: 'Korea', region_tw: 'Taiwan', region_hk: 'Hong Kong' },
+      glyphMeta: huaMeta,
+      lexicon: huaLex,
+      selectedRegion: 'tw',
+    });
+    expect(enTwHtml).toContain('id="lexicon-panel-tw"');
+    expect(enTwHtml).toContain('zhuyin-ruby');
+    expect(enTwHtml).not.toContain('huā yuán');
+    expect(enTwHtml).not.toContain('Yángmíngshān');
+    expect(enTwHtml).toContain('lexicon-phrase-gloss');
+  });
+
+  it('renders ZhuyinRuby with compact 3-symbol height data-len="3" and authentic asymmetric SVG 3rd-tone glyph (#3812)', async () => {
+    const shuiMeta = resolveGlyphParam('水')!;
+    const entry: CharLexiconEntry = {
+      def: { en: 'water', 'zh-TW': '水', 'zh-HK': '水', 'zh-CN': '水', ja: '水', ko: '물' },
+      regions: {
+        tw: {
+          meaning: '液體、河流。',
+          phrases: [
+            { text: '水溝', reading: 'shuǐ gōu · ㄕㄨㄟˇ ㄍㄡ', gloss: 'gutter' },
+            { text: '爸爸', reading: 'bà ba · ㄅㄚˋ ˙ㄅㄚ', gloss: 'dad' },
+          ],
+          sentence: { text: '水溝裡的水很清澈。', reading: 'Shuǐgōu lǐ de shuǐ hěn qīngchè.', gloss: 'The water in the gutter is clear.' },
+        },
+      },
+    };
+    const html = await renderLexiconSsr({
+      lang: 'zh-TW',
+      dict: { region_tw: '臺灣' },
+      glyphMeta: shuiMeta,
+      lexicon: entry,
+      selectedRegion: 'tw',
+    });
+    // 3-symbol stack (ㄕㄨㄟˇ) gets compact data-len="3" and custom asymmetric SVG 3rd-tone glyph (not raw 'ˇ' text!)
+    expect(html).toContain('data-len="3"');
+    expect(html).toContain('data-tone="3"');
+    expect(html).toContain('zhuyin-tone-3');
+    expect(html).toContain('M1.4 5.6 L4.6 9.6 L10.8 1.8');
+    // 2-symbol stack (ㄍㄡ) gets data-len="2" and data-tone="1"
+    expect(html).toContain('data-len="2"');
+    expect(html).toContain('data-tone="1"');
+    // Neutral tone (˙ㄅㄚ) gets crisp SVG dot above column
+    expect(html).toContain('zhuyin-neutral-svg');
+    // No raw Unicode caron U+02C7 rendered in tone mark
+    expect(html).not.toContain('ˇ');
+  });
+
+  it('renders localized t[lang] translations on cross-region phrases & sentences without leaking English (#3811)', async () => {
+    const huaMeta = resolveGlyphParam('花')!;
+    const entry: CharLexiconEntry = {
+      def: { en: 'flower', 'zh-TW': '花朵', 'zh-HK': '花朵', 'zh-CN': '花朵', ja: '花', ko: '꽃' },
+      regions: {
+        tw: {
+          meaning: '花朵',
+          phrases: [
+            { text: '花園', reading: 'huā yuán', gloss: 'garden', t: { 'zh-TW': '花園', ja: '庭園' } },
+          ],
+          sentence: {
+            text: '花園裡開滿了花。',
+            reading: 'Huāyuán lǐ kāimǎn le huā.',
+            gloss: 'The garden is full of flowers.',
+            t: { 'zh-TW': '花園裡開滿了花。', ja: '庭に花がいっぱい咲いている。' },
+          },
+        },
+        hk: {
+          meaning: '花朵',
+          phrases: [
+            { text: '行花市', reading: 'haang4 faa1 si5', gloss: 'visit the flower market', t: { 'zh-TW': '逛花市', 'zh-CN': '逛花市' } },
+            { text: '無翻譯詞', reading: 'mou4 faan1 jik6 ci4', gloss: 'untranslated English', t: { 'zh-TW': 'raw English fallback' } },
+          ],
+          sentence: {
+            text: '過年我哋成家去行花市。',
+            reading: 'Gwo3 nin4 ngo5 dei6 sing4 gaa1 heoi3 haang4 faa1 si5.',
+            gloss: 'For New Year our whole family visits the flower market.',
+            t: { 'zh-TW': '過年我們全家去逛花市。' },
+          },
+        },
+        jp: {
+          meaning: '花',
+          phrases: [
+            { text: '花見', reading: 'はなみ (hanami)', gloss: 'cherry blossom viewing', t: { 'zh-TW': '賞花' } },
+          ],
+          sentence: {
+            text: '週末に家族でお花見をしました。',
+            reading: 'Shūmatsu ni kazoku de ohanami o shimashita.',
+            gloss: 'On the weekend I went cherry-blossom viewing with my family.',
+            t: { 'zh-TW': '週末和家人去賞花了。' },
+          },
+        },
+      },
+    };
+
+    // zh-TW viewing HK tab -> renders zh-TW translations, never English
+    const twOnHk = await renderLexiconSsr({ lang: 'zh-TW', dict: { region_hk: '香港' }, glyphMeta: huaMeta, lexicon: entry, selectedRegion: 'hk' });
+    expect(twOnHk).toContain('逛花市');
+    expect(twOnHk).toContain('過年我們全家去逛花市。');
+    expect(twOnHk).not.toContain('visit the flower market');
+    expect(twOnHk).not.toContain('raw English fallback');
+
+    // zh-TW viewing JP tab -> renders zh-TW translations
+    const twOnJp = await renderLexiconSsr({ lang: 'zh-TW', dict: { region_jp: '日本' }, glyphMeta: huaMeta, lexicon: entry, selectedRegion: 'jp' });
+    expect(twOnJp).toContain('賞花');
+    expect(twOnJp).toContain('週末和家人去賞花了。');
+    expect(twOnJp).not.toContain('cherry blossom viewing');
+
+    // zh-TW viewing own TW tab -> suppresses redundant echo where t['zh-TW'] === text
+    const twOnTw = await renderLexiconSsr({ lang: 'zh-TW', dict: { region_tw: '臺灣' }, glyphMeta: huaMeta, lexicon: entry, selectedRegion: 'tw' });
+    expect(twOnTw).not.toContain('lexicon-phrase-gloss');
+    expect(twOnTw).not.toContain('lexicon-sentence-gloss');
+
+    // ja viewing TW tab -> renders ja translation symmetrically [R268]
+    const jaOnTw = await renderLexiconSsr({ lang: 'ja', dict: { region_tw: '台湾' }, glyphMeta: huaMeta, lexicon: entry, selectedRegion: 'tw' });
+    expect(jaOnTw).toContain('庭園');
+    expect(jaOnTw).toContain('庭に花がいっぱい咲いている。');
+  });
+
+  it('guarantees strict parity between character country flags and Meaning & Usage tabs in canonical order (#3829 / R549)', async () => {
+    // 1. 實 has 4 flags (🇯🇵🇰🇷🇹🇼🇭🇰), even if R2 shard only has tw + hk -> all 4 tabs appear in CN->JP->KR->TW->HK order
+    const shiMeta = resolveGlyphParam('實')!;
+    expect(deriveFlaggedRegions(shiMeta)).toEqual(['jp', 'kr', 'tw', 'hk']);
+    const partialShardBucket = bucketFor({
+      'lexicon/v1/005b.json': {
+        '實': {
+          def: { en: 'real, true, solid', 'zh-TW': '真實、實在', 'zh-HK': '真實、實在', 'zh-CN': '真实、实在', ja: '実・まこと', ko: '열매·실제' },
+          regions: {
+            tw: { meaning: '真實、實在。', phrases: [{ text: '實在', reading: 'shí zài · ㄕˊ ㄗㄞˋ', gloss: 'really' }] },
+            hk: { meaning: '真實、實在。', phrases: [{ text: '實際', reading: 'sat6 zai3', gloss: 'actual' }] },
+          },
+        },
+      },
+    });
+    const shiLex = await getCharLexiconAsync('實', shiMeta, getRegionalReadings(shiMeta), partialShardBucket);
+    expect(shiLex).not.toBeNull();
+    expect(Object.keys(shiLex!.regions)).toEqual(['jp', 'kr', 'tw', 'hk']);
+    expect(shiLex!.regions.jp!.meaning).not.toMatch(/real, true, solid/i);
+    expect(shiLex!.regions.kr!.meaning).not.toMatch(/real, true, solid/i);
+
+    const shiHtml = await renderLexiconSsr({
+      lang: 'zh-TW',
+      dict: { region_jp: '日本', region_kr: '韓國', region_tw: '臺灣', region_hk: '香港' },
+      glyphMeta: shiMeta,
+      lexicon: shiLex,
+    });
+    const shiTabs = Array.from(shiHtml.matchAll(/id="lexicon-tab-(cn|jp|kr|tw|hk)"/g)).map((m) => m[1]);
+    expect(shiTabs).toEqual(['jp', 'kr', 'tw', 'hk']);
+
+    // 2. Curated character 們 (4 flags 🇯🇵🇰🇷🇹🇼🇭🇰, curated JSON only had tw+hk) backfills jp+kr to match its 4 flags
+    const menMeta = resolveGlyphParam('們')!;
+    const menLex = getCharLexicon('們', menMeta, getRegionalReadings(menMeta))!;
+    expect(Object.keys(menLex.regions)).toEqual(deriveFlaggedRegions(menMeta));
+    expect(Object.keys(menLex.regions)).toEqual(['jp', 'kr', 'tw', 'hk']);
+
+    // 3. Curated character 愛 (3 flags 🇯🇵🇹🇼🇭🇰) exposes exact same 3 flagged tabs in canonical order
+    const aiMeta = resolveGlyphParam('愛')!;
+    const aiLex = getCharLexicon('愛', aiMeta, getRegionalReadings(aiMeta))!;
+    expect(Object.keys(aiLex.regions)).toEqual(['jp', 'tw', 'hk']);
+    const aiHtml = await renderLexiconSsr({
+      lang: 'en',
+      dict: { region_jp: 'Japan', region_tw: 'Taiwan', region_hk: 'Hong Kong' },
+      glyphMeta: aiMeta,
+      lexicon: aiLex,
+    });
+    const aiTabs = Array.from(aiHtml.matchAll(/id="lexicon-tab-(cn|jp|kr|tw|hk)"/g)).map((m) => m[1]);
+    expect(aiTabs).toEqual(['jp', 'tw', 'hk']);
   });
 });

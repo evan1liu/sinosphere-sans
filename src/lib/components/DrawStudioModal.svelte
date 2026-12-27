@@ -152,7 +152,7 @@
     if (pending) return pending;
 
     const req = doFetch(
-      `/api/glyph-meta?ids=${encodeURIComponent(id)}&readings=1&related=1${wantsMeta ? '&atlas=1' : ''}`
+      `/api/glyph-meta?ids=${encodeURIComponent(id)}&readings=1${wantsMeta ? '&atlas=1' : ''}`
     )
       .then((r) => r.json() as Promise<GlyphMetaApiResponse>)
       .then((res) => {
@@ -182,12 +182,12 @@
 
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { isHistoricalGlyph } from '$lib/domain/catalogRanges';
   import { t, type Dict } from '$lib/i18n';
   import { trackEvent } from '$lib/utils/telemetry';
   import { getAppState } from '$lib/state/appState.svelte';
   import type { LangCode } from '$lib/types';
   import CharDetailPanel from './CharDetailPanel.svelte';
-  import RelatedCharactersGrid from './RelatedCharactersGrid.svelte';
   import Icon from './Icon.svelte';
 
   const appState = getAppState();
@@ -214,14 +214,10 @@
     dict,
     glyphMeta,
     atlasEntry = null,
-    atlasMap = {},
     initialGlyphDetail = null,
     initialReadings = [],
-    initialRelated = [],
     selectedRegion = null,
     onSelectRegion,
-    onSelectGlyph,
-    onAtlasMerge,
     onGlyphLoaded,
     onClose,
   }: Props = $props();
@@ -230,8 +226,6 @@
   let hydratedMeta = $state<GlyphMeta | null>(null);
   let hydratedAtlas = $state<AtlasEntry | null>(null);
   let readings = $state<RegionalReading[]>([]);
-  let related = $state<GlyphMeta[]>([]);
-  let fetchedRelatedAtlas = $state.raw<Record<string, AtlasEntry>>({});
   let loadingFull = $state(false);
   let quickDrawOpen = $state(false);
   let reloadNonce = $state(0);
@@ -241,21 +235,10 @@
   // Opened by char/glyphId only (phrase, results, letters) → stub meta; hydrate the real GlyphMeta from /api/glyph-meta.
   const needsMetaHydration = (m: GlyphMeta | null | undefined): boolean => !m?.flags && !m?.meaning;
   const resolvedMeta = $derived(hydratedMeta && hydratedMeta.id === glyphMeta.id ? hydratedMeta : glyphMeta);
+  const isHistorical = $derived(isHistoricalGlyph(resolvedMeta));
   const resolvedAtlasEntry = $derived(atlasEntry ?? (hydratedAtlas && hydratedMeta?.id === glyphMeta.id ? hydratedAtlas : null));
   const viewPageLabel = $derived(t(dict, 'viewCharPage') !== 'viewCharPage' ? t(dict, 'viewCharPage') : 'View page');
   const viewPageHref = $derived(`/char/${encodeURIComponent(resolvedMeta.char)}`);
-
-  const mergedRelatedAtlas = $derived.by(() => {
-    const out: Record<string, AtlasEntry> = {};
-    for (const rel of related) {
-      const fromFetch = fetchedRelatedAtlas[rel.id];
-      const fromParent = atlasMap[rel.id];
-      if (fromFetch?.s?.length) out[rel.id] = fromFetch;
-      else if (fromParent?.s?.length) out[rel.id] = fromParent;
-      else if (fromFetch || fromParent) out[rel.id] = (fromFetch || fromParent)!;
-    }
-    return out;
-  });
 
   function applyMetaResponse(id: string, metaRes: GlyphMetaApiResponse | null, wantsMeta: boolean): void {
     if (!metaRes) return;
@@ -265,13 +248,6 @@
     if (metaAtlas && wantsMeta) hydratedAtlas = metaAtlas;
     const list = metaRes?.readingsById?.[id];
     if (Array.isArray(list)) readings = list as RegionalReading[];
-    const relList = metaRes?.relatedById?.[id];
-    if (Array.isArray(relList)) related = relList as GlyphMeta[];
-    if (metaRes?.relatedAtlas && typeof metaRes.relatedAtlas === 'object') {
-      const incoming = metaRes.relatedAtlas as Record<string, AtlasEntry>;
-      fetchedRelatedAtlas = incoming;
-      onAtlasMerge?.(incoming);
-    }
   }
 
   $effect(() => {
@@ -293,10 +269,9 @@
     if (isInitialHit && initialGlyphDetail) {
       setCachedGlyphDetail(id, initialGlyphDetail);
     }
-    if (isInitialHit && initialRelated.length > 0) {
+    if (isInitialHit && initialReadings.length > 0) {
       fullGlyph = initialGlyphDetail;
       readings = initialReadings;
-      related = initialRelated;
       loadingFull = false;
       return;
     }
@@ -312,8 +287,6 @@
         applyMetaResponse(id, cachedMeta, wantsMeta);
       } else {
         readings = isInitialHit ? initialReadings : [];
-        related = isInitialHit ? initialRelated : [];
-        fetchedRelatedAtlas = {};
       }
       trackEvent('modal_open', { dim: 'glyph_studio', lang });
     }
@@ -324,7 +297,7 @@
     }
 
     // Decoupled fetches: Stroke Order & hero populate as soon as /api/glyphs/{id} resolves;
-    // readings & related characters hydrate independently without ever blocking loadingFull.
+    // readings hydrate independently without ever blocking loadingFull.
     if (!cachedGlyph) {
       void fetchGlyphDetailCached(id, { bypassCache: nonce > 0 }).then((next) => {
         if (cancelled) return;
@@ -392,7 +365,12 @@
     <div class="modal-header">
       <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
         <div class="modal-header-char-link">
-          <span style="font-family:var(--font-cjk);font-size:30px;font-weight:600;line-height:1;">
+          <span
+            class="modal-header-char {isHistorical ? 'is-historical' : ''}"
+            style={isHistorical
+              ? "font-family:'SinosphereExt',var(--font-cjk);font-size:44px;font-weight:400;font-synthesis:none;font-synthesis-weight:none;line-height:1;"
+              : 'font-family:var(--font-cjk);font-size:30px;font-weight:600;font-synthesis:none;font-synthesis-weight:none;line-height:1;'}
+          >
             {resolvedMeta.char}
           </span>
           <span style="font-size:15px;letter-spacing:1px;">{resolvedMeta.flags}</span>
@@ -450,14 +428,6 @@
         onQuickDrawChange={(open) => (quickDrawOpen = open)}
         {onSelectRegion}
         onGlyphUpdated={handleGlyphUpdated}
-      />
-
-      <RelatedCharactersGrid
-        {dict}
-        {related}
-        relatedAtlas={mergedRelatedAtlas}
-        compact
-        onSelect={onSelectGlyph}
       />
     </div>
   </div>

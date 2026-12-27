@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isHistoricalGlyph } from '$lib/domain/catalogRanges';
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
   import { t, type Dict } from '$lib/i18n';
   import { getAppState } from '$lib/state/appState.svelte';
@@ -45,7 +46,7 @@
             {#if entry?.s?.length}
               <GlyphSvg strokes={entry.s} order={entry.o ?? null} glyphId={rel.id} strokeWidth={STROKE_WIDTH.STANDARD} autoFit />
             {:else}
-              <span class="cell-ghost-char" style={compact ? 'font-size:38px;' : 'font-size:44px;'}>{rel.char}</span>
+              <span class="cell-ghost-char {isHistoricalGlyph(rel) ? 'is-historical' : ''}" style={compact ? 'font-size:38px;' : 'font-size:44px;'}>{rel.char}</span>
             {/if}
           </div>
           <span class="cell-count-bottom">{entry?.n ? formatCount(entry.n) : rel.char}</span>

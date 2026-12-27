@@ -7,7 +7,16 @@ import { fetchAtlasBatch, fetchGlyphDetail, getRequestBootstrap } from '$lib/ser
 import { buildCharSeo } from '$lib/server/seo';
 import { SCRIPT_LABELS } from '$lib/server/catalog';
 import { CANONICAL_ORIGIN, VALID_SHOWDOWN_REGIONS } from '$lib/constants';
-import type { AtlasEntry } from '$lib/types';
+import type { AtlasEntry, LangCode } from '$lib/types';
+
+function preferredRegionForLang(lang: LangCode): string | null {
+  if (lang === 'zh-TW') return 'tw';
+  if (lang === 'zh-HK') return 'hk';
+  if (lang === 'zh-CN') return 'cn';
+  if (lang === 'ja') return 'jp';
+  if (lang === 'ko') return 'kr';
+  return null;
+}
 
 export const load: PageServerLoad = async ({ params, url, locals }) => {
   const rawToken = decodeURIComponent(params.char || '').trim();
@@ -18,7 +27,13 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
 
   const origin = locals.isProductionHost ? CANONICAL_ORIGIN : url.origin;
   const rawRegion = String(url.searchParams.get('region') || '').trim().toLowerCase();
-  const selectedRegion = VALID_SHOWDOWN_REGIONS.has(rawRegion) ? rawRegion : null;
+  const selectedRegion =
+    rawRegion === 'tw_hk'
+      ? (locals.lang === 'zh-HK' ? 'hk' : 'tw')
+      : VALID_SHOWDOWN_REGIONS.has(rawRegion)
+        ? rawRegion
+        : null;
+  const preferredRegion = selectedRegion ?? preferredRegionForLang(locals.lang);
 
   const meta = compactMeta(resolved);
   const regionalReadings = getRegionalReadings(resolved);
@@ -55,6 +70,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
     regionalReadings,
     lexicon,
     selectedRegion,
+    preferredRegion,
     related,
     relatedAtlas,
     seo,

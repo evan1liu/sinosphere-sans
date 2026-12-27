@@ -71,6 +71,11 @@ describe('Regional pronunciation audio resolution & playback (#3050, #3570)', ()
     expect(resolveSpeechTarget({ flags: '🇭🇰', reading: 'oi3' }, '愛')).toEqual({
       lang: 'zh-HK', text: '愛', voiceLangPrefixes: ['zh-hk', 'yue-hk', 'yue', 'zh-hant-hk'],
     });
+    expect(resolveSpeechTarget({ flags: '', reading: 'oi3' }, '愛', 'zh-HK')).toEqual({
+      lang: 'zh-HK', text: '愛', voiceLangPrefixes: ['zh-hk', 'yue-hk', 'yue', 'zh-hant-hk'],
+    });
+    expect(resolveSpeechTarget({ flags: '🇹🇼🇭🇰', reading: 'ài' }, '愛', 'zh-HK').lang).toBe('zh-HK');
+    expect(resolveSpeechTarget({ flags: '🇹🇼🇭🇰', reading: 'ài' }, '愛', 'zh-TW').lang).toBe('zh-TW');
     expect(resolveSpeechTarget({ flags: '🇨🇳🇹🇼', reading: 'shān' }, '山', 'en')).toEqual({
       lang: 'zh-CN', text: '山', voiceLangPrefixes: ['zh-cn', 'zh-tw', 'zh'],
     });
@@ -351,6 +356,7 @@ describe('Regional pronunciation audio resolution & playback (#3050, #3570)', ()
 
   it('validates, sanitizes, edge-caches, and serves HTTP Range requests on /api/tts', async () => {
     expect(normalizeTtsLang('zh-HK')).toBe('yue');
+    expect(normalizeTtsLang('zh-Hant-HK')).toBe('yue');
     expect(normalizeTtsLang('hk')).toBe('yue');
     expect(normalizeTtsLang('yue-HK')).toBe('yue');
     expect(normalizeTtsLang('zh-TW')).toBe('zh-TW');
@@ -449,5 +455,82 @@ describe('Regional pronunciation audio resolution & playback (#3050, #3570)', ()
     expect(detailSrc).toContain('stopPronunciationSpeech()');
     const hooksSrc = fs.readFileSync(path.join(ROOT, 'src/hooks.server.ts'), 'utf8');
     expect(hooksSrc).toMatch(/LOCAL_API_PATHS[\s\S]*'\/api\/tts'/);
+    // Regression guard: Svelte 5 $effect must track primitive glyphId, not glyphMeta.id on an object ref
+    expect(detailSrc).toContain('const glyphId = $derived(glyphMeta.id);');
+    expect(detailSrc).not.toMatch(/\$effect\(\(\)\s*=>\s*\{\s*void glyphMeta\.id;\s*speakingIdx/);
+  });
+
+  it('resolves 竇 (U+7AC7) across locales, handles NFD macrons/tone marks, and hardens WebKit sharedAudio reuse', () => {
+    for (const ui of ['en', 'zh-TW', 'zh-HK', 'zh-CN', 'ja', 'ko'] as const) {
+      expect(resolveSpeechTarget({ flags: '🇹🇼', reading: 'dòu' }, '竇', ui).lang).toBe('zh-TW');
+      expect(resolveSpeechTarget({ flags: '🇹🇼', reading: 'dòu' }, '竇', ui).text).toBe('竇');
+      expect(resolveSpeechTarget({ flags: '🇯🇵', reading: 'tou / ana' }, '竇', ui)).toEqual({
+        lang: 'ja-JP',
+        text: 'とう',
+        voiceLangPrefixes: ['ja-jp', 'ja'],
+      });
+      expect(resolveSpeechTarget({ flags: '🇰🇷', reading: 'du' }, '竇', ui)).toEqual({
+        lang: 'ko-KR',
+        text: '두',
+        voiceLangPrefixes: ['ko-kr', 'ko'],
+      });
+      expect(resolveSpeechTarget({ flags: '🇭🇰', reading: 'dau6' }, '竇', ui).lang).toBe('zh-HK');
+      expect(resolveSpeechTarget({ flags: '🇭🇰', reading: 'dau6' }, '竇', ui).text).toBe('竇');
+    }
+
+    // NFD decomposed macron & Pinyin tone mark must resolve identically to NFC
+    expect(hepburnToHiragana('ko\u0304')).toBe('こう');
+    expect(pinyinToMandarinChar('do\u0300u')).toBe('豆');
+
+    const srcSets: string[] = [];
+    const currentTimeWrites: number[] = [];
+    let audioRef: WebKitFakeAudio | null = null;
+    class WebKitFakeAudio {
+      private _src = '';
+      private _currentTime = 0;
+      preload = '';
+      playsInline = false;
+      readyState = 0;
+      error: unknown = null;
+      attrs: Record<string, string> = {};
+      onplaying: (() => void) | null = null;
+      onended: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      onloadedmetadata: (() => void) | null = null;
+      play = vi.fn(() => Promise.resolve());
+      pause = vi.fn();
+      setAttribute(name: string, val: string) { this.attrs[name] = val; }
+      get src() { return this._src; }
+      set src(v: string) { this._src = v; srcSets.push(v); }
+      get currentTime() { return this._currentTime; }
+      set currentTime(v: number) {
+        if (this.readyState === 0) throw new Error('InvalidStateError');
+        this._currentTime = v;
+        currentTimeWrites.push(v);
+      }
+      constructor() { audioRef = this; }
+    }
+
+    vi.stubGlobal('Audio', WebKitFakeAudio);
+    vi.stubGlobal('window', {});
+
+    // First play: readyState=0, must set playsInline + attr and NOT throw on currentTime=0
+    expect(speakRegionalReading({ flags: '🇹🇼', reading: 'dòu' }, '竇', 'en')).toBe(true);
+    expect(audioRef!.playsInline).toBe(true);
+    expect(audioRef!.attrs.playsinline).toBe('');
+    expect(srcSets).toHaveLength(1);
+    expect(currentTimeWrites).toHaveLength(0);
+
+    // Same-URL replay once buffered (readyState >= 2): must reuse element without reassigning src
+    audioRef!.readyState = 4;
+    expect(speakRegionalReading({ flags: '🇹🇼', reading: 'dòu' }, '竇', 'en')).toBe(true);
+    expect(srcSets).toHaveLength(1);
+    expect(currentTimeWrites.length).toBeGreaterThanOrEqual(1);
+    expect(audioRef!.play).toHaveBeenCalledTimes(2);
+
+    // Different URL must assign src
+    expect(speakRegionalReading({ flags: '🇯🇵', reading: 'tou / ana' }, '竇', 'en')).toBe(true);
+    expect(srcSets).toHaveLength(2);
+    expect(srcSets[1]).toBe(buildTtsAudioUrl('ja-JP', 'とう'));
   });
 });

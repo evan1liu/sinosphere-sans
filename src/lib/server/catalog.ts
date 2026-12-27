@@ -1,4 +1,5 @@
 import type { AtlasEntry, GlyphMeta } from '$lib/types';
+import { SCRIPT_LABELS } from '$lib/constants';
 import {
   EXTENDED_CATALOG_BLOCKS,
   HISTORICAL_SCRIPT_IDS,
@@ -40,13 +41,13 @@ function deriveGroupsFromFlags(sortedFlagStr: string, fallbackGroups: string[] =
 }
 
 export const GROUPS = [
-  { id: 'all', label: { en: 'All Sinosphere', 'zh-TW': '全部漢字圈', 'zh-CN': '全部汉字圈', ja: '漢字圏すべて', ko: '한자권 전체' }, flags: '🇨🇳🇯🇵🇰🇷🇹🇼🇭🇰', shortLabel: 'All', nativeLabel: '全部' },
-  { id: 'cn', label: { en: 'China', 'zh-TW': '中國大陸', 'zh-CN': '中国大陆', ja: '中国', ko: '중국' }, flags: '🇨🇳', shortLabel: 'CN', nativeLabel: '简体汉字' },
-  { id: 'jp', label: { en: 'Japan', 'zh-TW': '日本', 'zh-CN': '日本', ja: '日本', ko: '일본' }, flags: '🇯🇵', shortLabel: 'JP', nativeLabel: '漢字 · 仮名' },
-  { id: 'kr', label: { en: 'Korea', 'zh-TW': '韓國', 'zh-CN': '韩国', ja: '韓国', ko: '한국' }, flags: '🇰🇷', shortLabel: 'KR', nativeLabel: '한글 · 한자' },
-  { id: 'tw', label: { en: 'Taiwan', 'zh-TW': '臺灣', 'zh-CN': '台湾', ja: '台湾', ko: '대만' }, flags: '🇹🇼', shortLabel: 'TW', nativeLabel: '繁體 · 注音' },
-  { id: 'hk', label: { en: 'Hong Kong', 'zh-TW': '香港', 'zh-CN': '香港', ja: '香港', ko: '홍콩' }, flags: '🇭🇰', shortLabel: 'HK', nativeLabel: '繁體漢字' },
-  { id: 'historical', label: { en: 'Historical', 'zh-TW': '歷史古字', 'zh-CN': '历史古字', ja: '古文字', ko: '고문자' }, flags: '🏛️', shortLabel: 'Historical', nativeLabel: '歷史古字' },
+  { id: 'all', label: { en: 'All Sinosphere', 'zh-TW': '全部漢字圈', 'zh-HK': '全部漢字圈', 'zh-CN': '全部汉字圈', ja: '漢字圏すべて', ko: '한자권 전체' }, flags: '🇨🇳🇯🇵🇰🇷🇹🇼🇭🇰', shortLabel: 'All', nativeLabel: '全部' },
+  { id: 'cn', label: { en: 'China', 'zh-TW': '中國大陸', 'zh-HK': '中國大陸', 'zh-CN': '中国大陆', ja: '中国', ko: '중국' }, flags: '🇨🇳', shortLabel: 'CN', nativeLabel: '简体汉字' },
+  { id: 'jp', label: { en: 'Japan', 'zh-TW': '日本', 'zh-HK': '日本', 'zh-CN': '日本', ja: '日本', ko: '일본' }, flags: '🇯🇵', shortLabel: 'JP', nativeLabel: '漢字 · 仮名' },
+  { id: 'kr', label: { en: 'Korea', 'zh-TW': '韓國', 'zh-HK': '韓國', 'zh-CN': '韩国', ja: '韓国', ko: '한국' }, flags: '🇰🇷', shortLabel: 'KR', nativeLabel: '한글 · 한자' },
+  { id: 'tw', label: { en: 'Taiwan', 'zh-TW': '臺灣', 'zh-HK': '臺灣', 'zh-CN': '台湾', ja: '台湾', ko: '대만' }, flags: '🇹🇼', shortLabel: 'TW', nativeLabel: '繁體 · 注音' },
+  { id: 'hk', label: { en: 'Hong Kong', 'zh-TW': '香港', 'zh-HK': '香港', 'zh-CN': '香港', ja: '香港', ko: '홍콩' }, flags: '🇭🇰', shortLabel: 'HK', nativeLabel: '繁體漢字' },
+  { id: 'historical', label: { en: 'Historical', 'zh-TW': '歷史古字', 'zh-HK': '歷史古字', 'zh-CN': '历史古字', ja: '古文字', ko: '고문자' }, flags: '🏛️', shortLabel: 'Historical', nativeLabel: '歷史古字' },
 ] as const;
 
 export const REGION_OPTIONS = [
@@ -55,28 +56,7 @@ export const REGION_OPTIONS = [
   { id: 'hk', flags: '🇭🇰', name: 'Hong Kong (繁體)' }, { id: 'other', flags: '🌐', name: 'Global / Diaspora' },
 ] as const;
 
-export const SCRIPT_LABELS: Record<string, Record<string, string>> = {
-  hanzi_shared: { en: 'Shared Hanzi / Kanji / Hanja', 'zh-TW': '共通漢字', 'zh-CN': '共通汉字', ja: '共通漢字', ko: '공통 한자' },
-  hanzi_trad: { en: 'Traditional Hanzi', 'zh-TW': '繁體漢字', 'zh-CN': '繁体汉字', ja: '繁体字', ko: '번체 한자' },
-  hanzi_simp: { en: 'Simplified Hanzi', 'zh-TW': '簡體漢字', 'zh-CN': '简体汉字', ja: '簡体字', ko: '간체 한자' },
-  kanji_jp: { en: 'Japanese Kanji', 'zh-TW': '日本漢字', 'zh-CN': '日本汉字', ja: '日本漢字', ko: '일본 한자' },
-  bopomofo: { en: 'Bopomofo (Zhuyin)', 'zh-TW': '注音符號', 'zh-CN': '注音符号', ja: '注音符号', ko: '주음부호' },
-  hiragana: { en: 'Hiragana', 'zh-TW': '平假名', 'zh-CN': '平假名', ja: '平仮名', ko: '히라가나' },
-  katakana: { en: 'Katakana', 'zh-TW': '片假名', 'zh-CN': '片假名', ja: '片仮名', ko: '가타카나' },
-  hangul_jamo: { en: 'Hangul Jamo', 'zh-TW': '韓文字母', 'zh-CN': '韩文字母', ja: 'ハングル字母', ko: '한글 자모' },
-  hangul_syllable: { en: 'Hangul Syllable', 'zh-TW': '韓文音節', 'zh-CN': '韩文音节', ja: 'ハングル音節', ko: '한글 음절' },
-  punctuation: { en: 'East Asian Punctuation', 'zh-TW': '東亞標點', 'zh-CN': '东亚标点', ja: '東アジア約物', ko: '동아시아 문장부호' },
-  seal: { en: 'Small Seal Script', 'zh-TW': '小篆', 'zh-CN': '小篆', ja: '小篆', ko: '소전' },
-  tangut: { en: 'Tangut Script', 'zh-TW': '西夏文', 'zh-CN': '西夏文', ja: '西夏文字', ko: '서하문자' },
-  jurchen: { en: 'Jurchen Script', 'zh-TW': '女真文', 'zh-CN': '女真文', ja: '女真文字', ko: '여진문자' },
-  khitan: { en: 'Khitan Small Script', 'zh-TW': '契丹小字', 'zh-CN': '契丹小字', ja: '契丹小字', ko: '거란소자' },
-  nushu: { en: 'Nüshu Script', 'zh-TW': '女書', 'zh-CN': '女书', ja: '女書', ko: '여서' },
-  hentaigana: { en: 'Historical Kana', 'zh-TW': '變體假名', 'zh-CN': '变体假名', ja: '変体仮名', ko: '변체가나' },
-  old_hangul: { en: 'Old Hangul Jamo', 'zh-TW': '古韓文字母', 'zh-CN': '古韩文字母', ja: '古ハングル字母', ko: '옛한글 자모' },
-  cjk_radical: { en: 'CJK Radical', 'zh-TW': '漢字部首', 'zh-CN': '汉字部首', ja: '漢字部首', ko: '한자 부수' },
-  cjk_stroke: { en: 'CJK Stroke', 'zh-TW': '漢字筆畫', 'zh-CN': '汉字笔画', ja: '漢字の画', ko: '한자 획' },
-  cjk_symbol: { en: 'East Asian Symbol', 'zh-TW': '漢字圈符號', 'zh-CN': '汉字圈符号', ja: '漢字圏記号', ko: '한자권 기호' },
-};
+export { SCRIPT_LABELS };
 
 export const charToGlyphId = (ch: string): string => `U+${(ch.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}`;
 

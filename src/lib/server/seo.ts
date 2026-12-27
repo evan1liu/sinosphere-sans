@@ -16,7 +16,7 @@ const CC0_URL = 'https://creativecommons.org/publicdomain/zero/1.0/';
 const MIT_URL = 'https://opensource.org/licenses/MIT';
 const SITE = 'Sinosphere Sans · 漢字圈共書';
 const REGIONS: Record<string, string> = { cn: 'China', jp: 'Japan', kr: 'Korea', tw: 'Taiwan', hk: 'Hong Kong', other: 'Global' };
-const LANGS: Record<string, string> = { cn: 'zh-Hans', jp: 'ja', kr: 'ko', tw: 'zh-Hant', hk: 'zh-Hant' };
+const LANGS: Record<string, string> = { cn: 'zh-Hans', jp: 'ja', kr: 'ko', tw: 'zh-TW', hk: 'zh-HK' };
 const CRAWLERS = ['Googlebot', 'Bingbot', 'Yeti', 'Baiduspider', 'OAI-SearchBot', 'ChatGPT-User', 'PerplexityBot', 'Claude-SearchBot', 'ClaudeBot', 'Applebot'];
 
 export const DEFAULT_OG_IMAGE_PATH = '/og-sinosphere.png';
@@ -59,7 +59,7 @@ function donationsOgImage(origin: string): OgImageMeta {
 export const SITEMAP_PAGE_SIZE = 10000;
 const CORE_SITEMAP_PATHS = [
   { path: '/', priority: '1.00', changefreq: 'daily' },
-  { path: '/letter', priority: '0.80', changefreq: 'weekly' },
+  { path: '/my-font', priority: '0.80', changefreq: 'weekly' },
   { path: '/history', priority: '0.80', changefreq: 'daily' },
   { path: '/contributors', priority: '0.70', changefreq: 'daily' },
   { path: '/about', priority: '0.70', changefreq: 'monthly' },
@@ -166,11 +166,11 @@ export function buildHomeSeo(origin = DEFAULT_ORIGIN, stats?: SiteStats | null):
   const jsonLd = {
     '@context': 'https://schema.org',
     '@graph': [
-      { '@type': 'WebApplication', '@id': `${base}/#app`, name: SITE, url: canonical, description, image: imageMeta.ogImage, creator: CREATOR, applicationCategory: 'DesignApplication', operatingSystem: 'Any', isAccessibleForFree: true, license: MIT_URL, codeRepository: REPO_URL, inLanguage: ['en', 'zh-Hant', 'zh-Hans', 'ja', 'ko'] },
+      { '@type': 'WebApplication', '@id': `${base}/#app`, name: SITE, url: canonical, description, image: imageMeta.ogImage, creator: CREATOR, applicationCategory: 'DesignApplication', operatingSystem: 'Any', isAccessibleForFree: true, license: MIT_URL, codeRepository: REPO_URL, inLanguage: ['en', 'zh-CN', 'ja', 'ko', 'zh-TW', 'zh-HK'] },
       {
         '@type': 'Dataset', '@id': `${base}/#dataset`, name: 'Sinosphere Sans Crowd-Drawn CJKV Typeface & Stroke-Order Dataset',
         alternateName: ['漢字圈共書', '汉字圈共书', '漢字圏共書', '한자권 공서'], url: canonical, description, creator: CREATOR, license: CC0_URL, isAccessibleForFree: true,
-        inLanguage: ['en', 'zh-Hant', 'zh-Hans', 'ja', 'ko'], sameAs: [REPO_URL],
+        inLanguage: ['en', 'zh-CN', 'ja', 'ko', 'zh-TW', 'zh-HK'], sameAs: [REPO_URL],
         distribution: [
           { '@type': 'DataDownload', encodingFormat: 'font/ttf', contentUrl: `${base}/api/font.ttf` },
           { '@type': 'DataDownload', encodingFormat: 'application/json', contentUrl: `${base}/api/font-pack` },
@@ -218,7 +218,7 @@ export function buildCharSeo(
       { '@type': 'DefinedTerm', '@id': `${canonical}#term`, name: `${meta.char} (${meta.id})`, termCode: meta.id, description, url: canonical, inDefinedTermSet: { '@type': 'DefinedTermSet', name: 'Sinosphere Sans Character Catalog', url: `${base}/` } },
       {
         '@type': 'CreativeWork', '@id': `${canonical}#consensus`, name: `${meta.char} (${meta.id}) Crowd-Drawn Shape & Stroke Order`, url: canonical, about: { '@id': `${canonical}#term` },
-        image: imageMeta.ogImage, license: CC0_URL, isAccessibleForFree: true, inLanguage: langs.length ? langs : ['zh-Hant', 'zh-Hans', 'ja', 'ko'],
+        image: imageMeta.ogImage, license: CC0_URL, isAccessibleForFree: true, inLanguage: langs.length ? langs : ['zh-CN', 'ja', 'ko', 'zh-TW', 'zh-HK'],
         keywords: [meta.char, meta.id, script, ...regions, 'stroke order', '筆順', '笔顺', '書き順', '획순'],
         additionalProperty: [
           pv('Unicode Codepoint', meta.id),
@@ -310,6 +310,11 @@ export function buildReplaySeo(origin = DEFAULT_ORIGIN, replayId: string, replay
 }
 
 const STATIC_PAGES: Record<string, { title: string; type: string; license?: string; desc: (s: string) => string }> = {
+  '/my-font': {
+    title: 'My Personal Handwriting Font',
+    type: 'WebPage',
+    desc: () => 'Create a personal East Asian handwriting font and write animated letters in your own handwriting across China, Japan, Korea, Taiwan & Hong Kong.',
+  },
   '/letter': {
     title: 'Write a Letter',
     type: 'WebPage',
