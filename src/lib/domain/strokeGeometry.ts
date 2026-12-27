@@ -123,10 +123,12 @@ export function validateStrokes(strokes: unknown): { ok: true } | { ok: false; r
   return res.ok ? { ok: true } : { ok: false, reason: res.reason };
 }
 
-export function fitBox(strokes: ReadonlyArray<Stroke>): Stroke[] {
+export function fitBox(strokes: ReadonlyArray<Stroke>, minSpan = 260): Stroke[] {
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const s of strokes) for (const [x, y] of s) { if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; }
-  const scale = 740 / Math.max(Math.max(1, maxX - minX), Math.max(1, maxY - minY), 260);
+  if (!Number.isFinite(minX)) return [];
+  const floor = Math.max(1, Number.isFinite(minSpan) ? minSpan : 260);
+  const scale = 740 / Math.max(Math.max(1, maxX - minX), Math.max(1, maxY - minY), floor);
   const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
   return strokes.map((s) => s.map(([x, y]): Point => [Math.round((500 + (x - cx) * scale) * 10) / 10, Math.round((500 + (y - cy) * scale) * 10) / 10]));
 }

@@ -6,6 +6,7 @@ import { CATALOG_BY_CHAR } from '$lib/server/catalog';
 import { getDictionary } from '$lib/server/i18n';
 import { classifyArrivalKind } from '$lib/domain/arrivalMetrics';
 import {
+  dedupePollutedReplayItems,
   getReplayRecord,
   isValidReplayId,
   resetReplayStoreForTest,
@@ -276,5 +277,55 @@ describe('short /r/<id> replay persistence, arrival metrics & link-safe sharing 
     const hooksSrc = fs.readFileSync(path.join(ROOT, 'src/hooks.server.ts'), 'utf8');
     expect(hooksSrc).toContain("'/api/replays'");
     expect(hooksSrc).toContain("'/api/og/'");
+  });
+
+  it('posts raw single-char items (not buildShareCardItems) alongside phrases in SessionResultsView', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src/lib/components/SessionResultsView.svelte'), 'utf8');
+    // requestShortReplayUrl & computeShareSignature must not take shareItems / buildShareCardItems
+    expect(src).toMatch(/function computeShareSignature\(validName:\s*string\)/);
+    expect(src).toMatch(/function requestShortReplayUrl\(validName:\s*string\)/);
+    expect(src).not.toMatch(/requestShortReplayUrl\([^)]*shareItems/);
+    expect(src).not.toMatch(/computeShareSignature\([^)]*shareItems/);
+    // POST /api/replays body serializes raw `items.map(...)` and `phrases: phraseItems.map(...)`
+    expect(src).toMatch(/fetch\('\/api\/replays'[\s\S]*?items:\s*items\.map\(/);
+    expect(src).toMatch(/items\.length === 0 && phraseItems\.length === 0/);
+    // Legacy hash/PNG fallback keeps buildShareCardItems()
+    expect(src).toMatch(/buildReplayUrl\(\{\s*originId,\s*nickname:\s*validName,\s*items:\s*buildShareCardItems\(\)\s*\}\)/);
+    expect(src).toMatch(/renderSessionCardBlob\(\{[\s\S]*?items:\s*buildShareCardItems\(\)/);
+  });
+
+  it('deduplicates leaked trailing phrase chars on sanitize & R2 load while keeping genuine records intact', async () => {
+    const singles = ['一', '二', '三', '四', '五', '六', '七', '八'];
+    const mk = (ch: string) => ({ glyphId: `U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`, char: ch, strokes: makeMultiPointStrokes(2) });
+    const phrases = [
+      { id: 'p1', phrase: '駕駛', region: 'tw' as const, dir: 'h' as const, strokes: makeMultiPointStrokes(3) },
+      { id: 'p2', phrase: '國王', region: 'tw' as const, dir: 'h' as const, strokes: makeMultiPointStrokes(3) },
+    ];
+    const polluted = [...singles, '駕', '駛'].map(mk);
+
+    expect(dedupePollutedReplayItems(polluted, phrases).map((i) => i.char)).toEqual(singles);
+    expect(sanitizeCreateReplayInput({ originId: 'tw', nickname: 'Evan', items: polluted, phrases })?.items.map((i) => i.char)).toEqual(singles);
+    expect(dedupePollutedReplayItems([...singles, '九', '駕'].map(mk), [phrases[0]]).map((i) => i.char)).toEqual([...singles, '九']);
+    expect(dedupePollutedReplayItems(singles.map(mk), phrases)).toHaveLength(8);
+    expect(dedupePollutedReplayItems([...singles, '水', '火'].map(mk), phrases)).toHaveLength(10);
+
+    const { bucket, objects } = makeFakeR2();
+    const id = 'ab23cd45';
+    objects.set(`replays/v1/${id}.json`, JSON.stringify({ v: 1, id, originId: 'tw', nickname: 'Legacy', items: polluted, phrases, createdAt: '2026-12-27T00:00:00.000Z' }));
+    const healed = await getReplayRecord(bucket, id, null);
+    expect(healed?.items.map((i) => i.char)).toEqual(singles);
+    expect(healed?.phrases?.map((p) => p.phrase)).toEqual(['駕駛', '國王']);
+  });
+
+  it('rescales wide desktop phrase strokes (x > 1000) uniformly without right-edge clamping', () => {
+    const wide: Stroke[] = [[[40, 80], [640, 80], [1280, 280]], [[1040, 120], [1240, 260]]];
+    const out = sanitizeCreateReplayInput({ originId: 'tw', items: [], phrases: [{ id: 'p-wide', phrase: '你好嗎', region: 'tw', dir: 'h', strokes: wide }] })!.phrases![0].strokes;
+    const s = 1000 / 1280;
+    expect(out[0][0][0]).toBeCloseTo(40 * s, 0);
+    expect(out[0][out[0].length - 1]).toEqual([1000, expect.closeTo(280 * s, 0)]);
+    expect(out[1][0][0]).toBeCloseTo(1040 * s, 0);
+    expect(out[1][1][0]).toBeCloseTo(1240 * s, 0);
+    const mobile: Stroke[] = [[[40, 60], [320, 180]]];
+    expect(sanitizeCreateReplayInput({ originId: 'tw', items: [], phrases: [{ id: 'p-mob', phrase: '早安', region: 'tw', dir: 'h', strokes: mobile }] })!.phrases![0].strokes[0]).toEqual(mobile[0]);
   });
 });

@@ -10,7 +10,7 @@
   import { saveContributorNameApi, submitDrawingApi, submitDrawingsBatchApi } from '$lib/utils/drawApi';
   import { buildClientDrawingMeta, type CaptureStateSnapshot } from '$lib/utils/strokeCapture';
   import { trackEvent } from '$lib/utils/telemetry';
-  import { getAppState, isInspectableChar } from '$lib/state/appState.svelte';
+  import { getAppState } from '$lib/state/appState.svelte';
   import type { AtlasEntry, GlyphMeta, RegionalReading, RegionId, ReplayItem, ReplayPayload, Stroke } from '$lib/types';
   import { fallbackGamePhrase, getPhraseTranslation, pickPhraseDirection, type PhrasePrompt } from '$lib/domain/phraseCatalog';
   import { analyzePhraseCapture, type PhraseAnalysis } from '$lib/domain/phraseAnalysis';
@@ -19,7 +19,6 @@
   import SessionDrawPad from './SessionDrawPad.svelte';
   import SessionResultsView, { type SessionPhraseResult } from './SessionResultsView.svelte';
   import PhraseDrawPad from './PhraseDrawPad.svelte';
-  import Icon from './Icon.svelte';
   import '$lib/styles/phrases.css';
 
   const ROUND_TOTAL_STEPS = 10;
@@ -45,16 +44,14 @@
 
   interface Props {
     dict: Dict;
-    /** 'page' = dedicated /play page layout (no backdrop); 'modal' = legacy overlay. */
-    mode?: 'page' | 'modal';
     initialReplay?: ReplayPayload | null;
     initialScript?: HistoricalScriptId | null;
-    onClose: () => void;
+    onClose?: () => void;
     onDrawOwn?: () => void;
     onDrawingSaved?: (glyphId: string, atlasEntry: AtlasEntry) => void;
   }
 
-  let { dict, mode = 'modal', initialReplay = null, initialScript = null, onClose, onDrawOwn, onDrawingSaved }: Props = $props();
+  let { dict, initialReplay = null, initialScript = null, onClose = () => {}, onDrawOwn, onDrawingSaved }: Props = $props();
 
   const initReplay = untrack(() => initialReplay);
   const activeScript = untrack(() => initialScript);
@@ -87,7 +84,7 @@
   let roundStartMs = 0, roundCompletedFired = false, abandonedFired = false;
 
   const currentStep = $derived(roundSteps[currentStepIdx] || null);
-  const inspectLabel = $derived(t(dict, 'playInspectChar') !== 'playInspectChar' ? t(dict, 'playInspectChar') : 'Inspect character');
+  const progressPct = $derived(((currentStepIdx + 1) / Math.max(1, totalRoundSteps)) * 100);
   const displayCharItems = $derived(phase === 'replay' ? initialReplay?.items || [] : completedCharItems);
   const displayPhraseItems = $derived<SessionPhraseResult[]>(
     phase === 'replay'
@@ -322,11 +319,8 @@
         flushDrafts(draftCharItems, draftPhraseItems, 'beacon');
       }
     };
-    // Escape closes only the legacy overlay, and never while the floating character window sits on top.
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && mode === 'modal' && !appState.charModal) handleCloseModal(); };
     window.addEventListener('pagehide', onPageHide);
-    window.addEventListener('keydown', onKey);
-    return () => { window.removeEventListener('pagehide', onPageHide); window.removeEventListener('keydown', onKey); };
+    return () => { window.removeEventListener('pagehide', onPageHide); };
   });
 
   // Leaving /play mid-round (header link, "View page", Back) still saves finished steps.
@@ -336,14 +330,6 @@
       flushDrafts(draftCharItems, draftPhraseItems, 'fetch');
     }
   });
-
-  function handleCloseModal(): void {
-    if (phase === 'draw') {
-      trackAbandonIfMidRound();
-      flushDrafts(draftCharItems, draftPhraseItems, 'fetch');
-    }
-    onClose();
-  }
 
   async function startRoundWithOrigin(chosenId: RegionId): Promise<void> {
     if (loadingRound) return;
@@ -547,154 +533,102 @@
   }
 </script>
 
-{#snippet sessionBody()}
-    {#if phase === 'origin'}
-      <div class="modal-header">
-        <strong style="font-size:16px;">
-          {activeScript ? `${t(dict, `histScript_${activeScript}`)} — ${t(dict, 'whereAreYouFrom')}` : t(dict, 'whereAreYouFrom')}
-        </strong>
-        <button type="button" class="menu-trigger" onclick={onClose} aria-label={t(dict, 'close')}><Icon name="x" size={20} /></button>
+<section class="play-studio" aria-label={t(dict, 'startDrawing')}>
+  {#if phase === 'origin'}
+    <div class="play-origin-stage">
+      <h2 class="play-origin-heading">
+        {activeScript ? `${t(dict, `histScript_${activeScript}`)} — ${t(dict, 'whereAreYouFrom')}` : t(dict, 'whereAreYouFrom')}
+      </h2>
+      <div class="origin-picker-grid">
+        {#each ORIGIN_CHOICES as opt (opt.id)}
+          {const locLabel = $derived(t(dict, `region_${opt.id}`))}
+          <button
+            type="button"
+            disabled={loadingRound}
+            class="origin-choice-btn {appState.selectedOriginId === opt.id ? 'selected' : ''}"
+            onclick={() => startRoundWithOrigin(opt.id)}
+          >
+            <span class="origin-choice-flag">{opt.flag}</span>
+            <span class="origin-choice-label">{locLabel}</span>
+            {#if opt.id !== 'other' && opt.native !== locLabel}<span class="origin-choice-native">{opt.native}</span>{/if}
+          </button>
+        {/each}
       </div>
-      <div class="modal-body" style="padding:18px 20px 22px;">
-        <div class="origin-picker-grid">
-          {#each ORIGIN_CHOICES as opt (opt.id)}
-            {const locLabel = $derived(t(dict, `region_${opt.id}`))}
-            <button type="button" disabled={loadingRound} class="origin-choice-btn {appState.selectedOriginId === opt.id ? 'selected' : ''}" onclick={() => startRoundWithOrigin(opt.id)}>
-              <span class="origin-choice-flag">{opt.flag}</span>
-              <span class="origin-choice-label">{locLabel}</span>
-              {#if opt.id !== 'other' && opt.native !== locLabel}<span class="origin-choice-native">{opt.native}</span>{/if}
-            </button>
-          {/each}
+    </div>
+  {:else if phase === 'draw' && currentStep}
+    <div class="play-draw-stage {currentStep.kind === 'phrase' && currentStep.dir === 'h' ? 'is-wide' : currentStep.kind === 'phrase' ? 'is-vphrase' : 'is-char'}">
+      <div class="play-progress-header">
+        <div class="session-progress-bar play-progress-rail" aria-hidden="true">
+          <div class="session-progress-fill" style="width:{progressPct}%;"></div>
         </div>
+        <span class="session-step-badge play-step-counter">{currentStepIdx + 1} / {totalRoundSteps}</span>
       </div>
-    {:else if phase === 'draw' && currentStep?.kind === 'char'}
-      <SessionDrawPad
-        lang={appState.lang}
-        {dict}
-        glyph={currentStep.glyph}
-        {originId}
-        regionalReadings={readingsById[currentStep.glyph.id] ?? []}
-        stepIdx={currentStepIdx}
-        totalSteps={roundSteps.length}
-        stepBadgeText={`${currentStepIdx + 1} / ${totalRoundSteps}`}
-        progressPct={((currentStepIdx + 1) / Math.max(1, totalRoundSteps)) * 100}
-        isLastStep={currentStepIdx + 1 >= roundSteps.length}
-        {strokes}
-        captureState={draftCaptures[currentStepIdx] ?? null}
-        onStrokesChange={handleStrokesChange}
-        onBack={handleBackStep}
-        onNext={handleAdvanceCharacter}
-        onClose={handleCloseModal}
-      />
-    {:else if phase === 'draw' && currentStep?.kind === 'phrase'}
-      {const phraseStep = $derived(currentStep)}
-      {const translationText = $derived(getPhraseTranslation(phraseStep.prompt, appState.lang))}
-      <div class="session-progress-bar" aria-hidden="true">
-        <div class="session-progress-fill" style="width:{((currentStepIdx + 1) / Math.max(1, totalRoundSteps)) * 100}%;"></div>
-      </div>
-      <div class="modal-header phrase-modal-header">
-        <span class="session-step-badge">{currentStepIdx + 1} / {totalRoundSteps}</span>
-        <div class="phrase-modal-head-center">
-          <span class="phrase-flags" aria-hidden="true">{phraseStep.prompt.flags}</span>
-          <span class="phrase-modal-prompt-text">{#each Array.from(phraseStep.prompt.phrase) as ch, chIdx (`${chIdx}-${ch}`)}{#if isInspectableChar(ch)}<button type="button" class="prompt-char-btn" title={inspectLabel} onclick={() => appState.openCharModal(ch)}>{ch}</button>{:else}{ch}{/if}{/each}</span>
-        </div>
-        <button type="button" class="menu-trigger" onclick={handleCloseModal} aria-label={t(dict, 'close')}><Icon name="x" size={20} /></button>
-      </div>
-      <div class="modal-body phrase-modal-body">
-        <PhraseDrawPad
+      {#if currentStep.kind === 'char'}
+        <SessionDrawPad
+          lang={appState.lang}
           {dict}
-          phrase={phraseStep.prompt.phrase}
-          flags={phraseStep.prompt.flags}
-          translation={translationText}
-          dir={phraseStep.dir}
-          compact
-          hidePromptTitle
-          initialStrokes={draftPhraseRawStrokes[currentStepIdx] ?? draftPhraseItems[currentStepIdx]?.payload.strokes}
-          showBack={currentStepIdx > 0}
+          glyph={currentStep.glyph}
+          {originId}
+          regionalReadings={readingsById[currentStep.glyph.id] ?? []}
+          stepIdx={currentStepIdx}
+          totalSteps={roundSteps.length}
+          stepBadgeText=""
+          isLastStep={currentStepIdx + 1 >= roundSteps.length}
+          {strokes}
+          captureState={draftCaptures[currentStepIdx] ?? null}
+          onStrokesChange={handleStrokesChange}
           onBack={handleBackStep}
-          onStrokesChange={handlePhraseStrokesDraft}
-          submitLabel={currentStepIdx + 1 >= roundSteps.length ? t(dict, 'seeMyResults') : t(dict, 'next')}
-          onSubmit={handleAdvancePhrase}
+          onNext={handleAdvanceCharacter}
         />
-      </div>
-    {:else}
-      <SessionResultsView
-        lang={appState.lang}
-        {dict}
-        phase={phase === 'replay' ? 'replay' : 'results'}
-        {originId}
-        {nickname}
-        items={displayCharItems}
-        phraseItems={displayPhraseItems}
-        {saveState}
-        {savedCount}
-        failedCount={failedTotalSteps}
-        onSyncNickname={() => {
-          const clean = nickname.trim();
-          if (clean) { appState.contributorName = clean; void saveContributorNameApi(clean); }
-          return clean;
-        }}
-        onRetryFailed={() => {
-          const retryChars = [...failedCharItems];
-          const retryPhrases = [...failedPhraseItems];
-          failedCharItems = [];
-          failedPhraseItems = [];
-          void submitUnifiedRoundWithRetry(retryChars, retryPhrases, (ORIGIN_BY_ID[originId] || ORIGIN_BY_ID.other).backendRegion);
-        }}
-        onStartAnother={() => startRoundWithOrigin(originId)}
-        onDrawOwn={() => (onDrawOwn ? onDrawOwn() : (phase = 'origin'))}
-        {onClose}
-      />
-    {/if}
-{/snippet}
-
-{#if mode === 'page'}
-  <section class="play-page-stage" aria-label={t(dict, 'startDrawing')}>
-    <div class="modal-sheet {phase === 'origin' || (phase === 'draw' && currentStep?.kind === 'char') ? 'modal-sheet-compact' : ''} {phase === 'draw' && currentStep?.kind === 'phrase' ? 'modal-sheet-phrase' : ''} play-page-sheet">
-      {@render sessionBody()}
+      {:else if currentStep.kind === 'phrase'}
+        {const phraseStep = $derived(currentStep)}
+        {const translationText = $derived(getPhraseTranslation(phraseStep.prompt, appState.lang))}
+        <div class="play-phrase-stage {phraseStep.dir === 'v' ? 'is-vertical' : 'is-horizontal'}">
+          <PhraseDrawPad
+            {dict}
+            phrase={phraseStep.prompt.phrase}
+            region={phraseStep.prompt.region}
+            flags={phraseStep.prompt.flags}
+            translation={translationText}
+            dir={phraseStep.dir}
+            stepBadgeText=""
+            initialStrokes={draftPhraseRawStrokes[currentStepIdx] ?? draftPhraseItems[currentStepIdx]?.payload.strokes}
+            showBack={currentStepIdx > 0}
+            onBack={handleBackStep}
+            onStrokesChange={handlePhraseStrokesDraft}
+            submitLabel={currentStepIdx + 1 >= roundSteps.length ? t(dict, 'seeMyResults') : t(dict, 'next')}
+            onSubmit={handleAdvancePhrase}
+          />
+        </div>
+      {/if}
     </div>
-  </section>
-{:else}
-  <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <div class="modal-backdrop" onclick={(e) => { e.preventDefault(); e.stopPropagation(); handleCloseModal(); }} role="dialog" aria-modal="true" aria-label={t(dict, 'startDrawing')} tabindex="-1">
-    <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-    <div class="modal-sheet {phase === 'origin' || (phase === 'draw' && currentStep?.kind === 'char') ? 'modal-sheet-compact' : ''} {phase === 'draw' && currentStep?.kind === 'phrase' ? 'modal-sheet-phrase' : ''}" onclick={(e) => e.stopPropagation()}>
-      {@render sessionBody()}
-    </div>
-  </div>
-{/if}
-
-<style>
-  .play-page-stage {
-    display: flex;
-    justify-content: center;
-    width: 100%;
-    padding: 4px 0 24px;
-  }
-  .play-page-sheet {
-    max-height: none;
-    margin: 0 auto;
-    box-shadow: var(--shadow-card);
-  }
-  .prompt-char-btn {
-    font: inherit;
-    color: inherit;
-    letter-spacing: inherit;
-    line-height: inherit;
-    background: none;
-    border: 0;
-    padding: 0;
-    margin: 0;
-    cursor: pointer;
-    border-radius: 4px;
-    transition: color 0.14s ease, background 0.14s ease;
-  }
-  .prompt-char-btn:hover {
-    color: var(--seal);
-    background: var(--paper-deep);
-  }
-  .prompt-char-btn:focus-visible {
-    outline: 2px solid var(--seal);
-    outline-offset: 2px;
-  }
-</style>
+  {:else}
+    <SessionResultsView
+      lang={appState.lang}
+      {dict}
+      phase={phase === 'replay' ? 'replay' : 'results'}
+      {originId}
+      {nickname}
+      items={displayCharItems}
+      phraseItems={displayPhraseItems}
+      {saveState}
+      {savedCount}
+      failedCount={failedTotalSteps}
+      onSyncNickname={() => {
+        const clean = nickname.trim();
+        if (clean) { appState.contributorName = clean; void saveContributorNameApi(clean); }
+        return clean;
+      }}
+      onRetryFailed={() => {
+        const retryChars = [...failedCharItems];
+        const retryPhrases = [...failedPhraseItems];
+        failedCharItems = [];
+        failedPhraseItems = [];
+        void submitUnifiedRoundWithRetry(retryChars, retryPhrases, (ORIGIN_BY_ID[originId] || ORIGIN_BY_ID.other).backendRegion);
+      }}
+      onStartAnother={() => startRoundWithOrigin(originId)}
+      onDrawOwn={() => (onDrawOwn ? onDrawOwn() : (phase = 'origin'))}
+      {onClose}
+    />
+  {/if}
+</section>

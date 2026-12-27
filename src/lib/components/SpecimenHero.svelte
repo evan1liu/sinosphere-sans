@@ -82,10 +82,6 @@
           <Icon name="pen-tool" size={16} />
           <span>{t(dict, 'startDrawing')}</span>
         </a>
-        <a href="/letter" class="ex-link-secondary p2-cta-letter" id="hero-letter-cta">
-          <span>{t(dict, 'navLetter')}</span>
-          <span aria-hidden="true">→</span>
-        </a>
         <a href="/my-font" class="ex-link-secondary p2-cta-letter" id="hero-my-font-cta">
           <span>{t(dict, 'navMyFont') !== 'navMyFont' ? t(dict, 'navMyFont') : 'My Font'}</span>
           <span aria-hidden="true">→</span>

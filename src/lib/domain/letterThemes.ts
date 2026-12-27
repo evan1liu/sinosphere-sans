@@ -53,7 +53,7 @@ export function isNarrowPunct(ch: string): boolean { return /^[，。、！？�
 
 export function formatLetterDate(lang = 'en', date = new Date()): string {
   const y = date.getFullYear(), m = date.getMonth() + 1, d = date.getDate();
-  if (lang === 'zh-TW' || lang === 'zh-CN' || lang === 'ja') return `${y}年${m}月${d}日`;
+  if (lang === 'zh-TW' || lang === 'zh-HK' || lang === 'zh-CN' || lang === 'ja') return `${y}年${m}月${d}日`;
   if (lang === 'ko') return `${y}년 ${m}월 ${d}일`;
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }

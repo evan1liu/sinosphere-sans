@@ -1,6 +1,6 @@
 import { getContext, setContext, untrack } from 'svelte';
 import type { AtlasEntry, GlyphDetail, GlyphMeta, LangCode, RegionalReading, RegionId, ReplayPayload, SiteStats } from '$lib/types';
-import type { HistoricalScriptId } from '$lib/domain/catalogRanges';
+import { isIntricateHistoricalGlyph, type HistoricalScriptId } from '$lib/domain/catalogRanges';
 import { REGION_FLAG_MAP } from '$lib/constants';
 import type { Dict } from '$lib/i18n';
 import { loadStoredNickname } from '$lib/utils/identity';
@@ -59,6 +59,20 @@ const SINGLE_COUNTRY_SCRIPTS: ReadonlyArray<readonly [RegExp, RegionId]> = [
   [/[\u3100-\u312F\u31A0-\u31BF]/u, 'tw'],
 ];
 
+const REGIONAL_FLAGS = ['🇨🇳', '🇯🇵', '🇰🇷', '🇹🇼', '🇭🇰'] as const;
+const LANG_TO_FLAG: Partial<Record<LangCode, string>> = {
+  'zh-CN': '🇨🇳',
+  ja: '🇯🇵',
+  ko: '🇰🇷',
+  'zh-TW': '🇹🇼',
+  'zh-HK': '🇭🇰',
+};
+
+function hasRegionalFlag(flags: string | null | undefined): boolean {
+  if (!flags) return false;
+  return REGIONAL_FLAGS.some((f) => flags.includes(f));
+}
+
 /**
  * Picks the reading for the player's own country ONLY if the character is actually used there:
  * script must belong to that country, the glyph's usage groups (when regional) must include it,
@@ -80,6 +94,72 @@ export function pickOwnRegionReading(
   if (usage.length > 0 && !usage.includes(originId)) return null;
   const hit = readings.find((r) => typeof r?.flags === 'string' && r.flags.includes(flag));
   return hit ? { ...hit, flags: flag } : null;
+}
+
+/**
+ * Picks the best pronunciation target for an in-game `/play` single-character step [R566]:
+ * 1. If the character is used in the player's own country, always speak in their own country's voice.
+ * 2. Otherwise (cross-region character or Global player), speak in its native regional language
+ *    (preferring the active UI locale when matched).
+ * 3. Returns null for dead/intricate historical scripts without readings and for non-letter punctuation.
+ */
+export function pickGameRegionReading(
+  glyph:
+    | (Pick<GlyphMeta, 'char'> & Partial<Pick<GlyphMeta, 'groups' | 'flags' | 'reading' | 'scriptType' | 'tier'>>)
+    | null
+    | undefined,
+  readings: RegionalReading[] | null | undefined,
+  originId: RegionId | string | null | undefined,
+  uiLang?: LangCode
+): RegionalReading | null {
+  if (!glyph?.char) return null;
+  const own = pickOwnRegionReading(glyph, readings, originId);
+  if (own) return own;
+
+  const isDeadHistorical = isIntricateHistoricalGlyph(glyph);
+  const cp = glyph.char.codePointAt(0) ?? 0;
+  const isSpeakableLetter = isInspectableChar(glyph.char);
+
+  // Character belongs to player's own country, even if Unihan lacked a local reading string
+  if (
+    !isDeadHistorical &&
+    isSpeakableLetter &&
+    cp <= 0xffff &&
+    originId &&
+    originId !== 'other' &&
+    USAGE_REGION_IDS.has(originId)
+  ) {
+    const flag = REGION_FLAG_MAP[originId];
+    const blockedByScript = SINGLE_COUNTRY_SCRIPTS.some(([re, only]) => re.test(glyph.char) && only !== originId);
+    const usage = (glyph.groups || []).filter((g) => USAGE_REGION_IDS.has(g));
+    const inOwnUsage = usage.length > 0 ? usage.includes(originId) : Boolean(flag && glyph.flags?.includes(flag));
+    if (!blockedByScript && inOwnUsage && flag) {
+      return { flags: flag, reading: glyph.reading || '' };
+    }
+  }
+
+  // Cross-region character or Global player: use official regional reading (prefer UI locale when matched)
+  if (readings && readings.length > 0) {
+    const uiFlag = uiLang ? LANG_TO_FLAG[uiLang] : undefined;
+    if (uiFlag) {
+      const uiHit = readings.find((r) => typeof r?.flags === 'string' && r.flags.includes(uiFlag));
+      if (uiHit) return { ...uiHit, flags: uiFlag };
+    }
+    const regionalHit = readings.find((r) => hasRegionalFlag(r?.flags));
+    if (regionalHit) return regionalHit;
+  }
+
+  if (isDeadHistorical || !isSpeakableLetter) return null;
+  for (const [re, only] of SINGLE_COUNTRY_SCRIPTS) {
+    if (re.test(glyph.char)) {
+      const flag = REGION_FLAG_MAP[only];
+      if (flag) return { flags: flag, reading: glyph.reading || '' };
+    }
+  }
+  if (cp <= 0xffff && hasRegionalFlag(glyph.flags)) {
+    return { flags: glyph.flags!, reading: glyph.reading || '' };
+  }
+  return null;
 }
 
 function navigateTo(href: string, opts?: { replaceState?: boolean }): void {

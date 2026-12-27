@@ -1,9 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { goto } from '$app/navigation';
   import type { PageData } from './$types';
   import { getAppState } from '$lib/state/appState.svelte';
-  import { canGoBackInApp } from '$lib/utils/navigation';
   import { decodeReplayPayloadBasic } from '$lib/utils/replayCodec';
   import type { GlyphMeta, ReplayPayload } from '$lib/types';
   import BackButton from '$lib/components/BackButton.svelte';
@@ -42,11 +40,6 @@
     sessionKey += 1;
     void hydrateReplayMeta(parsed);
   });
-
-  function handleClose(): void {
-    if (canGoBackInApp()) window.history.back();
-    else void goto('/');
-  }
 </script>
 
 <SeoHead seo={data.seo} />
@@ -57,23 +50,9 @@
 
   {#key `${data.script ?? ''}|${sessionKey}`}
     <DrawingSessionModal
-      mode="page"
       dict={appState.dict}
       initialReplay={replay}
       initialScript={data.script}
-      onClose={handleClose}
     />
   {/key}
 </main>
-
-<style>
-  .play-page {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    flex: 1;
-  }
-  .play-page :global(.page-back-btn) {
-    align-self: flex-start;
-  }
-</style>

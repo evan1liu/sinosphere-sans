@@ -94,26 +94,62 @@ function downsample(pts: Stroke, maxPts: number): Stroke {
   return out;
 }
 
-function sanitizeStrokes(raw: unknown, maxStrokes: number): Stroke[] {
+function sanitizeStrokes(raw: unknown, maxStrokes: number, rescalePhrase = false): Stroke[] {
   if (!Array.isArray(raw)) return [];
-  const out: Stroke[] = [];
+  const parsed: Stroke[] = [];
+  let minX = 0, minY = 0, maxX = 0, maxY = 0;
   for (const stroke of raw) {
-    if (out.length >= maxStrokes) break;
-    if (!Array.isArray(stroke) || stroke.length === 0) continue;
+    if (parsed.length >= maxStrokes) break;
+    if (!Array.isArray(stroke) || !stroke.length) continue;
     const pts: Stroke = [];
     for (const pt of stroke) {
       if (!Array.isArray(pt) || pt.length < 2) continue;
-      const x = Number(pt[0]);
-      const y = Number(pt[1]);
+      const x = Number(pt[0]), y = Number(pt[1]);
       if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-      pts.push([clampCoord(x), clampCoord(y)]);
+      if (rescalePhrase) {
+        if (x < minX) minX = x; if (y < minY) minY = y;
+        if (x > maxX) maxX = x; if (y > maxY) maxY = y;
+        pts.push([x, y]);
+      } else {
+        pts.push([clampCoord(x), clampCoord(y)]);
+      }
     }
-    if (pts.length === 0) continue;
-    const compact = pts.length > 2 ? downsample(simplify(pts, 4), MAX_POINTS_PER_STROKE) : pts;
-    out.push(compact.map(([x, y]) => [clampCoord(x), clampCoord(y)]));
+    if (pts.length) parsed.push(pts);
   }
-  return out;
+  const ox = rescalePhrase ? -minX : 0, oy = rescalePhrase ? -minY : 0;
+  const span = rescalePhrase ? Math.max(maxX + ox, maxY + oy) : 0;
+  const scale = Number.isFinite(span) && span > 1000 ? 1000 / span : 1;
+  return parsed.map((rawPts) => {
+    const pts = rescalePhrase
+      ? rawPts.map(([x, y]): [number, number] => [clampCoord((x + ox) * scale), clampCoord((y + oy) * scale)])
+      : rawPts;
+    const compact = pts.length > 2 ? downsample(simplify(pts, 4), MAX_POINTS_PER_STROKE) : pts;
+    return compact.map(([x, y]) => [clampCoord(x), clampCoord(y)]);
+  });
 }
+
+/** Strips legacy segmented phrase chars leaked into `items` when `phrases` are also stored. */
+export function dedupePollutedReplayItems<T extends { char?: string; glyphId?: string }>(
+  items: ReadonlyArray<T>,
+  phrases?: ReadonlyArray<{ phrase?: string }>
+): T[] {
+  if (!phrases?.length) return [...items];
+  const excess = items.length + phrases.length - MAX_ITEMS;
+  const keepCount = items.length - excess;
+  if (excess <= 0 || keepCount < 0) return [...items];
+  const phraseChars = phrases.flatMap((p) => Array.from(String(p.phrase || '')).filter((ch) => !/\s/.test(ch)));
+  if (phraseChars.length < excess) return [...items];
+  const matches = items.slice(keepCount).every((entry, i) => {
+    const ch = String(entry?.char || charFromGlyphId(String(entry?.glyphId || ''))).trim();
+    return Boolean(ch) && ch === phraseChars[i];
+  });
+  return matches ? items.slice(0, keepCount) : [...items];
+}
+
+const healReplayRecord = (record: StoredReplayRecord): StoredReplayRecord => {
+  const deduped = dedupePollutedReplayItems(record.items || [], record.phrases);
+  return deduped.length === (record.items?.length || 0) ? record : { ...record, items: deduped };
+};
 
 function charFromGlyphId(glyphId: string): string {
   const m = /^U\+([0-9A-F]{4,6})$/i.exec(glyphId);
@@ -170,7 +206,7 @@ export function sanitizeCreateReplayInput(raw: unknown): CreateReplayInput | nul
       const rec = entry as Record<string, unknown>;
       const phrase = String(rec.phrase || '').trim().slice(0, 24);
       if (!phrase) continue;
-      const strokes = sanitizeStrokes(rec.strokes, MAX_STROKES_PER_PHRASE);
+      const strokes = sanitizeStrokes(rec.strokes, MAX_STROKES_PER_PHRASE, true);
       if (strokes.length === 0) continue;
       const id = String(rec.id || `p-${idx}`).trim().slice(0, 40) || `p-${idx}`;
       const flagsRaw = String(rec.flags || '').trim().slice(0, 24);
@@ -185,11 +221,12 @@ export function sanitizeCreateReplayInput(raw: unknown): CreateReplayInput | nul
     }
   }
 
-  if (items.length === 0 && phrases.length === 0) return null;
+  const cleanItems = dedupePollutedReplayItems(items, phrases);
+  if (cleanItems.length === 0 && phrases.length === 0) return null;
   return {
     originId,
     nickname,
-    items,
+    items: cleanItems,
     ...(phrases.length > 0 ? { phrases } : {}),
   };
 }
@@ -230,7 +267,7 @@ export async function getReplayRecord(
   if (!isValidReplayId(id)) return null;
 
   const memHit = memCache.get(id);
-  if (memHit) return memHit;
+  if (memHit) return healReplayRecord(memHit);
 
   const edge = getEdgeCache();
   const cKey = edge ? edgeKey(`/__internal/replays/v1/${id}.json`) : null;
@@ -240,8 +277,9 @@ export async function getReplayRecord(
       if (hit && hit.status === 200) {
         const parsed = (await hit.json()) as StoredReplayRecord;
         if (parsed && parsed.id === id && (parsed.items?.length || parsed.phrases?.length)) {
-          cacheSet(id, parsed);
-          return parsed;
+          const healed = healReplayRecord(parsed);
+          cacheSet(id, healed);
+          return healed;
         }
       }
     } catch { /* ignore edge read failure */ }
@@ -256,11 +294,12 @@ export async function getReplayRecord(
     if (!parsed || parsed.id !== id || (!parsed.items?.length && !parsed.phrases?.length)) {
       return null;
     }
-    cacheSet(id, parsed);
+    const healed = healReplayRecord(parsed);
+    cacheSet(id, healed);
     if (edge && cKey) {
       const store = edge.put(
         cKey,
-        new Response(text, {
+        new Response(JSON.stringify(healed), {
           status: 200,
           headers: {
             'Content-Type': 'application/json; charset=utf-8',
@@ -271,7 +310,7 @@ export async function getReplayRecord(
       if (ctx?.waitUntil) ctx.waitUntil(store);
       else void store.catch(() => {});
     }
-    return parsed;
+    return healed;
   } catch {
     return null;
   }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+  import { isHistoricalGlyph } from '$lib/domain/catalogRanges';
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
   import { t, type Dict } from '$lib/i18n';
   import { formatCount } from '$lib/utils/formatNumber';
@@ -441,7 +442,7 @@
         href={`/char/${encodeURIComponent(g.char)}`}
         data-glyph-id={g.id}
         data-grid-idx={idx}
-        class="m-card {count > 0 ? 'is-drawn' : ''} {g.id === 'U+611B' ? 'pinned-love' : ''} {g.tier === 4 || String(activeGroup).startsWith('historical') ? 'is-historical' : ''} {liveTick > 0 ? 'is-live-updated' : ''}"
+        class="m-card {count > 0 ? 'is-drawn' : ''} {g.id === 'U+611B' ? 'pinned-love' : ''} {isHistoricalGlyph(g) || String(activeGroup).startsWith('historical') ? 'is-historical' : ''} {liveTick > 0 ? 'is-live-updated' : ''}"
         title={`${g.char} ${g.flags}`}
         onpointerdown={(e) => handleCardPointerDown(e, g)}
         onpointerenter={(e) => handleCardPointerEnter(e, g)}

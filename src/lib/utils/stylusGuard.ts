@@ -12,6 +12,12 @@ export interface GuardPointerLike {
   pointerId?: number;
   pointerType?: string;
   button?: number;
+  buttons?: number;
+  pressure?: number;
+  tiltX?: number;
+  tiltY?: number;
+  twist?: number;
+  altitudeAngle?: number;
   timeStamp?: number;
   type?: string;
 }
@@ -26,6 +32,11 @@ export type PointerDownDecision =
   | { action: 'ignore'; reason: 'non_primary_mouse' | 'palm_suppressed' | 'busy' }
   | { action: 'start'; pointerId: number; pointerType: StylusPointerType; prior: 'none' | 'commit' | 'discard'; priorPointerId: number | null };
 
+export type PointerMoveDecision =
+  | { action: 'ignore' }
+  | { action: 'move'; pointerId: number; pointerType: StylusPointerType }
+  | { action: 'recover_start'; pointerId: number; pointerType: StylusPointerType; prior: 'none' | 'commit' | 'discard'; priorPointerId: number | null };
+
 export type PointerEndKind = 'up' | 'cancel' | 'lostcapture' | 'blur';
 
 export type PointerEndDecision =
@@ -35,6 +46,36 @@ export type PointerEndDecision =
 
 export const normalizeStylusPointerType = (raw: string | undefined): StylusPointerType =>
   raw === 'mouse' || raw === 'touch' || raw === 'pen' ? raw : 'unknown';
+
+/**
+ * Classifies pointer type with stylus tilt/altitude awareness so a tilted Apple Pencil
+ * contact misreported as `touch` is never rejected as an accidental palm touch [R268].
+ */
+export function resolveStylusPointerType(e?: GuardPointerLike | null): StylusPointerType {
+  if (!e) return 'unknown';
+  const raw = normalizeStylusPointerType(e.pointerType);
+  if (raw === 'pen') return 'pen';
+  const hasTiltX = typeof e.tiltX === 'number' && Number.isFinite(e.tiltX) && Math.abs(e.tiltX) > 0;
+  const hasTiltY = typeof e.tiltY === 'number' && Number.isFinite(e.tiltY) && Math.abs(e.tiltY) > 0;
+  const hasAltitude =
+    typeof e.altitudeAngle === 'number' &&
+    Number.isFinite(e.altitudeAngle) &&
+    e.altitudeAngle > 0 &&
+    e.altitudeAngle < Math.PI / 2 - 0.01;
+  if (hasTiltX || hasTiltY || hasAltitude) return 'pen';
+  return raw;
+}
+
+/**
+ * True only when the stylus tip is physically touching the glass (primary button down or
+ * positive tip pressure); strictly false during Apple Pencil Hover (`buttons === 0`, `pressure <= 0`).
+ */
+export function isPenPhysicallyInContact(e?: GuardPointerLike | null): boolean {
+  if (!e) return false;
+  if (typeof e.buttons === 'number' && Number.isFinite(e.buttons) && (e.buttons & 1) !== 0) return true;
+  if (typeof e.pressure === 'number' && Number.isFinite(e.pressure) && e.pressure > 0) return true;
+  return false;
+}
 
 export function getEventTimestamp(e?: { timeStamp?: number } | null): number {
   if (e && typeof e.timeStamp === 'number' && Number.isFinite(e.timeStamp) && e.timeStamp > 0) return e.timeStamp;
@@ -117,9 +158,19 @@ export class StylusPointerGuard {
   get isActive(): boolean { return this.activeId !== null; }
   get lastPenMs(): number { return this.lastPenActivityMs; }
 
-  recordPenActivity(pointerType: string | undefined, nowMs: number): void {
-    if (normalizeStylusPointerType(pointerType) === 'pen' && Number.isFinite(nowMs) && nowMs > this.lastPenActivityMs) {
-      this.lastPenActivityMs = nowMs;
+  recordPenActivity(input: string | GuardPointerLike | null | undefined, nowMs?: number): void {
+    const ptrType =
+      typeof input === 'string' || input == null
+        ? normalizeStylusPointerType(input ?? undefined)
+        : resolveStylusPointerType(input);
+    const ts =
+      typeof nowMs === 'number' && Number.isFinite(nowMs)
+        ? nowMs
+        : typeof input === 'object' && input !== null
+          ? getEventTimestamp(input)
+          : getEventTimestamp(null);
+    if (ptrType === 'pen' && Number.isFinite(ts) && ts > this.lastPenActivityMs) {
+      this.lastPenActivityMs = ts;
     }
   }
 
@@ -127,7 +178,7 @@ export class StylusPointerGuard {
   resetAll(): void { this.resetActive(); this.lastPenActivityMs = -Infinity; }
 
   onPointerDown(e: GuardPointerLike, nowMs = getEventTimestamp(e)): PointerDownDecision {
-    const ptrType = normalizeStylusPointerType(e.pointerType);
+    const ptrType = resolveStylusPointerType(e);
     const ptrId = typeof e.pointerId === 'number' ? e.pointerId : 0;
     if (ptrType === 'mouse' && typeof e.button === 'number' && e.button !== 0) {
       return { action: 'ignore', reason: 'non_primary_mouse' };
@@ -158,15 +209,50 @@ export class StylusPointerGuard {
   }
 
   onPointerMove(e: GuardPointerLike, nowMs = getEventTimestamp(e)): boolean {
-    if (normalizeStylusPointerType(e.pointerType) === 'pen') this.recordPenActivity('pen', nowMs);
+    if (resolveStylusPointerType(e) === 'pen') this.recordPenActivity('pen', nowMs);
     if (this.activeId === null) return false;
     return (typeof e.pointerId === 'number' ? e.pointerId : 0) === this.activeId;
   }
 
+  /**
+   * Move handler that also recovers from iPadOS WebKit's hover -> tilted-contact race where
+   * `pointerdown` is dropped and active stylus `pointermove` arrives while the tip is down.
+   * Strictly ignores Apple Pencil Hover (`buttons === 0 && (!pressure || pressure <= 0)`).
+   */
+  onPointerMoveDecision(e: GuardPointerLike, nowMs = getEventTimestamp(e)): PointerMoveDecision {
+    const ptrType = resolveStylusPointerType(e);
+    if (ptrType === 'pen') this.recordPenActivity('pen', nowMs);
+    const ptrId = typeof e.pointerId === 'number' ? e.pointerId : 0;
+    if (this.activeId !== null && ptrId === this.activeId) {
+      return { action: 'move', pointerId: this.activeId, pointerType: this.activeType };
+    }
+    if ((this.activeId === null || this.activeType === 'touch') && ptrType === 'pen' && isPenPhysicallyInContact(e)) {
+      const start = this.onPointerDown(e, nowMs);
+      if (start.action === 'start') {
+        return {
+          action: 'recover_start',
+          pointerId: start.pointerId,
+          pointerType: start.pointerType,
+          prior: start.prior,
+          priorPointerId: start.priorPointerId,
+        };
+      }
+    }
+    return { action: 'ignore' };
+  }
+
   onPointerEnd(e: GuardPointerLike | null | undefined, kind: PointerEndKind, nowMs = getEventTimestamp(e)): PointerEndDecision {
-    if (normalizeStylusPointerType(e?.pointerType) === 'pen') this.recordPenActivity('pen', nowMs);
+    if (resolveStylusPointerType(e) === 'pen') this.recordPenActivity('pen', nowMs);
     if (this.activeId === null) return { action: 'ignore' };
     if (kind !== 'blur' && e && typeof e.pointerId === 'number' && e.pointerId !== this.activeId) return { action: 'ignore' };
+
+    // iPadOS Safari can fire a spurious `lostpointercapture` immediately after a tilted
+    // stylus touchdown while the tip is still physically pressing the glass; keep tracking
+    // and let `pointerup`/`pointercancel`/`blur` end the stroke cleanly.
+    if (kind === 'lostcapture' && this.activeType === 'pen' && isPenPhysicallyInContact(e)) {
+      this.recordPenActivity('pen', nowMs);
+      return { action: 'ignore' };
+    }
 
     const pointerId = this.activeId, pointerType = this.activeType;
     if (pointerType === 'pen') this.recordPenActivity('pen', nowMs);

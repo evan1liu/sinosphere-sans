@@ -26,7 +26,7 @@ export interface SanitizedTelemetryEvent { name: string; dim: string; ptr: strin
 export interface DailyRollupKey { metric: string; dim: string; }
 
 const POINTER_SET = new Set<string>(['touch', 'pen', 'mouse']);
-const LANG_SET = new Set<string>(['en', 'zh-TW', 'zh-CN', 'ja', 'ko']);
+const LANG_SET = new Set<string>(['en', 'zh-TW', 'zh-HK', 'zh-CN', 'ja', 'ko']);
 const REGION_SET = new Set<string>(['cn', 'jp', 'kr', 'tw', 'hk', 'other']);
 const ROUND_ABANDONED_DIMS = new Set<string>(['1', '2', '3', '4', '5', '6', '7', '8', '9', ...REGION_SET]);
 const ERROR_SOURCES = new Set<string>(['window', 'promise', 'font', 'canvas', 'api', 'runtime']);

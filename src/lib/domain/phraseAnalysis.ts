@@ -151,9 +151,10 @@ export function extractSegmentedGlyphStrokes(
   analysis: PhraseAnalysis | null | undefined
 ): SegmentedCharStroke[] {
   if (!analysis || !analysis.clusters.length || !captureStrokes.length) return [];
+  const minSpan = Math.max(8, (analysis.emSize || 80) * 0.35);
   return analysis.clusters.map((c) => {
     const raw = captureStrokes.slice(c.strokeStart, c.strokeEnd);
-    const normalized = raw.length > 0 ? fitBox(raw) : [];
+    const normalized = raw.length > 0 ? fitBox(raw, minSpan) : [];
     return {
       index: c.index,
       char: c.char,

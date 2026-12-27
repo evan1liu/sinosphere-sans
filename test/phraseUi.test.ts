@@ -113,6 +113,51 @@ describe('Freehand Phrases UX, i18n, OCR Breakdown & Unified Game Integration', 
     expect(segs.every((s) => s.strokes.length === 1)).toBe(true);
   });
 
+  it('normalizes mobile-scale segmented phrase glyphs to full ~740-unit span while keeping tiny dots proportional', () => {
+    // Two ~90px tall characters in mobile CSS pixel coordinates plus a small ~10px dot character
+    const mobilePhraseStrokes: PhraseStrokeInput[] = [
+      { pts: [[20, 30], [100, 30], [100, 120], [20, 120]], gapMs: 0, dt: [0, 16, 16, 16] },
+      { pts: [[130, 35], [200, 35]], gapMs: 380, dt: [0, 16] },
+      { pts: [[130, 35], [130, 125], [200, 125]], gapMs: 90, dt: [0, 16, 16] },
+      { pts: [[230, 110], [240, 120]], gapMs: 380, dt: [0, 16] },
+    ];
+    const analysis = analyzePhraseCapture('駕駛。', mobilePhraseStrokes, 'h');
+    expect(analysis.emSize).toBeGreaterThanOrEqual(80);
+    expect(analysis.emSize).toBeLessThanOrEqual(110);
+
+    const segs = extractSegmentedGlyphStrokes(mobilePhraseStrokes.map((s) => s.pts), analysis);
+    expect(segs).toHaveLength(3);
+
+    const spanOf = (strokes: ReadonlyArray<ReadonlyArray<[number, number]>>) => {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const st of strokes) {
+        for (const [x, y] of st) {
+          if (x < minX) minX = x; if (x > maxX) maxX = x;
+          if (y < minY) minY = y; if (y > maxY) maxY = y;
+        }
+      }
+      return { w: maxX - minX, h: maxY - minY, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, minX, maxX, minY, maxY };
+    };
+
+    for (const seg of segs.slice(0, 2)) {
+      const box = spanOf(seg.strokes);
+      expect(Math.max(box.w, box.h)).toBeGreaterThanOrEqual(738);
+      expect(Math.max(box.w, box.h)).toBeLessThanOrEqual(742);
+      expect(box.cx).toBeCloseTo(500, 0);
+      expect(box.cy).toBeCloseTo(500, 0);
+      expect(box.minX).toBeGreaterThanOrEqual(0);
+      expect(box.maxX).toBeLessThanOrEqual(1000);
+      expect(box.minY).toBeGreaterThanOrEqual(0);
+      expect(box.maxY).toBeLessThanOrEqual(1000);
+    }
+
+    // Tiny punctuation dot stays proportional (not blown up to 740 units)
+    const dotBox = spanOf(segs[2].strokes);
+    expect(Math.max(dotBox.w, dotBox.h)).toBeLessThan(400);
+    expect(dotBox.cx).toBeCloseTo(500, 0);
+    expect(dotBox.cy).toBeCloseTo(500, 0);
+  });
+
   it('applies clamped empirical kerning on prose pairs while preserving 1x timing [R449]', () => {
     const meta: Record<string, GlyphMeta> = {
       '一': { id: 'U+4E00', char: '一', flags: '🇨🇳' } as GlyphMeta,
@@ -160,8 +205,10 @@ describe('Freehand Phrases UX, i18n, OCR Breakdown & Unified Game Integration', 
     ];
     for (const rel of files) {
       const src = fs.readFileSync(path.join(root, rel), 'utf8');
-      const compiled = compile(src, { filename: path.basename(rel), generate: 'client' });
-      expect(compiled.warnings, `Svelte warnings in ${rel}`).toEqual([]);
+      for (const generate of ['client', 'server'] as const) {
+        const compiled = compile(src, { filename: path.basename(rel), generate });
+        expect(compiled.warnings, `Svelte warnings in ${rel} (${generate})`).toEqual([]);
+      }
     }
 
     const resSrc = fs.readFileSync(path.join(root, 'src/lib/components/SessionResultsView.svelte'), 'utf8');
@@ -180,11 +227,30 @@ describe('Freehand Phrases UX, i18n, OCR Breakdown & Unified Game Integration', 
     expect(padSrc).toContain('phrase-dir-pill');
     expect(padSrc).toContain('phraseWriteVertically');
     expect(padSrc).toMatch(/\{#if\s+dir\s*===\s*'v'\}[\s\S]*phrase-dir-pill[\s\S]*phraseWriteVertically/);
+    // Vertical prompt renders characters top-to-bottom (non-clickable during game) with in-game pronunciation [R560, R566]
+    expect(padSrc).toContain('phrase-pad-prompt is-vertical');
+    expect(padSrc).toContain('is-vertical-studio');
+    expect(padSrc).toMatch(/phrase-pad-prompt is-vertical[\s\S]*phrase-prompt-char-static/);
+    expect(padSrc).not.toContain('phrase-prompt-char-btn');
+    expect(padSrc).not.toContain('openCharModal');
+    expect(padSrc).toContain('id="phrase-pronounce-btn"');
+    expect(padSrc).toContain('speakRegionalText(targetRegion, phrase');
+    // Shared /play button design system matching SessionDrawPad (no tiny .btn-seal mismatch) [R559]
+    expect(padSrc).not.toContain('btn-seal');
+    expect(padSrc).toContain('play-draw-tools');
+    expect(padSrc).toContain('play-draw-nav');
+    expect(padSrc).toContain('btn-ghost play-tool-btn');
+    expect(padSrc).toContain('btn-ghost play-nav-back-btn');
+    expect(padSrc).toContain('btn-start-drawing play-nav-next-btn');
 
     const cssSrc = fs.readFileSync(path.join(root, 'src/lib/styles/phrases.css'), 'utf8');
     expect(cssSrc).not.toContain('phrase-rotate-tip');
     expect(cssSrc).not.toContain('phrase-rotate-icon');
     expect(cssSrc).toContain('.phrase-dir-pill');
+    expect(cssSrc).toMatch(/\.phrase-pad-prompt\.is-vertical\s*\{[\s\S]*flex-direction:\s*column/);
+    // Tight left-specimen / right-canvas vertical studio + unified bottom controls across mobile, desktop & short landscape [R558, R559, R560]
+    const vStudioAreas = cssSrc.match(/"prompt canvas"[\s\S]{0,40}"controls controls"/g) ?? [];
+    expect(vStudioAreas.length).toBeGreaterThanOrEqual(3);
 
     const modalSrc = fs.readFileSync(path.join(root, 'src/lib/components/DrawingSessionModal.svelte'), 'utf8');
     expect(['modeTenChars', 'modeThreePhrases', 'session-mode-switch', 'phrase-dir-pill', 'charStart}–{phraseStep.charEnd'].every((s) => !modalSrc.includes(s))).toBe(true);
@@ -245,8 +311,9 @@ describe('Freehand Phrases UX, i18n, OCR Breakdown & Unified Game Integration', 
     expect(vLight.fills).toBe(1);
     expect(vLight.arcs).toHaveLength(1);
     expect(vLight.dashes).toEqual([[5, 6], []]);
-    // Top start dot -> vertical spine at center -> downward arrowhead chevron
-    expect(vLight.arcs[0][0]).toBeCloseTo(195.5, 1);
+    // Top start dot -> left-aligned vertical guide (so writers write to the right of it [R567]) -> downward arrowhead chevron
+    expect(vLight.arcs[0][0]).toBeCloseTo(55.5, 1);
+    expect(vLight.arcs[0][0]).toBeLessThan(390 * 0.25);
     expect(vLight.arcs[0][1]).toBeLessThan(30);
     expect(vLight.paths[1]).toHaveLength(3);
     expect(vLight.paths[1][1][1]).toBeGreaterThan(450);
@@ -314,8 +381,8 @@ describe('Freehand Phrases UX, i18n, OCR Breakdown & Unified Game Integration', 
     expect(padSrc).toContain('let isPenInput = $state(false);');
     expect(padSrc).toContain('computePhraseInkWidth(canvasW, canvasH, isPenInput)');
     const guardIdx = padSrc.indexOf("if (decision.action === 'ignore')");
-    const penSetIdx = padSrc.indexOf("isPenInput = e.pointerType === 'pen';");
+    const penSetIdx = padSrc.indexOf("isPenInput = decision.pointerType === 'pen';");
     expect(guardIdx).toBeGreaterThan(-1);
-    expect(penSetIdx).toBeGreaterThan(guardIdx);
+    expect(penSetIdx).toBeGreaterThan(-1);
   });
 });

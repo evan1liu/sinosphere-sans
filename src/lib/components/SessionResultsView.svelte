@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { ORIGIN_BY_ID } from '$lib/constants';
+  import { isHistoricalGlyph } from '$lib/domain/catalogRanges';
   import { getStripeDonationUrl } from '$lib/domain/donations';
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
   import { extractSegmentedGlyphStrokes, type PhraseAnalysis } from '$lib/domain/phraseAnalysis';
@@ -41,7 +42,7 @@
     onRetryFailed: () => void;
     onStartAnother: () => void;
     onDrawOwn: () => void;
-    onClose: () => void;
+    onClose?: () => void;
   }
 
   let {
@@ -59,7 +60,7 @@
     onRetryFailed,
     onStartAnother,
     onDrawOwn,
-    onClose,
+    onClose = () => {},
   }: Props = $props();
 
   const appState = getAppState();
@@ -138,12 +139,12 @@
     return all.slice(0, 10);
   }
 
-  function computeShareSignature(validName: string, shareItems: ReplayItem[]): string {
-    return `${originId}|${validName}|${shareItems.map((it) => `${it.glyphId}:${it.strokes.length}`).join(',')}|${phraseItems.map((p) => `${p.phrase}:${p.strokes.length}`).join(',')}`;
+  function computeShareSignature(validName: string): string {
+    return `${originId}|${validName}|${items.map((it) => `${it.glyphId}:${it.strokes.length}`).join(',')}|${phraseItems.map((p) => `${p.phrase}:${p.strokes.length}`).join(',')}`;
   }
 
-  function requestShortReplayUrl(validName: string, shareItems: ReplayItem[]): Promise<string | null> {
-    const sig = computeShareSignature(validName, shareItems);
+  function requestShortReplayUrl(validName: string): Promise<string | null> {
+    const sig = computeShareSignature(validName);
     if (cachedShareSig === sig && cachedShortUrl) return Promise.resolve(cachedShortUrl);
     if (inFlightShareSig === sig && inFlightSharePromise) return inFlightSharePromise;
 
@@ -157,7 +158,7 @@
           body: JSON.stringify({
             originId,
             nickname: validName,
-            items: shareItems.map((it) => ({
+            items: items.map((it) => ({
               glyphId: it.glyphId,
               char: it.meta?.char || '',
               flags: it.meta?.flags || '',
@@ -198,17 +199,16 @@
   // and debounce subsequent nickname edits so typing never spams POST /api/replays.
   $effect(() => {
     if (phase !== 'results' || typeof window === 'undefined') return;
-    const shareItems = buildShareCardItems();
-    if (shareItems.length === 0) return;
+    if (items.length === 0 && phraseItems.length === 0) return;
     const name = cleanNickname;
     if (!cachedShortUrl) {
-      void requestShortReplayUrl(name, shareItems);
+      void requestShortReplayUrl(name);
       return;
     }
-    const sig = computeShareSignature(name, shareItems);
+    const sig = computeShareSignature(name);
     if (cachedShareSig === sig) return;
     const timer = setTimeout(() => {
-      void requestShortReplayUrl(name, shareItems);
+      void requestShortReplayUrl(name);
     }, 500);
     return () => clearTimeout(timer);
   });
@@ -237,10 +237,9 @@
   }
 
   async function handleShareLink(): Promise<void> {
-    const shareItems = buildShareCardItems();
-    if (sharingLink || shareItems.length === 0) return;
+    if (sharingLink || (items.length === 0 && phraseItems.length === 0)) return;
     const validName = onSyncNickname();
-    const sig = computeShareSignature(validName, shareItems);
+    const sig = computeShareSignature(validName);
     trackEvent('share_click', { dim: 'results_card', lang });
 
     const title = `${validName ? t(dict, 'whoseTenHands', { name: validName }) : t(dict, 'myTenHands')} · ${t(dict, 'brand')}`;
@@ -248,13 +247,13 @@
     if (!shareUrl) {
       sharingLink = true;
       try {
-        shareUrl = (await requestShortReplayUrl(validName, shareItems)) || '';
+        shareUrl = (await requestShortReplayUrl(validName)) || '';
       } finally {
         sharingLink = false;
       }
     }
     if (!shareUrl) {
-      shareUrl = buildReplayUrl({ originId, nickname: validName, items: shareItems });
+      shareUrl = buildReplayUrl({ originId, nickname: validName, items: buildShareCardItems() });
     }
 
     // Share ONLY `{ title, url }` (never attach `files` alongside `url`, which causes iOS/X/LINE/KakaoTalk to drop the link).
@@ -278,19 +277,18 @@
   }
 
   async function handleSaveImage(): Promise<void> {
-    const shareItems = buildShareCardItems();
-    if (savingImage || shareItems.length === 0) return;
+    if (savingImage || (items.length === 0 && phraseItems.length === 0)) return;
     const validName = onSyncNickname();
-    const sig = computeShareSignature(validName, shareItems);
+    const sig = computeShareSignature(validName);
     savingImage = true;
     try {
       const shortUrl = (cachedShareSig === sig && cachedShortUrl)
         ? cachedShortUrl
-        : (await requestShortReplayUrl(validName, shareItems)) || undefined;
+        : (await requestShortReplayUrl(validName)) || undefined;
       const blob = await renderSessionCardBlob({
         originId,
         nickname: validName,
-        items: shareItems,
+        items: buildShareCardItems(),
         dict,
         shareUrl: shortUrl,
       });
@@ -320,47 +318,40 @@
   );
 </script>
 
-<div class="modal-header">
-  <div style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;overflow:hidden;">
-    <strong style="font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;">
-      {headingTitle}
-    </strong>
-    <span style="font-size:12.5px;color:var(--ink-soft);white-space:nowrap;flex-shrink:0;">
-      {currentOrigin.flag} {currentOriginLabel}
-    </span>
-  </div>
-  <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-    <button type="button" id="replay-strokes-btn" class="btn-ghost" style="padding:5px 10px;font-size:12.5px;" onclick={handleReplayStrokes}>
-      <Icon name="play" size={13} /><span>{t(dict, 'replayRun')}</span>
-    </button>
-    <button type="button" class="menu-trigger" onclick={onClose} aria-label={t(dict, 'close')}>
-      <Icon name="x" size={20} />
-    </button>
-  </div>
-</div>
+<div class="play-results-stage">
+  <header class="play-results-head">
+    <div class="play-results-title-row">
+      <div class="play-results-identity">
+        <h2 class="play-results-heading">{headingTitle}</h2>
+        <span class="play-results-origin">{currentOrigin.flag} {currentOriginLabel}</span>
+      </div>
+      <button type="button" id="replay-strokes-btn" class="btn-ghost play-replay-btn" onclick={handleReplayStrokes}>
+        <Icon name="play" size={14} /><span>{t(dict, 'replayRun')}</span>
+      </button>
+    </div>
 
-<div class="modal-body results-modal-body">
-  <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
-    <span style="font-size:12.5px;color:var(--ink-soft);">{t(dict, 'replaySubtitle')}</span>
-    {#if phase === 'results' && saveState === 'saving'}
-      <span style="font-size:12px;color:var(--ink-muted);font-weight:500;">
-        {t(dict, 'savingProgress', { saved: formatCount(savedCount), total: formatCount(totalCharCount) })}
-      </span>
-    {:else if phase === 'results' && saveState === 'done' && failedCount === 0 && savedCount > 0}
-      <span style="font-size:12px;color:var(--ok-ink);font-weight:500;">
-        {cleanNickname
-          ? t(dict, 'addedCountAs', { saved: formatCount(savedCount), total: formatCount(totalCharCount), name: cleanNickname })
-          : t(dict, 'addedCount', { saved: formatCount(savedCount), total: formatCount(totalCharCount) })}
-      </span>
-    {:else if phase === 'results' && saveState === 'done' && failedCount > 0}
-      <span style="display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--seal);font-weight:500;">
-        <span>{t(dict, 'savedPartial', { saved: formatCount(savedCount), total: formatCount(totalCharCount) })}</span>
-        <button type="button" class="btn-ghost" style="padding:2px 8px;font-size:11.5px;border-radius:999px;" onclick={onRetryFailed}>
-          {t(dict, 'retry')}
-        </button>
-      </span>
-    {/if}
-  </div>
+    <div class="play-results-subrow">
+      <span class="play-results-subtitle">{t(dict, 'replaySubtitle')}</span>
+      {#if phase === 'results' && saveState === 'saving'}
+        <span class="play-save-status">
+          {t(dict, 'savingProgress', { saved: formatCount(savedCount), total: formatCount(totalCharCount) })}
+        </span>
+      {:else if phase === 'results' && saveState === 'done' && failedCount === 0 && savedCount > 0}
+        <span class="play-save-status is-saved">
+          {cleanNickname
+            ? t(dict, 'addedCountAs', { saved: formatCount(savedCount), total: formatCount(totalCharCount), name: cleanNickname })
+            : t(dict, 'addedCount', { saved: formatCount(savedCount), total: formatCount(totalCharCount) })}
+        </span>
+      {:else if phase === 'results' && saveState === 'done' && failedCount > 0}
+        <span class="play-save-status is-partial">
+          <span>{t(dict, 'savedPartial', { saved: formatCount(savedCount), total: formatCount(totalCharCount) })}</span>
+          <button type="button" class="btn-ghost play-retry-btn" onclick={onRetryFailed}>
+            {t(dict, 'retry')}
+          </button>
+        </span>
+      {/if}
+    </div>
+  </header>
 
   <div class="results-ten-grid">
     {#each items as item, idx (`${item.glyphId}-${idx}-${replayNonce}`)}
@@ -386,7 +377,7 @@
           <GlyphSvg strokes={item.strokes} glyphId={item.glyphId} strokeWidth={STROKE_WIDTH.COMPACT} autoFit colorByOrder darkMode={appState.isDark} {visibleCount} {activeStep} />
         </div>
         <div class="results-card-footer">
-          <span class="results-ref-char">{item.meta?.char || ''}</span>
+          <span class="results-ref-char {isHistoricalGlyph(item.meta) ? 'is-historical' : ''}">{item.meta?.char || ''}</span>
           <span class="results-ref-strokes">{formatCount(sCount)}</span>
         </div>
       </div>
@@ -420,7 +411,7 @@
   {/if}
 
   {#if phase === 'results'}
-    <div style="display:flex;flex-direction:column;gap:10px;">
+    <div class="play-results-footer">
       <div class="post-round-actions">
         <button type="button" class="btn-primary post-round-action-btn" id="share-image-card-btn" disabled={sharingLink} onclick={handleShareLink}>
           <Icon name={shareFeedback ? 'check' : 'share-2'} size={15} />
@@ -465,7 +456,7 @@
       {/if}
     </div>
   {:else}
-    <div style="display:flex;justify-content:center;padding-top:4px;">
+    <div class="play-results-replay-cta">
       <button type="button" class="btn-start-drawing" onclick={onDrawOwn}>
         <span>{t(dict, 'drawYourOwnTen')}</span>
         <Icon name="arrow-right" size={17} />

@@ -23,6 +23,7 @@ describe('Contributors RunCard phrase cleanup & modal click (#3387)', () => {
     const src = readFileSync(resolve(root, 'src/lib/components/RunCard.svelte'), 'utf8');
     expect(src).toContain('appState.openCharModal(item.char');
     expect(src).toContain('appState.openCharModal(ch)');
+    expect(src).toContain('isInspectableChar(ch)');
     expect(src).toContain('formatCount(run.charCount)');
   });
 });

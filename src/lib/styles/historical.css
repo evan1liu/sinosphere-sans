@@ -115,13 +115,19 @@
 }
 
 .seal-ancestor-glyph {
-  font-family: var(--font-cjk);
-  font-size: 16px;
+  font-family: 'SinosphereExt', var(--font-cjk);
+  font-size: 20px;
+  font-weight: 400;
+  font-synthesis: none;
+  font-synthesis-weight: none;
   line-height: 1;
   color: var(--ink);
 }
 
 .m-card.is-historical .cell-ghost-char {
+  font-family: 'SinosphereExt', var(--font-cjk);
   color: var(--ghost-char-hist);
   font-weight: 400;
+  font-synthesis: none;
+  font-synthesis-weight: none;
 }

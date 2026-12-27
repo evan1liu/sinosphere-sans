@@ -78,17 +78,20 @@ describe('donations & 5-language copy parity (531eeae)', () => {
   });
 
   it('ships calm zero-price donation copy [R421], @evan123liu X link, WebView hint, decluttered nav, and clean Svelte UI wiring', () => {
-    const expectedSupport: Record<string, string> = { en: 'Support', 'zh-TW': '贊助', 'zh-CN': '支持', ja: '応援', ko: '후원' };
-    const expectedNavContrib: Record<string, string> = { en: 'Contributors', 'zh-TW': '參與者', 'zh-CN': '参与者', ja: '参加者', ko: '참여자' };
-    const expectedTabRecent: Record<string, string> = { en: 'Recent', 'zh-TW': '最新書寫', 'zh-CN': '最新书写', ja: '最近の投稿', ko: '최근 참여' };
-    const expectedTabTop: Record<string, string> = { en: 'Top Contributors', 'zh-TW': '書寫排行', 'zh-CN': '书写排行', ja: 'ランキング', ko: '참여 랭킹' };
+    const expectedSupport: Record<string, string> = { en: 'Support', 'zh-TW': '贊助', 'zh-HK': '贊助', 'zh-CN': '支持', ja: '応援', ko: '후원' };
+    const expectedNavContrib: Record<string, string> = { en: 'Contributors', 'zh-TW': '參與者', 'zh-HK': '參與者', 'zh-CN': '参与者', ja: '参加者', ko: '참여자' };
+    const expectedTabRecent: Record<string, string> = { en: 'Recent', 'zh-TW': '最新書寫', 'zh-HK': '最新書寫', 'zh-CN': '最新书写', ja: '最近の投稿', ko: '최근 참여' };
+    const expectedTabTop: Record<string, string> = { en: 'Top Contributors', 'zh-TW': '書寫排行', 'zh-HK': '書寫排行', 'zh-CN': '书写排行', ja: 'ランキング', ko: '참여 랭킹' };
+    const expectedLangLabel: Record<string, string> = { en: 'Language', 'zh-TW': '語言', 'zh-HK': '語言', 'zh-CN': '语言', ja: '言語', ko: '언어' };
     const forbiddenKeys = ['donationsFactFree', 'donationsFactPay', 'donationsGoalTitle', 'donationsGoalPeriod', 'donationsGoalNote'];
     const forbiddenCopyRe = /\$|NT\$|₩|¥|Cloudflare|Kakao ?Pay|Naver ?Pay|Samsung ?Pay|카카오페이|네이버페이|삼성페이/i;
 
-    expect(LANGUAGES.length).toBe(5);
+    expect(LANGUAGES.length).toBe(6);
     for (const { code } of LANGUAGES) {
       const dict = STRINGS[code];
       expect(dict).toBeTruthy();
+      expect(t(code, 'languageLabel')).toBe(expectedLangLabel[code]);
+      expect(t(code, 'languageLabel')).not.toContain('/');
       expect(t(code, 'headerSupportLabel')).toBe(expectedSupport[code]);
       expect(t(code, 'navContributors')).toBe(expectedNavContrib[code]);
       expect(t(code, 'contributorsTabRecent')).toBe(expectedTabRecent[code]);
@@ -113,11 +116,12 @@ describe('donations & 5-language copy parity (531eeae)', () => {
 
     const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
     const css = read('src/lib/styles/index.css');
+    const playCss = read('src/lib/styles/playStudio.css');
     const mobileBlock = css.slice(css.indexOf('@media (max-width: 820px)'));
     expect(mobileBlock).toContain('grid-template-columns: repeat(5, minmax(0, 1fr))');
     expect(mobileBlock).not.toContain('grid-template-columns: repeat(2, minmax(0, 1fr))');
     // [R421] + [R277]: Post-round donation row is quiet/understated (NOT a bright crimson banner)
-    const postRoundBtnRule = /\.post-round-donation-btn\s*\{[^}]*\}/.exec(css)?.[0] || '';
+    const postRoundBtnRule = /\.post-round-donation-btn\s*\{[^}]*\}/.exec(playCss)?.[0] || '';
     expect(postRoundBtnRule).not.toContain('background: var(--seal)');
 
     // Task #2715 + #2709: Simple counter pill + exact 4-item sidebar (no Write a Letter, no History, no Download Font)
@@ -132,7 +136,7 @@ describe('donations & 5-language copy parity (531eeae)', () => {
     const navMatch = /const NAV_ITEMS = \[([\s\S]*?)\];/.exec(headerSrc);
     expect(navMatch).toBeTruthy();
     const navHrefs = Array.from(navMatch![1].matchAll(/href:\s*'([^']+)'/g), (m) => m[1]);
-    expect(navHrefs).toEqual(['/', '/play', '/my-font', '/letter', '/contributors', '/about', '/donations']);
+    expect(navHrefs).toEqual(['/', '/contributors', '/about', '/donations']);
     expect(headerSrc).not.toContain('drawer-download-font-btn');
     expect(headerSrc).not.toContain('/api/font.ttf');
     expect(read('src/lib/components/SpecimenHero.svelte')).not.toContain('hero-download-font-btn');
@@ -325,8 +329,8 @@ describe('Stripe native-currency custom-amount checkout', () => {
       expect(validateDonationAmount(bad, 'usd')).toMatchObject({ ok: false, error: 'invalid_amount' });
     }
 
-    expect([defaultCurrencyForLang('ko'), defaultCurrencyForLang('ja'), defaultCurrencyForLang('zh-TW'), defaultCurrencyForLang('zh-CN'), defaultCurrencyForLang('en')])
-      .toEqual(['krw', 'jpy', 'twd', 'cny', 'usd']);
+    expect([defaultCurrencyForLang('ko'), defaultCurrencyForLang('ja'), defaultCurrencyForLang('zh-TW'), defaultCurrencyForLang('zh-HK'), defaultCurrencyForLang('zh-CN'), defaultCurrencyForLang('en')])
+      .toEqual(['krw', 'jpy', 'twd', 'hkd', 'cny', 'usd']);
     expect(Object.fromEntries(donationsMod.DONATION_CURRENCIES.map((c) => [c.code, c.defaultAmount]))).toEqual({
       krw: 3000, jpy: 300, twd: 90, hkd: 25, cny: 20, usd: 3,
     });
@@ -355,6 +359,7 @@ describe('Stripe native-currency custom-amount checkout', () => {
       currencyForLangSwitch('ko', 'US'),
       currencyForLangSwitch('ja', 'US'),
       currencyForLangSwitch('zh-TW', 'US'),
+      currencyForLangSwitch('zh-HK', 'US'),
       currencyForLangSwitch('zh-CN', 'US'),
       currencyForLangSwitch('en', 'KR'),
       currencyForLangSwitch('en', 'US'),
@@ -363,10 +368,10 @@ describe('Stripe native-currency custom-amount checkout', () => {
       'krw', 'jpy', 'twd', 'hkd', 'cny', 'usd',
       'krw', 'jpy', 'usd', 'usd', 'jpy',
       'krw', 'jpy', 'twd', 'hkd', 'cny', 'krw', 'jpy', 'krw', 'usd',
-      'krw', 'jpy', 'twd', 'cny', 'krw', 'usd', 'usd',
+      'krw', 'jpy', 'twd', 'hkd', 'cny', 'krw', 'usd', 'usd',
     ]);
-    expect([toStripeLocale('ko'), toStripeLocale('ja'), toStripeLocale('zh-TW'), toStripeLocale('zh-CN'), toStripeLocale('en'), toStripeLocale('fr')])
-      .toEqual(['ko', 'ja', 'zh-TW', 'zh', 'en', 'auto']);
+    expect([toStripeLocale('ko'), toStripeLocale('ja'), toStripeLocale('zh-TW'), toStripeLocale('zh-HK'), toStripeLocale('zh-CN'), toStripeLocale('en'), toStripeLocale('fr')])
+      .toEqual(['ko', 'ja', 'zh-TW', 'zh-HK', 'zh', 'en', 'auto']);
     expect([formatDonationAmount(5000, 'krw'), formatDonationAmount(7.5, 'usd'), formatDonationAmount(30, 'twd')])
       .toEqual(['₩5,000', '$7.50', 'NT$30']);
     expect(isValidStripeCheckoutUrl('https://checkout.stripe.com/c/pay/cs_live_123')).toBe(true);

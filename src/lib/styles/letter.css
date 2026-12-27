@@ -380,12 +380,8 @@
   border-bottom-color: rgba(218, 198, 160, 0.22);
 }
 .letter-glyph-cell.is-loading-glyph {
-  opacity: 0.34;
-  border: 1px solid color-mix(in srgb, var(--lp-muted) 46%, transparent);
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--lp-muted) 8%, transparent);
-}
-:root[data-theme='dark'] .letter-glyph-cell.is-loading-glyph {
-  border-color: color-mix(in srgb, var(--lp-head) 40%, transparent);
-  background: color-mix(in srgb, var(--lp-head) 7%, transparent);
+  opacity: 0;
+  border-color: transparent;
+  background: transparent;
+  pointer-events: none;
 }

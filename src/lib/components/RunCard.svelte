@@ -9,7 +9,7 @@
   import { buildThumbnailSvg } from '$lib/utils/phraseInk';
   import { formatRelativeTime } from '$lib/utils/timeAgo';
   import { formatCount } from '$lib/utils/formatNumber';
-  import { getAppState } from '$lib/state/appState.svelte';
+  import { getAppState, isInspectableChar } from '$lib/state/appState.svelte';
   import type { DrawingRun, GlyphMeta } from '$lib/types';
   import GlyphSvg from './GlyphSvg.svelte';
   import Icon from './Icon.svelte';
@@ -110,11 +110,15 @@
             <div class="run-phrase-title">
               <span class="run-phrase-text">
                 {#each Array.from(p.phrase) as ch, cIdx (`${p.id || pIdx}-${cIdx}`)}
-                  <button
-                    type="button"
-                    class="run-phrase-char-btn"
-                    onclick={() => appState.openCharModal(ch)}
-                  >{ch}</button>
+                  {#if isInspectableChar(ch)}
+                    <button
+                      type="button"
+                      class="run-phrase-char-btn"
+                      onclick={() => appState.openCharModal(ch)}
+                    >{ch}</button>
+                  {:else}
+                    <span>{ch}</span>
+                  {/if}
                 {/each}
               </span>
             </div>

@@ -9,6 +9,7 @@
     emBoxOpticalStrokeScale, projectStrokesToEmBox, resolveGlyphEmBox, type EmBox,
   } from '$lib/domain/glyphBox';
   import { adaptiveStrokeWidth, orderStepColor, pointsToSmoothPath, STROKE_WIDTH } from '$lib/domain/strokePath';
+  import { isIntricateHistoricalGlyph } from '$lib/domain/catalogRanges';
   import { ensureExtFontLoaded, extFontSliceSlug } from '$lib/domain/tofuGuard';
   import {
     computeGhostOpticalFit, computeStrokeCardViewBox, invalidateGhostOpticalCache,
@@ -38,6 +39,7 @@
     showInnerFrame?: boolean;
     ghostChar?: string;
     showGhost?: boolean;
+    highContrastGhost?: boolean;
     autoFit?: boolean;
     glyphId?: string | null;
     crowdRawBbox?: EmBox | null;
@@ -67,6 +69,7 @@
     showInnerFrame = false,
     ghostChar = '',
     showGhost = true,
+    highContrastGhost = undefined,
     autoFit = false,
     glyphId = null,
     crowdRawBbox = null,
@@ -119,6 +122,9 @@
   onMount(() => { mounted = true; });
 
   const ghostFontFamily = $derived(ghostChar ? resolveGhostFontFamily(ghostChar) : '');
+  const useHighContrastGhost = $derived(
+    highContrastGhost ?? (ghostChar ? isIntricateHistoricalGlyph({ char: ghostChar }) : false)
+  );
   const ghostFit = $derived.by(() => {
     void extGhostRev;
     if (!ghostChar) return null;
@@ -201,7 +207,7 @@
       <text
         x={Math.round(ghostFit.drawXRatio * 10000) / 10}
         y={Math.round(ghostFit.drawYRatio * 10000) / 10}
-        class="canvas-ghost-char"
+        class={useHighContrastGhost ? 'canvas-ghost-char is-high-contrast' : 'canvas-ghost-char'}
         style={`font-family:${ghostFontFamily};font-size:${Math.round(ghostFit.fontSizeRatio * 1000)}px;dominant-baseline:${ghostFit.measured ? 'alphabetic' : 'central'};`}
       >{ghostChar}</text>
     {/key}

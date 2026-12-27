@@ -139,11 +139,12 @@ export interface ErrorPageCopy {
   reloadLabel: string;
 }
 
-type SupportedErrorLang = 'en' | 'zh-TW' | 'zh-CN' | 'ja' | 'ko';
+type SupportedErrorLang = 'en' | 'zh-TW' | 'zh-HK' | 'zh-CN' | 'ja' | 'ko';
 
 const COPY_404: Record<SupportedErrorLang, ErrorPageCopy> = {
   en: { title: 'Page not found', desc: 'We could not find this character, letter, or page.', reloadLabel: 'Reload page' },
   'zh-TW': { title: '找不到頁面', desc: '找不到此字符、信件或頁面。', reloadLabel: '重新載入' },
+  'zh-HK': { title: '找不到頁面', desc: '找不到此字符、信件或頁面。', reloadLabel: '重新載入' },
   'zh-CN': { title: '未找到页面', desc: '未找到此字符、信件或页面。', reloadLabel: '重新加载' },
   ja: { title: 'ページが見つかりません', desc: 'この文字、手紙、またはページは見つかりませんでした。', reloadLabel: '再読み込み' },
   ko: { title: '페이지를 찾을 수 없습니다', desc: '이 글자, 편지 또는 페이지를 찾을 수 없습니다.', reloadLabel: '페이지 새로고침' },
@@ -156,6 +157,11 @@ const COPY_GENERIC: Record<SupportedErrorLang, ErrorPageCopy> = {
     reloadLabel: 'Reload page',
   },
   'zh-TW': {
+    title: '頁面載入發生錯誤',
+    desc: '網站可能已更新至最新版本，或發生暫時性錯誤。請點擊「重新載入」以重新整理頁面。',
+    reloadLabel: '重新載入',
+  },
+  'zh-HK': {
     title: '頁面載入發生錯誤',
     desc: '網站可能已更新至最新版本，或發生暫時性錯誤。請點擊「重新載入」以重新整理頁面。',
     reloadLabel: '重新載入',
@@ -178,9 +184,10 @@ const COPY_GENERIC: Record<SupportedErrorLang, ErrorPageCopy> = {
 };
 
 function normalizeLang(lang: string): SupportedErrorLang {
-  if (lang === 'en' || lang === 'zh-TW' || lang === 'zh-CN' || lang === 'ja' || lang === 'ko') return lang;
+  if (lang === 'en' || lang === 'zh-TW' || lang === 'zh-HK' || lang === 'zh-CN' || lang === 'ja' || lang === 'ko') return lang;
   const lower = String(lang || '').toLowerCase();
-  if (lower.startsWith('zh-tw') || lower.startsWith('zh-hk') || lower.startsWith('zh-hant')) return 'zh-TW';
+  if (lower.startsWith('zh-hk') || lower.startsWith('zh-mo') || lower.startsWith('zh-hant-hk') || lower.startsWith('yue')) return 'zh-HK';
+  if (lower.startsWith('zh-tw') || lower.startsWith('zh-hant')) return 'zh-TW';
   if (lower.startsWith('zh')) return 'zh-CN';
   if (lower.startsWith('ja')) return 'ja';
   if (lower.startsWith('ko')) return 'ko';

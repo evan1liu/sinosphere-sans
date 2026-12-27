@@ -5,6 +5,7 @@
   import { updated } from '$app/state';
   import type { LayoutData } from './$types';
   import '$lib/styles/index.css';
+  import '$lib/styles/playStudio.css';
   import '$lib/styles/theme.css';
   import '$lib/styles/historical.css';
   import { VALID_LANGS } from '$lib/constants';

@@ -24,7 +24,7 @@ export interface PhrasePrompt {
 }
 
 const REGION_TO_NATIVE_LANG: Record<PhraseRegion, LangCode> = {
-  cn: 'zh-CN', jp: 'ja', kr: 'ko', tw: 'zh-TW', hk: 'zh-TW',
+  cn: 'zh-CN', jp: 'ja', kr: 'ko', tw: 'zh-TW', hk: 'zh-HK',
 };
 
 const FALLBACK_SEEDS: ReadonlyArray<[PhraseRegion, string, string]> = [
