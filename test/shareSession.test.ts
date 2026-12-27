@@ -1,10 +1,21 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CATALOG_BY_CHAR } from '$lib/server/catalog';
 import { getDictionary } from '$lib/server/i18n';
+import { classifyArrivalKind } from '$lib/domain/arrivalMetrics';
+import {
+  getReplayRecord,
+  isValidReplayId,
+  resetReplayStoreForTest,
+  sanitizeCreateReplayInput,
+  saveReplayRecord,
+} from '$lib/server/replays';
 import { renderSessionCardBlob } from '$lib/utils/sessionCardPng';
+import { POST as postReplay } from '../src/routes/api/replays/+server';
+import { GET as getReplay } from '../src/routes/api/replays/[id]/+server';
+import type { R2Bucket } from '$lib/server/api/d1Types';
 import type { Stroke } from '$lib/types';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -21,10 +32,44 @@ function makeMultiPointStrokes(count: number): Stroke[] {
   });
 }
 
+function makeFakeR2(): { bucket: R2Bucket; objects: Map<string, string> } {
+  const objects = new Map<string, string>();
+  const bucket = {
+    async head(key: string) {
+      const val = objects.get(key);
+      return val !== undefined ? ({ key, size: val.length } as never) : null;
+    },
+    async get(key: string) {
+      const val = objects.get(key);
+      if (val === undefined) return null;
+      return {
+        key,
+        size: val.length,
+        async text() { return val; },
+        async json() { return JSON.parse(val); },
+        async arrayBuffer() { return new TextEncoder().encode(val).buffer; },
+      } as never;
+    },
+    async put(key: string, value: unknown) {
+      objects.set(key, typeof value === 'string' ? value : String(value));
+      return { key } as never;
+    },
+    async createMultipartUpload() {
+      throw new Error('unused');
+    },
+  } as unknown as R2Bucket;
+  return { bucket, objects };
+}
+
+beforeEach(() => {
+  resetReplayStoreForTest();
+});
+
 describe('shareSession PNG export & stroke-number/reading scoping', () => {
-  it('renders sumi-to-cinnabar strokes with ZERO number dots and ZERO pronunciations', async () => {
+  it('renders sumi-to-cinnabar strokes with ZERO number dots and ZERO pronunciations, and embeds short /r/<id> URL + QR when provided', async () => {
     const fillTextCalls: string[] = [];
     const arcCalls: unknown[][] = [];
+    const fillRectCalls: unknown[][] = [];
     const strokeColors: string[] = [];
 
     const mockCtx = {
@@ -41,7 +86,7 @@ describe('shareSession PNG export & stroke-number/reading scoping', () => {
       save() {},
       restore() {},
       setLineDash() {},
-      fillRect() {},
+      fillRect(...args: unknown[]) { fillRectCalls.push(args); },
       beginPath() {},
       closePath() {},
       moveTo() {},
@@ -84,6 +129,7 @@ describe('shareSession PNG export & stroke-number/reading scoping', () => {
         originId: 'tw',
         nickname: '',
         dict: getDictionary('en'),
+        shareUrl: 'https://sinosphere-sans.com/r/k9m2p4x7',
         items: [
           { glyphId: xianMeta.id, meta: xianMeta, strokes: makeMultiPointStrokes(13) },
           { glyphId: ttyetMeta.id, meta: ttyetMeta, strokes: makeMultiPointStrokes(10) },
@@ -102,6 +148,9 @@ describe('shareSession PNG export & stroke-number/reading scoping', () => {
       expect(fillTextCalls).toContain('線  13 strokes');
       expect(fillTextCalls).toContain('뗽  10 strokes');
       expect(fillTextCalls).toContain(`${xiMeta.char}  16 strokes`);
+      expect(fillTextCalls).toContain('sinosphere-sans.com/r/k9m2p4x7');
+      // QR modules drew many fillRect squares beyond the 3 background bars
+      expect(fillRectCalls.length).toBeGreaterThan(40);
       expect(strokeColors).toContain('rgb(22, 22, 20)');
       expect(strokeColors).toContain('rgb(184, 55, 44)');
     } finally {
@@ -132,5 +181,100 @@ describe('shareSession PNG export & stroke-number/reading scoping', () => {
     const detailSrc = fs.readFileSync(path.join(ROOT, 'src/lib/components/CharDetailPanel.svelte'), 'utf8');
     expect(detailSrc).toMatch(/\bshowNumbers\b/);
     expect(detailSrc).toContain('regional-readings-bar');
+  });
+});
+
+describe('short /r/<id> replay persistence, arrival metrics & link-safe sharing UX', () => {
+  it('persists sanitized replays to R2 and retrieves them cleanly via /api/replays', async () => {
+    const { bucket, objects } = makeFakeR2();
+    const payload = {
+      originId: 'jp',
+      nickname: '  Sora  ',
+      items: [
+        {
+          glyphId: 'U+611B',
+          char: '愛',
+          flags: '🇹🇼 🇭🇰 🇯🇵 🇰🇷',
+          strokes: makeMultiPointStrokes(4),
+        },
+      ],
+    };
+
+    const postRes = await postReplay({
+      request: new Request('https://sinosphere-sans.com/api/replays', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.10' },
+        body: JSON.stringify(payload),
+      }),
+      locals: { bucket, ctx: null } as unknown as App.Locals,
+    } as never);
+
+    expect(postRes.status).toBe(201);
+    const created = (await postRes.json()) as { ok: boolean; id: string; url: string };
+    expect(created.ok).toBe(true);
+    expect(isValidReplayId(created.id)).toBe(true);
+    expect(created.url).toBe(`/r/${created.id}`);
+    expect(objects.has(`replays/v1/${created.id}.json`)).toBe(true);
+
+    // Clear in-memory LRU to prove R2 read works on cold isolates
+    resetReplayStoreForTest();
+    const getRes = await getReplay({
+      params: { id: created.id },
+      locals: { bucket, ctx: null } as unknown as App.Locals,
+    } as never);
+
+    expect(getRes.status).toBe(200);
+    const fetched = (await getRes.json()) as { ok: boolean; replay: { id: string; nickname: string; items: unknown[] } };
+    expect(fetched.ok).toBe(true);
+    expect(fetched.replay.id).toBe(created.id);
+    expect(fetched.replay.nickname).toBe('Sora');
+    expect(fetched.replay.items).toHaveLength(1);
+  });
+
+  it('rejects empty or invalid replay payloads', () => {
+    expect(sanitizeCreateReplayInput(null)).toBeNull();
+    expect(sanitizeCreateReplayInput({ originId: 'jp', items: [] })).toBeNull();
+    expect(sanitizeCreateReplayInput({ originId: 'jp', items: [{ glyphId: 'bad', strokes: [] }] })).toBeNull();
+  });
+
+  it('round-trips via in-memory fallback when R2 bucket is unavailable', async () => {
+    const clean = sanitizeCreateReplayInput({
+      originId: 'tw',
+      nickname: 'Evan',
+      items: [{ glyphId: 'U+5FC3', char: '心', strokes: makeMultiPointStrokes(3) }],
+    });
+    expect(clean).not.toBeNull();
+    const saved = await saveReplayRecord(null, clean!);
+    const loaded = await getReplayRecord(null, saved.id, null);
+    expect(loaded?.id).toBe(saved.id);
+    expect(loaded?.items[0].char).toBe('心');
+  });
+
+  it('classifies /r/<id> visits as arrival_replay alongside legacy #replay= links', () => {
+    expect(classifyArrivalKind({ pathname: '/r/k9m2p4x7' })).toBe('arrival_replay');
+    expect(classifyArrivalKind({ pathname: '/r/ab12cd34/' })).toBe('arrival_replay');
+    expect(classifyArrivalKind({ pathname: '/', hash: '#replay=v2~jp~~' })).toBe('arrival_replay');
+    expect(classifyArrivalKind({ pathname: '/r/' })).toBe('arrival_home');
+  });
+
+  it('never attaches files to navigator.share, copies links on desktop, and separates Save image in SessionResultsView', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src/lib/components/SessionResultsView.svelte'), 'utf8');
+    // Must create short /api/replays links
+    expect(src).toContain("'/api/replays'");
+    // Must NOT pass `files` to navigator.share (which drops url on iOS/X/LINE/KakaoTalk)
+    expect(src).not.toContain('canShare({ files');
+    expect(src).not.toMatch(/navigator\.share\(\{[^}]*files\s*:/s);
+    expect(src).toMatch(/navigator\.share\(\{\s*title,\s*url:\s*shareUrl\s*\}\)/);
+    // Must copy link on desktop via clipboard API
+    expect(src).toContain('navigator.clipboard.writeText(shareUrl)');
+    // Must have dedicated Save image button that tracks share_save_image instead of falsely logging replay_share
+    expect(src).toContain('id="download-image-card-btn"');
+    expect(src).toContain("trackEvent('share_save_image'");
+  });
+
+  it('registers /api/replays and /api/og/ as SvelteKit-local routes in hooks.server.ts', () => {
+    const hooksSrc = fs.readFileSync(path.join(ROOT, 'src/hooks.server.ts'), 'utf8');
+    expect(hooksSrc).toContain("'/api/replays'");
+    expect(hooksSrc).toContain("'/api/og/'");
   });
 });

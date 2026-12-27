@@ -88,7 +88,7 @@ export function classifyArrivalKind(
   if (p === '/letter' || /^\/l\/[a-z0-9]{6,16}$/i.test(p) || h.startsWith('#letter=')) {
     return 'arrival_letter';
   }
-  if (h.startsWith('#replay=')) return 'arrival_replay';
+  if (/^\/r\/[a-z0-9]{6,16}$/i.test(p) || h.startsWith('#replay=')) return 'arrival_replay';
   if (/^\/char\/[^/]+$/.test(p)) return 'arrival_char';
   if (/^\/contributors\/[^/]+$/.test(p)) return 'arrival_contributor';
   const params = new URLSearchParams(String(loc.search || ''));

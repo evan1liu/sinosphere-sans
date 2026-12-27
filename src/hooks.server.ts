@@ -156,7 +156,9 @@ export const handle: Handle = async ({ event, resolve }) => {
     !url.pathname.startsWith('/api/ext-font/') &&
     !url.pathname.startsWith('/api/meta/') &&
     !url.pathname.startsWith('/api/phrases/') &&
-    !url.pathname.startsWith('/api/personal-font/')
+    !url.pathname.startsWith('/api/personal-font/') &&
+    !url.pathname.startsWith('/api/replays') &&
+    !url.pathname.startsWith('/api/og/')
   ) {
     if (db || (url.pathname === '/api/telemetry' && platform?.env?.AE)) {
       const res = await handleApiRequest(request, platform?.env || {}, platform?.context ?? null);

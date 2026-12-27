@@ -236,7 +236,14 @@ export function buildCharSeo(
 
 export function buildLetterSeo(origin = DEFAULT_ORIGIN, letterId: string, letter: LetterData): SeoMeta {
   const base = normOrigin(origin);
-  const imageMeta = defaultOgImage(base, 'Handwritten Sinosphere Sans animated letter');
+  const imageMeta: OgImageMeta = {
+    ogImage: `${base}/api/og/letter/${encodeURIComponent(letterId)}.png`,
+    ogImageType: 'image/png',
+    ogImageWidth: DEFAULT_OG_IMAGE_WIDTH,
+    ogImageHeight: DEFAULT_OG_IMAGE_HEIGHT,
+    ogImageAlt: 'Handwritten Sinosphere Sans animated letter',
+    twitterCard: 'summary_large_image',
+  };
   const canonical = `${base}/l/${encodeURIComponent(letterId)}`;
   const to = String(letter.to || '').trim();
   const from = String(letter.from || '').trim();
@@ -245,6 +252,51 @@ export function buildLetterSeo(origin = DEFAULT_ORIGIN, letterId: string, letter
   const description = snippet
     ? `Animated letter in Sinosphere Sans community strokes${from ? ` from ${from}` : ''}: "${snippet}"`
     : 'Watch an animated handwritten letter rendered stroke-by-stroke in crowd-averaged Sinosphere Sans characters.';
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'CreativeWork',
+    name: title,
+    url: canonical,
+    description,
+    image: imageMeta.ogImage,
+    isPartOf: { '@type': 'WebApplication', name: SITE, url: `${base}/` },
+  };
+  return { title, description, canonical, ogType: 'article', ...imageMeta, jsonLdScript: safeJsonLdScript(jsonLd) };
+}
+
+export interface ReplaySeoInput {
+  originId?: string;
+  nickname?: string;
+  items: ReadonlyArray<{ char?: string; glyphId?: string }>;
+  phrases?: ReadonlyArray<{ phrase?: string }>;
+}
+
+export function buildReplaySeo(origin = DEFAULT_ORIGIN, replayId: string, replay: ReplaySeoInput): SeoMeta {
+  const base = normOrigin(origin);
+  const cleanNick = String(replay.nickname || '').trim().slice(0, 32);
+  const chars = [
+    ...replay.items.map((it) => String(it.char || '').trim()).filter(Boolean),
+    ...(replay.phrases || []).map((ph) => String(ph.phrase || '').trim()).filter(Boolean),
+  ].slice(0, 12);
+  const charList = chars.join(' ');
+  const regionLabel = replay.originId ? REGIONS[replay.originId] || '' : '';
+  const title = cleanNick
+    ? `${cleanNick}’s 10 Hands — ${SITE}`
+    : `10 Hands Replay — ${SITE}`;
+  const description = charList
+    ? `Watch stroke-by-stroke handwriting replay of ${charList}${regionLabel ? ` (${regionLabel})` : ''} on Sinosphere Sans.`
+    : 'Watch a stroke-by-stroke East Asian handwriting replay on Sinosphere Sans.';
+  const imageMeta: OgImageMeta = {
+    ogImage: `${base}/api/og/run/${encodeURIComponent(replayId)}.png`,
+    ogImageType: 'image/png',
+    ogImageWidth: DEFAULT_OG_IMAGE_WIDTH,
+    ogImageHeight: DEFAULT_OG_IMAGE_HEIGHT,
+    ogImageAlt: cleanNick
+      ? `${cleanNick}’s handwritten characters on Sinosphere Sans`
+      : 'Handwritten 10-character replay on Sinosphere Sans',
+    twitterCard: 'summary_large_image',
+  };
+  const canonical = `${base}/r/${encodeURIComponent(replayId)}`;
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'CreativeWork',

@@ -19,6 +19,7 @@ import {
   buildCoreSitemapXml,
   buildHomeSeo,
   buildLetterSeo,
+  buildReplaySeo,
   buildLlmsTxt,
   buildRobotsTxt,
   buildSitemapIndexXml,
@@ -279,7 +280,6 @@ describe('SEO builders, sitemaps, llms.txt & hooks.server.ts 301/noindex rules',
       buildStaticPageSeo(ORIGIN, '/history', null),
       buildCharSeo(ORIGIN, ai, null, getRegionalReadings(ai)),
       buildContributorSeo(ORIGIN, 'anon_abc123', 'Mina', 42),
-      buildLetterSeo(ORIGIN, 'ab12cd34', { text: '平安喜樂', to: 'Mina', from: 'Evan', paper: 'washi', ink: 'sumi', dir: 'h', seal: 'gong' }),
     ];
     for (const seo of allOtherSeo) {
       expect(seo.ogImage).toBe(`${ORIGIN}${DEFAULT_OG_IMAGE_PATH}`);
@@ -291,6 +291,29 @@ describe('SEO builders, sitemaps, llms.txt & hooks.server.ts 301/noindex rules',
       const assetRel = new URL(seo.ogImage).pathname.replace(/^\/+/, '');
       expect(fs.existsSync(path.join(ROOT, 'static', assetRel))).toBe(true);
     }
+
+    // 3b. Dynamic handwritten OG PNGs for /l/[id] letters and /r/[id] replays
+    const dynamicLetterSeo = buildLetterSeo(ORIGIN, 'ab12cd34', { text: '平安喜樂', to: 'Mina', from: 'Evan', paper: 'washi', ink: 'sumi', dir: 'h', seal: 'gong' });
+    expect(dynamicLetterSeo.ogImage).toBe(`${ORIGIN}/api/og/letter/ab12cd34.png`);
+    expect(dynamicLetterSeo.ogImageType).toBe('image/png');
+    expect(dynamicLetterSeo.ogImageWidth).toBe(DEFAULT_OG_IMAGE_WIDTH);
+    expect(dynamicLetterSeo.ogImageHeight).toBe(DEFAULT_OG_IMAGE_HEIGHT);
+    expect(dynamicLetterSeo.twitterCard).toBe('summary_large_image');
+
+    const dynamicReplaySeo = buildReplaySeo(ORIGIN, 'k9m2p4x7', {
+      originId: 'jp',
+      nickname: 'Yuki',
+      items: [{ char: '愛', glyphId: 'U+611B' }, { char: '心', glyphId: 'U+5FC3' }],
+    });
+    expect(dynamicReplaySeo.canonical).toBe(`${ORIGIN}/r/k9m2p4x7`);
+    expect(dynamicReplaySeo.title).toContain('Yuki');
+    expect(dynamicReplaySeo.description).toContain('愛');
+    expect(dynamicReplaySeo.description).toContain('心');
+    expect(dynamicReplaySeo.ogImage).toBe(`${ORIGIN}/api/og/run/k9m2p4x7.png`);
+    expect(dynamicReplaySeo.ogImageType).toBe('image/png');
+    expect(dynamicReplaySeo.ogImageWidth).toBe(DEFAULT_OG_IMAGE_WIDTH);
+    expect(dynamicReplaySeo.ogImageHeight).toBe(DEFAULT_OG_IMAGE_HEIGHT);
+    expect(dynamicReplaySeo.twitterCard).toBe('summary_large_image');
 
     // 4. Verify shared SeoHead renders every required OG & Twitter image tag and every route mounts it
     const seoHeadSrc = fs.readFileSync(path.join(ROOT, 'src/lib/components/SeoHead.svelte'), 'utf8');
@@ -316,6 +339,7 @@ describe('SEO builders, sitemaps, llms.txt & hooks.server.ts 301/noindex rules',
       'src/routes/donations/+page.svelte',
       'src/routes/letter/+page.svelte',
       'src/routes/l/[id]/+page.svelte',
+      'src/routes/r/[id]/+page.svelte',
     ];
     for (const rel of pageRoutes) {
       const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');

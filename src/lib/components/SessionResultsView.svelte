@@ -1,11 +1,11 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import { STROKE_WIDTH } from '$lib/domain/strokePath';
-  import { getStripeDonationUrl } from '$lib/domain/donations';
-  import { extractSegmentedGlyphStrokes, type PhraseAnalysis } from '$lib/domain/phraseAnalysis';
-  import { buildThumbnailSvg } from '$lib/utils/phraseInk';
   import { ORIGIN_BY_ID } from '$lib/constants';
+  import { getStripeDonationUrl } from '$lib/domain/donations';
+  import { STROKE_WIDTH } from '$lib/domain/strokePath';
+  import { extractSegmentedGlyphStrokes, type PhraseAnalysis } from '$lib/domain/phraseAnalysis';
   import { t, type Dict } from '$lib/i18n';
+  import { buildThumbnailSvg } from '$lib/utils/phraseInk';
   import { buildReplayUrl } from '$lib/utils/replayCodec';
   import { renderSessionCardBlob } from '$lib/utils/sessionCardPng';
   import { trackEvent } from '$lib/utils/telemetry';
@@ -66,7 +66,16 @@
   let replaying = $state(true);
   let playTick = $state(1);
   let replayNonce = $state(0);
-  let sharingImage = $state(false);
+  let sharingLink = $state(false);
+  let savingImage = $state(false);
+  let shareFeedback = $state('');
+  let shareFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+  // Eagerly persisted short `/r/<id>` URL so mobile `navigator.share` fires synchronously inside user gesture.
+  let cachedShareSig = '';
+  let cachedShortUrl = '';
+  let inFlightShareSig = '';
+  let inFlightSharePromise: Promise<string | null> | null = null;
 
   const stripeUrl = getStripeDonationUrl();
   const currentOrigin = $derived(ORIGIN_BY_ID[originId] || ORIGIN_BY_ID.other);
@@ -74,6 +83,8 @@
   const cleanNickname = $derived(nickname.trim());
   const inspectLabel = $derived(t(dict, 'playInspectChar') !== 'playInspectChar' ? t(dict, 'playInspectChar') : 'Inspect character');
   const myFontLabel = $derived(t(dict, 'myFontMakeCta') !== 'myFontMakeCta' ? t(dict, 'myFontMakeCta') : 'Generate my font');
+  const saveImageLabel = $derived(t(dict, 'saveImageCard') !== 'saveImageCard' ? t(dict, 'saveImageCard') : 'Save image');
+  const linkCopiedLabel = $derived(t(dict, 'shareLinkCopied') !== 'shareLinkCopied' ? t(dict, 'shareLinkCopied') : 'Link copied!');
 
   function inspectItem(item: ReplayItem): void {
     const ch = item.meta?.char;
@@ -127,45 +138,174 @@
     return all.slice(0, 10);
   }
 
-  async function handleShareImage(): Promise<void> {
-    const shareItems = buildShareCardItems();
-    if (sharingImage || shareItems.length === 0) return;
-    const validName = onSyncNickname();
-    sharingImage = true;
-    trackEvent('share_click', { dim: 'results_card', lang });
-    try {
-      const blob = await renderSessionCardBlob({ originId, nickname: validName, items: shareItems, dict });
-      if (!blob) return;
-      const file = new File([blob], 'sinosphere-sans-10-hands.png', { type: 'image/png' });
-      const shareUrl = buildReplayUrl({ originId, nickname: validName, items: shareItems });
-      fetch('/api/metrics/event', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: '{"event":"replay_share"}',
-      }).catch(() => {});
+  function computeShareSignature(validName: string, shareItems: ReplayItem[]): string {
+    return `${originId}|${validName}|${shareItems.map((it) => `${it.glyphId}:${it.strokes.length}`).join(',')}|${phraseItems.map((p) => `${p.id}:${p.strokes.length}`).join(',')}`;
+  }
 
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          title: `${validName ? t(dict, 'whoseTenHands', { name: validName }) : t(dict, 'myTenHands')} · ${t(dict, 'brand')}`,
-          url: shareUrl,
-          files: [file],
-        });
-        trackEvent('share_success', { dim: 'results_card', lang });
-      } else {
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'sinosphere-sans-10-hands.png';
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 4000);
-        trackEvent('share_success', { dim: 'results_card', lang });
+  function requestShortReplayUrl(validName: string, shareItems: ReplayItem[]): Promise<string | null> {
+    const sig = computeShareSignature(validName, shareItems);
+    if (cachedShareSig === sig && cachedShortUrl) return Promise.resolve(cachedShortUrl);
+    if (inFlightShareSig === sig && inFlightSharePromise) return inFlightSharePromise;
+
+    inFlightShareSig = sig;
+    const req = (async (): Promise<string | null> => {
+      try {
+        const res = (await fetch('/api/replays', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            originId,
+            nickname: validName,
+            items: shareItems.map((it) => ({
+              glyphId: it.glyphId,
+              char: it.meta?.char || '',
+              flags: it.meta?.flags || '',
+              strokes: it.strokes,
+              ...(it.isCrossRegion ? { isCrossRegion: true } : {}),
+            })),
+            phrases: phraseItems.map((p) => ({
+              id: p.id,
+              phrase: p.phrase,
+              flags: p.flags,
+              region: p.region,
+              dir: p.dir,
+              strokes: p.strokes,
+            })),
+          }),
+        }).then((r) => r.json())) as { ok?: boolean; id?: string; url?: string };
+        if (res?.ok && (res.id || res.url)) {
+          const abs = res.id
+            ? `${window.location.origin}/r/${res.id}`
+            : new URL(res.url!, window.location.origin).toString();
+          cachedShareSig = sig;
+          cachedShortUrl = abs;
+          return abs;
+        }
+      } catch { /* fallback below */ }
+      finally {
+        if (inFlightShareSig === sig) {
+          inFlightSharePromise = null;
+        }
       }
+      return null;
+    })();
+    inFlightSharePromise = req;
+    return req;
+  }
+
+  // Eagerly persist short `/r/<id>` link immediately on results mount (zero delay for mobile share gesture),
+  // and debounce subsequent nickname edits so typing never spams POST /api/replays.
+  $effect(() => {
+    if (phase !== 'results' || typeof window === 'undefined') return;
+    const shareItems = buildShareCardItems();
+    if (shareItems.length === 0) return;
+    const name = cleanNickname;
+    if (!cachedShortUrl) {
+      void requestShortReplayUrl(name, shareItems);
+      return;
+    }
+    const sig = computeShareSignature(name, shareItems);
+    if (cachedShareSig === sig) return;
+    const timer = setTimeout(() => {
+      void requestShortReplayUrl(name, shareItems);
+    }, 500);
+    return () => clearTimeout(timer);
+  });
+
+  $effect(() => {
+    return () => {
+      if (shareFeedbackTimer) clearTimeout(shareFeedbackTimer);
+    };
+  });
+
+  function showCopiedFeedback(): void {
+    shareFeedback = linkCopiedLabel;
+    if (shareFeedbackTimer) clearTimeout(shareFeedbackTimer);
+    shareFeedbackTimer = setTimeout(() => {
+      shareFeedback = '';
+    }, 2600);
+  }
+
+  function recordLinkShareSuccess(): void {
+    fetch('/api/metrics/event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{"event":"replay_share"}',
+    }).catch(() => {});
+    trackEvent('share_success', { dim: 'results_card', lang });
+  }
+
+  async function handleShareLink(): Promise<void> {
+    const shareItems = buildShareCardItems();
+    if (sharingLink || shareItems.length === 0) return;
+    const validName = onSyncNickname();
+    const sig = computeShareSignature(validName, shareItems);
+    trackEvent('share_click', { dim: 'results_card', lang });
+
+    const title = `${validName ? t(dict, 'whoseTenHands', { name: validName }) : t(dict, 'myTenHands')} · ${t(dict, 'brand')}`;
+    let shareUrl = cachedShareSig === sig && cachedShortUrl ? cachedShortUrl : '';
+    if (!shareUrl) {
+      sharingLink = true;
+      try {
+        shareUrl = (await requestShortReplayUrl(validName, shareItems)) || '';
+      } finally {
+        sharingLink = false;
+      }
+    }
+    if (!shareUrl) {
+      shareUrl = buildReplayUrl({ originId, nickname: validName, items: shareItems });
+    }
+
+    // Share ONLY `{ title, url }` (never attach `files` alongside `url`, which causes iOS/X/LINE/KakaoTalk to drop the link).
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title, url: shareUrl });
+        recordLinkShareSuccess();
+        return;
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      showCopiedFeedback();
+      recordLinkShareSuccess();
     } catch {
-      // User dismissed share sheet
+      window.prompt(t(dict, 'shareImageCard'), shareUrl);
+    }
+  }
+
+  async function handleSaveImage(): Promise<void> {
+    const shareItems = buildShareCardItems();
+    if (savingImage || shareItems.length === 0) return;
+    const validName = onSyncNickname();
+    const sig = computeShareSignature(validName, shareItems);
+    savingImage = true;
+    try {
+      const shortUrl = (cachedShareSig === sig && cachedShortUrl)
+        ? cachedShortUrl
+        : (await requestShortReplayUrl(validName, shareItems)) || undefined;
+      const blob = await renderSessionCardBlob({
+        originId,
+        nickname: validName,
+        items: shareItems,
+        dict,
+        shareUrl: shortUrl,
+      });
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'sinosphere-sans-10-hands.png';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      trackEvent('share_save_image', { dim: 'results_card', lang });
     } finally {
-      sharingImage = false;
+      savingImage = false;
     }
   }
 
@@ -268,11 +408,9 @@
           <svg class="results-phrase-svg is-{p.dir}" viewBox={thumb.viewBox} role="img" aria-label={p.phrase}>
             {#each thumb.paths.slice(0, visibleCount) as d, sIdx (sIdx)}
               {const ratio = $derived(thumb.paths.length > 1 ? sIdx / (thumb.paths.length - 1) : 0)}
-              {const strokeCol = $derived(
-                appState.isDark
-                  ? `rgb(${Math.round(241 - 2 * ratio)}, ${Math.round(236 - 130 * ratio)}, ${Math.round(226 - 133 * ratio)})`
-                  : `rgb(${Math.round(22 + 162 * ratio)}, ${Math.round(22 + 33 * ratio)}, ${Math.round(20 + 24 * ratio)})`
-              )}
+              {const strokeCol = $derived(appState.isDark
+                ? `rgb(${Math.round(241 - 2 * ratio)}, ${Math.round(236 - 130 * ratio)}, ${Math.round(226 - 133 * ratio)})`
+                : `rgb(${Math.round(22 + 162 * ratio)}, ${Math.round(22 + 33 * ratio)}, ${Math.round(20 + 24 * ratio)})`)}
               <path {d} fill="none" stroke={strokeCol} stroke-width={thumb.strokeWidth} stroke-linecap="round" stroke-linejoin="round" />
             {/each}
           </svg>
@@ -284,9 +422,9 @@
   {#if phase === 'results'}
     <div style="display:flex;flex-direction:column;gap:10px;">
       <div class="post-round-actions">
-        <button type="button" class="btn-primary post-round-action-btn" id="share-image-card-btn" disabled={sharingImage} onclick={handleShareImage}>
-          <Icon name="share-2" size={15} />
-          <span>{sharingImage ? t(dict, 'creatingCard') : t(dict, 'shareImageCard')}</span>
+        <button type="button" class="btn-primary post-round-action-btn" id="share-image-card-btn" disabled={sharingLink} onclick={handleShareLink}>
+          <Icon name={shareFeedback ? 'check' : 'share-2'} size={15} />
+          <span>{shareFeedback || (sharingLink ? t(dict, 'creatingCard') : t(dict, 'shareImageCard'))}</span>
         </button>
         <button type="button" class="btn-ghost post-round-action-btn" id="start-another-ten-btn" onclick={onStartAnother}>
           <Icon name="rotate-ccw" size={15} />
@@ -294,9 +432,14 @@
         </button>
       </div>
 
-      <a href="/my-font" class="ex-link-secondary results-my-font-link" id="post-round-my-font-btn">
-        <Icon name="download" size={13} /><span>{myFontLabel}</span><span aria-hidden="true">→</span>
-      </a>
+      <div class="results-secondary-row">
+        <button type="button" class="ex-link-secondary results-secondary-btn" id="download-image-card-btn" disabled={savingImage} onclick={handleSaveImage}>
+          <Icon name="download" size={13} /><span>{savingImage ? t(dict, 'creatingCard') : saveImageLabel}</span>
+        </button>
+        <a href="/my-font" class="ex-link-secondary results-my-font-link" id="post-round-my-font-btn">
+          <Icon name="pen-tool" size={13} /><span>{myFontLabel}</span><span aria-hidden="true">→</span>
+        </a>
+      </div>
 
       {#if stripeUrl}
         <div class="post-round-donation" id="post-round-donation-bar">
@@ -341,7 +484,8 @@
   }
   .results-card-inspectable:focus-visible,
   .results-phrase-char-btn:focus-visible,
-  .results-my-font-link:focus-visible {
+  .results-my-font-link:focus-visible,
+  .results-secondary-btn:focus-visible {
     outline: 2px solid var(--seal);
     outline-offset: 2px;
   }
@@ -362,9 +506,25 @@
     color: var(--seal);
     background: var(--paper-deep);
   }
+  .results-secondary-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .results-secondary-btn,
   .results-my-font-link {
-    align-self: center;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     padding: 7px 14px;
     font-size: 13px;
+    background: none;
+    cursor: pointer;
+  }
+  .results-secondary-btn:disabled {
+    cursor: default;
+    opacity: 0.6;
   }
 </style>

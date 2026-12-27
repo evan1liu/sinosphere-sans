@@ -49,6 +49,8 @@ interface SinosphereWasmExports extends WebAssembly.Exports {
   build_ttf_from_json(ptr: number, len: number): number;
   build_ttf_from_bin(ptr: number, len: number): number;
   encode_streaming_glyph_bin(ptr: number, len: number): number;
+  render_run_og_png(ptr: number, len: number): number;
+  render_letter_og_png(ptr: number, len: number): number;
 }
 
 export interface StreamingGlyphEncoded {
@@ -62,6 +64,35 @@ export interface StreamingGlyphEncoded {
   advanceWidth: number;
   lsb: number;
   glyfBytes: Uint8Array;
+}
+
+export interface OgGlyphItemInput {
+  glyphId?: string;
+  strokes: ReadonlyArray<ReadonlyArray<readonly [number, number]>>;
+  emBox?: readonly [number, number, number, number] | null;
+}
+
+export interface RunOgPngInput {
+  id?: string;
+  title?: string;
+  urlLabel?: string;
+  items: ReadonlyArray<OgGlyphItemInput>;
+}
+
+export interface LetterOgTokenInput {
+  kind: 'glyph' | 'space' | 'newline';
+  strokes?: ReadonlyArray<ReadonlyArray<readonly [number, number]>>;
+  emBox?: readonly [number, number, number, number] | null;
+}
+
+export interface LetterOgPngInput {
+  id?: string;
+  paper: string;
+  ink: string;
+  dir: 'h' | 'v';
+  sealColor?: string;
+  urlLabel?: string;
+  tokens: ReadonlyArray<LetterOgTokenInput>;
 }
 
 const textEncoder = new TextEncoder();
@@ -326,4 +357,20 @@ export function encodeStreamingGlyphFast(
     lsb: dv.getInt16(15, true),
     glyfBytes: raw.subarray(17),
   };
+}
+
+export async function renderRunOgPngWasm(input: RunOgPngInput): Promise<Uint8Array> {
+  const exp = getWasmExports();
+  if (!exp) throw new Error('sinosphere-wasm is unavailable for OG PNG rendering');
+  return callWasm(exp, exp.render_run_og_png, textEncoder.encode(JSON.stringify(input ?? { items: [] })));
+}
+
+export async function renderLetterOgPngWasm(input: LetterOgPngInput): Promise<Uint8Array> {
+  const exp = getWasmExports();
+  if (!exp) throw new Error('sinosphere-wasm is unavailable for OG PNG rendering');
+  return callWasm(
+    exp,
+    exp.render_letter_og_png,
+    textEncoder.encode(JSON.stringify(input ?? { paper: 'washi', ink: 'sumi', dir: 'h', tokens: [] }))
+  );
 }

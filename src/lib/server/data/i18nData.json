@@ -213,7 +213,9 @@
     "myFontLearning": "Learning your handwriting style...",
     "myFontStudioHeading": "Write a letter in your handwriting",
     "myFontNamedStyle": "In {name}'s handwriting",
-    "myFontRestart": "Write {n} new characters"
+    "myFontRestart": "Write {n} new characters",
+    "saveImageCard": "Save image",
+    "shareLinkCopied": "Link copied!"
   },
   "zh-TW": {
     "brand": "Sinosphere Sans",
@@ -429,7 +431,9 @@
     "myFontLearning": "正在學習你的筆跡風格...",
     "myFontStudioHeading": "用你的筆跡寫一封信",
     "myFontNamedStyle": "{name} 的筆跡",
-    "myFontRestart": "重新寫 {n} 個字"
+    "myFontRestart": "重新寫 {n} 個字",
+    "saveImageCard": "儲存圖片",
+    "shareLinkCopied": "已複製連結！"
   },
   "zh-CN": {
     "brand": "Sinosphere Sans",
@@ -645,7 +649,9 @@
     "myFontLearning": "正在学习你的笔迹风格...",
     "myFontStudioHeading": "用你的笔迹写一封信",
     "myFontNamedStyle": "{name} 的笔迹",
-    "myFontRestart": "重新写 {n} 个字"
+    "myFontRestart": "重新写 {n} 个字",
+    "saveImageCard": "保存图片",
+    "shareLinkCopied": "已复制链接！"
   },
   "ja": {
     "brand": "Sinosphere Sans",
@@ -861,7 +867,9 @@
     "myFontLearning": "あなたの筆跡を学習しています...",
     "myFontStudioHeading": "自分の筆跡で手紙を書く",
     "myFontNamedStyle": "{name} の筆跡",
-    "myFontRestart": "新しく {n} 文字を書く"
+    "myFontRestart": "新しく {n} 文字を書く",
+    "saveImageCard": "画像を保存",
+    "shareLinkCopied": "リンクをコピーしました！"
   },
   "ko": {
     "brand": "Sinosphere Sans",
@@ -1077,6 +1085,8 @@
     "myFontLearning": "손글씨 스타일을 학습하는 중...",
     "myFontStudioHeading": "내 손글씨로 편지 쓰기",
     "myFontNamedStyle": "{name}의 손글씨",
-    "myFontRestart": "새 {n}글자 쓰기"
+    "myFontRestart": "새 {n}글자 쓰기",
+    "saveImageCard": "이미지 저장",
+    "shareLinkCopied": "링크가 복사되었습니다!"
   }
 }

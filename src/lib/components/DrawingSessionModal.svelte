@@ -50,10 +50,11 @@
     initialReplay?: ReplayPayload | null;
     initialScript?: HistoricalScriptId | null;
     onClose: () => void;
+    onDrawOwn?: () => void;
     onDrawingSaved?: (glyphId: string, atlasEntry: AtlasEntry) => void;
   }
 
-  let { dict, mode = 'modal', initialReplay = null, initialScript = null, onClose, onDrawingSaved }: Props = $props();
+  let { dict, mode = 'modal', initialReplay = null, initialScript = null, onClose, onDrawOwn, onDrawingSaved }: Props = $props();
 
   const initReplay = untrack(() => initialReplay);
   const activeScript = untrack(() => initialScript);
@@ -641,7 +642,7 @@
           void submitUnifiedRoundWithRetry(retryChars, retryPhrases, (ORIGIN_BY_ID[originId] || ORIGIN_BY_ID.other).backendRegion);
         }}
         onStartAnother={() => startRoundWithOrigin(originId)}
-        onDrawOwn={() => (phase = 'origin')}
+        onDrawOwn={() => (onDrawOwn ? onDrawOwn() : (phase = 'origin'))}
         {onClose}
       />
     {/if}
