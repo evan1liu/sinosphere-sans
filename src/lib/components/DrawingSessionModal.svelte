@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { fitBox } from '$lib/domain/strokeGeometry';
   import type { ClientDrawingMetaPayload } from '$lib/domain/drawingMetaCodec';
   import { ensureExtGlyphRenderable } from '$lib/domain/tofuGuard';
@@ -10,8 +10,8 @@
   import { saveContributorNameApi, submitDrawingApi, submitDrawingsBatchApi } from '$lib/utils/drawApi';
   import { buildClientDrawingMeta, type CaptureStateSnapshot } from '$lib/utils/strokeCapture';
   import { trackEvent } from '$lib/utils/telemetry';
-  import { getAppState } from '$lib/state/appState.svelte';
-  import type { AtlasEntry, GlyphMeta, RegionId, ReplayItem, ReplayPayload, Stroke } from '$lib/types';
+  import { getAppState, isInspectableChar } from '$lib/state/appState.svelte';
+  import type { AtlasEntry, GlyphMeta, RegionalReading, RegionId, ReplayItem, ReplayPayload, Stroke } from '$lib/types';
   import { fallbackGamePhrase, getPhraseTranslation, pickPhraseDirection, type PhrasePrompt } from '$lib/domain/phraseCatalog';
   import { analyzePhraseCapture, type PhraseAnalysis } from '$lib/domain/phraseAnalysis';
   import type { PhraseStrokeInput } from '$lib/domain/phraseCodec';
@@ -45,13 +45,15 @@
 
   interface Props {
     dict: Dict;
+    /** 'page' = dedicated /play page layout (no backdrop); 'modal' = legacy overlay. */
+    mode?: 'page' | 'modal';
     initialReplay?: ReplayPayload | null;
     initialScript?: HistoricalScriptId | null;
     onClose: () => void;
     onDrawingSaved?: (glyphId: string, atlasEntry: AtlasEntry) => void;
   }
 
-  let { dict, initialReplay = null, initialScript = null, onClose, onDrawingSaved }: Props = $props();
+  let { dict, mode = 'modal', initialReplay = null, initialScript = null, onClose, onDrawingSaved }: Props = $props();
 
   const initReplay = untrack(() => initialReplay);
   const activeScript = untrack(() => initialScript);
@@ -60,6 +62,7 @@
   let nickname = $state<string>(initReplay?.nickname || appState.contributorName || '');
   let loadingRound = $state(false);
   let roundSteps = $state<RoundStep[]>([]);
+  let readingsById = $state.raw<Record<string, RegionalReading[]>>({});
   let totalRoundSteps = $state<number>(ROUND_TOTAL_STEPS);
   let currentStepIdx = $state(0);
 
@@ -83,6 +86,7 @@
   let roundStartMs = 0, roundCompletedFired = false, abandonedFired = false;
 
   const currentStep = $derived(roundSteps[currentStepIdx] || null);
+  const inspectLabel = $derived(t(dict, 'playInspectChar') !== 'playInspectChar' ? t(dict, 'playInspectChar') : 'Inspect character');
   const displayCharItems = $derived(phase === 'replay' ? initialReplay?.items || [] : completedCharItems);
   const displayPhraseItems = $derived<SessionPhraseResult[]>(
     phase === 'replay'
@@ -317,10 +321,19 @@
         flushDrafts(draftCharItems, draftPhraseItems, 'beacon');
       }
     };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') handleCloseModal(); };
+    // Escape closes only the legacy overlay, and never while the floating character window sits on top.
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && mode === 'modal' && !appState.charModal) handleCloseModal(); };
     window.addEventListener('pagehide', onPageHide);
     window.addEventListener('keydown', onKey);
     return () => { window.removeEventListener('pagehide', onPageHide); window.removeEventListener('keydown', onKey); };
+  });
+
+  // Leaving /play mid-round (header link, "View page", Back) still saves finished steps.
+  onDestroy(() => {
+    if (phase === 'draw' && typeof window !== 'undefined') {
+      trackAbandonIfMidRound();
+      flushDrafts(draftCharItems, draftPhraseItems, 'fetch');
+    }
   });
 
   function handleCloseModal(): void {
@@ -349,10 +362,13 @@
         fetch('/api/round', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ origin: chosen.id, seenIds, ...(activeScript ? { script: activeScript } : {}) }),
-        }).then((r) => r.json()) as Promise<{ ok?: boolean; glyphs?: GlyphMeta[]; backups?: GlyphMeta[] }>,
+        }).then((r) => r.json()) as Promise<{
+          ok?: boolean; glyphs?: GlyphMeta[]; backups?: GlyphMeta[]; readingsById?: Record<string, RegionalReading[]>;
+        }>,
         activeScript ? Promise.resolve(null) : fetchPhraseRoundApi(chosen.id, 2, seenPhrases, true),
       ]);
 
+      readingsById = charRes.readingsById && typeof charRes.readingsById === 'object' ? charRes.readingsById : {};
       const glyphs = charRes.glyphs || [];
       const backups = [...(charRes.backups || [])];
       const okList = await Promise.all(glyphs.map((g) => ensureExtGlyphRenderable(g.char)));
@@ -530,10 +546,7 @@
   }
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events -->
-<div class="modal-backdrop" onclick={(e) => { e.preventDefault(); e.stopPropagation(); handleCloseModal(); }} role="dialog" aria-modal="true" aria-label={t(dict, 'startDrawing')} tabindex="-1">
-  <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-  <div class="modal-sheet {phase === 'origin' || (phase === 'draw' && currentStep?.kind === 'char') ? 'modal-sheet-compact' : ''} {phase === 'draw' && currentStep?.kind === 'phrase' ? 'modal-sheet-phrase' : ''}" onclick={(e) => e.stopPropagation()}>
+{#snippet sessionBody()}
     {#if phase === 'origin'}
       <div class="modal-header">
         <strong style="font-size:16px;">
@@ -558,6 +571,8 @@
         lang={appState.lang}
         {dict}
         glyph={currentStep.glyph}
+        {originId}
+        regionalReadings={readingsById[currentStep.glyph.id] ?? []}
         stepIdx={currentStepIdx}
         totalSteps={roundSteps.length}
         stepBadgeText={`${currentStepIdx + 1} / ${totalRoundSteps}`}
@@ -580,7 +595,7 @@
         <span class="session-step-badge">{currentStepIdx + 1} / {totalRoundSteps}</span>
         <div class="phrase-modal-head-center">
           <span class="phrase-flags" aria-hidden="true">{phraseStep.prompt.flags}</span>
-          <span class="phrase-modal-prompt-text">{phraseStep.prompt.phrase}</span>
+          <span class="phrase-modal-prompt-text">{#each Array.from(phraseStep.prompt.phrase) as ch, chIdx (`${chIdx}-${ch}`)}{#if isInspectableChar(ch)}<button type="button" class="prompt-char-btn" title={inspectLabel} onclick={() => appState.openCharModal(ch)}>{ch}</button>{:else}{ch}{/if}{/each}</span>
         </div>
         <button type="button" class="menu-trigger" onclick={handleCloseModal} aria-label={t(dict, 'close')}><Icon name="x" size={20} /></button>
       </div>
@@ -630,5 +645,55 @@
         {onClose}
       />
     {/if}
+{/snippet}
+
+{#if mode === 'page'}
+  <section class="play-page-stage" aria-label={t(dict, 'startDrawing')}>
+    <div class="modal-sheet {phase === 'origin' || (phase === 'draw' && currentStep?.kind === 'char') ? 'modal-sheet-compact' : ''} {phase === 'draw' && currentStep?.kind === 'phrase' ? 'modal-sheet-phrase' : ''} play-page-sheet">
+      {@render sessionBody()}
+    </div>
+  </section>
+{:else}
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <div class="modal-backdrop" onclick={(e) => { e.preventDefault(); e.stopPropagation(); handleCloseModal(); }} role="dialog" aria-modal="true" aria-label={t(dict, 'startDrawing')} tabindex="-1">
+    <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+    <div class="modal-sheet {phase === 'origin' || (phase === 'draw' && currentStep?.kind === 'char') ? 'modal-sheet-compact' : ''} {phase === 'draw' && currentStep?.kind === 'phrase' ? 'modal-sheet-phrase' : ''}" onclick={(e) => e.stopPropagation()}>
+      {@render sessionBody()}
+    </div>
   </div>
-</div>
+{/if}
+
+<style>
+  .play-page-stage {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    padding: 4px 0 24px;
+  }
+  .play-page-sheet {
+    max-height: none;
+    margin: 0 auto;
+    box-shadow: var(--shadow-card);
+  }
+  .prompt-char-btn {
+    font: inherit;
+    color: inherit;
+    letter-spacing: inherit;
+    line-height: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    cursor: pointer;
+    border-radius: 4px;
+    transition: color 0.14s ease, background 0.14s ease;
+  }
+  .prompt-char-btn:hover {
+    color: var(--seal);
+    background: var(--paper-deep);
+  }
+  .prompt-char-btn:focus-visible {
+    outline: 2px solid var(--seal);
+    outline-offset: 2px;
+  }
+</style>

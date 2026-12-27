@@ -1,7 +1,9 @@
 <script lang="ts">
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
   import type { LetterSealTheme } from '$lib/domain/letterThemes';
-  import type { LetterTimeline } from '$lib/utils/letterShare';
+  import type { LetterTimeline, LetterToken } from '$lib/utils/letterShare';
+  import { formatCount } from '$lib/utils/formatNumber';
+  import { getAppState } from '$lib/state/appState.svelte';
   import { t, type Dict } from '$lib/i18n';
   import type { GlyphMeta } from '$lib/types';
   import GlyphSvg from './GlyphSvg.svelte';
@@ -19,6 +21,8 @@
     timeline: LetterTimeline;
     playing: boolean;
     globalTick: number;
+    /** Exclusive step bound of the running draw-out; tokens starting at/after it stay fully drawn. */
+    animEnd?: number;
     replayNonce: number;
     activeDurSec: number;
     onDrawMissing: (meta: GlyphMeta) => void;
@@ -26,8 +30,17 @@
 
   let {
     dict, paper, dir, paperStyle, dateLabel, to, from, sealTheme, inkStyle,
-    timeline, playing, globalTick, replayNonce, activeDurSec, onDrawMissing,
+    timeline, playing, globalTick, animEnd = Number.POSITIVE_INFINITY, replayNonce, activeDurSec, onDrawMissing,
   }: Props = $props();
+
+  const appState = getAppState();
+
+  /** Plain left-click opens the floating character window in place (no URL change); modified clicks keep the link. */
+  function handleCharClick(e: MouseEvent, tok: LetterToken): void {
+    if (!tok.meta || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    appState.openCharModal(tok.meta.char, tok.meta.id, { meta: tok.meta, atlasEntry: tok.entry ?? null });
+  }
 </script>
 
 <section class="letter-paper is-{paper} is-{dir}" style={paperStyle} aria-label={t(dict, 'letterTitle')}>
@@ -47,9 +60,10 @@
               {#if tok.kind === 'space'}
                 <span class={paper === 'genko' ? 'letter-glyph-cell is-genko-space' : 'letter-space'} aria-hidden="true"></span>
               {:else}
-                {const started = $derived(!playing || globalTick > tok.startStep)}
-                {const localVisible = $derived(!playing ? tok.stepCount : Math.max(0, Math.min(tok.stepCount, globalTick - tok.startStep)))}
-                {const isCurrent = $derived(playing && globalTick > tok.startStep && globalTick <= tok.startStep + tok.stepCount)}
+                {const inDrawOut = $derived(playing && tok.startStep < animEnd)}
+                {const started = $derived(!inDrawOut || globalTick > tok.startStep)}
+                {const localVisible = $derived(!inDrawOut ? tok.stepCount : Math.max(0, Math.min(tok.stepCount, globalTick - tok.startStep)))}
+                {const isCurrent = $derived(inDrawOut && globalTick > tok.startStep && globalTick <= tok.startStep + tok.stepCount)}
                 {const activeStep = $derived(isCurrent ? localVisible - 1 : -1)}
                 {const isUndrawn = $derived(tok.kind === 'fallback' && Boolean(tok.meta))}
                 {const isLatinCell = $derived(tok.kind === 'latin' && paper !== 'genko' && dir !== 'v')}
@@ -63,9 +77,9 @@
                     <span class="letter-fallback is-undrawn {isCurrent ? 'is-entering' : ''}">{tok.ch}</span>
                   </button>
                 {:else if tok.meta}
-                  <a href={`/char/${encodeURIComponent(tok.meta.char)}`} class="{cls} is-clickable" style={metaCellStyle} title={`${tok.meta.char} ${tok.meta.flags}`}>
+                  <a href={`/char/${encodeURIComponent(tok.meta.char)}`} class="{cls} is-clickable" style={metaCellStyle} title={`${tok.meta.char} ${tok.meta.flags}`} onclick={(e) => handleCharClick(e, tok)}>
                     {#if tok.kind === 'glyph' && tok.entry?.s}
-                      {#key `${tok.idx}-${replayNonce}`}
+                      {#key replayNonce}
                         <GlyphSvg strokes={tok.projectedStrokes ?? tok.entry.s} order={tok.entry.o ?? null} viewBox={paper === 'genko' || dir === 'v' ? '85 85 830 830' : (tok.viewBox ?? '85 85 830 830')} strokeWidth={STROKE_WIDTH.COMPACT * (tok.strokeScale ?? 1)} color={inkStyle.strokeColor} activeColor={inkStyle.activeColor} colorByOrder={inkStyle.colorByOrder} darkMode={inkStyle.darkMode} showUpcomingGhost={false} visibleCount={localVisible} {activeStep} activeDurationSec={activeDurSec} />
                       {/key}
                     {:else if tok.kind === 'latin' && tok.latin}
@@ -93,7 +107,7 @@
     </div>
     <footer class="letter-footer">
       <div class="letter-attribution">
-        {timeline.totalHands > 0 ? t(dict, 'letterWrittenBy', { hands: timeline.totalHands.toLocaleString(), flags: timeline.uniqueFlags }) : '\u00a0'}
+        {timeline.totalHands > 0 ? t(dict, 'letterWrittenBy', { hands: formatCount(timeline.totalHands), flags: timeline.uniqueFlags }) : '\u00a0'}
       </div>
       <div class="letter-signature">
         {#if from.trim()}<span>— {from.trim()}</span>{/if}

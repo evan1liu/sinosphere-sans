@@ -2,6 +2,7 @@
   import { ORDER_PALETTE, REGION_FLAG_MAP } from '$lib/constants';
   import { OVERFLOW_ORDER_KEY } from '$lib/domain/averagingTypes';
   import { t, type Dict } from '$lib/i18n';
+  import { formatCount } from '$lib/utils/formatNumber';
   import type { LangCode, StrokeCountStyleSummary, TimelinePoint } from '$lib/types';
 
   export interface VariantRow {
@@ -213,13 +214,13 @@
 
   const scopeLabel = $derived.by(() => {
     void lang;
-    const totalFmt = totalDrawings.toLocaleString();
+    const totalFmt = formatCount(totalDrawings);
     const drawingLabel = totalDrawings === 1 ? t(dict, 'drawingSingular') : t(dict, 'drawings');
 
     if (resolvedActiveStrokeCountTotal !== null && resolvedActiveStrokeCountTotal > 0 && resolvedActiveStrokeCount > 0) {
-      const sameFmt = resolvedActiveStrokeCountTotal.toLocaleString();
+      const sameFmt = formatCount(resolvedActiveStrokeCountTotal);
       if (variantTotal > 0 && variantTotal < resolvedActiveStrokeCountTotal) {
-        const matchedFmt = variantTotal.toLocaleString();
+        const matchedFmt = formatCount(variantTotal);
         return resolvedActiveStrokeCount === 1
           ? t(dict, 'orderScopeAlignedOneStroke', { matched: matchedFmt, same: sameFmt, n: resolvedActiveStrokeCount })
           : t(dict, 'orderScopeAligned', { matched: matchedFmt, same: sameFmt, n: resolvedActiveStrokeCount });
@@ -236,7 +237,7 @@
       }
     }
 
-    const matchedFmt = variantTotal.toLocaleString();
+    const matchedFmt = formatCount(variantTotal);
     if (variantTotal > 0 && variantTotal < totalDrawings && strokeCount > 0) {
       return strokeCount === 1
         ? t(dict, 'orderScopeMatchedOneStroke', { matched: matchedFmt, total: totalFmt, n: strokeCount })
@@ -278,7 +279,7 @@
       {/each}
     </div>
     <span style="font-family:var(--font-mono);font-weight:600;color:{v.color};flex-shrink:0;font-variant-numeric:tabular-nums;">
-      {v.share}% ({v.count.toLocaleString()})
+      {v.share}% ({formatCount(v.count)})
     </span>
   </div>
   <div class="progress-track">
@@ -322,7 +323,7 @@
             onclick={() => handleSelectTopStrokeCount(entry, isDominant)}
           >
             <span>{strokeCountPillLabel(entry.strokeCount)}</span>
-            <span class="sc-pill-count">{entry.count.toLocaleString()}</span>
+            <span class="sc-pill-count">{formatCount(entry.count)}</span>
           </button>
         {/each}
         {#if otherBreakdown.length > 0}
@@ -335,7 +336,7 @@
             onclick={handleToggleOther}
           >
             <span>{t(dict, 'strokeCountOther')}</span>
-            <span class="sc-pill-count">{otherStrokeCount.toLocaleString()}</span>
+            <span class="sc-pill-count">{formatCount(otherStrokeCount)}</span>
             <svg
               class="sc-other-chevron {otherOpen ? 'is-open' : ''}"
               viewBox="0 0 12 12"
@@ -354,7 +355,7 @@
         {:else if otherStrokeCount > 0}
           <span class="sc-pill sc-pill-static sc-pill-other">
             <span>{t(dict, 'strokeCountOther')}</span>
-            <span class="sc-pill-count">{otherStrokeCount.toLocaleString()}</span>
+            <span class="sc-pill-count">{formatCount(otherStrokeCount)}</span>
           </span>
         {/if}
       </div>
@@ -375,7 +376,7 @@
               onclick={() => handleSelectOtherStrokeCount(entry.strokeCount)}
             >
               <span>{strokeCountPillLabel(entry.strokeCount)}</span>
-              <span class="sc-pill-count">{entry.count.toLocaleString()}</span>
+              <span class="sc-pill-count">{formatCount(entry.count)}</span>
             </button>
           {/each}
         </div>
@@ -424,7 +425,7 @@
                 <span style="color:var(--ink-muted);">{t(dict, 'otherOrders')}</span>
               </div>
               <span style="font-family:var(--font-mono);font-weight:500;color:var(--ink-muted);flex-shrink:0;font-variant-numeric:tabular-nums;">
-                {otherSummary.share}% ({otherSummary.count.toLocaleString()})
+                {otherSummary.share}% ({formatCount(otherSummary.count)})
               </span>
             </div>
             <div class="progress-track">
@@ -440,7 +441,7 @@
           >
             <span>{unalignedLabel}</span>
             <span style="font-family:var(--font-mono);font-variant-numeric:tabular-nums;flex-shrink:0;">
-              {unalignedCount.toLocaleString()}
+              {formatCount(unalignedCount)}
             </span>
           </div>
         {/if}
@@ -448,7 +449,7 @@
     {:else if emptyUnalignedCount > 0}
       <div class="orders-fallback-box orders-empty-unaligned" role="status">
         <span>{unalignedLabel}</span>
-        <span class="orders-fallback-count">{emptyUnalignedCount.toLocaleString()}</span>
+        <span class="orders-fallback-count">{formatCount(emptyUnalignedCount)}</span>
       </div>
     {/if}
 

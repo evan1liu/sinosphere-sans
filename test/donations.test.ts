@@ -123,8 +123,8 @@ describe('donations & 5-language copy parity (531eeae)', () => {
     // Task #2715 + #2709: Simple counter pill + exact 4-item sidebar (no Write a Letter, no History, no Download Font)
     const headerSrc = read('src/lib/components/Header.svelte');
     expect(headerSrc).toContain('id="homepage-char-progress"');
-    expect(headerSrc).toContain('{uniqueDrawn.toLocaleString()}');
-    expect(headerSrc).toContain('{TOTAL_CATALOG_COUNT.toLocaleString()}');
+    expect(headerSrc).toContain('{formatCount(uniqueDrawn)}');
+    expect(headerSrc).toContain('{formatCount(TOTAL_CATALOG_COUNT)}');
     expect(headerSrc).not.toContain('progressCoreDone');
     expect(headerSrc).not.toContain('counter-pill-phase2');
     expect(headerSrc).toContain('id="header-support-btn"');
@@ -132,7 +132,7 @@ describe('donations & 5-language copy parity (531eeae)', () => {
     const navMatch = /const NAV_ITEMS = \[([\s\S]*?)\];/.exec(headerSrc);
     expect(navMatch).toBeTruthy();
     const navHrefs = Array.from(navMatch![1].matchAll(/href:\s*'([^']+)'/g), (m) => m[1]);
-    expect(navHrefs).toEqual(['/', '/contributors', '/about', '/donations']);
+    expect(navHrefs).toEqual(['/', '/play', '/my-font', '/letter', '/contributors', '/about', '/donations']);
     expect(headerSrc).not.toContain('drawer-download-font-btn');
     expect(headerSrc).not.toContain('/api/font.ttf');
     expect(read('src/lib/components/SpecimenHero.svelte')).not.toContain('hero-download-font-btn');

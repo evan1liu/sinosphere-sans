@@ -3,6 +3,7 @@
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
   import { t, type Dict } from '$lib/i18n';
+  import { formatCount } from '$lib/utils/formatNumber';
   import {
     LOAD_AHEAD_MARGIN_PX,
     OVERSCAN_PX,
@@ -339,8 +340,8 @@
             <span class="cell-ghost-char">{g.char}</span>
           {/if}
         </div>
-        <div class="cell-count-bottom" title={count > 0 ? `${count} ${drawingsLabel}` : undefined}>
-          {count > 0 ? count.toLocaleString() : '\u00a0'}
+        <div class="cell-count-bottom" title={count > 0 ? `${formatCount(count)} ${drawingsLabel}` : undefined}>
+          {count > 0 ? formatCount(count) : '\u00a0'}
         </div>
       </a>
     {/each}

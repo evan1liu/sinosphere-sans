@@ -7,9 +7,10 @@
     tryReleasePointerCapture, trySetPointerCapture,
   } from '$lib/utils/stylusGuard';
   import { trackEvent } from '$lib/utils/telemetry';
-  import { getAppState } from '$lib/state/appState.svelte';
+  import { getAppState, pickOwnRegionReading } from '$lib/state/appState.svelte';
+  import { speakRegionalReading, stopPronunciationSpeech } from '$lib/utils/pronunciationAudio';
   import { t, type Dict } from '$lib/i18n';
-  import type { GlyphMeta, LangCode, Stroke } from '$lib/types';
+  import type { GlyphMeta, LangCode, RegionalReading, RegionId, Stroke } from '$lib/types';
   import GlyphSvg from './GlyphSvg.svelte';
   import Icon from './Icon.svelte';
 
@@ -17,6 +18,8 @@
     lang: LangCode;
     dict: Dict;
     glyph: GlyphMeta;
+    originId?: RegionId | null;
+    regionalReadings?: RegionalReading[];
     stepIdx: number;
     totalSteps: number;
     stepBadgeText?: string;
@@ -34,6 +37,8 @@
     lang,
     dict,
     glyph,
+    originId = null,
+    regionalReadings = [],
     stepIdx,
     totalSteps,
     stepBadgeText,
@@ -64,6 +69,29 @@
   const badgeText = $derived(stepBadgeText ?? `${stepIdx + 1} / ${totalSteps}`);
   const fillPct = $derived(progressPct ?? ((stepIdx + 1) / Math.max(1, totalSteps)) * 100);
   const finalStep = $derived(isLastStep ?? stepIdx + 1 >= totalSteps);
+  // Pronounce in the player's own language ONLY when the character is used in their country.
+  const ownReading = $derived(pickOwnRegionReading(glyph, regionalReadings, originId));
+  const inspectLabel = $derived(t(dict, 'playInspectChar') !== 'playInspectChar' ? t(dict, 'playInspectChar') : 'Inspect character');
+  const pronounceLabel = $derived(t(dict, 'playPronounceChar') !== 'playPronounceChar' ? t(dict, 'playPronounceChar') : 'Pronounce');
+  let speaking = $state(false);
+
+  function handlePronounce(): void {
+    const item = ownReading;
+    if (!item) return;
+    let ended = false;
+    speaking = true;
+    const started = speakRegionalReading(item, glyph.char, lang, {
+      onStart: () => { if (!ended) speaking = true; },
+      onEnd: () => { ended = true; speaking = false; },
+    });
+    if (!started) speaking = false;
+  }
+
+  function handleInspectChar(): void {
+    appState.openCharModal(glyph.char, glyph.id, { meta: glyph });
+  }
+
+  $effect(() => () => stopPronunciationSpeech());
 
   function cancelPendingFrame(): void {
     if (pendingRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(pendingRaf);
@@ -112,6 +140,7 @@
     if (key === syncedStepKey) return;
     syncedStepKey = key;
     showTraceGuide = false;
+    if (untrack(() => speaking)) { stopPronunciationSpeech(); speaking = false; }
     cancelPendingFrame();
     guard.resetActive();
     activeStroke = null;
@@ -220,7 +249,27 @@
   <span class="session-step-badge">{badgeText}</span>
   <div style="display:flex;align-items:center;gap:8px;">
     <span style="font-size:13px;letter-spacing:0.5px;">{glyph.flags}</span>
-    <span class="session-prompt-char">{glyph.char}</span>
+    <button
+      type="button"
+      class="session-prompt-char-btn"
+      id="game-inspect-char-btn"
+      title={inspectLabel}
+      aria-label={`${inspectLabel}: ${glyph.char}`}
+      onclick={handleInspectChar}
+    ><span class="session-prompt-char">{glyph.char}</span></button>
+    {#if ownReading}
+      <button
+        type="button"
+        class="game-pronounce-btn {speaking ? 'is-speaking' : ''}"
+        id="game-pronounce-btn"
+        title={pronounceLabel}
+        aria-label={`${pronounceLabel}: ${glyph.char}`}
+        aria-pressed={speaking}
+        onclick={handlePronounce}
+      >
+        <Icon name="volume-2" size={16} />
+      </button>
+    {/if}
   </div>
   <button type="button" class="menu-trigger" onclick={onClose} aria-label={t(dict, 'close')}>
     <Icon name="x" size={20} />
@@ -290,3 +339,57 @@
     </div>
   </div>
 </div>
+
+<style>
+  .session-prompt-char-btn {
+    display: inline-flex;
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 2px 6px;
+    margin: 0;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  .session-prompt-char-btn:hover {
+    background: var(--paper-deep);
+    color: var(--seal);
+  }
+  .session-prompt-char-btn:focus-visible,
+  .game-pronounce-btn:focus-visible {
+    outline: 2px solid var(--seal);
+    outline-offset: 2px;
+  }
+  .game-pronounce-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: 999px;
+    border: 1px solid var(--hairline-strong);
+    background: var(--surface);
+    color: var(--ink-soft);
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  }
+  .game-pronounce-btn:hover {
+    background: var(--paper-deep);
+    color: var(--ink);
+  }
+  .game-pronounce-btn.is-speaking {
+    color: var(--seal);
+    border-color: var(--seal-border);
+    animation: game-pronounce-pulse 1.1s ease-in-out infinite;
+  }
+  @keyframes game-pronounce-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 var(--seal-soft); }
+    50% { box-shadow: 0 0 0 6px var(--seal-soft); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .game-pronounce-btn.is-speaking { animation: none; }
+  }
+</style>

@@ -8,6 +8,7 @@
   import { t, type Dict } from '$lib/i18n';
   import { buildThumbnailSvg } from '$lib/utils/phraseInk';
   import { formatRelativeTime } from '$lib/utils/timeAgo';
+  import { formatCount } from '$lib/utils/formatNumber';
   import { getAppState } from '$lib/state/appState.svelte';
   import type { DrawingRun, GlyphMeta } from '$lib/types';
   import GlyphSvg from './GlyphSvg.svelte';
@@ -31,7 +32,7 @@
     Boolean(run.phrases?.some((p) => p.strokes.length > 0))
   );
   const charLabel = $derived(
-    run.charCount === 1 ? t(dict, 'charWrittenSingular') : t(dict, 'charsWritten', { n: run.charCount })
+    run.charCount === 1 ? t(dict, 'charWrittenSingular') : t(dict, 'charsWritten', { n: formatCount(run.charCount) })
   );
   const label = $derived(run.contributorName || t(dict, `region_${regionKey}`));
 </script>
@@ -82,6 +83,11 @@
         href={`/char/${encodeURIComponent(item.char)}`}
         class="run-glyph-tile"
         title={meta?.flags ? `${item.char} ${meta.flags}` : item.char}
+        onclick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          appState.openCharModal(item.char, item.glyphId, { meta: meta ?? null });
+        }}
       >
         <div class="run-glyph-box">
           {#if hasStrokes && item.strokes}
@@ -99,14 +105,19 @@
     <div class="run-phrases-strip">
       {#each run.phrases as p, pIdx (`${run.id}-p-${p.id || pIdx}`)}
         {const thumb = $derived(buildThumbnailSvg(p.strokes, p.dir === 'v' ? 110 : 320, p.dir === 'v' ? 96 : 74))}
-        {const flag = $derived(p.flags || REGION_FLAG_MAP[p.region] || '🌐')}
-        <div class="run-phrase-tile" title={`${p.phrase} ${flag}`}>
+        <div class="run-phrase-tile" title={p.phrase}>
           <div class="run-phrase-head">
             <div class="run-phrase-title">
-              <span class="run-phrase-flag" aria-hidden="true">{flag}</span>
-              <span class="run-phrase-text">{p.phrase}</span>
+              <span class="run-phrase-text">
+                {#each Array.from(p.phrase) as ch, cIdx (`${p.id || pIdx}-${cIdx}`)}
+                  <button
+                    type="button"
+                    class="run-phrase-char-btn"
+                    onclick={() => appState.openCharModal(ch)}
+                  >{ch}</button>
+                {/each}
+              </span>
             </div>
-            <span class="run-phrase-strokes">{p.strokes.length}</span>
           </div>
           <svg class="run-phrase-svg is-{p.dir}" viewBox={thumb.viewBox} role="img" aria-label={p.phrase}>
             {#each thumb.paths as d, sIdx (sIdx)}
@@ -125,3 +136,22 @@
     </div>
   {/if}
 </article>
+
+<style>
+  .run-phrase-char-btn {
+    appearance: none;
+    background: none;
+    border: none;
+    padding: 0;
+    margin: 0;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    border-radius: 3px;
+    transition: color 0.12s ease, background 0.12s ease;
+  }
+  .run-phrase-char-btn:hover {
+    color: var(--seal);
+    background: var(--seal-soft);
+  }
+</style>

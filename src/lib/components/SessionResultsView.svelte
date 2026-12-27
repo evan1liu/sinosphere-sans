@@ -9,7 +9,8 @@
   import { buildReplayUrl } from '$lib/utils/replayCodec';
   import { renderSessionCardBlob } from '$lib/utils/sessionCardPng';
   import { trackEvent } from '$lib/utils/telemetry';
-  import { getAppState } from '$lib/state/appState.svelte';
+  import { getAppState, isInspectableChar } from '$lib/state/appState.svelte';
+  import { formatCount } from '$lib/utils/formatNumber';
   import type { GlyphMeta, LangCode, RegionId, ReplayItem, Stroke } from '$lib/types';
   import GlyphSvg from './GlyphSvg.svelte';
   import Icon from './Icon.svelte';
@@ -71,6 +72,13 @@
   const currentOrigin = $derived(ORIGIN_BY_ID[originId] || ORIGIN_BY_ID.other);
   const currentOriginLabel = $derived(t(dict, `region_${currentOrigin.id}`));
   const cleanNickname = $derived(nickname.trim());
+  const inspectLabel = $derived(t(dict, 'playInspectChar') !== 'playInspectChar' ? t(dict, 'playInspectChar') : 'Inspect character');
+  const myFontLabel = $derived(t(dict, 'myFontMakeCta') !== 'myFontMakeCta' ? t(dict, 'myFontMakeCta') : 'Generate my font');
+
+  function inspectItem(item: ReplayItem): void {
+    const ch = item.meta?.char;
+    if (ch) appState.openCharModal(ch, item.glyphId, { meta: item.meta ?? null });
+  }
   const totalCharCount = $derived(items.length + phraseItems.length);
   const maxStrokeCount = $derived(
     Math.max(
@@ -196,17 +204,17 @@
     <span style="font-size:12.5px;color:var(--ink-soft);">{t(dict, 'replaySubtitle')}</span>
     {#if phase === 'results' && saveState === 'saving'}
       <span style="font-size:12px;color:var(--ink-muted);font-weight:500;">
-        {t(dict, 'savingProgress', { saved: savedCount, total: totalCharCount })}
+        {t(dict, 'savingProgress', { saved: formatCount(savedCount), total: formatCount(totalCharCount) })}
       </span>
     {:else if phase === 'results' && saveState === 'done' && failedCount === 0 && savedCount > 0}
       <span style="font-size:12px;color:var(--ok-ink);font-weight:500;">
         {cleanNickname
-          ? t(dict, 'addedCountAs', { saved: savedCount, total: totalCharCount, name: cleanNickname })
-          : t(dict, 'addedCount', { saved: savedCount, total: totalCharCount })}
+          ? t(dict, 'addedCountAs', { saved: formatCount(savedCount), total: formatCount(totalCharCount), name: cleanNickname })
+          : t(dict, 'addedCount', { saved: formatCount(savedCount), total: formatCount(totalCharCount) })}
       </span>
     {:else if phase === 'results' && saveState === 'done' && failedCount > 0}
       <span style="display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--seal);font-weight:500;">
-        <span>{t(dict, 'savedPartial', { saved: savedCount, total: totalCharCount })}</span>
+        <span>{t(dict, 'savedPartial', { saved: formatCount(savedCount), total: formatCount(totalCharCount) })}</span>
         <button type="button" class="btn-ghost" style="padding:2px 8px;font-size:11.5px;border-radius:999px;" onclick={onRetryFailed}>
           {t(dict, 'retry')}
         </button>
@@ -219,14 +227,27 @@
       {const sCount = $derived(item.strokes.length)}
       {const visibleCount = $derived(replaying ? Math.min(sCount, playTick) : sCount)}
       {const activeStep = $derived(replaying && playTick <= sCount ? playTick - 1 : -1)}
-      <div class="results-card-cell {item.isCrossRegion ? 'is-cross' : ''}">
+      <div
+        class="results-card-cell results-card-inspectable {item.isCrossRegion ? 'is-cross' : ''}"
+        role="button"
+        tabindex="0"
+        title={inspectLabel}
+        aria-label={`${inspectLabel}: ${item.meta?.char || ''}`}
+        onclick={() => inspectItem(item)}
+        onkeydown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            inspectItem(item);
+          }
+        }}
+      >
         <div class="cell-flags-top"><span class="cell-flags">{item.meta?.flags || ''}</span></div>
         <div class="results-glyph-box">
           <GlyphSvg strokes={item.strokes} glyphId={item.glyphId} strokeWidth={STROKE_WIDTH.COMPACT} autoFit colorByOrder darkMode={appState.isDark} {visibleCount} {activeStep} />
         </div>
         <div class="results-card-footer">
           <span class="results-ref-char">{item.meta?.char || ''}</span>
-          <span class="results-ref-strokes">{sCount}</span>
+          <span class="results-ref-strokes">{formatCount(sCount)}</span>
         </div>
       </div>
     {/each}
@@ -240,10 +261,9 @@
         <div class="results-phrase-card">
           <div class="results-phrase-head">
             <div class="results-phrase-title">
-              <span class="phrase-flags" aria-hidden="true">{p.flags}</span>
-              <span class="results-phrase-text">{p.phrase}</span>
+              <span class="results-phrase-text">{#each Array.from(p.phrase) as ch, chIdx (`${chIdx}-${ch}`)}{#if isInspectableChar(ch)}<button type="button" class="results-phrase-char-btn" title={inspectLabel} onclick={() => appState.openCharModal(ch)}>{ch}</button>{:else}{ch}{/if}{/each}</span>
             </div>
-            <span class="results-ref-strokes">{p.strokes.length}</span>
+            <span class="results-ref-strokes">{formatCount(p.strokes.length)}</span>
           </div>
           <svg class="results-phrase-svg is-{p.dir}" viewBox={thumb.viewBox} role="img" aria-label={p.phrase}>
             {#each thumb.paths.slice(0, visibleCount) as d, sIdx (sIdx)}
@@ -273,6 +293,10 @@
           <span>{t(dict, 'startAnotherTen')}</span>
         </button>
       </div>
+
+      <a href="/my-font" class="ex-link-secondary results-my-font-link" id="post-round-my-font-btn">
+        <Icon name="download" size={13} /><span>{myFontLabel}</span><span aria-hidden="true">→</span>
+      </a>
 
       {#if stripeUrl}
         <div class="post-round-donation" id="post-round-donation-bar">
@@ -306,3 +330,41 @@
     </div>
   {/if}
 </div>
+
+<style>
+  .results-card-inspectable {
+    cursor: pointer;
+    transition: border-color 0.14s ease, background 0.14s ease;
+  }
+  .results-card-inspectable:hover {
+    border-color: var(--ink-muted);
+  }
+  .results-card-inspectable:focus-visible,
+  .results-phrase-char-btn:focus-visible,
+  .results-my-font-link:focus-visible {
+    outline: 2px solid var(--seal);
+    outline-offset: 2px;
+  }
+  .results-phrase-char-btn {
+    font: inherit;
+    color: inherit;
+    letter-spacing: inherit;
+    line-height: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: color 0.14s ease, background 0.14s ease;
+  }
+  .results-phrase-char-btn:hover {
+    color: var(--seal);
+    background: var(--paper-deep);
+  }
+  .results-my-font-link {
+    align-self: center;
+    padding: 7px 14px;
+    font-size: 13px;
+  }
+</style>

@@ -8,7 +8,7 @@
     getEventTimestamp, normalizeStylusPointerType, tryReleasePointerCapture, trySetPointerCapture,
   } from '$lib/utils/stylusGuard';
   import { t, type Dict } from '$lib/i18n';
-  import { getAppState } from '$lib/state/appState.svelte';
+  import { getAppState, isInspectableChar } from '$lib/state/appState.svelte';
   import type { Point } from '$lib/types';
   import Icon from './Icon.svelte';
 
@@ -74,6 +74,8 @@
   const strokeCount = $derived(strokes.length + (activeStroke ? 1 : 0));
   const inkWidth = $derived(computePhraseInkWidth(canvasW, canvasH, isPenInput));
   const displayTranslation = $derived(translation);
+  const phraseChars = $derived(Array.from(phrase));
+  const inspectLabel = $derived(t(dict, 'playInspectChar') !== 'playInspectChar' ? t(dict, 'playInspectChar') : 'Inspect character');
 
   function cancelPendingFrame(): void {
     if (pendingRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(pendingRaf);
@@ -350,7 +352,7 @@
       <div class="phrase-pad-prompt-wrap">
         {#if !hidePromptTitle}
           {#if flags}<span class="phrase-flags" aria-hidden="true">{flags}</span>{/if}
-          <span class="phrase-pad-prompt">{phrase}</span>
+          <span class="phrase-pad-prompt">{#each phraseChars as ch, chIdx (`${chIdx}-${ch}`)}{#if isInspectableChar(ch)}<button type="button" class="phrase-prompt-char-btn" title={inspectLabel} onclick={() => appState.openCharModal(ch)}>{ch}</button>{:else}{ch}{/if}{/each}</span>
         {/if}
         {#if displayTranslation}
           <span class="phrase-pad-gloss">{displayTranslation}</span>
@@ -407,3 +409,27 @@
   </div>
   {#if errorText}<p class="phrase-error-note">{errorText}</p>{/if}
 </div>
+
+<style>
+  .phrase-prompt-char-btn {
+    font: inherit;
+    color: inherit;
+    letter-spacing: inherit;
+    line-height: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+    margin: 0;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: color 0.14s ease, background 0.14s ease;
+  }
+  .phrase-prompt-char-btn:hover {
+    color: var(--seal);
+    background: var(--paper-deep);
+  }
+  .phrase-prompt-char-btn:focus-visible {
+    outline: 2px solid var(--seal);
+    outline-offset: 2px;
+  }
+</style>

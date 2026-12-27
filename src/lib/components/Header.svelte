@@ -5,6 +5,7 @@
   import { trackEvent } from '$lib/utils/telemetry';
   import type { ThemeMode } from '$lib/utils/theme';
   import { t, type Dict } from '$lib/i18n';
+  import { formatCount } from '$lib/utils/formatNumber';
   import type { AtlasEntry, LangCode } from '$lib/types';
   import LiveLogoWordmark from './LiveLogoWordmark.svelte';
   import Icon, { type IconName } from './Icon.svelte';
@@ -41,10 +42,13 @@
   const isHome = $derived(pathname === '/');
 
   const NAV_ITEMS = [
-    { href: '/', labelKey: 'navMatrix', match: (p: string) => p === '/' || p.startsWith('/char/') },
-    { href: '/contributors', labelKey: 'navContributors', match: (p: string) => p.startsWith('/contributors') || p === '/history' },
-    { href: '/about', labelKey: 'navNotes', match: (p: string) => p === '/about' },
-    ...(stripeUrl ? [{ href: '/donations', labelKey: 'navDonations', match: (p: string) => p === '/donations' }] : []),
+    { href: '/', labelKey: 'navMatrix', fallback: 'Characters', match: (p: string) => p === '/' || p.startsWith('/char/') },
+    { href: '/play', labelKey: 'navPlay', fallback: 'Draw', match: (p: string) => p.startsWith('/play') },
+    { href: '/my-font', labelKey: 'navMyFont', fallback: 'My Font', match: (p: string) => p.startsWith('/my-font') },
+    { href: '/letter', labelKey: 'navLetter', fallback: 'Write a Letter', match: (p: string) => p.startsWith('/letter') || p.startsWith('/l/') },
+    { href: '/contributors', labelKey: 'navContributors', fallback: 'Contributors', match: (p: string) => p.startsWith('/contributors') || p === '/history' },
+    { href: '/about', labelKey: 'navNotes', fallback: 'About', match: (p: string) => p === '/about' },
+    ...(stripeUrl ? [{ href: '/donations', labelKey: 'navDonations', fallback: 'Support', match: (p: string) => p === '/donations' }] : []),
   ];
 
   $effect(() => {
@@ -68,12 +72,12 @@
     <div class="header-right">
       {#if isHome}
         <div class="counter-pill" id="homepage-char-progress" aria-live="polite">
-          <span class="counter-num">{uniqueDrawn.toLocaleString()}</span>
-          <span> / {TOTAL_CATALOG_COUNT.toLocaleString()}</span>
+          <span class="counter-num">{formatCount(uniqueDrawn)}</span>
+          <span> / {formatCount(TOTAL_CATALOG_COUNT)}</span>
         </div>
       {:else}
         <div class="counter-pill" aria-live="polite">
-          <span class="counter-num">{totalDrawings.toLocaleString()}</span>{' '}
+          <span class="counter-num">{formatCount(totalDrawings)}</span>{' '}
           <span>{t(dict, 'drawings')}</span>
         </div>
       {/if}
@@ -138,7 +142,7 @@
               class="drawer-nav-item {item.match(pathname) ? 'active' : ''}"
               onclick={() => (menuOpen = false)}
             >
-              <span>{t(dict, item.labelKey)}</span>
+              <span>{t(dict, item.labelKey) !== item.labelKey ? t(dict, item.labelKey) : item.fallback}</span>
             </a>
           {/each}
         </nav>

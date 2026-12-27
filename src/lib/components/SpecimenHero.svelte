@@ -2,6 +2,7 @@
   import { GROUPS, REGION_FLAG_MAP, SHORT_TAB_EN } from '$lib/constants';
   import { HISTORICAL_SCRIPT_IDS, type HistoricalScriptId } from '$lib/domain/catalogRanges';
   import { t, type Dict } from '$lib/i18n';
+  import { formatCount } from '$lib/utils/formatNumber';
   import type { GroupId, LangCode, RecentFeedItem, SiteStats } from '$lib/types';
   import Icon from './Icon.svelte';
 
@@ -50,6 +51,16 @@
     queueMicrotask(() => searchInputEl?.focus());
   }
 
+  const playHref = $derived(activeGroup === 'historical' && activeScript !== 'all' ? `/play?script=${encodeURIComponent(activeScript)}` : '/play');
+  const historicalPlayHref = $derived(activeScript !== 'all' ? `/play?script=${encodeURIComponent(activeScript)}` : '/play?script=all');
+
+  // Plain left-click → in-app navigation via callback; modifier clicks keep native link behaviour.
+  function handlePlayClick(e: MouseEvent, run?: () => void): void {
+    if (!run || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    run();
+  }
+
   function handleFeedClick(e: MouseEvent, item: RecentFeedItem): void {
     if (!onOpenChar || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
     e.preventDefault();
@@ -61,17 +72,22 @@
   <div class="ex-container">
     <div class="studio-card">
       <div class="studio-actions">
-        <button
-          type="button"
+        <a
+          href={playHref}
           class="cta-pill p2-cta-draw"
           id="start-drawing-cta"
-          onclick={onStartDrawing}
+          style="text-decoration:none;"
+          onclick={(e) => handlePlayClick(e, onStartDrawing)}
         >
           <Icon name="pen-tool" size={16} />
           <span>{t(dict, 'startDrawing')}</span>
-        </button>
+        </a>
         <a href="/letter" class="ex-link-secondary p2-cta-letter" id="hero-letter-cta">
           <span>{t(dict, 'navLetter')}</span>
+          <span aria-hidden="true">→</span>
+        </a>
+        <a href="/my-font" class="ex-link-secondary p2-cta-letter" id="hero-my-font-cta">
+          <span>{t(dict, 'navMyFont') !== 'navMyFont' ? t(dict, 'navMyFont') : 'My Font'}</span>
           <span aria-hidden="true">→</span>
         </a>
       </div>
@@ -115,21 +131,21 @@
         >
           <div class="hs-group">
             <span class="hs-item">
-              <strong>{(stats.totalDrawings || 0).toLocaleString()}</strong>
+              <strong>{formatCount(stats.totalDrawings || 0)}</strong>
               <span>{t(dict, 'drawings')}</span>
             </span>
             <span class="hs-item">
-              <strong>{(stats.totalContributors || 0).toLocaleString()}</strong>
+              <strong>{formatCount(stats.totalContributors || 0)}</strong>
               <span>{t(dict, 'peopleUnit', { n: '' }).trim()}</span>
             </span>
             {#if (stats.onlineNow || 0) > 0}
               <span
                 class="hs-item hs-live"
                 id="homepage-online-now"
-                title={t(dict, 'onlineNow', { n: stats.onlineNow || 0 })}
+                title={t(dict, 'onlineNow', { n: formatCount(stats.onlineNow || 0) })}
               >
                 <span class="online-dot" aria-hidden="true"></span>
-                <strong>{(stats.onlineNow || 0).toLocaleString()}</strong>
+                <strong>{formatCount(stats.onlineNow || 0)}</strong>
               </span>
             {/if}
           </div>
@@ -147,7 +163,7 @@
                 <a href="/contributors?tab=recent" class="region-legend-item">
                   <span>{REGION_FLAG_MAP[rid] || '🌐'}</span>
                   <span>{t(dict, `region_${rid}`)}</span>
-                  <strong>{cnt.toLocaleString()}</strong>
+                  <strong>{formatCount(cnt)}</strong>
                 </a>
               {/if}
             {/each}
@@ -252,15 +268,16 @@
         {/each}
       </div>
       {#if onStartHistoricalDrawing}
-        <button
-          type="button"
+        <a
+          href={historicalPlayHref}
           class="hist-draw-btn"
           id="draw-historical-cta"
-          onclick={onStartHistoricalDrawing}
+          style="text-decoration:none;"
+          onclick={(e) => handlePlayClick(e, onStartHistoricalDrawing)}
         >
           <Icon name="pen-tool" size={13} />
           <span>{t(dict, 'drawHistoricalTen')}</span>
-        </button>
+        </a>
       {/if}
     </div>
   </div>

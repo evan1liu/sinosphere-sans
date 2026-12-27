@@ -9,21 +9,24 @@
   import '$lib/styles/historical.css';
   import { VALID_LANGS } from '$lib/constants';
   import { AppState, setAppState } from '$lib/state/appState.svelte';
+  import { mergeAtlasMap } from '$lib/state/statsMerge';
   import { getStripeDonationUrl } from '$lib/domain/donations';
   import { classifyArrivalKind, classifyReferrerBucket } from '$lib/domain/arrivalMetrics';
   import { isStaleChunkError, recoverFromStaleChunk } from '$lib/utils/chunkRecovery';
   import { hydrateAnonId } from '$lib/utils/identity';
   import { formatFontSizeMb } from '$lib/utils/fontDownload';
+  import { formatCount } from '$lib/utils/formatNumber';
   import { recordAfterNavigate, syncNavigationHistory } from '$lib/utils/navigation';
   import { initTelemetryListeners, trackEvent } from '$lib/utils/telemetry';
   import { t } from '$lib/i18n';
-  import type { LangCode } from '$lib/types';
+  import type { AtlasEntry, GlyphMeta, LangCode } from '$lib/types';
   import Header from '$lib/components/Header.svelte';
   import Icon from '$lib/components/Icon.svelte';
 
   let { data, children }: { data: LayoutData; children: Snippet } = $props();
 
-  let SessionModalComp = $state<typeof import('$lib/components/DrawingSessionModal.svelte').default | null>(null);
+  let CharModalComp = $state<typeof import('$lib/components/DrawStudioModal.svelte').default | null>(null);
+  let charModalAtlas = $state.raw<Record<string, AtlasEntry>>({});
   const stripeUrl = getStripeDonationUrl();
 
   const initialLayout = untrack(() => data);
@@ -50,12 +53,12 @@
     });
   });
 
-  // Lazy-load DrawingSessionModal ONLY when opened
+  // Universal floating character window: lazy-load DrawStudioModal ONLY on first open (ZERO URL change)
   $effect(() => {
-    if ((appState.sessionOpen || appState.sharedReplay) && !SessionModalComp) {
-      import('$lib/components/DrawingSessionModal.svelte')
+    if (appState.charModal && !CharModalComp) {
+      import('$lib/components/DrawStudioModal.svelte')
         .then((m) => {
-          SessionModalComp = m.default;
+          CharModalComp = m.default;
         })
         .catch((err) => {
           if (isStaleChunkError(err)) recoverFromStaleChunk(window.location.href);
@@ -63,10 +66,23 @@
     }
   });
 
+  // Minimal stub when opened by char/glyphId only; DrawStudioModal hydrates the full GlyphMeta.
+  const charModalMeta = $derived.by((): GlyphMeta | null => {
+    const m = appState.charModal;
+    if (!m) return null;
+    return m.meta ?? { id: m.glyphId, char: m.char, flags: '', groups: [], scriptType: '', meaning: '' };
+  });
+
+  function mergeCharModalAtlas(incoming: Record<string, AtlasEntry> | null | undefined): void {
+    if (incoming) charModalAtlas = mergeAtlasMap(charModalAtlas, incoming);
+  }
+
   let pendingNavHref = '';
+  let charModalAtNavStart: typeof appState.charModal = null;
 
   beforeNavigate(({ willUnload, to }) => {
     pendingNavHref = to?.url?.href || '';
+    charModalAtNavStart = appState.charModal;
     if (updated.current && !willUnload && to?.url) {
       window.location.href = to.url.href;
     }
@@ -75,6 +91,9 @@
   afterNavigate((nav) => {
     pendingNavHref = '';
     recordAfterNavigate(nav);
+    // Route navigation (e.g. "View page" → /char/[char]) closes the floating window, unless the new page opened one itself.
+    if (nav.from && charModalAtNavStart && appState.charModal === charModalAtNavStart) appState.closeCharModal();
+    charModalAtNavStart = null;
     const { from, to } = nav;
     const p = to?.url.pathname || '/';
     if (!from || from.url.pathname === p) return;
@@ -84,6 +103,7 @@
       : p.startsWith('/contributors') ? 'contributors'
       : p.startsWith('/about') ? 'notes'
       : p.startsWith('/donations') ? 'donations'
+      : p.startsWith('/play') ? 'play'
       : null;
     if (view) trackEvent('view_change', { dim: view, lang: appState.lang });
   });
@@ -180,12 +200,31 @@
     </div>
   </footer>
 
-  {#if (appState.sessionOpen || appState.sharedReplay) && SessionModalComp}
-    <SessionModalComp
+  {#if appState.charModal && charModalMeta && CharModalComp}
+    {const seed = $derived(appState.charModalSeed?.glyphId === appState.charModal.glyphId ? appState.charModalSeed : null)}
+    <CharModalComp
+      lang={appState.lang}
       dict={appState.dict}
-      initialReplay={appState.sharedReplay}
-      initialScript={appState.sessionScript}
-      onClose={() => appState.closeSession()}
+      glyphMeta={charModalMeta}
+      atlasEntry={appState.charModal.atlasEntry ?? charModalAtlas[appState.charModal.glyphId] ?? null}
+      atlasMap={charModalAtlas}
+      initialGlyphDetail={seed?.detail ?? null}
+      initialReadings={seed?.readings ?? []}
+      initialRelated={seed?.related ?? []}
+      selectedRegion={appState.charModal.region}
+      onSelectRegion={(r) => appState.setCharModalRegion(r)}
+      onSelectGlyph={(meta) => appState.openCharModal(meta.char, meta.id, { meta, atlasEntry: charModalAtlas[meta.id] ?? null })}
+      onAtlasMerge={mergeCharModalAtlas}
+      onGlyphLoaded={(glyph, nextAtlas) => {
+        const entry: AtlasEntry = nextAtlas || {
+          n: glyph.drawingCount, s: glyph.meanStrokes, o: glyph.consensusOrder, sh: glyph.dominantShare, u: glyph.updatedAt ?? null,
+        };
+        if (!entry.s?.length && !(entry.n > 0)) return;
+        mergeCharModalAtlas({ [glyph.glyphId]: entry });
+        appState.mergeLogoAtlas({ [glyph.glyphId]: entry });
+        appState.publishAtlasEntry(glyph.glyphId, entry);
+      }}
+      onClose={() => appState.closeCharModal()}
     />
   {/if}
 
@@ -194,7 +233,7 @@
       <span class="font-donation-toast-copy">
         {#if appState.fontManifest}
           {t(appState.dict, 'fontDownloadingWithMeta', {
-            glyphs: appState.fontManifest.glyphCount.toLocaleString(),
+            glyphs: formatCount(appState.fontManifest.glyphCount),
             mb: formatFontSizeMb(appState.fontManifest.sizeBytes),
           })}
         {:else}

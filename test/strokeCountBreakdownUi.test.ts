@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { ORDER_PALETTE, REGION_FLAG_MAP } from '$lib/constants';
 import { OVERFLOW_ORDER_KEY } from '$lib/domain/averagingTypes';
 import { t } from '$lib/i18n';
+import { formatCount } from '$lib/utils/formatNumber';
 import { getDictionary, STRINGS } from '$lib/server/i18n';
 import type { LangCode, Stroke, StrokeCountStyleSummary } from '$lib/types';
 
@@ -28,9 +29,10 @@ async function loadStrokeOrderVariantsSsr(): Promise<SsrComponent> {
     .replace(/^import \{[^}]*\} from ['"]\$lib\/constants['"];?$/m, '')
     .replace(/^import \{[^}]*\} from ['"]\$lib\/domain\/averagingTypes['"];?$/m, '')
     .replace(/^import \{[^}]*\} from ['"]\$lib\/i18n['"];?$/m, '')
+    .replace(/^import \{[^}]*\} from ['"]\$lib\/utils\/formatNumber['"];?$/m, '')
     .replace(/export default function StrokeOrderVariants\b/, 'return function StrokeOrderVariants');
-  return new Function('$', 'ORDER_PALETTE', 'REGION_FLAG_MAP', 'OVERFLOW_ORDER_KEY', 't', body)(
-    svelteServerInternal, ORDER_PALETTE, REGION_FLAG_MAP, OVERFLOW_ORDER_KEY, t
+  return new Function('$', 'ORDER_PALETTE', 'REGION_FLAG_MAP', 'OVERFLOW_ORDER_KEY', 't', 'formatCount', body)(
+    svelteServerInternal, ORDER_PALETTE, REGION_FLAG_MAP, OVERFLOW_ORDER_KEY, t, formatCount
   ) as SsrComponent;
 }
 
@@ -179,7 +181,7 @@ describe('Stroke-count breakdown pills & CharDetailPanel UI (#2795)', () => {
     expect(aiButtons[0]).toContain('is-active is-dominant');
     expect(aiButtons[0]).toContain('aria-pressed="true"');
     expect(aiButtons[0]).toContain('13 strokes');
-    expect(aiButtons[0]).toContain('1,883');
+    expect(aiButtons[0]).toContain('1883');
     expect(aiButtons[1]).toContain('12 strokes');
     expect(aiButtons[1]).toContain('204');
     expect(aiButtons[2]).toContain('id="stroke-count-other-toggle"');

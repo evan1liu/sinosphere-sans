@@ -1,3 +1,4 @@
+import { formatCount } from '$lib/utils/formatNumber';
 import { SCRIPT_LABELS, TOTAL_CATALOG_COUNT } from '$lib/server/catalog';
 import type { GlyphDetail, GlyphMeta, LetterData, RegionalReading, SeoMeta, SiteStats } from '$lib/types';
 
@@ -67,7 +68,7 @@ const CORE_SITEMAP_PATHS = [
 
 const normOrigin = (origin?: string): string => String(origin || DEFAULT_ORIGIN).trim().replace(/\/+$/, '') || DEFAULT_ORIGIN;
 const escXml = (s: unknown): string => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c] || c));
-const fmtNum = (n: unknown): string => (Number.isFinite(Number(n)) ? Number(n).toLocaleString('en-US') : '0');
+const fmtNum = (n: unknown): string => (Number.isFinite(Number(n)) ? formatCount(Number(n)) : '0');
 const pv = (name: string, value: string | number) => ({ '@type': 'PropertyValue', name, value });
 
 export function safeJsonLdScript(obj: unknown): string {

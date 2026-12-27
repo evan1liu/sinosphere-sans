@@ -5,6 +5,7 @@
   import {
     buildLetterTimeline, buildLetterUrl, decodeLetterPayload, findPendingLookupChars, type LetterKerningEntry,
   } from '$lib/utils/letterShare';
+  import { planIncrementalPlayback, timelinePlaybackTokens, type PlaybackToken } from '$lib/utils/letterIncremental';
   import { fetchPhraseKerningApi } from '$lib/utils/phraseApi';
   import { getAnonIdSync } from '$lib/utils/identity';
   import { submitDrawingApi } from '$lib/utils/drawApi';
@@ -71,6 +72,9 @@
   let globalTick = $state(0);
   let playing = $state(false);
   let replayNonce = $state(0);
+  /** Exclusive step bound of the current draw-out; later tokens stay fully drawn (Infinity = full replay). */
+  let animEnd = $state(Number.POSITIVE_INFINITY);
+  let prevPlaybackTokens: PlaybackToken[] = [];
   let shareFeedback = $state('');
   let sharing = $state(false);
   let textareaEl = $state<HTMLTextAreaElement | null>(null);
@@ -92,7 +96,34 @@
     `--lp-bg:${paperTheme.paperBg};--lp-border:${paperTheme.border};--lp-frame:${paperTheme.innerFrame};--lp-rule:${paperTheme.ruleColor};--lp-muted:${paperTheme.mutedText};--lp-head:${paperTheme.headerText};--lp-ink:${inkStyle.strokeColor};`
   );
 
-  const restartPlayback = () => { globalTick = 1; playing = true; replayNonce += 1; };
+  const previewLabel = $derived(t(dict, 'letterPreview') !== 'letterPreview' ? t(dict, 'letterPreview') : 'Preview');
+
+  const restartPlayback = () => { globalTick = 1; playing = true; animEnd = Number.POSITIVE_INFINITY; replayNonce += 1; };
+
+  // Composer: whenever the timeline changes (typing, deleting, async glyph lookups, quick-draw saves),
+  // draw out ONLY the changed characters; everything already on the paper stays steady.
+  $effect.pre(() => {
+    const nextTokens = timelinePlaybackTokens(timeline);
+    untrack(() => {
+      if (!isReading && !envelopeSealed) {
+        const plan = planIncrementalPlayback(prevPlaybackTokens, nextTokens, { playing, tick: globalTick, end: animEnd });
+        playing = plan.playing; globalTick = plan.tick; animEnd = plan.end;
+      }
+      prevPlaybackTokens = nextTokens;
+    });
+  });
+
+  function handlePreview(): void {
+    if (timeline.totalSteps === 0) return;
+    restartPlayback();
+    const paperEl = document.querySelector<HTMLElement>('.letter-page .letter-paper');
+    if (!paperEl) return;
+    const rect = paperEl.getBoundingClientRect();
+    if (rect.top < 0 || rect.top > window.innerHeight - 120) {
+      const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      paperEl.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    }
+  }
 
   onMount(() => {
     if (!initialLetter && window.location.hash.startsWith('#letter=')) {
@@ -156,11 +187,11 @@
     if (!playing || timeline.totalSteps === 0 || envelopeSealed) return;
     const cur = timeline.steps[Math.min(Math.max(globalTick - 1, 0), timeline.totalSteps - 1)];
     if (!cur) return;
-    if (globalTick >= timeline.totalSteps) {
+    if (globalTick >= Math.min(animEnd, timeline.totalSteps)) {
       const done = setTimeout(() => (playing = false), cur.drawMs + 80);
       return () => clearTimeout(done);
     }
-    const timer = setTimeout(() => (globalTick = Math.min(timeline.totalSteps, globalTick + 1)), Math.max(45, cur.drawMs + cur.gapMs));
+    const timer = setTimeout(() => (globalTick = Math.min(animEnd, timeline.totalSteps, globalTick + 1)), Math.max(45, cur.drawMs + cur.gapMs));
     return () => clearTimeout(timer);
   });
 
@@ -238,7 +269,7 @@
   {#if !isReading}
     <LetterComposerBar
       {dict} {text} {to} {from} {paper} {ink} {dir} {seal} bind:textareaEl
-      onTextChange={(v) => { text = v; if (v.trim()) restartPlayback(); }}
+      onTextChange={(v) => (text = v)}
       onToChange={(v) => (to = v)} onFromChange={(v) => (from = v)} onPaperChange={(v) => (paper = v)}
       onInkChange={(v) => (ink = v)} onToggleDir={() => (dir = dir === 'h' ? 'v' : 'h')} onSealChange={(v) => (seal = v)}
     />
@@ -262,16 +293,19 @@
       </div>
     </div>
   {:else}
-    <LetterPaper {dict} {paper} {dir} {paperStyle} {dateLabel} {to} {from} {sealTheme} {inkStyle} {timeline} {playing} {globalTick} {replayNonce} {activeDurSec} onDrawMissing={openQuickDraw} />
+    <LetterPaper {dict} {paper} {dir} {paperStyle} {dateLabel} {to} {from} {sealTheme} {inkStyle} {timeline} {playing} {globalTick} {animEnd} {replayNonce} {activeDurSec} onDrawMissing={openQuickDraw} />
   {/if}
 
   <div class="letter-toolbar">
-    {#if !envelopeSealed}
+    {#if isReading && !envelopeSealed}
       <button type="button" id="letter-replay-btn" class="btn-ghost" disabled={timeline.totalSteps === 0} onclick={() => timeline.totalSteps > 0 && restartPlayback()}>
         <Icon name="play" size={14} /><span>{t(dict, 'replayRun')}</span>
       </button>
     {/if}
     {#if !isReading && !envelopeSealed}
+      <button type="button" id="letter-preview-btn" class="btn-ghost" disabled={timeline.totalSteps === 0} onclick={handlePreview}>
+        <Icon name="play" size={14} /><span>{previewLabel}</span>
+      </button>
       <button type="button" class="btn-ghost" disabled={!text.trim()} onclick={() => (envelopeSealed = true)}>
         <Icon name="mail" size={14} /><span>{t(dict, 'letterPreviewEnvelope')}</span>
       </button>
@@ -294,7 +328,7 @@
       {lang} {dict} glyphMeta={drawMissingMeta} initialRegion={appState.selectedOriginId} surface="letter"
       onSelectRegion={(rid) => (appState.selectedOriginId = rid)}
       onSubmitDrawing={handleQuickSubmit}
-      onClose={(res) => { drawMissingMeta = null; if (res?.ok) restartPlayback(); }}
+      onClose={(res) => { drawMissingMeta = null; if (res?.ok && isReading) restartPlayback(); }}
     />
   {/if}
 </main>

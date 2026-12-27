@@ -1,6 +1,8 @@
 <script lang="ts">
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
   import { t, type Dict } from '$lib/i18n';
+  import { getAppState } from '$lib/state/appState.svelte';
+  import { formatCount } from '$lib/utils/formatNumber';
   import type { AtlasEntry, GlyphMeta } from '$lib/types';
   import GlyphSvg from './GlyphSvg.svelte';
 
@@ -13,12 +15,14 @@
   }
 
   let { dict, related, relatedAtlas, compact = false, onSelect }: Props = $props();
+  const appState = getAppState();
 
+  // Plain clicks always open the floating window (the full page is only reachable via its "View page" button).
   function handleCardClick(e: MouseEvent, rel: GlyphMeta): void {
-    if (!onSelect) return;
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    onSelect(rel);
+    if (onSelect) onSelect(rel);
+    else appState.openCharModal(rel.char, rel.id, { meta: rel, atlasEntry: relatedAtlas[rel.id] ?? null });
   }
 </script>
 
@@ -44,7 +48,7 @@
               <span class="cell-ghost-char" style={compact ? 'font-size:38px;' : 'font-size:44px;'}>{rel.char}</span>
             {/if}
           </div>
-          <span class="cell-count-bottom">{entry?.n ? entry.n.toLocaleString() : rel.char}</span>
+          <span class="cell-count-bottom">{entry?.n ? formatCount(entry.n) : rel.char}</span>
         </a>
       {/each}
     </div>

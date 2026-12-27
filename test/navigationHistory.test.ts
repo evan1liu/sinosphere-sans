@@ -240,8 +240,8 @@ describe('navigation history state machine ([R380] + [R325])', () => {
     const homeSrc = read('src/routes/+page.svelte');
     expect(homeSrc).toContain('homeGroup: next');
     expect(homeSrc).toContain('homeScript: nextScript');
-    expect(homeSrc).toContain('modalPushed: true');
-    expect(homeSrc).toContain('if (page.state.modalPushed)');
+    expect(homeSrc).toContain('appState.openCharModal(');
+    expect(homeSrc).not.toContain('modalPushed: true');
     expect(() => compile(homeSrc, { filename: 'src/routes/+page.svelte', generate: 'server' })).not.toThrow();
     expect(() => compile(homeSrc, { filename: 'src/routes/+page.svelte', generate: 'client' })).not.toThrow();
   });

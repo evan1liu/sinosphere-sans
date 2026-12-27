@@ -45,6 +45,8 @@
   }: Props = $props();
 
   let fullGlyph = $state<GlyphDetail | null>(null);
+  let hydratedMeta = $state<GlyphMeta | null>(null);
+  let hydratedAtlas = $state<AtlasEntry | null>(null);
   let readings = $state<RegionalReading[]>([]);
   let related = $state<GlyphMeta[]>([]);
   let fetchedRelatedAtlas = $state.raw<Record<string, AtlasEntry>>({});
@@ -53,6 +55,13 @@
   let reloadNonce = $state(0);
   let lastGlyphId = '';
   let modalBodyEl: HTMLDivElement | null = null;
+
+  // Opened by char/glyphId only (phrase, results, letters) → stub meta; hydrate the real GlyphMeta from /api/glyph-meta.
+  const needsMetaHydration = (m: GlyphMeta | null | undefined): boolean => !m?.flags && !m?.meaning;
+  const resolvedMeta = $derived(hydratedMeta && hydratedMeta.id === glyphMeta.id ? hydratedMeta : glyphMeta);
+  const resolvedAtlasEntry = $derived(atlasEntry ?? (hydratedAtlas && hydratedMeta?.id === glyphMeta.id ? hydratedAtlas : null));
+  const viewPageLabel = $derived(t(dict, 'viewCharPage') !== 'viewCharPage' ? t(dict, 'viewCharPage') : 'View page');
+  const viewPageHref = $derived(`/char/${encodeURIComponent(resolvedMeta.char)}`);
 
   const mergedRelatedAtlas = $derived.by(() => {
     const out: Record<string, AtlasEntry> = {};
@@ -73,6 +82,8 @@
     const switchedGlyph = id !== lastGlyphId;
     if (switchedGlyph) {
       lastGlyphId = id;
+      hydratedMeta = null;
+      hydratedAtlas = null;
       if (modalBodyEl) modalBodyEl.scrollTop = 0;
       if (nonce !== 0) {
         reloadNonce = 0;
@@ -103,9 +114,10 @@
       : fetch(`/api/glyphs/${encodeURIComponent(id)}`, nonce > 0 ? { cache: 'no-store' } : undefined)
           .then((r) => r.json())
           .catch(() => null);
+    const wantsMeta = needsMetaHydration(untrack(() => glyphMeta));
     const metaFetch =
       nonce === 0
-        ? fetch(`/api/glyph-meta?ids=${encodeURIComponent(id)}&readings=1&related=1`)
+        ? fetch(`/api/glyph-meta?ids=${encodeURIComponent(id)}&readings=1&related=1${wantsMeta ? '&atlas=1' : ''}`)
             .then((r) => r.json())
             .catch(() => null)
         : Promise.resolve(null);
@@ -121,6 +133,10 @@
             : next;
         onGlyphLoaded?.(fullGlyph);
       }
+      const byIdMeta = metaRes?.byId?.[id] as GlyphMeta | undefined;
+      if (byIdMeta && wantsMeta) hydratedMeta = byIdMeta;
+      const metaAtlas = metaRes?.atlas?.[id] as AtlasEntry | undefined;
+      if (metaAtlas && wantsMeta) hydratedAtlas = metaAtlas;
       const list = metaRes?.readingsById?.[id];
       if (Array.isArray(list)) readings = list as RegionalReading[];
       const relList = metaRes?.relatedById?.[id];
@@ -164,19 +180,20 @@
   }}
   role="dialog"
   aria-modal="true"
-  aria-label={`Character ${glyphMeta.char}`}
+  aria-label={`Character ${resolvedMeta.char}`}
   tabindex="-1"
+  style="z-index:80;"
 >
   <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
   <div class="modal-sheet" onclick={(e) => e.stopPropagation()}>
     <div class="modal-header">
       <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
-        <a href={`/char/${encodeURIComponent(glyphMeta.char)}`} class="modal-header-char-link">
+        <div class="modal-header-char-link">
           <span style="font-family:var(--font-cjk);font-size:30px;font-weight:600;line-height:1;">
-            {glyphMeta.char}
+            {resolvedMeta.char}
           </span>
-          <span style="font-size:15px;letter-spacing:1px;">{glyphMeta.flags}</span>
-        </a>
+          <span style="font-size:15px;letter-spacing:1px;">{resolvedMeta.flags}</span>
+        </div>
       </div>
 
       <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
@@ -193,6 +210,16 @@
           <Icon name="pen-tool" size={14} />
           <span>{t(dict, 'draw')}</span>
         </button>
+        <a
+          href={viewPageHref}
+          class="btn-ghost"
+          id="modal-view-page-btn"
+          style="padding:6px 12px;font-size:13px;border-radius:999px;white-space:nowrap;text-decoration:none;"
+          onclick={() => onClose()}
+        >
+          <Icon name="arrow-up-right" size={14} />
+          <span>{viewPageLabel}</span>
+        </a>
         <button
           type="button"
           class="menu-trigger"
@@ -209,9 +236,9 @@
       <CharDetailPanel
         {lang}
         {dict}
-        {glyphMeta}
+        glyphMeta={resolvedMeta}
         glyphDetail={fullGlyph}
-        {atlasEntry}
+        atlasEntry={resolvedAtlasEntry}
         regionalReadings={readings}
         loading={loadingFull}
         {selectedRegion}

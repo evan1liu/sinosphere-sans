@@ -6,6 +6,7 @@
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
   import { ensureExtFontLoaded } from '$lib/domain/tofuGuard';
   import { t, type Dict } from '$lib/i18n';
+  import { formatCount } from '$lib/utils/formatNumber';
   import { submitDrawingApi } from '$lib/utils/drawApi';
   import { resolveSpeechTarget, speakRegionalReading, stopPronunciationSpeech } from '$lib/utils/pronunciationAudio';
   import { trackEvent } from '$lib/utils/telemetry';
@@ -544,24 +545,36 @@
       <span class="char-ucd-chip char-ucd-muted">{cleanVisibleUcdText(ucdMeta.sourceRef)}</span>
     {/if}
     {#if ucdMeta?.modernHanzi}
+      {const modernChar = $derived(ucdMeta.modernHanzi)}
       <a
-        href={`/char/${encodeURIComponent(ucdMeta.modernHanzi)}`}
+        href={`/char/${encodeURIComponent(modernChar)}`}
         class="seal-ancestor-link"
         id="modern-hanzi-cognate-link"
+        onclick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          appState.openCharModal(modernChar);
+        }}
       >
         <span>{t(dict, 'modernHanziCognate')}:</span>
-        <span class="seal-ancestor-glyph">{ucdMeta.modernHanzi}</span>
+        <span class="seal-ancestor-glyph">{modernChar}</span>
         <span aria-hidden="true">→</span>
       </a>
     {/if}
     {#if sealAncestor}
+      {const sealChar = $derived(sealAncestor.sealChar)}
       <a
-        href={`/char/${encodeURIComponent(sealAncestor.sealChar)}`}
+        href={`/char/${encodeURIComponent(sealChar)}`}
         class="seal-ancestor-link"
         id="seal-ancestor-link"
+        onclick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          appState.openCharModal(sealChar);
+        }}
       >
         <span>{t(dict, 'smallSealAncestor')}:</span>
-        <span class="seal-ancestor-glyph">{sealAncestor.sealChar}</span>
+        <span class="seal-ancestor-glyph">{sealChar}</span>
         <span aria-hidden="true">→</span>
       </a>
     {/if}
@@ -638,9 +651,9 @@
               {#if isViewingSingle && selectedDrawing}
                 <span>{REGION_FLAG_MAP[selectedDrawing.region] || '🌐'} {t(dict, 'viewingSingleWriting')}</span>
               {:else if isViewingAltStyle && activeStrokeCountTotal > 0}
-                <span>{activeStrokeCountTotal.toLocaleString()} {activeStrokeCountTotal === 1 ? t(dict, 'drawingSingular') : t(dict, 'drawings')}</span>
+                <span>{formatCount(activeStrokeCountTotal)} {activeStrokeCountTotal === 1 ? t(dict, 'drawingSingular') : t(dict, 'drawings')}</span>
               {:else}
-                <span>{totalDrawings.toLocaleString()} {totalDrawings === 1 ? t(dict, 'drawingSingular') : t(dict, 'drawings')}</span>
+                <span>{formatCount(totalDrawings)} {totalDrawings === 1 ? t(dict, 'drawingSingular') : t(dict, 'drawings')}</span>
               {/if}
             </div>
           {/if}
@@ -682,7 +695,7 @@
           onclick={() => (activeRightTab = 'writings')}
         >
           <span>{t(dict, 'tabWritings')}</span>
-          <span class="char-panel-tab-count">{writingsBadgeCount.toLocaleString()}</span>
+          <span class="char-panel-tab-count">{formatCount(writingsBadgeCount)}</span>
         </button>
       </div>
 

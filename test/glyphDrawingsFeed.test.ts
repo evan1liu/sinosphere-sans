@@ -332,7 +332,7 @@ describe('Per-character Writings gallery API, i18n, and Svelte compilation (#279
     expect(detailSrc).toContain('Math.max(totalDrawings, liveWritingsFloor)');
     expect(detailSrc).toContain('Math.max(liveWritingsFloor, totalDrawings)');
     expect(detailSrc).toContain('onNewDrawings={handleNewDrawings}');
-    expect(detailSrc).toContain('{writingsBadgeCount.toLocaleString()}');
+    expect(detailSrc).toContain('{formatCount(writingsBadgeCount)}');
     expect(detailSrc).toContain('char-tab-order');
     expect(detailSrc).toContain('char-tab-writings');
     expect(detailSrc).toMatch(/<StrokeOrderVariants[\s\S]*?\{totalDrawings\}/);

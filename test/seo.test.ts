@@ -1,3 +1,4 @@
+import { formatCount } from '$lib/utils/formatNumber';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -107,9 +108,9 @@ describe('SEO builders, sitemaps, llms.txt & hooks.server.ts 301/noindex rules',
     expect(robots).not.toContain('com//sitemap');
 
     const llms = buildLlmsTxt(ORIGIN, { totalDrawings: 12345, totalContributors: 678, uniqueDrawn: 910 });
-    expect(llms).toContain('12,345');
+    expect(llms).toContain('1,2345');
     expect(llms).toContain('678');
-    expect(llms).toContain(`910 / ${TOTAL_CATALOG_COUNT.toLocaleString('en-US')}`);
+    expect(llms).toContain(`910 / ${formatCount(TOTAL_CATALOG_COUNT)}`);
     expect(llms).toContain('MIT License');
     expect(llms).toContain('CC0 1.0 Public Domain');
     expect(llms).not.toContain('/#');
@@ -140,7 +141,7 @@ describe('SEO builders, sitemaps, llms.txt & hooks.server.ts 301/noindex rules',
   it('emits structured JSON-LD & canonical metadata for Home, Char, Letter, Static Pages, and Contributor', () => {
     const home = buildHomeSeo(ORIGIN, { totalDrawings: 25000, totalContributors: 1400, uniqueDrawn: 3200 });
     expect(home.canonical).toBe(`${ORIGIN}/`);
-    expect(home.description).toContain('25,000 drawings');
+    expect(home.description).toContain('2,5000 drawings');
     const homeLd = parseJsonLd(home.jsonLdScript);
     const datasetNode = homeLd['@graph'].find((n: { '@type': string }) => n['@type'] === 'Dataset');
     expect(datasetNode).toBeTruthy();

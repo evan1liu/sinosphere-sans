@@ -1,6 +1,7 @@
 import { getContext, setContext, untrack } from 'svelte';
-import type { AtlasEntry, LangCode, RegionId, ReplayPayload, SiteStats } from '$lib/types';
+import type { AtlasEntry, GlyphDetail, GlyphMeta, LangCode, RegionalReading, RegionId, ReplayPayload, SiteStats } from '$lib/types';
 import type { HistoricalScriptId } from '$lib/domain/catalogRanges';
+import { REGION_FLAG_MAP } from '$lib/constants';
 import type { Dict } from '$lib/i18n';
 import { loadStoredNickname } from '$lib/utils/identity';
 import { applyResolvedThemeToDom, getSystemPrefersDark, loadStoredThemeMode, parseThemeMode, resolveTheme, saveStoredThemeMode, THEME_STORAGE_KEY, type ThemeMode } from '$lib/utils/theme';
@@ -21,6 +22,73 @@ export interface InitialAppData {
 
 type DrawingSavedListener = (glyphId: string, atlasEntry: AtlasEntry) => void;
 
+/** Universal floating character window state (opened from home, game, results, letters — ZERO URL change). */
+export interface ActiveCharModal {
+  char: string;
+  glyphId: string;
+  meta: GlyphMeta | null;
+  atlasEntry: AtlasEntry | null;
+  region: string | null;
+}
+
+/** Optional SSR-preloaded detail for the floating window (legacy `/?char=` shared links). */
+export interface CharModalSeed {
+  glyphId: string;
+  detail: GlyphDetail | null;
+  readings: RegionalReading[];
+  related: GlyphMeta[];
+}
+
+/** `U+XXXX` glyph id for the first code point of `char` ('' when empty). */
+export function charToModalGlyphId(char: string): string {
+  const cp = String(char || '').codePointAt(0);
+  return cp === undefined ? '' : `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
+}
+
+/** True for a Sinosphere letter worth inspecting (Han, kana, Hangul, Bopomofo, historical scripts) — not ASCII/punctuation. */
+export function isInspectableChar(ch: string): boolean {
+  const cp = String(ch || '').codePointAt(0) ?? 0;
+  return cp >= 0x2e80 && /\p{L}/u.test(ch);
+}
+
+const USAGE_REGION_IDS = new Set<string>(['cn', 'jp', 'kr', 'tw', 'hk']);
+// Phonetic scripts that belong to exactly one country (kana → JP, Hangul → KR, Bopomofo → TW).
+const SINGLE_COUNTRY_SCRIPTS: ReadonlyArray<readonly [RegExp, RegionId]> = [
+  [/[\u3040-\u30FF\u31F0-\u31FF\uFF66-\uFF9F\u{1B000}-\u{1B16F}]/u, 'jp'],
+  [/[\u1100-\u11FF\u3130-\u318F\uA960-\uA97F\uAC00-\uD7FF]/u, 'kr'],
+  [/[\u3100-\u312F\u31A0-\u31BF]/u, 'tw'],
+];
+
+/**
+ * Picks the reading for the player's own country ONLY if the character is actually used there:
+ * script must belong to that country, the glyph's usage groups (when regional) must include it,
+ * and an official regional reading must exist. Returns the reading narrowed to that single
+ * country flag so speech picks the right regional voice (e.g. zh-TW vs zh-CN), else null.
+ */
+export function pickOwnRegionReading(
+  glyph: Pick<GlyphMeta, 'char'> & Partial<Pick<GlyphMeta, 'groups'>> | null | undefined,
+  readings: RegionalReading[] | null | undefined,
+  originId: RegionId | string | null | undefined
+): RegionalReading | null {
+  if (!glyph?.char || !originId || originId === 'other' || !readings?.length) return null;
+  const flag = REGION_FLAG_MAP[originId];
+  if (!flag || !USAGE_REGION_IDS.has(originId)) return null;
+  for (const [re, only] of SINGLE_COUNTRY_SCRIPTS) {
+    if (re.test(glyph.char) && only !== originId) return null;
+  }
+  const usage = (glyph.groups || []).filter((g) => USAGE_REGION_IDS.has(g));
+  if (usage.length > 0 && !usage.includes(originId)) return null;
+  const hit = readings.find((r) => typeof r?.flags === 'string' && r.flags.includes(flag));
+  return hit ? { ...hit, flags: flag } : null;
+}
+
+function navigateTo(href: string, opts?: { replaceState?: boolean }): void {
+  if (typeof window === 'undefined') return;
+  void import('$app/navigation')
+    .then(({ goto }) => goto(href, opts))
+    .catch(() => window.location.assign(href));
+}
+
 export class AppState {
   lang = $state<LangCode>('en');
   dict = $state<Dict>({});
@@ -31,15 +99,16 @@ export class AppState {
   downloadingFont = $state<boolean>(false);
   fontDownloadToast = $state<boolean>(false);
   fontManifest = $state<FontManifestSummary | null>(null);
-  sessionOpen = $state<boolean>(false);
-  sessionScript = $state<HistoricalScriptId | null>(null);
   sharedReplay = $state<ReplayPayload | null>(null);
+  charModal = $state<ActiveCharModal | null>(null);
+  charModalSeed = $state.raw<CharModalSeed | null>(null);
   drawingNonce = $state<number>(0);
   themeMode = $state<ThemeMode>('system');
   systemPrefersDark = $state<boolean>(false);
   isDark = $derived(resolveTheme(this.themeMode, this.systemPrefersDark) === 'dark');
 
   private drawingListeners = new Set<DrawingSavedListener>();
+  private atlasListeners = new Set<DrawingSavedListener>();
   private fontToastTimer: ReturnType<typeof setTimeout> | null = null;
   private clientChosenLang: LangCode | null = null;
 
@@ -86,28 +155,56 @@ export class AppState {
     }
   }
 
+  /** Subscribe to fresh atlas entries surfaced by the floating character window (e.g. after it loads detail). */
+  onAtlasEntry(listener: DrawingSavedListener): () => void {
+    this.atlasListeners.add(listener);
+    return () => {
+      this.atlasListeners.delete(listener);
+    };
+  }
+
+  publishAtlasEntry(glyphId: string, atlasEntry: AtlasEntry): void {
+    for (const fn of this.atlasListeners) {
+      try { fn(glyphId, atlasEntry); } catch { /* ignore */ }
+    }
+  }
+
+  /** Opens the dedicated `/play` game page (optionally for a historical script). */
   openSession(source = 'cta', script: HistoricalScriptId | null = null): void {
     this.sharedReplay = null;
-    this.sessionScript = script;
-    this.sessionOpen = true;
     trackEvent('start_drawing', { dim: script ? `${source}:${script}` : source, lang: this.lang });
+    navigateTo(script ? `/play?script=${encodeURIComponent(script)}` : '/play');
   }
 
-  openReplay(payload: ReplayPayload): void {
+  /** Shows a shared replay on `/play` (payload handed over in memory; `href` may carry `#replay=` for refresh-safety). */
+  openReplay(payload: ReplayPayload, opts?: { href?: string; replaceState?: boolean }): void {
     this.sharedReplay = payload;
-    this.sessionScript = null;
-    this.sessionOpen = false;
+    navigateTo(opts?.href || '/play', { replaceState: Boolean(opts?.replaceState) });
   }
 
-  closeSession(): void {
-    this.sessionOpen = false;
-    this.sessionScript = null;
-    if (this.sharedReplay) {
-      this.sharedReplay = null;
-      if (typeof window !== 'undefined' && window.location.hash.startsWith('#replay=')) {
-        window.history.replaceState(null, '', window.location.pathname + window.location.search);
-      }
-    }
+  /** Floating character window — never touches history / URL. */
+  openCharModal(
+    char: string,
+    glyphId?: string | null,
+    opts?: { meta?: GlyphMeta | null; atlasEntry?: AtlasEntry | null; region?: string | null }
+  ): void {
+    const cleanChar = String(char || opts?.meta?.char || '');
+    const id = glyphId || opts?.meta?.id || charToModalGlyphId(cleanChar);
+    if (!cleanChar || !id) return;
+    const meta = opts?.meta ? ($state.snapshot(opts.meta) as GlyphMeta) : null;
+    const atlasEntry = opts?.atlasEntry ? ($state.snapshot(opts.atlasEntry) as AtlasEntry) : null;
+    if (this.charModalSeed && this.charModalSeed.glyphId !== id) this.charModalSeed = null;
+    this.charModal = { char: cleanChar, glyphId: id, meta, atlasEntry, region: opts?.region ?? null };
+  }
+
+  closeCharModal(): void {
+    this.charModal = null;
+    this.charModalSeed = null;
+  }
+
+  setCharModalRegion(region: string | null): void {
+    if (!this.charModal) return;
+    this.charModal = { ...this.charModal, region };
   }
 
   initTheme(): () => void {
