@@ -296,3 +296,66 @@ export function speakRegionalReading(
     return false;
   }
 }
+
+const REGIONAL_TEXT_SPEECH_CONFIG: Readonly<
+  Record<'cn' | 'tw' | 'hk' | 'jp' | 'kr', { lang: string; voiceLangPrefixes: string[] }>
+> = {
+  tw: { lang: 'zh-TW', voiceLangPrefixes: ['zh-tw', 'zh-hant-tw', 'zh-hant', 'zh'] },
+  cn: { lang: 'zh-CN', voiceLangPrefixes: ['zh-cn', 'zh-hans-cn', 'zh-hans', 'zh'] },
+  hk: { lang: 'zh-HK', voiceLangPrefixes: ['zh-hk', 'yue-hk', 'yue', 'zh-hant-hk'] },
+  jp: { lang: 'ja-JP', voiceLangPrefixes: ['ja-jp', 'ja'] },
+  kr: { lang: 'ko-KR', voiceLangPrefixes: ['ko-kr', 'ko'] },
+};
+
+export function speakRegionalText(
+  region: 'cn' | 'tw' | 'hk' | 'jp' | 'kr',
+  text: string,
+  callbacks?: SpeakCallbacks
+): boolean {
+  const trimmed = String(text || '').trim();
+  if (!trimmed) return false;
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+  const UtteranceCtor =
+    typeof SpeechSynthesisUtterance !== 'undefined'
+      ? SpeechSynthesisUtterance
+      : (window as unknown as { SpeechSynthesisUtterance?: typeof SpeechSynthesisUtterance }).SpeechSynthesisUtterance;
+  if (typeof UtteranceCtor !== 'function') return false;
+
+  const cfg = REGIONAL_TEXT_SPEECH_CONFIG[region];
+  if (!cfg) return false;
+
+  stopPronunciationSpeech();
+  const seq = speakSeq;
+  const synth = window.speechSynthesis;
+  const utterance = new UtteranceCtor(trimmed);
+  utterance.lang = cfg.lang;
+  utterance.rate = 0.9;
+  try {
+    const voices = typeof synth.getVoices === 'function' ? synth.getVoices() : [];
+    const voice = pickBestVoice(voices, cfg.voiceLangPrefixes);
+    if (voice) utterance.voice = voice;
+  } catch { /* ignore */ }
+
+  let finished = false;
+  const finish = () => {
+    if (finished || seq !== speakSeq) return;
+    finished = true;
+    if (activeTimer != null) {
+      clearTimeout(activeTimer);
+      activeTimer = null;
+    }
+    callbacks?.onEnd?.();
+  };
+  utterance.onstart = () => { if (seq === speakSeq) callbacks?.onStart?.(); };
+  utterance.onend = finish;
+  utterance.onerror = finish;
+  const timeoutMs = Math.max(4000, Math.min(12000, trimmed.length * 450));
+  activeTimer = setTimeout(finish, timeoutMs);
+  try {
+    synth.speak(utterance);
+    return true;
+  } catch {
+    finish();
+    return false;
+  }
+}

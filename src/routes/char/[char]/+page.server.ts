@@ -1,6 +1,7 @@
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { compactMeta, getRelatedGlyphs, resolveGlyphParam } from '$lib/server/catalogQuery';
+import { getCharLexicon } from '$lib/server/charLexicon';
 import { getRegionalReadings } from '$lib/server/regionalReadings';
 import { fetchAtlasBatch, fetchGlyphDetail, getRequestBootstrap } from '$lib/server/upstream';
 import { buildCharSeo } from '$lib/server/seo';
@@ -26,6 +27,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
 
   const meta = compactMeta(resolved);
   const regionalReadings = getRegionalReadings(resolved);
+  const lexicon = getCharLexicon(resolved.char);
   const related = getRelatedGlyphs(resolved, bootstrap.counts || {}, 12);
 
   const relatedAtlas: Record<string, AtlasEntry> = {};
@@ -52,6 +54,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
     scriptLabel,
     glyphDetail: detailRes.glyph,
     regionalReadings,
+    lexicon,
     selectedRegion,
     related,
     relatedAtlas,

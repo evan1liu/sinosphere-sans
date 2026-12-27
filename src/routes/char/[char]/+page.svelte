@@ -8,6 +8,7 @@
   import type { GlyphDetail } from '$lib/types';
   import BackButton from '$lib/components/BackButton.svelte';
   import CharDetailPanel from '$lib/components/CharDetailPanel.svelte';
+  import CharLexiconSection from '$lib/components/CharLexiconSection.svelte';
   import RelatedCharactersGrid from '$lib/components/RelatedCharactersGrid.svelte';
   import SeoHead from '$lib/components/SeoHead.svelte';
 
@@ -64,10 +65,9 @@
       </h1>
       <span style="font-size:18px;letter-spacing:1.5px;">{data.meta.flags}</span>
     </div>
-    {#if data.scriptLabel || data.meta.meaning}
+    {#if data.scriptLabel}
       <div class="char-page-meta">
-        {#if data.scriptLabel}<span>{data.scriptLabel}</span>{/if}
-        {#if data.meta.meaning}<span>{data.meta.meaning}</span>{/if}
+        <span>{data.scriptLabel}</span>
       </div>
     {/if}
   </header>
@@ -81,6 +81,14 @@
     {selectedRegion}
     onSelectRegion={handleSelectRegion}
     onGlyphUpdated={handleGlyphUpdated}
+  />
+
+  <CharLexiconSection
+    lang={appState.lang}
+    dict={appState.dict}
+    glyphMeta={data.meta}
+    lexicon={data.lexicon}
+    {selectedRegion}
   />
 
   <RelatedCharactersGrid
