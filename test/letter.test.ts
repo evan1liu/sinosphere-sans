@@ -9,10 +9,16 @@ import {
   splitGraphemes,
 } from '$lib/utils/letterShare';
 import { getLatinGlyph } from '$lib/domain/latinStrokes';
+import { resolveDefaultLetterPaper } from '$lib/domain/letterThemes';
 import { CATALOG_BY_CHAR } from '$lib/server/catalog';
 import type { AtlasEntry } from '$lib/types';
 
 describe('letterShare & latinStrokes', () => {
+  it('chooses the calm paper default for the resolved site theme', () => {
+    expect(resolveDefaultLetterPaper(true)).toBe('night');
+    expect(resolveDefaultLetterPaper(false)).toBe('washi');
+  });
+
   it('round-trips v2 themed stationery and remains v1 backward-compatible', () => {
     const input = {
       text: '生日快樂！\nありがとう · 사랑해 🎉',
@@ -127,6 +133,10 @@ describe('letterShare & latinStrokes', () => {
     );
     expect(tlBang.lines[0][2].kind).toBe('glyph');
     expect(tlBang.lines[0][2].meta?.id).toBe(bang.id);
+  });
+
+  it('keeps aliased punctuation lookup keys available for pending-letter suppression', () => {
+    expect(findPendingLookupChars('!', {}, new Set(), {}, new Set())).toEqual(['！']);
   });
 
   it('keeps rapidly typed characters like 修 pending after cancelled debounce timers until actually fetched', () => {

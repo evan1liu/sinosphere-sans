@@ -1,12 +1,13 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { getPaperTheme, getSealTheme, resolveInkStyle, formatLetterDate } from '$lib/domain/letterThemes';
-  import { charToGlyphId, collectUncachedChars } from '$lib/domain/personalFontSession';
+  import { getPaperTheme, getSealTheme, resolveInkStyle, resolveDefaultLetterPaper, formatLetterDate } from '$lib/domain/letterThemes';
+  import { charToGlyphId, collectUncachedChars, isPanSinosphereChar } from '$lib/domain/personalFontSession';
   import type { PersonalFontReference, PersonalFontRegion } from '$lib/domain/personalFontTypes';
   import { buildLetterTimeline } from '$lib/utils/letterShare';
   import { planIncrementalPlayback, timelinePlaybackTokens, type PlaybackToken } from '$lib/utils/letterIncremental';
   import type { PersonalFontEngine } from '$lib/utils/personalFontEngine';
   import { t, type Dict } from '$lib/i18n';
+  import { getAppState } from '$lib/state/appState.svelte';
   import type { AtlasEntry, GlyphMeta, LangCode } from '$lib/types';
   import LetterComposerBar from './LetterComposerBar.svelte';
   import LetterPaper from './LetterPaper.svelte';
@@ -24,13 +25,16 @@
 
   let { lang, dict, engine, region, samples, displayName }: Props = $props();
 
-  const PREVIEW_DEBOUNCE_MS = 140;
+  const PREVIEW_DEBOUNCE_MS = 90;
+  const appState = getAppState();
 
   // The letter starts empty; the signature is pre-filled with the writer's name.
   let text = $state('');
   let to = $state('');
   let from = $state(untrack(() => displayName.trim()));
-  let paper = $state('washi');
+  let paper = $state(resolveDefaultLetterPaper(appState.isDark));
+  let paperUserPicked = $state(false);
+  let failedChars = $state(new Set<string>());
   let ink = $state('sumi');
   let dir = $state<'h' | 'v'>('h');
   let seal = $state('gong');
@@ -52,6 +56,8 @@
   let prevPlaybackTokens: PlaybackToken[] = [];
 
   const timeline = $derived(buildLetterTimeline(text, personalAtlas, metaByChar));
+  const pendingChars = $derived(new Set(Array.from(text).filter((ch) => isPanSinosphereChar(ch) && !(ch in metaByChar) && !failedChars.has(ch))));
+  $effect(() => { if (!paperUserPicked) paper = resolveDefaultLetterPaper(appState.isDark); });
   const paperTheme = $derived(getPaperTheme(paper));
   const sealTheme = $derived(getSealTheme(seal));
   const inkStyle = $derived(resolveInkStyle(paper, ink));
@@ -110,10 +116,12 @@
           }
           personalAtlas = nextAtlas;
           metaByChar = nextMeta;
+          failedChars = new Set([...failedChars].filter((ch) => !batch.includes(ch)));
           previewError = '';
         })
         .catch((err: unknown) => {
           for (const ch of batch) requested.delete(ch);
+          failedChars = new Set([...failedChars, ...batch]);
           previewError = (err as Error)?.message || 'Could not render your handwriting.';
         });
     }, PREVIEW_DEBOUNCE_MS);
@@ -165,7 +173,7 @@
     onTextChange={(v) => (text = v)}
     onToChange={(v) => (to = v)}
     onFromChange={(v) => (from = v)}
-    onPaperChange={(v) => (paper = v)}
+    onPaperChange={(v) => { paper = v; paperUserPicked = true; }}
     onInkChange={(v) => (ink = v)}
     onToggleDir={() => (dir = dir === 'h' ? 'v' : 'h')}
     onSealChange={(v) => (seal = v)}
@@ -199,7 +207,7 @@
   {:else}
     <LetterPaper
       {dict} {paper} {dir} {paperStyle} {dateLabel} {to} {from} {sealTheme} {inkStyle} {timeline}
-      {playing} {globalTick} {animEnd} {replayNonce} {activeDurSec}
+      {playing} {globalTick} {animEnd} {replayNonce} {activeDurSec} {pendingChars}
       attributionOverride={attribution}
       hideMissingDraw
       onDrawMissing={() => {}}

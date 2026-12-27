@@ -6,6 +6,7 @@ import {
   applyResolvedThemeToDom, loadStoredThemeMode, parseThemeMode, resolveTheme, saveStoredThemeMode,
 } from '$lib/utils/theme';
 import { getDictionary } from '$lib/server/i18n';
+import { resolveDefaultLetterPaper } from '$lib/domain/letterThemes';
 import type { LangCode } from '$lib/types';
 
 function makeMemoryStorage(initial: Record<string, string> = {}) {
@@ -86,5 +87,21 @@ describe('System-default dark mode (`R486`)', () => {
     for (const rel of ['src/lib/styles/index.css', 'src/lib/styles/theme.css', 'src/lib/styles/regionalShowdown.css', 'src/lib/styles/historical.css', 'src/lib/styles/letter.css', 'src/lib/components/StrokeOrderVariants.svelte', 'src/routes/about/+page.svelte']) {
       expect(fs.readFileSync(path.join(root, rel), 'utf8'), `${rel} must not use color: var(--on-ink)`).not.toContain('color: var(--on-ink)');
     }
+  });
+});
+
+
+describe('letter paper dark-mode defaults', () => {
+  it('uses night for dark mode and tracks theme until a paper is explicitly picked', () => {
+    expect(resolveDefaultLetterPaper(true)).toBe('night');
+    expect(resolveDefaultLetterPaper(false)).toBe('washi');
+    const root = process.cwd();
+    const letter = fs.readFileSync(path.join(root, 'src/lib/components/LetterView.svelte'), 'utf8');
+    const personal = fs.readFileSync(path.join(root, 'src/lib/components/PersonalFontLetterStudio.svelte'), 'utf8');
+    expect(letter).toContain('if (!paperUserPicked && !isReading) paper = resolveDefaultLetterPaper(appState.isDark)');
+    expect(letter).toContain('paperUserPicked = true');
+    expect(letter).toContain('paper = initialLetter?.paper || resolveDefaultLetterPaper(appState.isDark)');
+    expect(personal).toContain('if (!paperUserPicked) paper = resolveDefaultLetterPaper(appState.isDark)');
+    expect(personal).toContain('paperUserPicked = true');
   });
 });

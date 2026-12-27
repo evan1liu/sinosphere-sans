@@ -30,12 +30,14 @@
     attributionOverride?: string;
     /** Render not-yet-drawn characters as plain text instead of a "tap to draw" community prompt. */
     hideMissingDraw?: boolean;
+    /** Characters waiting for metadata or strokes; suppress text until drawable glyphs arrive. */
+    pendingChars?: ReadonlySet<string>;
   }
 
   let {
     dict, paper, dir, paperStyle, dateLabel, to, from, sealTheme, inkStyle,
     timeline, playing, globalTick, animEnd = Number.POSITIVE_INFINITY, replayNonce, activeDurSec, onDrawMissing,
-    attributionOverride = undefined, hideMissingDraw = false,
+    attributionOverride = undefined, hideMissingDraw = false, pendingChars = undefined,
   }: Props = $props();
 
   const appState = getAppState();
@@ -70,14 +72,17 @@
                 {const localVisible = $derived(!inDrawOut ? tok.stepCount : Math.max(0, Math.min(tok.stepCount, globalTick - tok.startStep)))}
                 {const isCurrent = $derived(inDrawOut && globalTick > tok.startStep && globalTick <= tok.startStep + tok.stepCount)}
                 {const activeStep = $derived(isCurrent ? localVisible - 1 : -1)}
-                {const isUndrawn = $derived(!hideMissingDraw && tok.kind === 'fallback' && Boolean(tok.meta))}
+                {const isLoadingGlyph = $derived(tok.kind === 'fallback' && Boolean(pendingChars?.has(tok.ch)))}
+                {const isUndrawn = $derived(!isLoadingGlyph && !hideMissingDraw && tok.kind === 'fallback' && Boolean(tok.meta))}
                 {const isLatinCell = $derived(tok.kind === 'latin' && paper !== 'genko' && dir !== 'v')}
                 {const isPropGlyph = $derived(tok.kind === 'glyph' && paper !== 'genko' && dir !== 'v' && typeof tok.advance === 'number' && tok.advance < 0.99)}
                 {const kernStyle = $derived(paper !== 'genko' && typeof tok.kernEm === 'number' && tok.kernEm !== 0 ? `${dir === 'v' ? 'margin-block-start' : 'margin-inline-start'}:${tok.kernEm}em;` : '')}
                 {const metaCellStyle = $derived(`${isPropGlyph ? `--char-w:${tok.advance};` : ''}${kernStyle}` || undefined)}
                 {const spanCellStyle = $derived(`${isLatinCell && tok.latin ? `--char-w:${tok.latin.advance};` : ''}${kernStyle}` || undefined)}
                 {const cls = $derived(`letter-glyph-cell ${isLatinCell ? 'is-latin' : isPropGlyph ? 'is-prop' : tok.kind === 'emoji' && paper !== 'genko' ? 'is-emoji' : tok.kind !== 'glyph' && tok.narrow && paper !== 'genko' ? 'is-narrow' : ''} ${started ? '' : 'is-pending'} ${isUndrawn ? 'is-drawable-missing' : ''}`)}
-                {#if hideMissingDraw && tok.kind === 'fallback'}
+                {#if isLoadingGlyph}
+                  <span class="{cls} is-loading-glyph" style={kernStyle || undefined} aria-hidden="true"></span>
+                {:else if hideMissingDraw && tok.kind === 'fallback'}
                   <span class={cls} style={kernStyle || undefined}>
                     <span class="letter-fallback {isCurrent ? 'is-entering' : ''}">{tok.ch}</span>
                   </span>

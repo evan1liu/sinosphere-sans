@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { goto } from '$app/navigation';
-  import { getPaperTheme, getSealTheme, resolveInkStyle, formatLetterDate } from '$lib/domain/letterThemes';
+  import { getPaperTheme, getSealTheme, resolveInkStyle, resolveDefaultLetterPaper, formatLetterDate } from '$lib/domain/letterThemes';
   import {
-    buildLetterTimeline, buildLetterUrl, decodeLetterPayload, findPendingLookupChars, type LetterKerningEntry,
+    buildLetterTimeline, buildLetterUrl, decodeLetterPayload, findPendingLookupChars, PUNCT_ALIAS, splitGraphemes, type LetterKerningEntry,
   } from '$lib/utils/letterShare';
   import { planIncrementalPlayback, timelinePlaybackTokens, type PlaybackToken } from '$lib/utils/letterIncremental';
   import { fetchPhraseKerningApi } from '$lib/utils/phraseApi';
@@ -44,7 +44,9 @@
   let text = $state(initLetter?.text || '');
   let to = $state(initLetter?.to || '');
   let from = $state(initLetter?.text ? initLetter.from || '' : appState.contributorName || '');
-  let paper = $state(initLetter?.paper || 'washi');
+  let paper = $state(initLetter?.paper || resolveDefaultLetterPaper(appState.isDark));
+  let paperUserPicked = $state(Boolean(initLetter?.paper));
+  let failedLookupChars = $state(new Set<string>());
   let ink = $state(initLetter?.ink || (initLetter?.colorByOrder ? 'order' : 'sumi'));
   let dir = $state<'h' | 'v'>(initLetter?.dir || 'h');
   let seal = $state(initLetter?.seal || 'gong');
@@ -62,7 +64,9 @@
     text = initialLetter?.text || '';
     to = initialLetter?.to || '';
     from = initialLetter?.text ? initialLetter.from || '' : appState.contributorName || '';
-    paper = initialLetter?.paper || 'washi';
+    paper = initialLetter?.paper || resolveDefaultLetterPaper(appState.isDark);
+    paperUserPicked = Boolean(initialLetter?.paper);
+    failedLookupChars = new Set();
     ink = initialLetter?.ink || (initialLetter?.colorByOrder ? 'order' : 'sumi');
     dir = initialLetter?.dir || 'h';
     seal = initialLetter?.seal || 'gong';
@@ -86,7 +90,19 @@
   const retriedIncompleteChars = new Set<string>();
 
   const timeline = $derived(buildLetterTimeline(text, atlas, metaByChar, kerningMap));
+  const pendingChars = $derived.by(() => {
+    const pending = new Set(findPendingLookupChars(text, metaByChar, new Set(), atlas, retriedIncompleteChars));
+    const chars = new Set<string>();
+    for (const ch of splitGraphemes(text)) {
+      const lookup = PUNCT_ALIAS[ch] || ch;
+      if (pending.has(ch) || pending.has(lookup)) {
+        if (!failedLookupChars.has(ch) && !failedLookupChars.has(lookup)) chars.add(ch);
+      }
+    }
+    return chars;
+  });
   const paperTheme = $derived(getPaperTheme(paper));
+  $effect(() => { if (!paperUserPicked && !isReading) paper = resolveDefaultLetterPaper(appState.isDark); });
   const sealTheme = $derived(getSealTheme(seal));
   const inkStyle = $derived(resolveInkStyle(paper, ink));
   const dateLabel = $derived(formatLetterDate(lang));
@@ -130,7 +146,7 @@
       const decoded = decodeLetterPayload(window.location.hash);
       if (decoded?.text) {
         isReading = true; envelopeSealed = true; text = decoded.text; to = decoded.to || '';
-        from = decoded.from || ''; paper = decoded.paper || 'washi'; ink = decoded.ink || 'sumi';
+        from = decoded.from || ''; if (decoded.paper) { paper = decoded.paper; paperUserPicked = true; } ink = decoded.ink || 'sumi';
         dir = decoded.dir || 'h'; seal = decoded.seal || 'gong';
       }
     } else if (!initialLetter) {
@@ -169,13 +185,13 @@
           return r.json();
         })
         .then((res: { ok?: boolean; byChar?: Record<string, GlyphMeta>; atlas?: Record<string, AtlasEntry> }) => {
-          if (!res?.ok) return;
+          if (!res?.ok) throw new Error('Glyph lookup failed');
           const nextMeta: Record<string, GlyphMeta | null> = { ...metaByChar };
           for (const ch of batch) nextMeta[ch] = res.byChar?.[ch] ?? null;
           metaByChar = nextMeta;
           if (res.atlas && Object.keys(res.atlas).length > 0) atlas = mergeAtlasMap(atlas, res.atlas);
         })
-        .catch(() => { /* inFlightChars cleared in finally so next change can retry cleanly */ })
+        .catch(() => { failedLookupChars = new Set([...failedLookupChars, ...batch]); })
         .finally(() => {
           for (const ch of batch) inFlightChars.delete(ch);
         });
@@ -206,6 +222,7 @@
 
   function handleCreateOwn(): void {
     isReading = false; envelopeSealed = false; text = ''; to = ''; from = appState.contributorName || '';
+    paperUserPicked = false; paper = resolveDefaultLetterPaper(appState.isDark); failedLookupChars = new Set();
     globalTick = 0; playing = false;
     void goto('/letter', { replaceState: true });
     setTimeout(() => textareaEl?.focus(), 40);
@@ -269,8 +286,8 @@
   {#if !isReading}
     <LetterComposerBar
       {dict} {text} {to} {from} {paper} {ink} {dir} {seal} bind:textareaEl
-      onTextChange={(v) => (text = v)}
-      onToChange={(v) => (to = v)} onFromChange={(v) => (from = v)} onPaperChange={(v) => (paper = v)}
+      onTextChange={(v) => { text = v; failedLookupChars = new Set(); }}
+      onToChange={(v) => (to = v)} onFromChange={(v) => (from = v)} onPaperChange={(v) => { paper = v; paperUserPicked = true; }}
       onInkChange={(v) => (ink = v)} onToggleDir={() => (dir = dir === 'h' ? 'v' : 'h')} onSealChange={(v) => (seal = v)}
     />
   {/if}
@@ -293,7 +310,7 @@
       </div>
     </div>
   {:else}
-    <LetterPaper {dict} {paper} {dir} {paperStyle} {dateLabel} {to} {from} {sealTheme} {inkStyle} {timeline} {playing} {globalTick} {animEnd} {replayNonce} {activeDurSec} onDrawMissing={openQuickDraw} />
+    <LetterPaper {dict} {paper} {dir} {paperStyle} {dateLabel} {to} {from} {sealTheme} {inkStyle} {timeline} {playing} {globalTick} {animEnd} {replayNonce} {activeDurSec} {pendingChars} onDrawMissing={openQuickDraw} />
   {/if}
 
   <div class="letter-toolbar">

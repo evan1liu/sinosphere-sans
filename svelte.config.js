@@ -100,6 +100,14 @@ const cloudflareWithCron = {
 /** @type {import('@sveltejs/kit').Config} */
 const config = {
   preprocess: vitePreprocess(),
+  vitePlugin: {
+    onwarn(warning, handler) {
+      // SvelteKit 2.70.4 emits these deprecated {@const} tags in its generated root component.
+      // Their exact generated expression is unique; keep all other application and dependency warnings visible.
+      if (warning.code === 'const_tag_deprecated' && warning.frame?.includes('Pyramid_0 = constructors[0]')) return;
+      handler(warning);
+    },
+  },
   kit: {
     adapter: cloudflareWithCron,
     inlineStyleThreshold: 12288,

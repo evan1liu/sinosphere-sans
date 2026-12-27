@@ -309,11 +309,18 @@ describe('/my-font randomized 12-character tap-to-autosave flow + Personal Handw
     expect(pageSrc).not.toContain('type="checkbox"');
   });
 
-  it('setup card stays calm: region + name (empty placeholder) + Start writing', () => {
+  it('setup card stays calm: region + Start writing; optional name is inside download card', () => {
     const pageSrc = read(PAGE);
     expect(pageSrc).toContain('PERSONAL_FONT_REGIONS');
-    expect(pageSrc).toContain('id="my-font-name-input"');
-    expect(pageSrc).toContain('placeholder=""');
+    const setupSrc = sliceBetween(pageSrc, "phase === 'setup'", "phase === 'write'");
+    const downloadSrc = sliceBetween(pageSrc, 'class="lab-panel mf-download-card"', 'class="mf-build-progress"');
+    expect(setupSrc).not.toContain('my-font-name-input');
+    expect(downloadSrc).toContain('id="my-font-name-input"');
+    expect(downloadSrc).toContain('myFontNameOptionalLabel');
+    expect(downloadSrc).toContain('placeholder=""');
+    expect(pageSrc).toContain("const fontDisplayName = $derived(name.trim() || t(appState.dict, 'myFontYourStyle'));");
+    expect(pageSrc).toContain('familyName: name.trim(),');
+    expect(pageSrc).toContain('triggerBlobDownload(downloadUrl, res.filename);');
     expect(pageSrc).toContain('id="my-font-start-btn"');
     expect(pageSrc).toContain("t(appState.dict, 'myFontStartWriting')");
     expect(pageSrc).toContain("t(appState.dict, 'myFontIntro', { n: PERSONAL_FONT_STEPS })");
@@ -374,7 +381,7 @@ describe('/my-font randomized 12-character tap-to-autosave flow + Personal Handw
       'timelinePlaybackTokens',
       'getPaperTheme',
       'getSealTheme',
-      'const PREVIEW_DEBOUNCE_MS = 140;',
+      'const PREVIEW_DEBOUNCE_MS = 90;',
       '.preview(batch, region, samples)',
       'collectUncachedChars(currentText, requested)',
       'let from = $state(untrack(() => displayName.trim()));',
@@ -393,7 +400,7 @@ describe('/my-font randomized 12-character tap-to-autosave flow + Personal Handw
     expect(pageSrc).toContain('<PersonalFontLetterStudio');
     expect(pageSrc).toContain('id="my-font-download-btn"');
     expect(pageSrc).toContain('id="my-font-restart-btn"');
-    expect(pageSrc).toContain("t(appState.dict, 'myFontUnlockNote')");
+    expect(pageSrc).not.toContain('myFontUnlockNote');
     expect(pageSrc).toContain("t(appState.dict, 'myFontInstallTip')");
     expect(pageSrc).toContain('engine?.cancel()');
     // Font card facts are separate spans spaced by layout (no middle-dot concatenation)
@@ -508,12 +515,23 @@ describe('/my-font randomized 12-character tap-to-autosave flow + Personal Handw
       }
       for (const key of obsolete) expect(dict[key], `obsolete ${key} in ${locale}`).toBeUndefined();
       expect(dict.myFontNamedStyle).toContain('{name}');
-      expect(dict.myFontUnlockNote).toContain('.ttf');
+      expect(dict.myFontNameOptionalLabel.length).toBeGreaterThan(0);
       // Step counts come from PERSONAL_FONT_STEPS, so bumping 12 -> 20 / 24 / 30 needs no copy edits.
       expect(dict.myFontIntro).toContain('{n}');
       expect(dict.myFontRestart).toContain('{n}');
       expect(dict.myFontIntro).not.toMatch(/12/);
       expect(dict.myFontRestart).not.toMatch(/12/);
     }
+  });
+});
+
+
+describe('my-font copy regressions', () => {
+  it('removes the unlock staging note from source, tests, and every locale', () => {
+    const source = read(PAGE);
+    const i18n = read('src/lib/server/data/i18nData.json');
+    expect(source).not.toContain('myFontUnlockNote');
+    expect(i18n).not.toContain('myFontUnlockNote');
+    expect(i18n.toLowerCase()).not.toMatch(/staging.{0,30}preview|preview.{0,30}staging/);
   });
 });

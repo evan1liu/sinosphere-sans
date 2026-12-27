@@ -224,19 +224,6 @@
             </div>
           </div>
 
-          <label class="mf-field">
-            <span class="mf-field-label">{t(appState.dict, 'myFontNameLabel')}</span>
-            <input
-              type="text"
-              class="mf-name-input"
-              id="my-font-name-input"
-              bind:value={name}
-              maxlength={32}
-              autocomplete="name"
-              placeholder=""
-            />
-          </label>
-
           <button type="button" class="btn-start-drawing mf-start-btn" id="my-font-start-btn" onclick={startSession}>
             <span>{t(appState.dict, 'myFontStartWriting')}</span>
             <Icon name="arrow-right" size={17} />
@@ -350,6 +337,18 @@
     />
 
     <section class="lab-panel mf-download-card" aria-label={t(appState.dict, 'myFontDownloadTtf')}>
+      <label class="mf-field mf-download-name-field" for="my-font-name-input">
+        <span class="mf-field-label">{t(appState.dict, 'myFontNameOptionalLabel')}</span>
+        <input
+          type="text"
+          class="mf-name-input"
+          id="my-font-name-input"
+          bind:value={name}
+          maxlength={32}
+          autocomplete="off"
+          placeholder=""
+        />
+      </label>
       <div class="mf-download-head">
         <div class="mf-font-id">
           <span class="mf-font-name" id="my-font-name">{fontDisplayName}</span>
@@ -377,8 +376,6 @@
           </button>
         </div>
       </div>
-
-      <p class="mf-unlock-note">{t(appState.dict, 'myFontUnlockNote')}</p>
 
       {#if building && buildProgress}
         <div class="mf-build-progress" role="status" aria-live="polite">
@@ -796,14 +793,6 @@
   .mf-cancel-btn {
     min-height: 42px;
     padding: 0 14px;
-  }
-
-  .mf-unlock-note {
-    margin: 0;
-    font-size: 12.5px;
-    line-height: 1.5;
-    color: var(--ink-muted);
-    text-wrap: pretty;
   }
 
   .mf-build-progress {

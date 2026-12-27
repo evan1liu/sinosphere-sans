@@ -36,6 +36,8 @@ export const LETTER_INK_BY_CODE: Record<string, string> = Object.fromEntries(LET
 export const LETTER_SEAL_MAP: Record<string, LetterSealTheme> = Object.fromEntries(LETTER_SEALS.map((s) => [s.id, s]));
 export const LETTER_SEAL_BY_CODE: Record<string, string> = Object.fromEntries(LETTER_SEALS.map((s) => [s.code, s.id]));
 
+export function resolveDefaultLetterPaper(isDark: boolean): string { return isDark ? 'night' : 'washi'; }
+
 export function getPaperTheme(id: string): LetterPaperTheme { return LETTER_PAPER_MAP[id] || LETTER_PAPERS[0]; }
 export function getSealTheme(id: string): LetterSealTheme { return LETTER_SEAL_MAP[id] || LETTER_SEALS[0]; }
 

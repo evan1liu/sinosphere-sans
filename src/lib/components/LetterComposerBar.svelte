@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { LETTER_PAPERS, LETTER_INKS, LETTER_SEALS } from '$lib/domain/letterThemes';
+  import { LETTER_PAPERS, LETTER_INKS, LETTER_SEALS, getPaperTheme } from '$lib/domain/letterThemes';
   import { MAX_LETTER_LEN, splitGraphemes } from '$lib/utils/letterShare';
   import { t, type Dict } from '$lib/i18n';
   import Icon from './Icon.svelte';
@@ -73,7 +73,7 @@
     <div class="letter-custom-group" role="group" aria-label="Ink, direction, and seal">
       {#each LETTER_INKS as i (i.id)}
         <button type="button" class="ink-dot-btn {ink === i.id ? 'active' : ''}" title={i.id} aria-label={i.id} onclick={() => onInkChange(i.id)}>
-          <span class="ink-dot" style="background:{i.swatch};"></span>
+          <span class="ink-dot" style="background:{getPaperTheme(paper).dark ? i.dark : i.swatch};"></span>
         </button>
       {/each}
       <span class="custom-divider" aria-hidden="true"></span>

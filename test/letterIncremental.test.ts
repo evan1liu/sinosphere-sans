@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildLetterTimeline } from '$lib/utils/letterShare';
 import {
@@ -84,5 +86,22 @@ describe('letter incremental draw-out planning', () => {
     expect(plan.end).toBe(nextTl.totalSteps);
     // Unchanged timeline (e.g. kerning refresh) is a no-op.
     expect(planIncrementalPlayback(timelinePlaybackTokens(nextTl), timelinePlaybackTokens(nextTl), IDLE).playing).toBe(false);
+  });
+});
+
+
+describe('letter pending glyph rendering contract', () => {
+  it('suppresses pending fallback text in LetterPaper and passes pending sets from both editors', () => {
+    const root = process.cwd();
+    const paper = fs.readFileSync(path.join(root, 'src/lib/components/LetterPaper.svelte'), 'utf8');
+    const letter = fs.readFileSync(path.join(root, 'src/lib/components/LetterView.svelte'), 'utf8');
+    const personal = fs.readFileSync(path.join(root, 'src/lib/components/PersonalFontLetterStudio.svelte'), 'utf8');
+    expect(paper).toContain('pendingChars?: ReadonlySet<string>');
+    expect(paper).toContain('pendingChars?.has(tok.ch)');
+    expect(paper).toContain('is-loading-glyph');
+    expect(paper).toContain('!isLoadingGlyph && !hideMissingDraw');
+    expect(letter).toContain('{pendingChars} onDrawMissing=');
+    expect(personal).toContain('{activeDurSec} {pendingChars}');
+    expect(personal).toContain('isPanSinosphereChar(ch)');
   });
 });
