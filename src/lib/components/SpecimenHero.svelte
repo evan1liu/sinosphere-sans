@@ -14,6 +14,7 @@
     activeGroup: GroupId;
     activeScript?: HistoricalScriptId;
     searchQuery: string;
+    dockHidden?: boolean;
     onSelectGroup: (group: GroupId) => void;
     onSelectScript?: (script: HistoricalScriptId) => void;
     onSearchChange: (q: string, immediate?: boolean) => void;
@@ -30,6 +31,7 @@
     activeGroup,
     activeScript = 'all',
     searchQuery,
+    dockHidden = false,
     onSelectGroup,
     onSelectScript,
     onSearchChange,
@@ -38,12 +40,30 @@
     onOpenChar,
   }: Props = $props();
 
-  let regionsOpen = $state(false);
   let searchOpen = $state(false);
+  let liveOpen = $state(false);
   let searchInputEl = $state<HTMLInputElement | null>(null);
+
+  const onlineNow = $derived(stats.onlineNow || 0);
+  const showLiveTrigger = $derived(onlineNow > 0 || recentFeed.length > 0);
+  const playHref = $derived(activeGroup === 'historical' && activeScript !== 'all' ? `/play?script=${encodeURIComponent(activeScript)}` : '/play');
+  const historicalPlayHref = $derived(activeScript !== 'all' ? `/play?script=${encodeURIComponent(activeScript)}` : '/play?script=all');
 
   $effect(() => {
     if (searchQuery) searchOpen = true;
+  });
+
+  $effect(() => {
+    if (dockHidden || !showLiveTrigger) liveOpen = false;
+  });
+
+  $effect(() => {
+    if (!liveOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') liveOpen = false;
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   });
 
   function openSearch(): void {
@@ -51,124 +71,21 @@
     queueMicrotask(() => searchInputEl?.focus());
   }
 
-  const playHref = $derived(activeGroup === 'historical' && activeScript !== 'all' ? `/play?script=${encodeURIComponent(activeScript)}` : '/play');
-  const historicalPlayHref = $derived(activeScript !== 'all' ? `/play?script=${encodeURIComponent(activeScript)}` : '/play?script=all');
-
   // Plain left-click → in-app navigation via callback; modifier clicks keep native link behaviour.
   function handlePlayClick(e: MouseEvent, run?: () => void): void {
     if (!run || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
     e.preventDefault();
+    liveOpen = false;
     run();
   }
 
   function handleFeedClick(e: MouseEvent, item: RecentFeedItem): void {
     if (!onOpenChar || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
     e.preventDefault();
+    liveOpen = false;
     onOpenChar(item.char, item.glyphId);
   }
 </script>
-
-<section class="atelier-wrap" aria-label={t(dict, 'startDrawing')}>
-  <div class="ex-container">
-    <div class="studio-card">
-      <div class="studio-actions">
-        <a
-          href={playHref}
-          class="cta-pill p2-cta-draw"
-          id="start-drawing-cta"
-          style="text-decoration:none;"
-          onclick={(e) => handlePlayClick(e, onStartDrawing)}
-        >
-          <Icon name="pen-tool" size={16} />
-          <span>{t(dict, 'startDrawing')}</span>
-        </a>
-        <a href="/my-font" class="ex-link-secondary p2-cta-letter" id="hero-my-font-cta">
-          <span>{t(dict, 'navMyFont') !== 'navMyFont' ? t(dict, 'navMyFont') : 'My Font'}</span>
-          <span aria-hidden="true">→</span>
-        </a>
-      </div>
-
-      {#if recentFeed.length > 0}
-        <div class="live-feed-strip" id="live-atelier-strip" aria-label={t(dict, 'writingNow')}>
-          <span class="live-feed-label">
-            <span class="online-dot" aria-hidden="true"></span>
-            <span>{t(dict, 'writingNow')}</span>
-          </span>
-          <div class="live-feed-rail">
-            {#each recentFeed as item, idx (item.id || `${item.glyphId}-${idx}`)}
-              {const flag = $derived(REGION_FLAG_MAP[item.region] || '🌐')}
-              <a
-                href={`/char/${encodeURIComponent(item.char)}`}
-                class="live-hand-pill {idx === 0 ? 'is-fresh' : ''}"
-                onclick={(e) => handleFeedClick(e, item)}
-              >
-                <span>{flag}</span>
-                <span>{t(dict, 'justDrew', { char: item.char || '' })}</span>
-              </a>
-            {/each}
-          </div>
-        </div>
-      {/if}
-
-      <div>
-        <div
-          class="hairline-stats"
-          id="homepage-engagement-strip"
-          role="button"
-          tabindex="0"
-          aria-expanded={regionsOpen}
-          onclick={() => (regionsOpen = !regionsOpen)}
-          onkeydown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              regionsOpen = !regionsOpen;
-            }
-          }}
-        >
-          <div class="hs-group">
-            <span class="hs-item">
-              <strong>{formatCount(stats.totalDrawings || 0)}</strong>
-              <span>{t(dict, 'drawings')}</span>
-            </span>
-            <span class="hs-item">
-              <strong>{formatCount(stats.totalContributors || 0)}</strong>
-              <span>{t(dict, 'peopleUnit', { n: '' }).trim()}</span>
-            </span>
-            {#if (stats.onlineNow || 0) > 0}
-              <span
-                class="hs-item hs-live"
-                id="homepage-online-now"
-                title={t(dict, 'onlineNow', { n: formatCount(stats.onlineNow || 0) })}
-              >
-                <span class="online-dot" aria-hidden="true"></span>
-                <strong>{formatCount(stats.onlineNow || 0)}</strong>
-              </span>
-            {/if}
-          </div>
-          <span class="hs-regions-toggle {regionsOpen ? 'open' : ''}">
-            <span>{t(dict, 'regionsToggle')}</span>
-            <Icon name="chevron-down" size={13} />
-          </span>
-        </div>
-
-        {#if regionsOpen && stats.regionContributors}
-          <div class="region-legend-strip">
-            {#each ['cn', 'jp', 'kr', 'tw', 'hk', 'other'] as rid (rid)}
-              {const cnt = $derived(stats.regionContributors[rid] || 0)}
-              {#if cnt > 0}
-                <a href="/contributors?tab=recent" class="region-legend-item">
-                  <span>{REGION_FLAG_MAP[rid] || '🌐'}</span>
-                  <span>{t(dict, `region_${rid}`)}</span>
-                  <strong>{formatCount(cnt)}</strong>
-                </a>
-              {/if}
-            {/each}
-          </div>
-        {/if}
-      </div>
-    </div>
-  </div>
-</section>
 
 <div class="ex-tabs-bar">
   <div class="ex-container ex-tabs-inner">
@@ -288,5 +205,100 @@
         </a>
       {/if}
     </div>
+  </div>
+{/if}
+
+{#if !dockHidden}
+  {#if liveOpen && showLiveTrigger}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div
+      class="dock-popover-scrim"
+      id="dock-live-scrim"
+      onclick={(e) => {
+        e.stopPropagation();
+        liveOpen = false;
+      }}
+    ></div>
+  {/if}
+
+  <div class="floating-dock-shell {liveOpen ? 'is-popover-open' : ''}">
+    {#if liveOpen && showLiveTrigger}
+      <div
+        class="dock-live-popover"
+        id="live-atelier-strip"
+        role="dialog"
+        aria-label={t(dict, 'writingNow')}
+      >
+        <div class="dock-live-popover-head">
+          <span class="dock-live-popover-title">
+            <span class="online-dot" aria-hidden="true"></span>
+            <span>{t(dict, 'writingNow')}</span>
+          </span>
+          {#if onlineNow > 0}
+            <span class="dock-live-popover-active">{t(dict, 'onlineNow', { n: formatCount(onlineNow) })}</span>
+          {/if}
+        </div>
+        {#if recentFeed.length > 0}
+          <div class="dock-live-popover-rail">
+            {#each recentFeed.slice(0, 12) as item, idx (item.id || `${item.glyphId}-${idx}`)}
+              {const flag = $derived(REGION_FLAG_MAP[item.region] || '🌐')}
+              <a
+                href={`/char/${encodeURIComponent(item.char)}`}
+                class="live-hand-pill {idx === 0 ? 'is-fresh' : ''}"
+                onclick={(e) => handleFeedClick(e, item)}
+              >
+                <span>{flag}</span>
+                <span>{t(dict, 'justDrew', { char: item.char || '' })}</span>
+              </a>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {/if}
+
+    <nav class="floating-dock" id="homepage-floating-dock" aria-label={t(dict, 'startDrawing')}>
+      <a
+        href={playHref}
+        class="cta-pill dock-cta-draw"
+        id="start-drawing-cta"
+        onclick={(e) => handlePlayClick(e, onStartDrawing)}
+      >
+        <Icon name="pen-tool" size={15} />
+        <span>{t(dict, 'startDrawing')}</span>
+      </a>
+
+      <a
+        href="/my-font"
+        class="dock-link-secondary"
+        id="hero-my-font-cta"
+        onclick={() => (liveOpen = false)}
+      >
+        <span>{t(dict, 'navMyFont') !== 'navMyFont' ? t(dict, 'navMyFont') : 'My Font'}</span>
+        <span class="dock-link-arrow" aria-hidden="true">→</span>
+      </a>
+
+      {#if showLiveTrigger}
+        <span class="dock-divider" aria-hidden="true"></span>
+        <button
+          type="button"
+          class="dock-live-btn {liveOpen ? 'is-open' : ''}"
+          id="homepage-online-now"
+          aria-expanded={liveOpen}
+          aria-haspopup="dialog"
+          aria-controls="live-atelier-strip"
+          title={onlineNow > 0 ? t(dict, 'onlineNow', { n: formatCount(onlineNow) }) : t(dict, 'writingNow')}
+          onclick={() => (liveOpen = !liveOpen)}
+        >
+          <span class="online-dot" aria-hidden="true"></span>
+          {#if onlineNow > 0}
+            <strong class="dock-live-count">{formatCount(onlineNow)}</strong>
+            <span class="dock-live-word">{t(dict, 'dockLiveCompact')}</span>
+          {:else}
+            <span class="dock-live-fallback">{t(dict, 'dockLiveFallback')}</span>
+          {/if}
+          <Icon name="chevron-down" size={12} class="dock-live-chevron" />
+        </button>
+      {/if}
+    </nav>
   </div>
 {/if}

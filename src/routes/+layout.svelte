@@ -3,6 +3,7 @@
   import type { Snippet } from 'svelte';
   import { afterNavigate, beforeNavigate } from '$app/navigation';
   import { updated } from '$app/state';
+  import { page } from '$app/state';
   import type { LayoutData } from './$types';
   import '$lib/styles/index.css';
   import '$lib/styles/playStudio.css';
@@ -176,17 +177,17 @@
     lang={appState.lang}
     dict={appState.dict}
     atlas={appState.logoAtlas}
-    totalDrawings={appState.stats.totalDrawings || 0}
-    uniqueDrawn={appState.stats.uniqueDrawn || 0}
+    stats={appState.stats}
     themeMode={appState.themeMode}
     isDark={appState.isDark}
+    hasActiveModal={Boolean(appState.charModal)}
     onChangeLang={(next) => appState.changeLang(next)}
     onChangeTheme={(mode) => appState.setThemeMode(mode)}
   />
 
   {@render children()}
 
-  <footer class="site-footer" aria-label="Site navigation">
+  <footer class="site-footer {page.url.pathname === '/' ? 'has-floating-dock' : ''}" aria-label="Site navigation">
     <div class="site-footer-inner">
       <nav class="site-footer-nav">
         <a href="/">{t(appState.dict, 'navMatrix')}</a>

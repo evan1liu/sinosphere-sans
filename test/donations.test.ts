@@ -124,11 +124,12 @@ describe('donations & 5-language copy parity (531eeae)', () => {
     const postRoundBtnRule = /\.post-round-donation-btn\s*\{[^}]*\}/.exec(playCss)?.[0] || '';
     expect(postRoundBtnRule).not.toContain('background: var(--seal)');
 
-    // Task #2715 + #2709: Simple counter pill + exact 4-item sidebar (no Write a Letter, no History, no Download Font)
+    // Task #2715 + #2709 + #4332: Header drawings trigger + exact 4-item sidebar (no Write a Letter, no History, no Download Font)
     const headerSrc = read('src/lib/components/Header.svelte');
-    expect(headerSrc).toContain('id="homepage-char-progress"');
-    expect(headerSrc).toContain('{formatCount(uniqueDrawn)}');
-    expect(headerSrc).toContain('{formatCount(TOTAL_CATALOG_COUNT)}');
+    expect(headerSrc).toContain('id="homepage-stats-trigger"');
+    expect(headerSrc).toContain('{formatCount(totalDrawings)}');
+    expect(headerSrc).not.toContain('id="homepage-char-progress"');
+    expect(headerSrc).not.toContain('TOTAL_CATALOG_COUNT');
     expect(headerSrc).not.toContain('progressCoreDone');
     expect(headerSrc).not.toContain('counter-pill-phase2');
     expect(headerSrc).toContain('id="header-support-btn"');
