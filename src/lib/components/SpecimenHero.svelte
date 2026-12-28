@@ -193,7 +193,7 @@
       {/each}
     </div>
 
-    <div class="ex-search-slot">
+    <div class="ex-search-slot {searchOpen ? 'is-search-open' : ''}">
       {#if searchOpen}
         <div class="ex-search-inline">
           <Icon name="search" size={14} class="ex-search-ic" />
@@ -242,6 +242,18 @@
           <Icon name="search" size={16} />
         </button>
       {/if}
+
+      <span class="ex-slot-divider" aria-hidden="true"></span>
+      <a
+        href="/browse"
+        class="ex-browse-link"
+        id="ex-browse-trigger"
+        title={t(dict, 'browseTitle')}
+        aria-label={t(dict, 'browseTitle')}
+      >
+        <Icon name="book-open" size={15} class="ex-browse-ic" />
+        <span class="ex-browse-label">{t(dict, 'navBrowse')}</span>
+      </a>
     </div>
   </div>
 </div>

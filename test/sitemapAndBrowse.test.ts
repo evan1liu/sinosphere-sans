@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   CATALOG,
@@ -432,5 +434,37 @@ describe('Crawlable /browse directory hubs & pagination', () => {
     expect(data.seo.canonical).toBe(`${ORIGIN}/browse/all/2`);
     expect(data.seo.prevUrl).toBe(`${ORIGIN}/browse/all`);
     expect(data.seo.nextUrl).toBe(`${ORIGIN}/browse/all/3`);
+  });
+
+  it('places Option B understated /browse link beside matrix search while keeping header, drawer, and hero clean', () => {
+    const root = process.cwd();
+    const heroSrc = readFileSync(resolve(root, 'src/lib/components/SpecimenHero.svelte'), 'utf8');
+    const iconSrc = readFileSync(resolve(root, 'src/lib/components/Icon.svelte'), 'utf8');
+    const headerSrc = readFileSync(resolve(root, 'src/lib/components/Header.svelte'), 'utf8');
+    const cssSrc = readFileSync(resolve(root, 'src/lib/styles/index.css'), 'utf8');
+
+    // Icon.svelte provides the crisp Lucide book-open glyph
+    expect(iconSrc).toContain("'book-open'");
+
+    // SpecimenHero.svelte keeps .studio-card hero free of /browse and adds Option B inside .ex-search-slot
+    const [heroTop, tabsSection] = heroSrc.split('<div class="ex-tabs-bar">');
+    expect(heroTop).not.toContain('/browse');
+    expect(tabsSection).toContain('ex-search-slot');
+    expect(tabsSection).toContain('is-search-open');
+    expect(tabsSection).toContain('class="ex-slot-divider"');
+    expect(tabsSection).toContain('id="ex-browse-trigger"');
+    expect(tabsSection).toContain('href="/browse"');
+    expect(tabsSection).toContain("t(dict, 'navBrowse')");
+    expect(tabsSection).toContain("t(dict, 'browseTitle')");
+
+    // Header & sidebar drawer stay untouched without /browse
+    expect(headerSrc).not.toContain('/browse');
+
+    // CSS implements Option B responsive collapse (<640px icon-only, hide when search open on mobile, pointer cursor)
+    expect(cssSrc).toContain('.ex-slot-divider');
+    expect(cssSrc).toContain('.ex-browse-link');
+    expect(cssSrc).toMatch(/\.ex-browse-link\s*\{[^}]*cursor:\s*pointer;/s);
+    expect(cssSrc).toContain('@media (max-width: 639px)');
+    expect(cssSrc).toContain('.ex-search-slot.is-search-open .ex-browse-link { display: none; }');
   });
 });
