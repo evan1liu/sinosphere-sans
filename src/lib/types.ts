@@ -279,6 +279,8 @@ export interface SeoMeta {
   title: string;
   description: string;
   canonical: string;
+  prevUrl?: string;
+  nextUrl?: string;
   ogType: string;
   ogImage: string;
   ogImageType: 'image/jpeg' | 'image/png';

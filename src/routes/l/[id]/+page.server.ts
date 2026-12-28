@@ -7,13 +7,17 @@ import { collectLookupChars } from '$lib/utils/letterShare';
 import { CANONICAL_ORIGIN } from '$lib/constants';
 import type { AtlasEntry } from '$lib/types';
 
-export const load: PageServerLoad = async ({ params, url, locals }) => {
+export const load: PageServerLoad = async ({ params, url, locals, setHeaders }) => {
   const id = String(params.id || '').trim().toLowerCase();
   if (!/^[a-z0-9]{6,16}$/.test(id)) {
     throw error(404, 'Letter not found');
   }
 
   const res = await fetchLetterById(locals.upstreamOrigin, id, locals.db);
+  if (res.status >= 500) {
+    setHeaders({ 'Retry-After': '10', 'Cache-Control': 'no-store' });
+    throw error(503, 'Letter temporarily unavailable');
+  }
   if (!res.letter) {
     throw error(404, 'Letter not found');
   }

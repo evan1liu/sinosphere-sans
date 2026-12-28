@@ -1,5 +1,6 @@
 import { formatCount } from '$lib/utils/formatNumber';
 import { SCRIPT_LABELS, TOTAL_CATALOG_COUNT } from '$lib/server/catalog';
+import { BROWSE_COLLECTIONS, type BrowseCollectionDef } from '$lib/server/sitemapCatalog';
 import type { GlyphDetail, GlyphMeta, LetterData, RegionalReading, SeoMeta, SiteStats } from '$lib/types';
 
 export type { SeoMeta };
@@ -59,11 +60,17 @@ function donationsOgImage(origin: string): OgImageMeta {
 export const SITEMAP_PAGE_SIZE = 10000;
 const CORE_SITEMAP_PATHS = [
   { path: '/', priority: '1.00', changefreq: 'daily' },
+  { path: '/browse', priority: '0.90', changefreq: 'daily' },
+  { path: '/play', priority: '0.85', changefreq: 'weekly' },
   { path: '/my-font', priority: '0.80', changefreq: 'weekly' },
-  { path: '/history', priority: '0.80', changefreq: 'daily' },
   { path: '/contributors', priority: '0.70', changefreq: 'daily' },
   { path: '/about', priority: '0.70', changefreq: 'monthly' },
   { path: '/donations', priority: '0.50', changefreq: 'monthly' },
+  ...BROWSE_COLLECTIONS.map((c) => ({
+    path: `/browse/${c.slug}`,
+    priority: c.section === 'overview' || c.section === 'regions' ? '0.80' : '0.70',
+    changefreq: 'weekly',
+  })),
 ];
 
 const normOrigin = (origin?: string): string => String(origin || DEFAULT_ORIGIN).trim().replace(/\/+$/, '') || DEFAULT_ORIGIN;
@@ -101,14 +108,15 @@ export function buildLlmsTxt(origin = DEFAULT_ORIGIN, stats?: SiteStats | null):
     `- [Bootstrap & Live Stats](${base}/api/bootstrap): Live counts, regional stats, and top averaged glyphs (JSON).`,
     `- [Glyph Consensus & Regional Showdown](${base}/api/glyphs/{glyphId}): Averaged strokes, consensus order, variant shares, timeline, and regional comparison by Unicode ID (e.g. U+6708).`,
     `- [Full Community Font Pack](${base}/api/font-pack): All averaged glyph outlines used to build the CC0 .ttf font (JSON).`,
-    `- [Character Page](${base}/char/{char}): Per-character averaged shape, crowd stroke order, and regional showdown.`, '',
+    `- [Character Page](${base}/char/{char}): Per-character averaged shape, crowd stroke order, and regional showdown.`,
+    `- [Browse Character Directory](${base}/browse): Crawlable collections by region, script, Unicode CJK extension block, and historical script.`, '',
     '## Example Pages',
     `- [月 (U+6708) — Shared CJKV](${base}/char/${encodeURIComponent('月')}): Cross-Sinosphere averaged shape and stroke order.`,
     `- [愛 (U+611B) — Traditional Hanzi / Kanji](${base}/char/${encodeURIComponent('愛')}): Community benchmark character.`,
     `- [必 (U+5FC5) — Regional Divergence](${base}/char/${encodeURIComponent('必')}): Competing China, Japan, Korea, Taiwan & Hong Kong stroke orders.`,
     `- [보 (U+BCF4) — Korean Hangul](${base}/char/${encodeURIComponent('보')}): Hangul syllable stroke-order consensus.`,
     `- [あ (U+3042) — Japanese Hiragana](${base}/char/${encodeURIComponent('あ')}): Hiragana averaged outline and order.`,
-    `- [Write a Letter](${base}/letter) · [History](${base}/history) · [Contributors](${base}/contributors) · [About](${base}/about) · [Donations](${base}/donations)`, '',
+    `- [Browse](${base}/browse) · [Play](${base}/play) · [Write a Letter](${base}/letter) · [Contributors](${base}/contributors) · [About](${base}/about) · [Donations](${base}/donations)`, '',
   ].join('\n');
 }
 
@@ -145,8 +153,11 @@ export function buildCharSitemapXml(origin = DEFAULT_ORIGIN, rows: Array<{ char:
     rows.map((r) => ({
       loc: `${base}/char/${encodeURIComponent(r.char)}`,
       lastmod: r.lastmod,
-      changefreq: 'weekly',
-      priority: (0.5 + 0.4 * Math.min(1, Math.log10(r.count + 1) / maxLog)).toFixed(2),
+      changefreq: r.count > 0 ? 'weekly' : 'monthly',
+      priority:
+        r.count > 0
+          ? (0.5 + 0.4 * Math.min(1, Math.log10(r.count + 1) / maxLog)).toFixed(2)
+          : '0.40',
     }))
   );
 }
@@ -387,4 +398,103 @@ export function buildContributorSeo(origin = DEFAULT_ORIGIN, ownerId: string, la
     isPartOf: { '@type': 'WebApplication', name: SITE, url: `${base}/` },
   };
   return { title, description, canonical, ogType: 'profile', ...imageMeta, jsonLdScript: safeJsonLdScript(jsonLd) };
+}
+
+export function buildBrowseIndexSeo(origin = DEFAULT_ORIGIN, stats?: SiteStats | null): SeoMeta {
+  const base = normOrigin(origin);
+  const imageMeta = defaultOgImage(base, 'Browse all 134,697 Sinosphere Sans characters by region, script, and Unicode block');
+  const canonical = `${base}/browse`;
+  const unique = Number(stats?.uniqueDrawn) || 0;
+  const title = `Browse All ${fmtNum(TOTAL_CATALOG_COUNT)} Characters — ${SITE}`;
+  const description = unique > 0
+    ? `Browse all ${fmtNum(TOTAL_CATALOG_COUNT)} East Asian characters on Sinosphere Sans (${fmtNum(unique)} drawn) by China, Japan, Korea, Taiwan, Hong Kong, Kana, Hangul, Zhuyin, CJK Extensions B–J, and historical scripts.`
+    : `Browse all ${fmtNum(TOTAL_CATALOG_COUNT)} East Asian characters on Sinosphere Sans by region, script, Unicode CJK extension block, and historical script.`;
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'CollectionPage',
+        name: title,
+        url: canonical,
+        description,
+        image: imageMeta.ogImage,
+        isPartOf: { '@type': 'WebApplication', name: SITE, url: `${base}/` },
+      },
+      {
+        '@type': 'ItemList',
+        name: 'Sinosphere Sans Character Collections',
+        numberOfItems: BROWSE_COLLECTIONS.length,
+        itemListElement: BROWSE_COLLECTIONS.map((c, idx) => ({
+          '@type': 'ListItem',
+          position: idx + 1,
+          name: c.label.en,
+          url: `${base}/browse/${c.slug}`,
+        })),
+      },
+    ],
+  };
+  return { title, description, canonical, ogType: 'website', ...imageMeta, jsonLdScript: safeJsonLdScript(jsonLd) };
+}
+
+export function buildBrowseCollectionSeo(
+  origin = DEFAULT_ORIGIN,
+  def: BrowseCollectionDef,
+  pageNum: number,
+  totalPages: number,
+  items: ReadonlyArray<Pick<GlyphMeta, 'char' | 'id'>>,
+  totalCount: number,
+  drawnCount: number
+): SeoMeta {
+  const base = normOrigin(origin);
+  const label = def.label.en;
+  const imageMeta = defaultOgImage(base, `${label} character directory — Sinosphere Sans`);
+  const canonical = pageNum <= 1 ? `${base}/browse/${def.slug}` : `${base}/browse/${def.slug}/${pageNum}`;
+  const prevUrl = pageNum <= 1 ? undefined : pageNum === 2 ? `${base}/browse/${def.slug}` : `${base}/browse/${def.slug}/${pageNum - 1}`;
+  const nextUrl = pageNum < totalPages ? `${base}/browse/${def.slug}/${pageNum + 1}` : undefined;
+  const pageSuffix = pageNum > 1 ? ` (Page ${pageNum} of ${totalPages})` : '';
+  const title = `${label}${pageSuffix} — Browse Characters — ${SITE}`;
+  const sample = items.slice(0, 12).map((it) => it.char).join(' ');
+  const description = `${def.description.en} ${fmtNum(drawnCount)} of ${fmtNum(totalCount)} characters drawn${sample ? ` — ${sample}` : ''}.`;
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'CollectionPage',
+        name: title,
+        url: canonical,
+        description,
+        image: imageMeta.ogImage,
+        isPartOf: { '@type': 'WebApplication', name: SITE, url: `${base}/` },
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: `${base}/` },
+          { '@type': 'ListItem', position: 2, name: 'Browse', item: `${base}/browse` },
+          { '@type': 'ListItem', position: 3, name: label, item: `${base}/browse/${def.slug}` },
+        ],
+      },
+      {
+        '@type': 'ItemList',
+        name: `${label}${pageSuffix}`,
+        numberOfItems: items.length,
+        itemListElement: items.slice(0, 50).map((it, idx) => ({
+          '@type': 'ListItem',
+          position: idx + 1,
+          name: `${it.char} (${it.id})`,
+          url: `${base}/char/${encodeURIComponent(it.char)}`,
+        })),
+      },
+    ],
+  };
+  return {
+    title,
+    description,
+    canonical,
+    ...(prevUrl ? { prevUrl } : {}),
+    ...(nextUrl ? { nextUrl } : {}),
+    ogType: 'website',
+    ...imageMeta,
+    jsonLdScript: safeJsonLdScript(jsonLd),
+  };
 }

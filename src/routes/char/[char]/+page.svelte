@@ -66,9 +66,14 @@
       </h1>
       <span style="font-size:18px;letter-spacing:1.5px;">{data.meta.flags}</span>
     </div>
-    {#if data.scriptLabel}
+    {#if data.scriptLabel || data.browseHub}
       <div class="char-page-meta">
-        <span>{data.scriptLabel}</span>
+        {#if data.scriptLabel}
+          <span>{data.scriptLabel}</span>
+        {/if}
+        {#if data.browseHub}
+          <a class="char-hub-link" href={`/browse/${data.browseHub.slug}`}>{data.browseHub.label}</a>
+        {/if}
       </div>
     {/if}
   </header>

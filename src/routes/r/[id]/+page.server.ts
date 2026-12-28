@@ -2,17 +2,22 @@ import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { CANONICAL_ORIGIN, ORIGIN_BY_ID } from '$lib/constants';
 import { lookupMetaMap } from '$lib/server/catalogQuery';
-import { getReplayRecord, isValidReplayId } from '$lib/server/replays';
+import { fetchReplayRecord, isValidReplayId } from '$lib/server/replays';
 import { buildReplaySeo } from '$lib/server/seo';
 import type { GlyphMeta, ReplayPayload } from '$lib/types';
 
-export const load: PageServerLoad = async ({ params, url, locals }) => {
+export const load: PageServerLoad = async ({ params, url, locals, setHeaders }) => {
   const id = String(params.id || '').trim().toLowerCase();
   if (!isValidReplayId(id)) {
     throw error(404, 'Replay not found');
   }
 
-  const record = await getReplayRecord(locals.bucket ?? null, id, locals.ctx);
+  const res = await fetchReplayRecord(locals.bucket ?? null, id, locals.ctx);
+  if (res.status >= 500) {
+    setHeaders({ 'Retry-After': '10', 'Cache-Control': 'no-store' });
+    throw error(503, 'Replay temporarily unavailable');
+  }
+  const record = res.record;
   if (!record) {
     throw error(404, 'Replay not found');
   }

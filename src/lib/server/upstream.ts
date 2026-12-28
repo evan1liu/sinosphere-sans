@@ -372,7 +372,7 @@ export async function fetchGlyphDetail(
             if (parsed?.ok && parsed.glyph) return { status: 200, glyph: projectGlyphDetail(parsed.glyph) };
           } catch { /* ignore */ }
         }
-        return { status: 200, glyph: null };
+        return { status: 503, glyph: null };
       }
       const projected = projectGlyphDetail(raw);
       const status = raw ? 200 : 404;
@@ -395,7 +395,8 @@ export async function fetchGlyphDetail(
   );
   const glyph = res.ok && res.data?.ok && res.data.glyph ? projectGlyphDetail(res.data.glyph) : null;
   if (glyph) storeGlyphCache(key, res.status, glyph);
-  return { status: res.status, glyph };
+  const status = glyph ? res.status : res.status === 404 ? 404 : res.status >= 500 ? res.status : 502;
+  return { status, glyph };
 }
 
 export interface HistoryPayload { ok: boolean; runs: DrawingRun[]; nextCursor: string | null; hasMore: boolean }

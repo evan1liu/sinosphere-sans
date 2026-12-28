@@ -15,6 +15,12 @@
   {/if}
   <meta name="description" content={seo.description} />
   <link rel="canonical" href={seo.canonical} />
+  {#if seo.prevUrl}
+    <link rel="prev" href={seo.prevUrl} />
+  {/if}
+  {#if seo.nextUrl}
+    <link rel="next" href={seo.nextUrl} />
+  {/if}
   <meta property="og:title" content={seo.title} />
   <meta property="og:description" content={seo.description} />
   <meta property="og:url" content={seo.canonical} />

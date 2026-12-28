@@ -123,20 +123,26 @@ describe('SEO builders, sitemaps, llms.txt & hooks.server.ts 301/noindex rules',
     expect((buildSitemapIndexXml(ORIGIN, TOTAL_CATALOG_COUNT).match(/<sitemap>/g) || []).length).toBe(15);
 
     const core = buildCoreSitemapXml(ORIGIN);
-    expect((core.match(/<url>/g) || []).length).toBe(6);
-    for (const p of ['/', '/my-font', '/history', '/contributors', '/about', '/donations']) {
+    expect((core.match(/<url>/g) || []).length).toBeGreaterThanOrEqual(30);
+    for (const p of ['/', '/browse', '/play', '/my-font', '/contributors', '/about', '/donations', '/browse/all', '/browse/cn', '/browse/hiragana', '/browse/ext-j', '/browse/seal']) {
       expect(core).toContain(`<loc>${ORIGIN}${p}</loc>`);
     }
+    expect(core).not.toContain(`<loc>${ORIGIN}/history</loc>`);
+    expect(core).not.toContain(`<loc>${ORIGIN}/letter</loc>`);
     expect(core).not.toContain('#');
 
     const charXml = buildCharSitemapXml(ORIGIN, [
       { char: '月', count: 135, lastmod: '2026-12-24' },
       { char: '보', count: 42, lastmod: '2026-12-23' },
       { char: '𰻞', count: 3, lastmod: '2026-12-22' },
+      { char: '𲎰', count: 0 },
     ]);
     expect(charXml).toContain(`<loc>${ORIGIN}/char/${encodeURIComponent('月')}</loc>`);
     expect(charXml).toContain(`<loc>${ORIGIN}/char/${encodeURIComponent('𰻞')}</loc>`);
+    expect(charXml).toContain(`<loc>${ORIGIN}/char/${encodeURIComponent('𲎰')}</loc>`);
     expect(charXml).toContain('<lastmod>2026-12-24</lastmod>');
+    expect(charXml).toContain('<priority>0.40</priority>');
+    expect(charXml).toContain('<changefreq>monthly</changefreq>');
   });
 
   it('emits structured JSON-LD & canonical metadata for Home, Char, Letter, Static Pages, and Contributor', () => {
@@ -336,6 +342,7 @@ describe('SEO builders, sitemaps, llms.txt & hooks.server.ts 301/noindex rules',
     const pageRoutes = [
       'src/routes/+page.svelte',
       'src/routes/about/+page.svelte',
+      'src/routes/browse/+page.svelte',
       'src/routes/char/[char]/+page.svelte',
       'src/routes/contributors/+page.svelte',
       'src/routes/contributors/[id]/+page.svelte',

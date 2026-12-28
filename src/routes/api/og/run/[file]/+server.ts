@@ -1,7 +1,7 @@
 import type { RequestHandler } from './$types';
 import { resolveGlyphEmBox } from '$lib/domain/glyphBox';
 import { edgeKey, getEdgeCache } from '$lib/server/api/routerCache';
-import { getReplayRecord, isValidReplayId } from '$lib/server/replays';
+import { fetchReplayRecord, isValidReplayId } from '$lib/server/replays';
 import { renderRunOgPngWasm, type OgGlyphItemInput } from '$lib/server/wasmCore';
 
 function parseReplayFileId(file: string): string | null {
@@ -25,7 +25,14 @@ export const GET: RequestHandler = async ({ params, locals }) => {
     } catch { /* ignore edge read error */ }
   }
 
-  const replay = await getReplayRecord(locals.bucket ?? null, id, locals.ctx);
+  const replayRes = await fetchReplayRecord(locals.bucket ?? null, id, locals.ctx);
+  if (replayRes.status >= 500) {
+    return new Response('Replay temporarily unavailable', {
+      status: 503,
+      headers: { 'Retry-After': '10', 'Cache-Control': 'no-store' },
+    });
+  }
+  const replay = replayRes.record;
   if (!replay) {
     return new Response('Replay not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
   }

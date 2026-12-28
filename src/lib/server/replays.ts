@@ -258,16 +258,16 @@ export async function saveReplayRecord(
   return record;
 }
 
-export async function getReplayRecord(
+export async function fetchReplayRecord(
   bucket: R2Bucket | null | undefined,
   rawId: string,
   ctx?: ExecutionCtx | null
-): Promise<StoredReplayRecord | null> {
+): Promise<{ status: 200 | 404 | 503; record: StoredReplayRecord | null }> {
   const id = String(rawId || '').trim().toLowerCase();
-  if (!isValidReplayId(id)) return null;
+  if (!isValidReplayId(id)) return { status: 404, record: null };
 
   const memHit = memCache.get(id);
-  if (memHit) return healReplayRecord(memHit);
+  if (memHit) return { status: 200, record: healReplayRecord(memHit) };
 
   const edge = getEdgeCache();
   const cKey = edge ? edgeKey(`/__internal/replays/v1/${id}.json`) : null;
@@ -279,20 +279,20 @@ export async function getReplayRecord(
         if (parsed && parsed.id === id && (parsed.items?.length || parsed.phrases?.length)) {
           const healed = healReplayRecord(parsed);
           cacheSet(id, healed);
-          return healed;
+          return { status: 200, record: healed };
         }
       }
     } catch { /* ignore edge read failure */ }
   }
 
-  if (!bucket) return null;
+  if (!bucket) return { status: 404, record: null };
   try {
     const obj = await bucket.get(`${R2_PREFIX}${id}.json`);
-    if (!obj) return null;
+    if (!obj) return { status: 404, record: null };
     const text = await obj.text();
     const parsed = JSON.parse(text) as StoredReplayRecord;
     if (!parsed || parsed.id !== id || (!parsed.items?.length && !parsed.phrases?.length)) {
-      return null;
+      return { status: 404, record: null };
     }
     const healed = healReplayRecord(parsed);
     cacheSet(id, healed);
@@ -310,8 +310,16 @@ export async function getReplayRecord(
       if (ctx?.waitUntil) ctx.waitUntil(store);
       else void store.catch(() => {});
     }
-    return healed;
+    return { status: 200, record: healed };
   } catch {
-    return null;
+    return { status: 503, record: null };
   }
+}
+
+export async function getReplayRecord(
+  bucket: R2Bucket | null | undefined,
+  rawId: string,
+  ctx?: ExecutionCtx | null
+): Promise<StoredReplayRecord | null> {
+  return (await fetchReplayRecord(bucket, rawId, ctx)).record;
 }

@@ -3,6 +3,7 @@ import type { PageServerLoad } from './$types';
 import { compactMeta, getRelatedGlyphs, resolveGlyphParam } from '$lib/server/catalogQuery';
 import { getCharLexiconAsync } from '$lib/server/charLexicon';
 import { getRegionalReadings } from '$lib/server/regionalReadings';
+import { getPrimaryBrowseHubForGlyph } from '$lib/server/sitemapCatalog';
 import { fetchAtlasBatch, fetchGlyphDetail, getRequestBootstrap } from '$lib/server/upstream';
 import { buildCharSeo } from '$lib/server/seo';
 import { SCRIPT_LABELS } from '$lib/server/catalog';
@@ -18,7 +19,7 @@ function preferredRegionForLang(lang: LangCode): string | null {
   return null;
 }
 
-export const load: PageServerLoad = async ({ params, url, locals }) => {
+export const load: PageServerLoad = async ({ params, url, locals, setHeaders }) => {
   const rawToken = decodeURIComponent(params.char || '').trim();
   const resolved = resolveGlyphParam(rawToken);
   if (!resolved) {
@@ -42,6 +43,10 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
     getRequestBootstrap(locals),
     getCharLexiconAsync(resolved.char, resolved, regionalReadings, locals.bucket, locals.ctx),
   ]);
+  if (detailRes.status >= 500) {
+    setHeaders({ 'Retry-After': '10', 'Cache-Control': 'no-store' });
+    throw error(503, 'Character data temporarily unavailable');
+  }
   const related = getRelatedGlyphs(resolved, bootstrap.counts || {}, 12);
 
   const relatedAtlas: Record<string, AtlasEntry> = {};
@@ -62,10 +67,12 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
 
   const seo = buildCharSeo(origin, meta, detailRes.glyph, regionalReadings);
   const scriptLabel = SCRIPT_LABELS[resolved.scriptType]?.[locals.lang] || SCRIPT_LABELS[resolved.scriptType]?.en || '';
+  const browseHub = getPrimaryBrowseHubForGlyph(resolved, locals.lang);
 
   return {
     meta,
     scriptLabel,
+    browseHub,
     glyphDetail: detailRes.glyph,
     regionalReadings,
     lexicon,

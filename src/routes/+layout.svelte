@@ -8,6 +8,7 @@
   import '$lib/styles/playStudio.css';
   import '$lib/styles/theme.css';
   import '$lib/styles/historical.css';
+  import '$lib/styles/browse.css';
   import { VALID_LANGS } from '$lib/constants';
   import { AppState, setAppState } from '$lib/state/appState.svelte';
   import { mergeAtlasMap } from '$lib/state/statsMerge';
@@ -104,6 +105,7 @@
       : p.startsWith('/contributors') ? 'contributors'
       : p.startsWith('/about') ? 'notes'
       : p.startsWith('/donations') ? 'donations'
+      : p.startsWith('/browse') ? 'browse'
       : p.startsWith('/play') ? 'play'
       : null;
     if (view) trackEvent('view_change', { dim: view, lang: appState.lang });
@@ -188,6 +190,7 @@
     <div class="site-footer-inner">
       <nav class="site-footer-nav">
         <a href="/">{t(appState.dict, 'navMatrix')}</a>
+        <a href="/browse">{t(appState.dict, 'navBrowse')}</a>
         <a href="/contributors">{t(appState.dict, 'navContributors')}</a>
         <a href="/about">{t(appState.dict, 'navNotes')}</a>
         {#if stripeUrl}

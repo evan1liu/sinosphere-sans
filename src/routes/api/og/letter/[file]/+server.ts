@@ -33,6 +33,12 @@ export const GET: RequestHandler = async ({ params, locals }) => {
   }
 
   const res = await fetchLetterById(locals.upstreamOrigin, id, locals.db);
+  if (res.status >= 500) {
+    return new Response('Letter temporarily unavailable', {
+      status: 503,
+      headers: { 'Retry-After': '10', 'Cache-Control': 'no-store' },
+    });
+  }
   if (!res.letter) {
     return new Response('Letter not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
   }
