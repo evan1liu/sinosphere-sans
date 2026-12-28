@@ -356,4 +356,12 @@ describe('SEO builders, sitemaps, llms.txt & hooks.server.ts 301/noindex rules',
       expect(src, `${rel} must render <SeoHead>`).toContain('<SeoHead');
     }
   });
+
+  it('never emits meta robots noindex on transient 5xx error pages (+error.svelte)', () => {
+    const errorSrc = fs.readFileSync(path.join(ROOT, 'src/routes/+error.svelte'), 'utf8');
+    expect(errorSrc).toContain('name="robots" content="noindex, nofollow"');
+    expect(errorSrc).toMatch(
+      /\{#if\s+page\.status\s*>=\s*400\s*&&\s*page\.status\s*<\s*500\s*\}\s*<meta\s+name="robots"\s+content="noindex,\s*nofollow"\s*\/>/
+    );
+  });
 });
