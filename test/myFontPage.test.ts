@@ -270,38 +270,77 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
     }
   });
 
-  it('gates the entire download/export card behind 30/30 completion and places the regional glyph standard selector inside it in [cn, jp, kr, tw, hk] order (#3802)', () => {
+  it('gates the simplified 30/30 completion card behind completion, centers Write a Letter + Download .ttf under one action title, puts compact optional name + regional standard below, and removes clutter', () => {
     const pageSrc = read(PAGE);
     const studioSrc = read(STUDIO);
     const gatedDownloadStage = sliceBetween(pageSrc, '{#if canWriteLetter}', '{#if canWriteLetter && letterStudioOpen}');
     const downloadSrc = sliceBetween(gatedDownloadStage, '<section class="lab-panel mf-download-card', '</section>');
 
-    // Entire download/export card (name, region, Write a Letter, Download .ttf, Start over) is strictly gated behind canWriteLetter (30/30 completion)
+    // Entire completion/download card is strictly gated behind canWriteLetter (30/30 completion)
     expect(gatedDownloadStage).toContain('class="mf-download-stage"');
     expect(gatedDownloadStage).toContain('transition:slide=');
-    expect(downloadSrc).toContain('id="my-font-complete-status"');
-    expect(downloadSrc).toContain('id="my-font-name-input"');
+
+    // Single action-oriented title replaces "Learned from 30 characters" and "30 / 30"
+    expect(downloadSrc).toContain('id="my-font-ready-title"');
+    expect(downloadSrc).toContain("label('myFontReadyTitle', 'Write a letter or download your font')");
+    for (const removed of [
+      'my-font-complete-status',
+      'myFontRefineTrainedCount',
+      'Learned from {n} characters',
+      'PERSONAL_FONT_STEPS',
+      'mf-complete-row',
+      'mf-complete-count',
+    ]) {
+      expect(downloadSrc, `old completion header artifact "${removed}" must be removed`).not.toContain(removed);
+    }
+
+    // Primary hero focus: single title -> Write a Letter + Download .ttf BEFORE compact optional controls
+    const titleIdx = downloadSrc.indexOf('id="my-font-ready-title"');
+    const letterBtnIdx = downloadSrc.indexOf('id="my-font-write-letter-btn"');
+    const downloadBtnIdx = downloadSrc.indexOf('id="my-font-download-btn"');
+    const optionsIdx = downloadSrc.indexOf('class="mf-download-options"');
+    const nameInputIdx = downloadSrc.indexOf('id="my-font-name-input"');
+    const regionIdx = downloadSrc.indexOf('id="my-font-region-selector"');
+    expect(titleIdx).toBeGreaterThanOrEqual(0);
+    expect(letterBtnIdx).toBeGreaterThan(titleIdx);
+    expect(downloadBtnIdx).toBeGreaterThan(letterBtnIdx);
+    expect(optionsIdx).toBeGreaterThan(downloadBtnIdx);
+    expect(nameInputIdx).toBeGreaterThan(optionsIdx);
+    expect(regionIdx).toBeGreaterThan(nameInputIdx);
+
+    // Compact secondary controls: optional font name (no placeholder per R532) + regional standard pills
     expect(downloadSrc).toContain('myFontNameOptionalLabel');
     expect(downloadSrc).toContain('placeholder=""');
-    expect(downloadSrc).toContain('id="my-font-region-selector"');
     expect(downloadSrc).toContain('PERSONAL_FONT_REGIONS');
     expect(downloadSrc).toContain('myFontRegionLabel');
     expect(downloadSrc).toContain('handleRegionChange(opt.id)');
-    expect(downloadSrc).toContain('id="my-font-download-btn"');
-    expect(downloadSrc).toContain('id="my-font-write-letter-btn"');
-    expect(downloadSrc).toContain('id="my-font-restart-btn"');
-    expect(downloadSrc).toContain("t(appState.dict, 'myFontRestart')");
-    expect(downloadSrc).not.toContain("'myFontRestart',");
+    expect(pageSrc).toMatch(/\.mf-name-input\s*\{[^}]*width:\s*1[6-9]\dpx;/);
 
-    // None of the download card controls appear before the {#if canWriteLetter} completion gate
+    // Clutter completely removed: no "Your handwriting", no glyph count / region / .ttf metadata line, no Start over button
+    for (const removed of [
+      'myFontYourStyle',
+      'myFontGlyphsUnit',
+      'mf-font-id',
+      'mf-font-name',
+      'mf-font-meta',
+      'fontDisplayName',
+      'my-font-restart-btn',
+      'mf-restart-row',
+      'myFontRestart',
+      'handleRestart',
+    ]) {
+      expect(pageSrc, `removed completion card artifact "${removed}" must not exist in +page.svelte`).not.toContain(removed);
+    }
+
+    // None of the completion card controls appear before the {#if canWriteLetter} completion gate
     const beforeGate = pageSrc.slice(0, pageSrc.indexOf('{#if canWriteLetter}'));
     for (const gatedToken of [
       'mf-download-card',
+      'my-font-ready-title',
       'my-font-region-selector',
       'my-font-name-input',
       'my-font-download-btn',
       'my-font-write-letter-btn',
-      'my-font-restart-btn',
     ]) {
       expect(beforeGate, `${gatedToken} must not render before 30/30 completion`).not.toContain(gatedToken);
     }
@@ -310,13 +349,12 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
     expect(downloadFn).toContain('if (!canWriteLetter || !unlocked || building) return;');
 
     // Switching region re-encodes live and invalidates stale Letter Studio glyphs
-    const regionFn = sliceBetween(pageSrc, 'function handleRegionChange(', 'function handleRestart(');
+    const regionFn = sliceBetween(pageSrc, 'function handleRegionChange(', 'function triggerBlobDownload(');
     expect(regionFn).toContain('regionUserPicked = true;');
     expect(regionFn).toContain('clearBuildResult();');
     expect(regionFn).toContain('engine');
     expect(regionFn).toContain('.encode(samples, nextRegion)');
     expect(studioSrc).toContain('`${region}:${samples.length}');
-    expect(pageSrc).toContain("const fontDisplayName = $derived(name.trim() || t(appState.dict, 'myFontYourStyle'));");
     expect(pageSrc).toContain('familyName: name.trim(),');
     expect(pageSrc).toContain('triggerBlobDownload(downloadUrl, res.filename);');
   });
@@ -382,7 +420,7 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
     // Single full-BMP export path (no 6800 / 3,9806 tier selector)
     expect(pageSrc).not.toMatch(/exportTier|myFontExportCore|myFontExportFull|coreGlyphCount|6800/);
     expect(pageSrc).toContain("tier: 'bmp'");
-    expect(pageSrc).toContain('formatCount(bmpCount)');
+    expect(pageSrc).toContain('formatCount(buildProgress.total)');
   });
 
   it('builds the Letter Studio from the native letter pieces with debounced, cached personal glyphs', () => {
@@ -414,13 +452,10 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
     const pageSrc = read(PAGE);
     expect(pageSrc).toContain('<PersonalFontLetterStudio');
     expect(pageSrc).toContain('id="my-font-download-btn"');
-    expect(pageSrc).toContain('id="my-font-restart-btn"');
+    expect(pageSrc).not.toContain('id="my-font-restart-btn"');
     expect(pageSrc).not.toContain('myFontUnlockNote');
     expect(pageSrc).toContain("t(appState.dict, 'myFontInstallTip')");
     expect(pageSrc).toContain('engine.cancel()');
-    // Font card facts are separate spans spaced by layout (no middle-dot concatenation)
-    expect(pageSrc).toContain("<span>{formatCount(bmpCount)} {t(appState.dict, 'myFontGlyphsUnit')}</span>");
-    expect(pageSrc).toContain('<span>{region.toUpperCase()}</span>');
     expect(pageSrc).not.toContain(' · ');
   });
 
@@ -522,11 +557,15 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
     expect(Object.keys(i18n).sort()).toEqual(['en', 'ja', 'ko', 'zh-CN', 'zh-HK', 'zh-TW']);
     const combined = [PAGE, PAD, STUDIO, REFINE].map(read).join('\n');
     const usedKeys = new Set(Array.from(combined.matchAll(/['"](myFont[A-Za-z0-9]+)['"]/g), (m) => m[1]));
-    expect(usedKeys.size).toBeGreaterThanOrEqual(18);
+    expect(usedKeys.size).toBeGreaterThanOrEqual(16);
     expect(usedKeys.has('myFontRefineFinish')).toBe(true);
+    expect(usedKeys.has('myFontReadyTitle')).toBe(true);
     // Removed UI controls must not be referenced anywhere in /my-font UI
     expect(usedKeys.has('myFontTabRefine')).toBe(false);
     expect(usedKeys.has('myFontRefineMaxReached')).toBe(false);
+    expect(usedKeys.has('myFontRefineTrainedCount')).toBe(false);
+    expect(usedKeys.has('myFontRestart')).toBe(false);
+    expect(usedKeys.has('myFontGlyphsUnit')).toBe(false);
     expect(usedKeys.has('myFontRefineHint')).toBe(false);
     expect(usedKeys.has('myFontRefineSideBySide')).toBe(false);
     expect(usedKeys.has('myFontRefineOverlay')).toBe(false);
@@ -541,7 +580,16 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
       }
       expect(dict.myFontNamedStyle).toContain('{name}');
       expect(dict.myFontNameOptionalLabel.length).toBeGreaterThan(0);
+      if (locale !== 'en') {
+        expect(dict.myFontReadyTitle, `no English leakage in ${locale}.myFontReadyTitle`).not.toMatch(/[A-Za-z]/);
+      }
     }
+    expect(i18n.en.myFontReadyTitle).toBe('Write a letter or download your font');
+    expect(i18n['zh-TW'].myFontReadyTitle).toBe('寫一封信，或下載你的字體');
+    expect(i18n['zh-HK'].myFontReadyTitle).toBe('寫一封信，或下載你嘅字體');
+    expect(i18n['zh-CN'].myFontReadyTitle).toBe('写一封信，或下载你的字体');
+    expect(i18n.ja.myFontReadyTitle).toBe('手紙を書くか、フォントをダウンロード');
+    expect(i18n.ko.myFontReadyTitle).toBe('편지를 쓰거나 폰트를 다운로드하세요');
   });
 });
 

@@ -7,7 +7,6 @@
     PERSONAL_FONT_BMP_FALLBACK_COUNT,
     PERSONAL_FONT_MAX_SAMPLES,
     PERSONAL_FONT_REGIONS,
-    PERSONAL_FONT_STEPS,
     canAddPersonalFontSample,
     isPersonalFontComplete,
     isPersonalFontUnlocked,
@@ -39,7 +38,6 @@
   let regionUserPicked = $state(false);
   let name = $state('');
   let samples = $state.raw<PersonalFontReference[]>([]);
-  let sessionKey = $state(0);
   let writingCompleted = $state(false);
   let letterStudioOpen = $state(false);
   let letterStudioEl = $state<HTMLDivElement | null>(null);
@@ -58,7 +56,6 @@
   const allCharactersDone = $derived(isPersonalFontComplete(samples.length));
   const showWritingPanel = $derived(!writingCompleted);
   const canWriteLetter = $derived(allCharactersDone && writingCompleted);
-  const fontDisplayName = $derived(name.trim() || t(appState.dict, 'myFontYourStyle'));
 
   function motionDuration(ms: number): number {
     if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return 0;
@@ -146,17 +143,6 @@
     }
   }
 
-  function handleRestart(): void {
-    if (building) return;
-    samples = [];
-    writingCompleted = false;
-    letterStudioOpen = false;
-    clearBuildResult();
-    buildError = '';
-    sessionKey += 1;
-    void engine.reset().catch(() => {});
-  }
-
   function triggerBlobDownload(url: string, filename: string): void {
     const a = document.createElement('a');
     a.href = url;
@@ -222,7 +208,6 @@
         {engine}
         {region}
         {samples}
-        {sessionKey}
         initialSeed={data.sessionSeed}
         onSampleAdded={handleSampleAdded}
         onComplete={handleWritingComplete}
@@ -232,59 +217,12 @@
 
   {#if canWriteLetter}
     <div class="mf-download-stage" transition:slide={{ duration: motionDuration(320), easing: cubicOut }}>
-      <section class="lab-panel mf-download-card" aria-label={t(appState.dict, 'myFontDownloadTtf')} in:fade={{ duration: motionDuration(240) }}>
-        <div class="mf-complete-row" id="my-font-complete-status">
-          <span class="mf-complete-summary">
-            <Icon name="check" size={14} class="mf-complete-icon" />
-            <span>{label('myFontRefineTrainedCount', 'Learned from {n} characters', { n: PERSONAL_FONT_STEPS })}</span>
-          </span>
-          <span class="mf-complete-count">{PERSONAL_FONT_STEPS} / {PERSONAL_FONT_STEPS}</span>
-        </div>
+      <section class="lab-panel mf-download-card" aria-labelledby="my-font-ready-title" in:fade={{ duration: motionDuration(240) }}>
+        <div class="mf-ready-hero">
+          <h2 class="mf-ready-title" id="my-font-ready-title">
+            {label('myFontReadyTitle', 'Write a letter or download your font')}
+          </h2>
 
-        <div class="mf-download-controls">
-          <label class="mf-field mf-download-name-field" for="my-font-name-input">
-            <span class="mf-field-label">{t(appState.dict, 'myFontNameOptionalLabel')}</span>
-            <input
-              type="text"
-              class="mf-name-input"
-              id="my-font-name-input"
-              bind:value={name}
-              maxlength={32}
-              autocomplete="off"
-              placeholder=""
-            />
-          </label>
-
-          <div class="mf-field mf-download-region-field">
-            <span class="mf-field-label" id="my-font-region-label">{t(appState.dict, 'myFontRegionLabel')}</span>
-            <div class="mf-region-grid" id="my-font-region-selector" role="radiogroup" aria-labelledby="my-font-region-label">
-              {#each PERSONAL_FONT_REGIONS as opt (opt.id)}
-                <button
-                  type="button"
-                  id="my-font-region-{opt.id}"
-                  class="mf-region-btn {region === opt.id ? 'is-active' : ''}"
-                  role="radio"
-                  aria-checked={region === opt.id}
-                  disabled={building}
-                  onclick={() => handleRegionChange(opt.id)}
-                >
-                  <span class="mf-region-flag" aria-hidden="true">{opt.flag}</span>
-                  <span class="mf-region-code">{opt.label}</span>
-                </button>
-              {/each}
-            </div>
-          </div>
-        </div>
-
-        <div class="mf-download-head">
-          <div class="mf-font-id">
-            <span class="mf-font-name">{fontDisplayName}</span>
-            <span class="mf-font-meta">
-              <span>{formatCount(bmpCount)} {t(appState.dict, 'myFontGlyphsUnit')}</span>
-              <span>{region.toUpperCase()}</span>
-              <span>.ttf</span>
-            </span>
-          </div>
           <div class="mf-download-actions">
             <button
               type="button"
@@ -294,7 +232,7 @@
               aria-controls="my-font-letter-stage"
               onclick={handleToggleLetterStudio}
             >
-              <Icon name="mail" size={14} />
+              <Icon name="mail" size={16} />
               <span>{label('myFontTabLetter', 'Write a Letter')}</span>
             </button>
             {#if building}
@@ -343,11 +281,39 @@
           </div>
         {/if}
 
-        <div class="mf-restart-row">
-          <button type="button" class="btn-ghost mf-restart-btn" id="my-font-restart-btn" disabled={building} onclick={handleRestart}>
-            <Icon name="rotate-ccw" size={14} />
-            <span>{t(appState.dict, 'myFontRestart')}</span>
-          </button>
+        <div class="mf-download-options">
+          <label class="mf-option-group mf-option-name" for="my-font-name-input">
+            <span class="mf-option-label">{t(appState.dict, 'myFontNameOptionalLabel')}</span>
+            <input
+              type="text"
+              class="mf-name-input"
+              id="my-font-name-input"
+              bind:value={name}
+              maxlength={32}
+              autocomplete="off"
+              placeholder=""
+            />
+          </label>
+
+          <div class="mf-option-group mf-option-region">
+            <span class="mf-option-label" id="my-font-region-label">{t(appState.dict, 'myFontRegionLabel')}</span>
+            <div class="mf-region-pills" id="my-font-region-selector" role="radiogroup" aria-labelledby="my-font-region-label">
+              {#each PERSONAL_FONT_REGIONS as opt (opt.id)}
+                <button
+                  type="button"
+                  id="my-font-region-{opt.id}"
+                  class="mf-region-btn {region === opt.id ? 'is-active' : ''}"
+                  role="radio"
+                  aria-checked={region === opt.id}
+                  disabled={building}
+                  onclick={() => handleRegionChange(opt.id)}
+                >
+                  <span class="mf-region-flag" aria-hidden="true">{opt.flag}</span>
+                  <span class="mf-region-code">{opt.label}</span>
+                </button>
+              {/each}
+            </div>
+          </div>
         </div>
       </section>
     </div>
@@ -395,209 +361,64 @@
     margin-top: 18px;
   }
 
-  .mf-complete-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--hairline);
-    font-size: 13px;
-  }
-
-  .mf-complete-summary {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    color: var(--ink);
-    font-weight: 500;
-  }
-
-  .mf-complete-summary :global(.mf-complete-icon) {
-    color: var(--ok-ink);
-    flex-shrink: 0;
-  }
-
-  .mf-complete-count {
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--ink-muted);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-
-  .mf-field {
-    display: flex;
-    flex-direction: column;
-    gap: 7px;
-    min-width: 0;
-  }
-
-  .mf-field-label {
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--ink-muted);
-  }
-
-  .mf-download-controls {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 12px 16px;
-    align-items: end;
-  }
-
-  .mf-name-input {
-    height: 40px;
-    padding: 0 12px;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--hairline-strong);
-    background: var(--surface);
-    color: var(--ink);
-    font: inherit;
-    font-size: 14.5px;
-    outline: none;
-    transition: border-color 0.14s ease;
-  }
-
-  .mf-name-input:focus {
-    border-color: var(--ink);
-  }
-
-  .mf-region-grid {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 6px;
-  }
-
-  .mf-region-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    height: 40px;
-    padding: 0 6px;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--hairline-strong);
-    background: var(--paper);
-    color: var(--ink);
-    font: inherit;
-    cursor: pointer;
-    transition: border-color 0.14s ease, background 0.14s ease, transform 0.12s ease;
-  }
-
-  .mf-region-btn:hover:not(:disabled) {
-    border-color: var(--ink-soft);
-    background: var(--surface);
-  }
-
-  .mf-region-btn:active:not(:disabled) {
-    transform: scale(0.98);
-  }
-
-  .mf-region-btn.is-active {
-    border-color: var(--ink);
-    background: var(--surface);
-    box-shadow: inset 0 0 0 1px var(--ink);
-  }
-
-  .mf-region-btn:disabled {
-    opacity: 0.55;
-    cursor: default;
-  }
-
-  .mf-region-btn:focus-visible {
-    outline: 2px solid var(--seal);
-    outline-offset: 2px;
-  }
-
-  .mf-region-flag {
-    font-size: 16px;
-    line-height: 1;
-  }
-
-  .mf-region-code {
-    font-size: 12px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-  }
-
-  .mf-cancel-btn,
-  .mf-restart-btn {
-    cursor: pointer;
-  }
-
-  .mf-restart-btn:disabled {
-    cursor: default;
-  }
-
-  .mf-progress-track {
-    width: 100%;
-    height: 4px;
-    border-radius: 999px;
-    background: var(--paper-deep);
-    overflow: hidden;
-  }
-
-  .mf-progress-fill {
-    height: 100%;
-    border-radius: 999px;
-    background: var(--seal);
-    transition: width 0.22s var(--ease-apple);
-  }
-
   .mf-download-card {
     display: flex;
     flex-direction: column;
-    gap: 14px;
-  }
-
-  .mf-download-head {
-    display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px 16px;
+    gap: 22px;
+    padding: 34px 24px 20px;
   }
 
-  .mf-font-id {
+  .mf-ready-hero {
     display: flex;
     flex-direction: column;
-    gap: 3px;
-    min-width: 0;
+    align-items: center;
+    gap: 20px;
+    width: 100%;
+    text-align: center;
   }
 
-  .mf-font-name {
-    font-size: 17px;
+  .mf-ready-title {
+    margin: 0;
+    font-size: 20px;
     font-weight: 600;
-    letter-spacing: -0.015em;
+    letter-spacing: -0.02em;
+    line-height: 1.35;
     color: var(--ink);
-    overflow-wrap: anywhere;
-  }
-
-  .mf-font-meta {
-    display: inline-flex;
-    flex-wrap: wrap;
-    gap: 4px 14px;
-    font-size: 12.5px;
-    color: var(--ink-muted);
-    font-variant-numeric: tabular-nums;
   }
 
   .mf-download-actions {
     display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    justify-content: center;
+    gap: 12px;
   }
 
   .mf-letter-cta-btn {
-    min-height: 40px;
-    padding: 0 15px;
+    min-height: 46px;
+    padding: 0 24px;
     border-radius: 999px;
-    font-size: 13.5px;
-    font-weight: 500;
+    font-size: 14.5px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    gap: 8px;
     white-space: nowrap;
     cursor: pointer;
+    transition:
+      transform 0.16s var(--ease-apple),
+      background 0.15s ease,
+      border-color 0.15s ease;
+  }
+
+  .mf-letter-cta-btn:hover {
+    transform: translateY(-1px);
+    border-color: var(--ink);
+    background: var(--paper-deep);
+  }
+
+  .mf-letter-cta-btn:active {
+    transform: translateY(0) scale(0.985);
   }
 
   .mf-letter-cta-btn:focus-visible {
@@ -606,9 +427,9 @@
   }
 
   .mf-download-btn {
-    min-height: 42px;
-    padding: 0 20px;
-    font-size: 14px;
+    min-height: 46px;
+    padding: 0 26px;
+    font-size: 14.5px;
     cursor: pointer;
   }
 
@@ -620,14 +441,17 @@
   }
 
   .mf-cancel-btn {
-    min-height: 42px;
-    padding: 0 14px;
+    min-height: 46px;
+    padding: 0 16px;
+    border-radius: 999px;
+    cursor: pointer;
   }
 
   .mf-build-progress {
     display: flex;
     flex-direction: column;
     gap: 6px;
+    width: min(480px, 100%);
   }
 
   .mf-status-row {
@@ -647,7 +471,23 @@
     white-space: nowrap;
   }
 
+  .mf-progress-track {
+    width: 100%;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--paper-deep);
+    overflow: hidden;
+  }
+
+  .mf-progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--seal);
+    transition: width 0.22s var(--ease-apple);
+  }
+
   .mf-build-alert {
+    width: min(480px, 100%);
     margin: 0;
   }
 
@@ -655,6 +495,7 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+    width: min(480px, 100%);
     padding: 12px 14px;
     border-radius: var(--radius-sm);
     background: var(--ok-bg);
@@ -681,11 +522,125 @@
     line-height: 1.5;
   }
 
-  .mf-restart-row {
+  .mf-download-options {
     display: flex;
-    justify-content: flex-start;
-    padding-top: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px 20px;
+    width: 100%;
+    padding-top: 16px;
     border-top: 1px solid var(--hairline);
+  }
+
+  .mf-option-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .mf-option-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink-muted);
+    white-space: nowrap;
+  }
+
+  .mf-name-input {
+    width: 176px;
+    max-width: 100%;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--hairline);
+    background: var(--paper);
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+    outline: none;
+    transition: border-color 0.14s ease, background 0.14s ease;
+  }
+
+  .mf-name-input:focus {
+    border-color: var(--ink-muted);
+    background: var(--surface);
+  }
+
+  .mf-region-pills {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--hairline);
+    background: var(--paper);
+  }
+
+  .mf-region-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 7px;
+    border-radius: 4px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ink-soft);
+    font: inherit;
+    cursor: pointer;
+    transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+  }
+
+  .mf-region-btn:hover:not(:disabled):not(.is-active) {
+    color: var(--ink);
+    background: var(--paper-deep);
+  }
+
+  .mf-region-btn.is-active {
+    background: var(--surface);
+    border-color: var(--hairline-strong);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(22, 22, 20, 0.06);
+  }
+
+  :global(:root[data-theme='dark']) .mf-region-btn.is-active {
+    background: var(--pill-active-bg);
+    border-color: var(--pill-active-border);
+    color: var(--pill-active-ink);
+    box-shadow: none;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme='light'])) .mf-region-btn.is-active {
+      background: var(--pill-active-bg);
+      border-color: var(--pill-active-border);
+      color: var(--pill-active-ink);
+      box-shadow: none;
+    }
+  }
+
+  .mf-region-btn:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+
+  .mf-region-btn:focus-visible {
+    outline: 2px solid var(--seal);
+    outline-offset: 2px;
+  }
+
+  .mf-region-flag {
+    font-size: 13px;
+    line-height: 1;
+  }
+
+  .mf-region-code {
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
   }
 
   :global(.mf-spin) {
@@ -703,27 +658,62 @@
     }
   }
 
-  @media (max-width: 640px) {
-    .mf-download-controls {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .mf-region-btn {
-      flex-direction: column;
-      height: 46px;
-      gap: 2px;
-      padding: 4px 2px;
-    }
-  }
-
   @media (max-width: 560px) {
+    .mf-download-card {
+      padding: 24px 16px 18px;
+      gap: 18px;
+    }
+
+    .mf-ready-title {
+      font-size: 18px;
+    }
+
     .mf-download-actions {
       width: 100%;
     }
 
     .mf-letter-cta-btn,
     .mf-download-btn {
-      flex: 1 1 auto;
+      flex: 1 1 140px;
+      min-height: 44px;
+      padding: 0 16px;
+    }
+
+    .mf-download-options {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 12px;
+    }
+
+    .mf-option-name {
+      justify-content: space-between;
+      width: 100%;
+    }
+
+    .mf-name-input {
+      flex: 0 1 180px;
+      width: 180px;
+      min-width: 120px;
+      height: 34px;
+    }
+
+    .mf-option-region {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+      width: 100%;
+    }
+
+    .mf-region-pills {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      width: 100%;
+    }
+
+    .mf-region-btn {
+      height: 32px;
+      padding: 0 4px;
+      gap: 3px;
     }
   }
 </style>
