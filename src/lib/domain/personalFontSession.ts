@@ -211,7 +211,7 @@ export function collectUncachedChars(text: string, known: ReadonlySet<string> | 
 export const FALLBACK_FAMILY_NAME = 'Handwriting';
 
 /** OpenType names must stay ASCII-safe; the download filename keeps the writer's own (e.g. CJK) name. */
-export function resolveFontNaming(rawName: string): { familyName: string; filename: string } {
+export function resolveFontNaming(rawName = ''): { familyName: string; filename: string } {
   const raw = String(rawName || '').replace(/\s+/g, ' ').trim();
   const ascii = raw.replace(/[^\x20-\x7E]/g, '').replace(/\s+/g, ' ').trim();
   const familyName = ascii || FALLBACK_FAMILY_NAME;

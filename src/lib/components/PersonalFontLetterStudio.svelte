@@ -20,18 +20,17 @@
     engine: PersonalFontEngine;
     region: PersonalFontRegion;
     samples: PersonalFontReference[];
-    displayName: string;
   }
 
-  let { lang, dict, engine, region, samples, displayName }: Props = $props();
+  let { lang, dict, engine, region, samples }: Props = $props();
 
   const PREVIEW_DEBOUNCE_MS = 90;
   const appState = getAppState();
 
-  // The letter starts empty; the signature is pre-filled with the writer's name.
+  // The letter starts empty.
   let text = $state('');
   let to = $state('');
-  let from = $state(untrack(() => displayName.trim()));
+  let from = $state('');
   let paper = $state(resolveDefaultLetterPaper(appState.isDark));
   let paperUserPicked = $state(false);
   let failedChars = $state(new Set<string>());
@@ -81,9 +80,7 @@
   const paperStyle = $derived(
     `--lp-bg:${paperTheme.paperBg};--lp-border:${paperTheme.border};--lp-frame:${paperTheme.innerFrame};--lp-rule:${paperTheme.ruleColor};--lp-muted:${paperTheme.mutedText};--lp-head:${paperTheme.headerText};--lp-ink:${inkStyle.strokeColor};`
   );
-  const attribution = $derived(
-    displayName.trim() ? t(dict, 'myFontNamedStyle', { name: displayName.trim() }) : t(dict, 'myFontYourStyle')
-  );
+  const attribution = $derived(t(dict, 'myFontYourStyle'));
 
   const restartPlayback = () => {
     globalTick = 1;

@@ -36,7 +36,6 @@
 
   let region = $state<PersonalFontRegion>(resolveDefaultPersonalFontRegion(appState.lang, appState.selectedOriginId));
   let regionUserPicked = $state(false);
-  let name = $state('');
   let samples = $state.raw<PersonalFontReference[]>([]);
   let writingCompleted = $state(false);
   let letterStudioOpen = $state(false);
@@ -94,7 +93,6 @@
       strokes: sample.strokes,
       region: sample.region ?? region,
       meta,
-      displayName: name.trim(),
     }).catch(() => {});
   }
 
@@ -162,7 +160,6 @@
       const res = await engine.buildFont({
         tier: 'bmp',
         region,
-        familyName: name.trim(),
         refs: samples,
         onProgress: (p) => (buildProgress = p),
       });
@@ -282,19 +279,6 @@
         {/if}
 
         <div class="mf-download-options">
-          <label class="mf-option-group mf-option-name" for="my-font-name-input">
-            <span class="mf-option-label">{t(appState.dict, 'myFontNameOptionalLabel')}</span>
-            <input
-              type="text"
-              class="mf-name-input"
-              id="my-font-name-input"
-              bind:value={name}
-              maxlength={32}
-              autocomplete="off"
-              placeholder=""
-            />
-          </label>
-
           <div class="mf-option-group mf-option-region">
             <span class="mf-option-label" id="my-font-region-label">{t(appState.dict, 'myFontRegionLabel')}</span>
             <div class="mf-region-pills" id="my-font-region-selector" role="radiogroup" aria-labelledby="my-font-region-label">
@@ -332,7 +316,6 @@
         {engine}
         {region}
         {samples}
-        displayName={name}
       />
     </div>
   {/if}
@@ -536,7 +519,7 @@
   .mf-option-group {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
     min-width: 0;
   }
 
@@ -545,26 +528,6 @@
     font-weight: 500;
     color: var(--ink-muted);
     white-space: nowrap;
-  }
-
-  .mf-name-input {
-    width: 176px;
-    max-width: 100%;
-    height: 32px;
-    padding: 0 10px;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--hairline);
-    background: var(--paper);
-    color: var(--ink);
-    font: inherit;
-    font-size: 13px;
-    outline: none;
-    transition: border-color 0.14s ease, background 0.14s ease;
-  }
-
-  .mf-name-input:focus {
-    border-color: var(--ink-muted);
-    background: var(--surface);
   }
 
   .mf-region-pills {
@@ -680,27 +643,13 @@
     }
 
     .mf-download-options {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 12px;
-    }
-
-    .mf-option-name {
-      justify-content: space-between;
-      width: 100%;
-    }
-
-    .mf-name-input {
-      flex: 0 1 180px;
-      width: 180px;
-      min-width: 120px;
-      height: 34px;
+      padding-top: 14px;
     }
 
     .mf-option-region {
       flex-direction: column;
-      align-items: stretch;
-      gap: 6px;
+      align-items: center;
+      gap: 8px;
       width: 100%;
     }
 

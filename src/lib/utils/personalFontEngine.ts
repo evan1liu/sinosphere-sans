@@ -93,7 +93,7 @@ export class PersonalFontEngine {
   async buildFont(opts: {
     tier: PersonalFontTier;
     region: PersonalFontRegion;
-    familyName: string;
+    familyName?: string;
     refs?: PersonalFontReference[];
     onProgress?: (p: PersonalFontProgress) => void;
   }): Promise<PersonalFontBuildResult> {
@@ -105,7 +105,7 @@ export class PersonalFontEngine {
       durationMs: number;
     }>(
       'buildFont',
-      { tier: opts.tier, region: opts.region, familyName: opts.familyName, refs: opts.refs },
+      { tier: opts.tier, region: opts.region, familyName: opts.familyName ?? '', refs: opts.refs },
       opts.onProgress
     );
     return {

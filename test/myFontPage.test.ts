@@ -270,7 +270,7 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
     }
   });
 
-  it('gates the simplified 30/30 completion card behind completion, centers Write a Letter + Download .ttf under one action title, puts compact optional name + regional standard below, and removes clutter', () => {
+  it('gates the simplified 30/30 completion card behind completion, centers Write a Letter + Download .ttf under one action title, puts ONLY the compact regional standard picker below, and removes font name & clutter', () => {
     const pageSrc = read(PAGE);
     const studioSrc = read(STUDIO);
     const gatedDownloadStage = sliceBetween(pageSrc, '{#if canWriteLetter}', '{#if canWriteLetter && letterStudioOpen}');
@@ -294,30 +294,32 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
       expect(downloadSrc, `old completion header artifact "${removed}" must be removed`).not.toContain(removed);
     }
 
-    // Primary hero focus: single title -> Write a Letter + Download .ttf BEFORE compact optional controls
+    // Primary hero focus: single title -> Write a Letter + Download .ttf BEFORE compact regional standard bar
     const titleIdx = downloadSrc.indexOf('id="my-font-ready-title"');
     const letterBtnIdx = downloadSrc.indexOf('id="my-font-write-letter-btn"');
     const downloadBtnIdx = downloadSrc.indexOf('id="my-font-download-btn"');
     const optionsIdx = downloadSrc.indexOf('class="mf-download-options"');
-    const nameInputIdx = downloadSrc.indexOf('id="my-font-name-input"');
     const regionIdx = downloadSrc.indexOf('id="my-font-region-selector"');
     expect(titleIdx).toBeGreaterThanOrEqual(0);
     expect(letterBtnIdx).toBeGreaterThan(titleIdx);
     expect(downloadBtnIdx).toBeGreaterThan(letterBtnIdx);
     expect(optionsIdx).toBeGreaterThan(downloadBtnIdx);
-    expect(nameInputIdx).toBeGreaterThan(optionsIdx);
-    expect(regionIdx).toBeGreaterThan(nameInputIdx);
+    expect(regionIdx).toBeGreaterThan(optionsIdx);
 
-    // Compact secondary controls: optional font name (no placeholder per R532) + regional standard pills
-    expect(downloadSrc).toContain('myFontNameOptionalLabel');
-    expect(downloadSrc).toContain('placeholder=""');
+    // Compact secondary control: regional standard pills only
     expect(downloadSrc).toContain('PERSONAL_FONT_REGIONS');
     expect(downloadSrc).toContain('myFontRegionLabel');
     expect(downloadSrc).toContain('handleRegionChange(opt.id)');
-    expect(pageSrc).toMatch(/\.mf-name-input\s*\{[^}]*width:\s*1[6-9]\dpx;/);
 
-    // Clutter completely removed: no "Your handwriting", no glyph count / region / .ttf metadata line, no Start over button
+    // Custom font name input & label and completion clutter completely removed everywhere in /my-font
+    expect(pageSrc).not.toMatch(/<input\b/);
     for (const removed of [
+      'my-font-name-input',
+      'mf-option-name',
+      'mf-name-input',
+      'myFontNameOptionalLabel',
+      'myFontNamedStyle',
+      'displayName={',
       'myFontYourStyle',
       'myFontGlyphsUnit',
       'mf-font-id',
@@ -338,7 +340,6 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
       'mf-download-card',
       'my-font-ready-title',
       'my-font-region-selector',
-      'my-font-name-input',
       'my-font-download-btn',
       'my-font-write-letter-btn',
     ]) {
@@ -347,6 +348,7 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
 
     const downloadFn = sliceBetween(pageSrc, 'async function handleDownload(', 'onMount(');
     expect(downloadFn).toContain('if (!canWriteLetter || !unlocked || building) return;');
+    expect(downloadFn).not.toContain('familyName');
 
     // Switching region re-encodes live and invalidates stale Letter Studio glyphs
     const regionFn = sliceBetween(pageSrc, 'function handleRegionChange(', 'function triggerBlobDownload(');
@@ -355,7 +357,6 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
     expect(regionFn).toContain('engine');
     expect(regionFn).toContain('.encode(samples, nextRegion)');
     expect(studioSrc).toContain('`${region}:${samples.length}');
-    expect(pageSrc).toContain('familyName: name.trim(),');
     expect(pageSrc).toContain('triggerBlobDownload(downloadUrl, res.filename);');
   });
 
@@ -437,7 +438,8 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
       'const PREVIEW_DEBOUNCE_MS = 90;',
       '.preview(batch, currentRegion, currentSamples)',
       'collectUncachedChars(currentText, requested)',
-      'let from = $state(untrack(() => displayName.trim()));',
+      "let from = $state('');",
+      "const attribution = $derived(t(dict, 'myFontYourStyle'));",
       'attributionOverride={attribution}',
       'hideMissingDraw',
       "heading={t(dict, 'myFontStudioHeading')}",
@@ -448,6 +450,9 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
     ]) {
       expect(studioSrc, tok).toContain(tok);
     }
+
+    expect(studioSrc).not.toContain('displayName');
+    expect(studioSrc).not.toContain('myFontNamedStyle');
 
     const pageSrc = read(PAGE);
     expect(pageSrc).toContain('<PersonalFontLetterStudio');
@@ -523,6 +528,7 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
     expect(resolveFontNaming('Evan Liu')).toEqual({ familyName: 'Evan Liu', filename: 'Evan Liu.ttf' });
     expect(resolveFontNaming('Evan 小明')).toEqual({ familyName: 'Evan', filename: 'Evan 小明.ttf' });
     expect(resolveFontNaming('')).toEqual({ familyName: 'Handwriting', filename: 'Handwriting.ttf' });
+    expect(resolveFontNaming()).toEqual({ familyName: 'Handwriting', filename: 'Handwriting.ttf' });
     expect(resolveFontNaming('a/b:c')).toEqual({ familyName: 'a/b:c', filename: 'abc.ttf' });
 
     const workerSrc = read(WORKER);
@@ -530,7 +536,7 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
     expect(workerSrc).toContain('Array.from(text).slice(0, MAX_PREVIEW_CHARS)');
     expect(workerSrc).toMatch(/cachedStyleKey = [^\n]+\n\s+decodedGlyphCache\.clear\(\);/);
     expect(workerSrc).toContain('decodedGlyphCache.has(cp)');
-    expect(workerSrc).toContain('resolveFontNaming(opts.familyName)');
+    expect(workerSrc).toContain("resolveFontNaming(opts.familyName ?? '')");
     expect(workerSrc).not.toContain('39,806');
   });
 
@@ -557,10 +563,12 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
     expect(Object.keys(i18n).sort()).toEqual(['en', 'ja', 'ko', 'zh-CN', 'zh-HK', 'zh-TW']);
     const combined = [PAGE, PAD, STUDIO, REFINE].map(read).join('\n');
     const usedKeys = new Set(Array.from(combined.matchAll(/['"](myFont[A-Za-z0-9]+)['"]/g), (m) => m[1]));
-    expect(usedKeys.size).toBeGreaterThanOrEqual(16);
+    expect(usedKeys.size).toBeGreaterThanOrEqual(14);
     expect(usedKeys.has('myFontRefineFinish')).toBe(true);
     expect(usedKeys.has('myFontReadyTitle')).toBe(true);
     // Removed UI controls must not be referenced anywhere in /my-font UI
+    expect(usedKeys.has('myFontNameOptionalLabel')).toBe(false);
+    expect(usedKeys.has('myFontNamedStyle')).toBe(false);
     expect(usedKeys.has('myFontTabRefine')).toBe(false);
     expect(usedKeys.has('myFontRefineMaxReached')).toBe(false);
     expect(usedKeys.has('myFontRefineTrainedCount')).toBe(false);
@@ -578,8 +586,8 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
         expect(dict[key].length, `empty i18n key ${key} in ${locale}`).toBeGreaterThan(0);
         expect(dict[key], `no middle dot in ${locale}.${key}`).not.toContain(' · ');
       }
-      expect(dict.myFontNamedStyle).toContain('{name}');
-      expect(dict.myFontNameOptionalLabel.length).toBeGreaterThan(0);
+      expect(dict.myFontNameOptionalLabel, `dead myFontNameOptionalLabel must be removed from ${locale}`).toBeUndefined();
+      expect(dict.myFontNamedStyle, `dead myFontNamedStyle must be removed from ${locale}`).toBeUndefined();
       if (locale !== 'en') {
         expect(dict.myFontReadyTitle, `no English leakage in ${locale}.myFontReadyTitle`).not.toMatch(/[A-Za-z]/);
       }

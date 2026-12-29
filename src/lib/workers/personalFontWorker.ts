@@ -390,7 +390,7 @@ async function previewText(
 
 async function buildPersonalFont(
   id: number,
-  opts: { tier: PersonalFontTier; region: PersonalFontRegion; familyName: string; refs?: PersonalFontReference[] }
+  opts: { tier: PersonalFontTier; region: PersonalFontRegion; familyName?: string; refs?: PersonalFontReference[] }
 ): Promise<{ buffer: ArrayBuffer; filename: string; familyName: string; glyphCount: number; durationMs: number }> {
   const myToken = ++activeCancelToken;
   const t0 = performance.now();
@@ -456,7 +456,7 @@ async function buildPersonalFont(
   emitProgress(id, { phase: 'compiling_ttf', current: total, total, percent: 95, message: 'Compiling installable TrueType (.ttf)...' });
   await new Promise((r) => setTimeout(r, 0));
 
-  const naming = resolveFontNaming(opts.familyName);
+  const naming = resolveFontNaming(opts.familyName ?? '');
   const ttfBytes = buildTrueTypeFont(glyphEntries, {
     familyName: naming.familyName,
     subfamilyName: 'Regular',
