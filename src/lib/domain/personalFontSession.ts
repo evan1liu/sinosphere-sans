@@ -1,10 +1,10 @@
 import type { LangCode, RegionId } from '$lib/types';
 import type { PersonalFontPrompt, PersonalFontRegion } from './personalFontTypes';
 
-/** Recommended initial character count for balanced cross-script style coverage. */
+/** Exact character count required to complete a personal handwriting session (hard cap). */
 export const PERSONAL_FONT_STEPS = 30;
-/** Native Perceiver WriterStyleBank reference capacity (V4 supports up to 64 samples). */
-export const PERSONAL_FONT_MAX_SAMPLES = 64;
+/** Hard cap on reference samples collected in a personal handwriting session (never exceeds 30). */
+export const PERSONAL_FONT_MAX_SAMPLES = PERSONAL_FONT_STEPS;
 /** Full Unicode BMP Pan-Sinosphere export size (used until the manifest loads). */
 export const PERSONAL_FONT_BMP_FALLBACK_COUNT = 39806;
 
@@ -62,6 +62,16 @@ export const PERSONAL_FONT_SESSION_MIX: Record<PersonalFontRegion, Record<PoolSc
 /** Personal font preview and .ttf download become available as soon as at least 1 character has been learned. */
 export function isPersonalFontUnlocked(sampleCount: number): boolean {
   return sampleCount >= 1;
+}
+
+/** True once the writer has finished all PERSONAL_FONT_MAX_SAMPLES (30) characters. */
+export function isPersonalFontComplete(sampleCount: number): boolean {
+  return sampleCount >= PERSONAL_FONT_MAX_SAMPLES;
+}
+
+/** True while another sample may still be recorded (strictly capped at 30). */
+export function canAddPersonalFontSample(sampleCount: number): boolean {
+  return sampleCount < PERSONAL_FONT_MAX_SAMPLES;
 }
 
 /** Default regional standard from the user's already-selected country (`origin`) or UI language (`lang`). */

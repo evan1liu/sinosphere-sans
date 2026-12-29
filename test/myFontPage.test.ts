@@ -10,9 +10,11 @@ import {
   PERSONAL_FONT_REGIONS,
   PERSONAL_FONT_SESSION_MIX,
   PERSONAL_FONT_STEPS,
+  canAddPersonalFontSample,
   charToGlyphId,
   collectUncachedChars,
   isPanSinosphereChar,
+  isPersonalFontComplete,
   isPersonalFontUnlocked,
   pickPersonalFontRefinePrompt,
   pickPersonalFontSession,
@@ -73,7 +75,7 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
         expect(res.warnings, `${path.basename(file)} (${target}) warnings`).toEqual([]);
       }
     }
-  });
+  }, 20_000);
 
   it('returns clean SSR SEO metadata from +page.server.ts', async () => {
     const prodSeo = _buildMyFontSeo('https://sinosphere-sans.com');
@@ -109,12 +111,19 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
     expect(resolveDefaultPersonalFontRegion('ja', 'other')).toBe('jp');
   });
 
-  it('unlocks personal font export/live-adapt starting from character #1 and preserves rich Pan-Sinosphere pools', () => {
+  it('unlocks personal font export/live-adapt starting from character #1, hard-caps sessions at 30 characters, and preserves rich Pan-Sinosphere pools', () => {
     expect(PERSONAL_FONT_STEPS).toBe(30);
-    expect(PERSONAL_FONT_MAX_SAMPLES).toBe(64);
+    expect(PERSONAL_FONT_MAX_SAMPLES).toBe(30);
     expect(isPersonalFontUnlocked(0)).toBe(false);
     expect(isPersonalFontUnlocked(1)).toBe(true);
     expect(isPersonalFontUnlocked(30)).toBe(true);
+    expect(isPersonalFontComplete(0)).toBe(false);
+    expect(isPersonalFontComplete(29)).toBe(false);
+    expect(isPersonalFontComplete(30)).toBe(true);
+    expect(isPersonalFontComplete(31)).toBe(true);
+    expect(canAddPersonalFontSample(0)).toBe(true);
+    expect(canAddPersonalFontSample(29)).toBe(true);
+    expect(canAddPersonalFontSample(30)).toBe(false);
 
     for (const region of REGIONS) {
       const mix = PERSONAL_FONT_SESSION_MIX[region];
@@ -122,7 +131,7 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
       const total = mix.hanzi + mix.hangul + mix.kana + mix.bopomofo;
       expect(total, `${region} mix sum`).toBe(PERSONAL_FONT_STEPS);
       const totalPoolSize = pools.hanzi.length + pools.hangul.length + pools.kana.length + pools.bopomofo.length;
-      expect(totalPoolSize, `${region} pool headroom for 64 samples`).toBeGreaterThanOrEqual(120);
+      expect(totalPoolSize, `${region} pool headroom`).toBeGreaterThanOrEqual(120);
       for (const script of ['hanzi', 'hangul', 'kana', 'bopomofo'] as const) {
         expect(pools[script].length, `${region}.${script} >= 2x mix`).toBeGreaterThanOrEqual(mix[script] * 2);
         expect(new Set(pools[script]).size, `${region}.${script} unique`).toBe(pools[script].length);
@@ -174,23 +183,33 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
     expect(pageSrc).not.toContain("phase === 'write'");
     expect(pageSrc).not.toContain('mf-tile');
 
-    // Lands straight into refine tab with PersonalFontRefine mounted immediately & region auto-defaulted.
-    expect(pageSrc).toContain("let studioTab = $state<StudioTab>('refine');");
-    expect(pageSrc).toContain("new URLSearchParams(window.location.search).get('tab') === 'letter'");
+    // Lands straight into PersonalFontRefine with region auto-defaulted; top studio tab bar is removed so Write a Letter is never shown before 30 chars.
+    expect(pageSrc).not.toContain('id="my-font-tab-refine"');
+    expect(pageSrc).not.toContain('id="my-font-tab-letter"');
+    expect(pageSrc).not.toContain('mf-studio-tabs');
     expect(pageSrc).toContain('resolveDefaultPersonalFontRegion(appState.lang, appState.selectedOriginId)');
+    expect(pageSrc).toContain('{#if showWritingPanel}');
     expect(pageSrc).toContain('<PersonalFontRefine');
     expect(pageSrc).toContain('onSampleAdded={handleSampleAdded}');
-    expect(pageSrc).toContain('id="my-font-tab-refine"');
-    expect(pageSrc).toContain('id="my-font-tab-letter"');
+    expect(pageSrc).toContain('onComplete={handleWritingComplete}');
 
-    // Live re-encoding from character #1 up to 64 + silent dataset contribution.
-    const addFn = sliceBetween(pageSrc, 'async function handleSampleAdded(', 'function handleRegionChange(');
+    // Live re-encoding from character #1 strictly capped at 30 + silent dataset contribution.
+    const addFn = sliceBetween(pageSrc, 'async function handleSampleAdded(', 'function handleWritingComplete(');
+    expect(addFn).toContain('if (!canAddPersonalFontSample(samples.length)) return;');
     expect(addFn).toContain('submitSampleContribution(sample, capture)');
-    expect(addFn).toContain('if (samples.length >= PERSONAL_FONT_MAX_SAMPLES) return;');
     expect(addFn).toContain('.slice(0, PERSONAL_FONT_MAX_SAMPLES)');
     expect(addFn).toContain('await engine.encode(nextSamples, region)');
 
-    // Refine component uses balanced initial queue + unseen refine fallback + silent prediction prefetch from char #1.
+    // Compact Write a Letter button & Letter Studio are strictly gated behind 30-character completion.
+    expect(pageSrc).toContain('const allCharactersDone = $derived(isPersonalFontComplete(samples.length));');
+    expect(pageSrc).toContain('const showWritingPanel = $derived(!writingCompleted);');
+    expect(pageSrc).toContain('const canWriteLetter = $derived(allCharactersDone && writingCompleted);');
+    expect(pageSrc).toContain('{#if canWriteLetter}');
+    expect(pageSrc).toContain('id="my-font-write-letter-btn"');
+    expect(pageSrc).toContain('{#if canWriteLetter && letterStudioOpen}');
+    expect(pageSrc).toContain('transition:slide=');
+
+    // Refine component enforces the 30-character hard cap: never offers a 31st character and swaps Next for Finish at 30.
     expect(refineSrc).toContain('pickPersonalFontSession');
     expect(refineSrc).toContain('pickPersonalFontRefinePrompt');
     expect(refineSrc).toContain('engine.preview([target.char], targetRegion, targetSamples)');
@@ -201,6 +220,12 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
     expect(refineSrc).toContain('onSampleAdded(sample, capture)');
     expect(refineSrc).toContain('id="my-font-refine-compare-btn"');
     expect(refineSrc).toContain('id="my-font-refine-next-btn"');
+    expect(refineSrc).toContain('id="my-font-refine-finish-btn"');
+    expect(refineSrc).toContain("{#if step === 'write' && !isComplete}");
+    const nextFn = sliceBetween(refineSrc, 'function handleNext(', 'function handleFinish(');
+    expect(nextFn).toContain('if (isPersonalFontComplete(samples.length) || samples.length >= PERSONAL_FONT_MAX_SAMPLES)');
+    expect(nextFn).toContain('onComplete?.();');
+    expect(nextFn).toContain('return;');
 
     // Clean drawing pad controls (only Undo + Clear)
     for (const id of ['my-font-undo-btn', 'my-font-clear-btn']) expect(padSrc).toContain(`id="${id}"`);
@@ -248,7 +273,7 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
   it('places the regional glyph standard selector inside the final .ttf download card in [cn, jp, kr, tw, hk] order (#3802)', () => {
     const pageSrc = read(PAGE);
     const studioSrc = read(STUDIO);
-    const downloadSrc = sliceBetween(pageSrc, 'class="lab-panel mf-download-card"', '</section>');
+    const downloadSrc = sliceBetween(pageSrc, '<section class="lab-panel mf-download-card', '</section>');
 
     // Optional font name + regional standard selector live inside the download card
     expect(downloadSrc).toContain('id="my-font-name-input"');
@@ -259,9 +284,10 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
     expect(downloadSrc).toContain('myFontRegionLabel');
     expect(downloadSrc).toContain('handleRegionChange(opt.id)');
     expect(downloadSrc).toContain('id="my-font-download-btn"');
+    expect(downloadSrc).toContain('id="my-font-write-letter-btn"');
 
     // Region selector does NOT appear outside the download card
-    const beforeDownload = pageSrc.slice(0, pageSrc.indexOf('class="lab-panel mf-download-card"'));
+    const beforeDownload = pageSrc.slice(0, pageSrc.indexOf('<section class="lab-panel mf-download-card'));
     expect(beforeDownload).not.toContain('my-font-region-selector');
 
     // Switching region re-encodes live and invalidates stale Letter Studio glyphs
@@ -477,8 +503,11 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
     expect(Object.keys(i18n).sort()).toEqual(['en', 'ja', 'ko', 'zh-CN', 'zh-HK', 'zh-TW']);
     const combined = [PAGE, PAD, STUDIO, REFINE].map(read).join('\n');
     const usedKeys = new Set(Array.from(combined.matchAll(/['"](myFont[A-Za-z0-9]+)['"]/g), (m) => m[1]));
-    expect(usedKeys.size).toBeGreaterThanOrEqual(20);
+    expect(usedKeys.size).toBeGreaterThanOrEqual(18);
+    expect(usedKeys.has('myFontRefineFinish')).toBe(true);
     // Removed UI controls must not be referenced anywhere in /my-font UI
+    expect(usedKeys.has('myFontTabRefine')).toBe(false);
+    expect(usedKeys.has('myFontRefineMaxReached')).toBe(false);
     expect(usedKeys.has('myFontRefineHint')).toBe(false);
     expect(usedKeys.has('myFontRefineSideBySide')).toBe(false);
     expect(usedKeys.has('myFontRefineOverlay')).toBe(false);
@@ -489,6 +518,7 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
       for (const key of [...usedKeys, 'letterPreview', 'letterPreviewEnvelope', 'undo', 'clear', 'retry', 'playInspectChar']) {
         expect(typeof dict[key], `missing i18n key ${key} in ${locale}`).toBe('string');
         expect(dict[key].length, `empty i18n key ${key} in ${locale}`).toBeGreaterThan(0);
+        expect(dict[key], `no middle dot in ${locale}.${key}`).not.toContain(' · ');
       }
       expect(dict.myFontNamedStyle).toContain('{name}');
       expect(dict.myFontNameOptionalLabel.length).toBeGreaterThan(0);

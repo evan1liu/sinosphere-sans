@@ -3,7 +3,9 @@
   import {
     PERSONAL_FONT_MAX_SAMPLES,
     PERSONAL_FONT_STEPS,
+    canAddPersonalFontSample,
     createSeededRng,
+    isPersonalFontComplete,
     pickPersonalFontRefinePrompt,
     pickPersonalFontSession,
   } from '$lib/domain/personalFontSession';
@@ -27,9 +29,10 @@
     sessionKey?: number;
     initialSeed?: number;
     onSampleAdded: (sample: PersonalFontReference, capture: CaptureStateSnapshot) => Promise<void> | void;
+    onComplete?: () => void;
   }
 
-  let { lang, dict, engine, region, samples, sessionKey = 0, initialSeed = undefined, onSampleAdded }: Props = $props();
+  let { lang, dict, engine, region, samples, sessionKey = 0, initialSeed = undefined, onSampleAdded, onComplete }: Props = $props();
 
   const appState = getAppState();
 
@@ -82,20 +85,17 @@
   let prevRegion = untrack(() => region);
 
   const canCompare = $derived(drawnCapture !== null && validateStrokes(drawnStrokes).ok);
-  const atMaxCapacity = $derived(samples.length >= PERSONAL_FONT_MAX_SAMPLES);
-  const progressPercent = $derived(Math.min(100, (samples.length / PERSONAL_FONT_STEPS) * 100));
+  const isComplete = $derived(isPersonalFontComplete(samples.length));
+  const clampedCount = $derived(Math.min(samples.length, PERSONAL_FONT_STEPS));
+  const progressPercent = $derived(Math.min(100, (clampedCount / PERSONAL_FONT_STEPS) * 100));
   const inspectLabel = $derived(t(dict, 'playInspectChar'));
-  const headingText = $derived(
-    samples.length >= PERSONAL_FONT_STEPS ? label('myFontRefineHeading', 'Test & refine your font') : t(dict, 'myFontTitle')
-  );
+  const headingText = $derived(t(dict, 'myFontTitle'));
   const overlayPredictedWidth = $derived(adaptiveStrokeWidth(STROKE_WIDTH.STANDARD, comparedPredicted.length || 1));
   const overlayActualWidth = $derived(adaptiveStrokeWidth(STROKE_WIDTH.STANDARD, comparedActual.length || 1));
 
   const statusText = $derived.by(() => {
     if (adapting) return label('myFontRefineUpdating', 'Updating your handwriting model…');
-    if (atMaxCapacity) return label('myFontRefineMaxReached', 'Learned from {n} characters (max)', { n: PERSONAL_FONT_MAX_SAMPLES });
-    if (samples.length < PERSONAL_FONT_STEPS) return `${samples.length} / ${PERSONAL_FONT_STEPS}`;
-    return label('myFontRefineTrainedCount', 'Learned from {n} characters', { n: samples.length });
+    return `${clampedCount} / ${PERSONAL_FONT_STEPS}`;
   });
 
   function prefetchPrediction(target: PersonalFontPrompt, targetRegion: PersonalFontRegion, targetSamples: PersonalFontReference[]): void {
@@ -175,7 +175,7 @@
   }
 
   async function handleCompare(): Promise<void> {
-    if (comparing || step !== 'write' || !canCompare || !drawnCapture) return;
+    if (comparing || step !== 'write' || !canCompare || !drawnCapture || isComplete) return;
     comparing = true;
     const rawStrokes = drawnStrokes;
     const capture = drawnCapture;
@@ -202,7 +202,7 @@
       region: currentRegion,
     };
 
-    const willUpdate = samples.length < PERSONAL_FONT_MAX_SAMPLES;
+    const willUpdate = canAddPersonalFontSample(samples.length);
     adapting = willUpdate;
     adaptError = '';
 
@@ -217,6 +217,10 @@
   }
 
   function handleNext(): void {
+    if (isPersonalFontComplete(samples.length) || samples.length >= PERSONAL_FONT_MAX_SAMPLES) {
+      onComplete?.();
+      return;
+    }
     for (const s of samples) seenGlyphIds.add(s.glyphId);
     const next = dequeuePrompt(region);
     prompt = next;
@@ -228,6 +232,10 @@
     adaptError = '';
     step = 'write';
     prefetchPrediction(next, region, samples);
+  }
+
+  function handleFinish(): void {
+    onComplete?.();
   }
 
   onMount(() => {
@@ -256,110 +264,126 @@
     </span>
   </div>
 
-  {#if step === 'write'}
-    <div class="mf-refine-prompt-row">
+  {#if step === 'write' && !isComplete}
+    <div class="mf-refine-stage" data-step="write">
+      <div class="mf-refine-prompt-row">
+        <button
+          type="button"
+          class="mf-refine-prompt-btn"
+          id="my-font-refine-prompt-char"
+          title={inspectLabel}
+          aria-label={`${inspectLabel}: ${prompt.char}`}
+          onclick={() => appState.openCharModal(prompt.char, prompt.glyphId)}
+        >
+          <span class="session-prompt-char" lang="und">{prompt.char}</span>
+        </button>
+      </div>
+
+      <div class="mf-refine-pad-wrap">
+        <PersonalFontPad
+          char={prompt.char}
+          stepKey={`${roundKey}:${prompt.glyphId}`}
+          initialStrokes={[]}
+          initialCapture={null}
+          onChange={handlePadChange}
+        />
+      </div>
+
       <button
         type="button"
-        class="mf-refine-prompt-btn"
-        id="my-font-refine-prompt-char"
-        title={inspectLabel}
-        aria-label={`${inspectLabel}: ${prompt.char}`}
-        onclick={() => appState.openCharModal(prompt.char, prompt.glyphId)}
+        class="btn-start-drawing mf-refine-cta"
+        id="my-font-refine-compare-btn"
+        disabled={!canCompare || comparing}
+        onclick={handleCompare}
       >
-        <span class="session-prompt-char" lang="und">{prompt.char}</span>
+        {#if comparing}
+          <Icon name="loader-2" size={16} class="mf-spin" />
+        {/if}
+        <span>{label('myFontRefineCompare', 'Compare with prediction')}</span>
       </button>
     </div>
+  {:else if step === 'compare'}
+    <div class="mf-refine-stage" data-step="compare">
+      <div class="mf-refine-prompt-row">
+        <button
+          type="button"
+          class="mf-refine-prompt-btn"
+          id="my-font-refine-compared-char"
+          title={inspectLabel}
+          aria-label={`${inspectLabel}: ${prompt.char}`}
+          onclick={() => appState.openCharModal(prompt.char, prompt.glyphId)}
+        >
+          <span class="session-prompt-char" lang="und">{prompt.char}</span>
+        </button>
+      </div>
 
-    <div class="mf-refine-pad-wrap">
-      <PersonalFontPad
-        char={prompt.char}
-        stepKey={`${roundKey}:${prompt.glyphId}`}
-        initialStrokes={[]}
-        initialCapture={null}
-        onChange={handlePadChange}
-      />
-    </div>
-
-    <button
-      type="button"
-      class="btn-start-drawing mf-refine-cta"
-      id="my-font-refine-compare-btn"
-      disabled={!canCompare || comparing}
-      onclick={handleCompare}
-    >
-      {#if comparing}
-        <Icon name="loader-2" size={16} class="mf-spin" />
-      {/if}
-      <span>{label('myFontRefineCompare', 'Compare with prediction')}</span>
-    </button>
-  {:else}
-    <div class="mf-refine-prompt-row">
-      <button
-        type="button"
-        class="mf-refine-prompt-btn"
-        id="my-font-refine-compared-char"
-        title={inspectLabel}
-        aria-label={`${inspectLabel}: ${prompt.char}`}
-        onclick={() => appState.openCharModal(prompt.char, prompt.glyphId)}
-      >
-        <span class="session-prompt-char" lang="und">{prompt.char}</span>
-      </button>
-    </div>
-
-    <div class="mf-overlay-wrap" id="my-font-refine-overlay-box">
-      <div class="mf-specimen-box mf-specimen-box-overlay">
-        <svg viewBox="0 0 1000 1000" width="100%" height="100%" aria-hidden="true" style="display: block; overflow: visible;">
-          <rect
-            x="115"
-            y="115"
-            width="770"
-            height="770"
-            fill="none"
-            stroke="var(--grid-inner, rgba(140, 125, 105, 0.22))"
-            stroke-width="2"
-          />
-          {#if comparedPredicted.length > 0}
-            <g class="mf-overlay-predicted" fill="none" stroke="var(--seal)" stroke-width={overlayPredictedWidth} stroke-linecap="round" stroke-linejoin="round">
-              {#each comparedPredicted as stroke, k (k)}
+      <div class="mf-overlay-wrap" id="my-font-refine-overlay-box">
+        <div class="mf-specimen-box mf-specimen-box-overlay">
+          <svg viewBox="0 0 1000 1000" width="100%" height="100%" aria-hidden="true" style="display: block; overflow: visible;">
+            <rect
+              x="115"
+              y="115"
+              width="770"
+              height="770"
+              fill="none"
+              stroke="var(--grid-inner, rgba(140, 125, 105, 0.22))"
+              stroke-width="2"
+            />
+            {#if comparedPredicted.length > 0}
+              <g class="mf-overlay-predicted" fill="none" stroke="var(--seal)" stroke-width={overlayPredictedWidth} stroke-linecap="round" stroke-linejoin="round">
+                {#each comparedPredicted as stroke, k (k)}
+                  <path d={pointsToSmoothPath(stroke)} />
+                {/each}
+              </g>
+            {/if}
+            <g class="mf-overlay-actual" fill="none" stroke="var(--glyph-ink, var(--ink))" stroke-width={overlayActualWidth} stroke-linecap="round" stroke-linejoin="round">
+              {#each comparedActual as stroke, k (k)}
                 <path d={pointsToSmoothPath(stroke)} />
               {/each}
             </g>
-          {/if}
-          <g class="mf-overlay-actual" fill="none" stroke="var(--glyph-ink, var(--ink))" stroke-width={overlayActualWidth} stroke-linecap="round" stroke-linejoin="round">
-            {#each comparedActual as stroke, k (k)}
-              <path d={pointsToSmoothPath(stroke)} />
-            {/each}
-          </g>
-        </svg>
+          </svg>
+        </div>
+        <div class="mf-overlay-legend">
+          <span class="mf-legend-item">
+            <span class="mf-legend-swatch is-predicted" aria-hidden="true"></span>
+            <span>{label('myFontRefinePredicted', 'Predicted')}</span>
+          </span>
+          <span class="mf-legend-item">
+            <span class="mf-legend-swatch is-actual" aria-hidden="true"></span>
+            <span>{label('myFontRefineActual', 'You wrote')}</span>
+          </span>
+        </div>
       </div>
-      <div class="mf-overlay-legend">
-        <span class="mf-legend-item">
-          <span class="mf-legend-swatch is-predicted" aria-hidden="true"></span>
-          <span>{label('myFontRefinePredicted', 'Predicted')}</span>
-        </span>
-        <span class="mf-legend-item">
-          <span class="mf-legend-swatch is-actual" aria-hidden="true"></span>
-          <span>{label('myFontRefineActual', 'You wrote')}</span>
-        </span>
-      </div>
+
+      {#if predictionError}
+        <div class="inline-alert error mf-refine-alert" role="alert">{predictionError}</div>
+      {/if}
+      {#if adaptError}
+        <div class="inline-alert error mf-refine-alert" role="alert">{adaptError}</div>
+      {/if}
+
+      {#if isComplete}
+        <button
+          type="button"
+          class="btn-start-drawing mf-refine-cta"
+          id="my-font-refine-finish-btn"
+          onclick={handleFinish}
+        >
+          <Icon name="check" size={16} />
+          <span>{label('myFontRefineFinish', 'Finish')}</span>
+        </button>
+      {:else}
+        <button
+          type="button"
+          class="btn-start-drawing mf-refine-cta"
+          id="my-font-refine-next-btn"
+          onclick={handleNext}
+        >
+          <span>{label('myFontRefineNext', 'Next character')}</span>
+          <Icon name="arrow-right" size={16} />
+        </button>
+      {/if}
     </div>
-
-    {#if predictionError}
-      <div class="inline-alert error mf-refine-alert" role="alert">{predictionError}</div>
-    {/if}
-    {#if adaptError}
-      <div class="inline-alert error mf-refine-alert" role="alert">{adaptError}</div>
-    {/if}
-
-    <button
-      type="button"
-      class="btn-start-drawing mf-refine-cta"
-      id="my-font-refine-next-btn"
-      onclick={handleNext}
-    >
-      <span>{label('myFontRefineNext', 'Next character')}</span>
-      <Icon name="arrow-right" size={16} />
-    </button>
   {/if}
 </section>
 
@@ -379,6 +403,36 @@
     top: 0;
     left: 0;
     right: 0;
+  }
+
+  .mf-refine-progress :global(.session-progress-fill) {
+    transition: width 0.34s var(--ease-apple, cubic-bezier(0.22, 1, 0.36, 1));
+  }
+
+  .mf-refine-stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    width: 100%;
+    animation: mf-stage-in 0.22s var(--ease-apple, cubic-bezier(0.22, 1, 0.36, 1)) both;
+  }
+
+  @keyframes mf-stage-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mf-refine-stage {
+      animation: none;
+    }
   }
 
   .mf-refine-head {

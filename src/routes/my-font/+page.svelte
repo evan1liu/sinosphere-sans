@@ -1,11 +1,15 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
+  import { cubicOut } from 'svelte/easing';
+  import { fade, slide } from 'svelte/transition';
   import type { PageData } from './$types';
   import {
     PERSONAL_FONT_BMP_FALLBACK_COUNT,
     PERSONAL_FONT_MAX_SAMPLES,
     PERSONAL_FONT_REGIONS,
     PERSONAL_FONT_STEPS,
+    canAddPersonalFontSample,
+    isPersonalFontComplete,
     isPersonalFontUnlocked,
     resolveDefaultPersonalFontRegion,
   } from '$lib/domain/personalFontSession';
@@ -31,14 +35,14 @@
   let { data }: { data: PageData } = $props();
   const appState = getAppState();
 
-  type StudioTab = 'refine' | 'letter';
-
-  let studioTab = $state<StudioTab>('refine');
   let region = $state<PersonalFontRegion>(resolveDefaultPersonalFontRegion(appState.lang, appState.selectedOriginId));
   let regionUserPicked = $state(false);
   let name = $state('');
   let samples = $state.raw<PersonalFontReference[]>([]);
   let sessionKey = $state(0);
+  let writingCompleted = $state(false);
+  let letterStudioOpen = $state(false);
+  let letterStudioEl = $state<HTMLDivElement | null>(null);
 
   const engine = new PersonalFontEngine();
 
@@ -51,7 +55,15 @@
   let buildResult = $state<(PersonalFontBuildResult & { downloadUrl: string }) | null>(null);
 
   const unlocked = $derived(isPersonalFontUnlocked(samples.length));
+  const allCharactersDone = $derived(isPersonalFontComplete(samples.length));
+  const showWritingPanel = $derived(!writingCompleted);
+  const canWriteLetter = $derived(allCharactersDone && writingCompleted);
   const fontDisplayName = $derived(name.trim() || t(appState.dict, 'myFontYourStyle'));
+
+  function motionDuration(ms: number): number {
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return 0;
+    return ms;
+  }
 
   // Follow the user's already-selected language/country until they explicitly pick a regional standard at download.
   $effect(() => {
@@ -60,9 +72,11 @@
     }
   });
 
-  function tabLabel(key: string, fallback: string): string {
-    const val = t(appState.dict, key);
-    return val !== key ? val : fallback;
+  function label(key: string, fallback: string, vars?: Record<string, string | number>): string {
+    const val = t(appState.dict, key, vars);
+    if (val !== key) return val;
+    if (!vars) return fallback;
+    return fallback.replace(/\{(\w+)\}/g, (_, k: string) => (vars[k] !== undefined ? String(vars[k]) : `{${k}}`));
   }
 
   function clearBuildResult(): void {
@@ -87,14 +101,31 @@
     }).catch(() => {});
   }
 
-  /** Append every newly written character (from #1 up to 64), silently contribute it, and re-encode style live. */
+  /** Append every newly written character (strictly capped at 30), silently contribute it, and re-encode style live. */
   async function handleSampleAdded(sample: PersonalFontReference, capture: CaptureStateSnapshot): Promise<void> {
+    if (!canAddPersonalFontSample(samples.length)) return;
     submitSampleContribution(sample, capture);
-    if (samples.length >= PERSONAL_FONT_MAX_SAMPLES) return;
     const nextSamples = [...samples.filter((s) => s.glyphId !== sample.glyphId), sample].slice(0, PERSONAL_FONT_MAX_SAMPLES);
     samples = nextSamples;
     clearBuildResult();
     await engine.encode(nextSamples, region);
+  }
+
+  function handleWritingComplete(): void {
+    if (!isPersonalFontComplete(samples.length)) return;
+    writingCompleted = true;
+  }
+
+  async function handleToggleLetterStudio(): Promise<void> {
+    if (!canWriteLetter) return;
+    letterStudioOpen = !letterStudioOpen;
+    if (letterStudioOpen) {
+      await tick();
+      if (letterStudioEl) {
+        const reduce = motionDuration(1) === 0;
+        letterStudioEl.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+      }
+    }
   }
 
   function handleRegionChange(nextRegion: PersonalFontRegion): void {
@@ -118,10 +149,11 @@
   function handleRestart(): void {
     if (building) return;
     samples = [];
+    writingCompleted = false;
+    letterStudioOpen = false;
     clearBuildResult();
     buildError = '';
     sessionKey += 1;
-    studioTab = 'refine';
     void engine.reset().catch(() => {});
   }
 
@@ -161,9 +193,6 @@
   }
 
   onMount(() => {
-    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === 'letter') {
-      studioTab = 'letter';
-    }
     // Warm ONNX WASM + models in the background so character #1 adapts immediately after writing.
     void engine.init().catch(() => {});
     void fetchMyFontManifest()
@@ -185,52 +214,33 @@
   <h1 class="sr-only">{t(appState.dict, 'myFontTitle')}</h1>
   <BackButton fallbackHref="/" />
 
-  <div class="mf-studio-tabs" role="tablist" aria-label={t(appState.dict, 'myFontTitle')}>
-    <button
-      type="button"
-      role="tab"
-      id="my-font-tab-refine"
-      class="mf-studio-tab {studioTab === 'refine' ? 'is-active' : ''}"
-      aria-selected={studioTab === 'refine'}
-      onclick={() => (studioTab = 'refine')}
-    >
-      <span>{tabLabel('myFontTabRefine', 'Test & Refine')}</span>
-    </button>
-    <button
-      type="button"
-      role="tab"
-      id="my-font-tab-letter"
-      class="mf-studio-tab {studioTab === 'letter' ? 'is-active' : ''}"
-      aria-selected={studioTab === 'letter'}
-      onclick={() => (studioTab = 'letter')}
-    >
-      <span>{tabLabel('myFontTabLetter', 'Write a Letter')}</span>
-    </button>
-  </div>
-
-  {#if studioTab === 'refine'}
-    <PersonalFontRefine
-      lang={appState.lang}
-      dict={appState.dict}
-      {engine}
-      {region}
-      {samples}
-      {sessionKey}
-      initialSeed={data.sessionSeed}
-      onSampleAdded={handleSampleAdded}
-    />
-  {:else}
-    <PersonalFontLetterStudio
-      lang={appState.lang}
-      dict={appState.dict}
-      {engine}
-      {region}
-      {samples}
-      displayName={name}
-    />
+  {#if showWritingPanel}
+    <div class="mf-writing-stage" transition:slide={{ duration: motionDuration(320), easing: cubicOut }}>
+      <PersonalFontRefine
+        lang={appState.lang}
+        dict={appState.dict}
+        {engine}
+        {region}
+        {samples}
+        {sessionKey}
+        initialSeed={data.sessionSeed}
+        onSampleAdded={handleSampleAdded}
+        onComplete={handleWritingComplete}
+      />
+    </div>
   {/if}
 
-  <section class="lab-panel mf-download-card" aria-label={t(appState.dict, 'myFontDownloadTtf')}>
+  <section class="lab-panel mf-download-card {canWriteLetter ? 'is-complete' : ''}" aria-label={t(appState.dict, 'myFontDownloadTtf')}>
+    {#if canWriteLetter}
+      <div class="mf-complete-row" id="my-font-complete-status" in:fade={{ duration: motionDuration(240) }}>
+        <span class="mf-complete-summary">
+          <Icon name="check" size={14} class="mf-complete-icon" />
+          <span>{label('myFontRefineTrainedCount', 'Learned from {n} characters', { n: PERSONAL_FONT_STEPS })}</span>
+        </span>
+        <span class="mf-complete-count">{PERSONAL_FONT_STEPS} / {PERSONAL_FONT_STEPS}</span>
+      </div>
+    {/if}
+
     <div class="mf-download-controls">
       <label class="mf-field mf-download-name-field" for="my-font-name-input">
         <span class="mf-field-label">{t(appState.dict, 'myFontNameOptionalLabel')}</span>
@@ -276,6 +286,20 @@
         </span>
       </div>
       <div class="mf-download-actions">
+        {#if canWriteLetter}
+          <button
+            type="button"
+            class="btn-ghost mf-letter-cta-btn {letterStudioOpen ? 'active' : ''}"
+            id="my-font-write-letter-btn"
+            aria-expanded={letterStudioOpen}
+            aria-controls="my-font-letter-stage"
+            in:fade={{ duration: motionDuration(240) }}
+            onclick={handleToggleLetterStudio}
+          >
+            <Icon name="mail" size={14} />
+            <span>{label('myFontTabLetter', 'Write a Letter')}</span>
+          </button>
+        {/if}
         {#if building}
           <button type="button" class="btn-ghost mf-cancel-btn" onclick={() => engine.cancel()}>
             <span>{t(appState.dict, 'myFontCancel')}</span>
@@ -331,6 +355,24 @@
       </div>
     {/if}
   </section>
+
+  {#if canWriteLetter && letterStudioOpen}
+    <div
+      class="mf-letter-stage"
+      id="my-font-letter-stage"
+      bind:this={letterStudioEl}
+      transition:slide={{ duration: motionDuration(320), easing: cubicOut }}
+    >
+      <PersonalFontLetterStudio
+        lang={appState.lang}
+        dict={appState.dict}
+        {engine}
+        {region}
+        {samples}
+        displayName={name}
+      />
+    </div>
+  {/if}
 </main>
 
 <style>
@@ -345,51 +387,45 @@
     align-self: flex-start;
   }
 
-  .mf-studio-tabs {
-    display: inline-grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 3px;
-    align-self: center;
-    width: min(340px, 100%);
-    padding: 3px;
-    margin: 2px 0 14px;
-    background: var(--surface);
-    border: 1px solid var(--hairline);
-    border-radius: 10px;
+  .mf-writing-stage {
+    width: 100%;
+    margin-top: 8px;
   }
 
-  .mf-studio-tab {
+  .mf-letter-stage {
+    width: 100%;
+    margin-top: 18px;
+  }
+
+  .mf-complete-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--hairline);
+    font-size: 13px;
+  }
+
+  .mf-complete-summary {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    padding: 8px 14px;
-    border: 1px solid transparent;
-    border-radius: 7px;
-    background: transparent;
-    color: var(--ink-soft);
-    font: inherit;
-    font-size: 13.5px;
-    font-weight: 500;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
-  }
-
-  .mf-studio-tab:hover {
+    gap: 7px;
     color: var(--ink);
-    background: var(--paper-deep);
+    font-weight: 500;
   }
 
-  .mf-studio-tab.is-active {
-    background: var(--pill-active-bg);
-    color: var(--pill-active-ink);
-    border-color: var(--pill-active-border);
+  .mf-complete-summary :global(.mf-complete-icon) {
+    color: var(--ok-ink);
+    flex-shrink: 0;
+  }
+
+  .mf-complete-count {
+    font-size: 12.5px;
     font-weight: 600;
-  }
-
-  .mf-studio-tab:focus-visible {
-    outline: 2px solid var(--seal);
-    outline-offset: 2px;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
   .mf-field {
@@ -516,6 +552,11 @@
     flex-direction: column;
     gap: 14px;
     margin-top: 20px;
+    transition: margin-top 0.3s var(--ease-apple, cubic-bezier(0.22, 1, 0.36, 1));
+  }
+
+  .mf-download-card.is-complete {
+    margin-top: 10px;
   }
 
   .mf-download-head {
@@ -552,8 +593,24 @@
 
   .mf-download-actions {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+  }
+
+  .mf-letter-cta-btn {
+    min-height: 40px;
+    padding: 0 15px;
+    border-radius: 999px;
+    font-size: 13.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .mf-letter-cta-btn:focus-visible {
+    outline: 2px solid var(--seal);
+    outline-offset: 2px;
   }
 
   .mf-download-btn {
@@ -672,8 +729,9 @@
       width: 100%;
     }
 
+    .mf-letter-cta-btn,
     .mf-download-btn {
-      flex: 1;
+      flex: 1 1 auto;
     }
   }
 </style>
