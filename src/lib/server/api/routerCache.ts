@@ -380,7 +380,9 @@ export async function cachedJson(
         setIsoCacheEntry(path, body, isoTtlMs, staleMs);
         const storedBody = isoCache.get(path)?.body || body;
         if (edge && ctx?.waitUntil) {
-          ctx.waitUntil(edge.put(key, rawJson(storedBody, 200, { 'Cache-Control': `public, max-age=${edgeTtlSec}` })));
+          ctx.waitUntil(
+            edge.put(key, rawJson(storedBody, 200, { 'Cache-Control': `public, max-age=${edgeTtlSec}` })).catch(() => {})
+          );
         }
         return { body: storedBody, cacheable };
       }

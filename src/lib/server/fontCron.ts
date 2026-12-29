@@ -29,8 +29,17 @@ export type { FinalizedFontPart, FontManifestFile, FontPartId };
 
 export const FONT_MANIFEST_SCHEMA_VERSION = 2;
 export const DEFAULT_MAX_GLYPHS_PER_FONT = 65000;
+export const FONT_BUILD_LOCK_KEY = '.font-build-lock.json';
+export const FONT_BUILD_LOCK_TTL_MS = 15 * 60 * 1000;
 const D1_PAGE_SIZE = 500;
 const MAX_D1_RETRIES = 4;
+
+interface FontBuildLock {
+  token: string;
+  trigger: string;
+  acquiredAt: number;
+  expiresAt: number;
+}
 
 export interface FontManifestArchive {
   key: string;
@@ -65,6 +74,7 @@ export interface FontBuildRunOptions {
   batchSize?: number;
   timestampMs?: number;
   familyName?: string;
+  lockTtlMs?: number;
 }
 
 export interface FontBuildRunResult {
@@ -209,212 +219,299 @@ async function queryD1FontRanges(db: D1Database): Promise<{
   return { totalDrawings, uniqueDrawn, bucketsByLen };
 }
 
+function emptyFontManifest(nowIso = new Date().toISOString()): FontManifest {
+  return {
+    schemaVersion: FONT_MANIFEST_SCHEMA_VERSION,
+    version: 'Version 1.0',
+    metricsVersion: OPTICAL_METRICS_VERSION,
+    glyphCount: 0,
+    uniqueDrawn: 0,
+    totalDrawings: 0,
+    sizeBytes: 0,
+    totalSizeBytes: 0,
+    buildDurationMs: 0,
+    updatedAt: nowIso,
+    parts: [],
+    files: [],
+  };
+}
+
+async function acquireFontBuildLock(
+  bucket: R2Bucket,
+  trigger: string,
+  ttlMs: number
+): Promise<{ acquired: true; token: string } | { acquired: false }> {
+  const now = Date.now();
+  const existing = await bucket.get(FONT_BUILD_LOCK_KEY).catch(() => null);
+  if (existing) {
+    const parsed = (await existing.json().catch(() => null)) as Partial<FontBuildLock> | null;
+    const expiresAt =
+      typeof parsed?.expiresAt === 'number'
+        ? parsed.expiresAt
+        : existing.uploaded instanceof Date
+          ? existing.uploaded.getTime() + ttlMs
+          : 0;
+    if (expiresAt > now) return { acquired: false };
+  }
+  const token = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${now}_${Math.random().toString(36).slice(2)}`;
+  const lock: FontBuildLock = { token, trigger, acquiredAt: now, expiresAt: now + ttlMs };
+  await bucket.put(FONT_BUILD_LOCK_KEY, JSON.stringify(lock), {
+    httpMetadata: { contentType: 'application/json; charset=utf-8', cacheControl: 'no-store' },
+  });
+  const confirm = await bucket.get(FONT_BUILD_LOCK_KEY).catch(() => null);
+  if (confirm) {
+    const confirmed = (await confirm.json().catch(() => null)) as Partial<FontBuildLock> | null;
+    if (confirmed?.token && confirmed.token !== token) return { acquired: false };
+  }
+  return { acquired: true, token };
+}
+
+async function releaseFontBuildLock(bucket: R2Bucket, token: string): Promise<void> {
+  try {
+    const cur = await bucket.get(FONT_BUILD_LOCK_KEY);
+    if (cur) {
+      const parsed = (await cur.json().catch(() => null)) as Partial<FontBuildLock> | null;
+      if (parsed?.token && parsed.token !== token) return;
+    }
+    if (typeof bucket.delete === 'function') {
+      await bucket.delete(FONT_BUILD_LOCK_KEY);
+    } else {
+      await bucket.put(
+        FONT_BUILD_LOCK_KEY,
+        JSON.stringify({ token, trigger: 'released', acquiredAt: 0, expiresAt: 0 }),
+        { httpMetadata: { contentType: 'application/json; charset=utf-8', cacheControl: 'no-store' } }
+      );
+    }
+  } catch {
+    /* best-effort release; stale TTL recovers */
+  }
+}
+
 export async function buildFontsToR2(env: WorkerEnv, opts: FontBuildRunOptions = {}): Promise<FontBuildRunResult> {
   const db = env.DB, bucket = env.FONT_BUCKET;
   if (!db) throw new Error('D1 binding (DB) is not configured.');
   if (!bucket) throw new Error('R2 binding (FONT_BUCKET) is not configured.');
 
   const trigger = opts.trigger || 'cron';
-  const startedAt = Date.now();
-  const { totalDrawings, uniqueDrawn, bucketsByLen } = await queryD1FontRanges(db);
-  if (!opts.force) {
-    const existing = await readFontManifest(bucket);
-    if (
-      existing &&
-      existing.schemaVersion === FONT_MANIFEST_SCHEMA_VERSION &&
-      existing.totalDrawings === totalDrawings &&
-      existing.uniqueDrawn === uniqueDrawn &&
-      existing.metricsVersion === OPTICAL_METRICS_VERSION &&
-      Array.isArray(existing.parts) &&
-      existing.parts.length > 0 &&
-      Boolean(existing.zip?.key) &&
-      Boolean(existing.fontPack?.key)
-    ) {
-      return { ok: true, skipped: true, reason: 'unchanged', trigger, manifest: existing };
-    }
+  const lockTtlMs = Math.max(1000, opts.lockTtlMs ?? FONT_BUILD_LOCK_TTL_MS);
+  const lock = await acquireFontBuildLock(bucket, trigger, lockTtlMs);
+  if (!lock.acquired) {
+    const existing = await readFontManifest(bucket).catch(() => null);
+    return {
+      ok: true,
+      skipped: true,
+      reason: 'locked',
+      trigger,
+      manifest: existing ?? emptyFontManifest(),
+    };
   }
 
-  const partSize = opts.partSize ?? R2_MULTIPART_PART_SIZE;
-  const batchSize = Math.max(1, Math.min(2000, opts.batchSize ?? D1_PAGE_SIZE));
-  const timestampMs = opts.timestampMs ?? Date.now();
-  const updatedAt = new Date(timestampMs).toISOString();
-  const baseFamily = opts.familyName || 'Sinosphere Sans';
-  const version = `Version 1.${uniqueDrawn}`;
-
-  const finalizedParts: FinalizedFontPart[] = [];
-  let totalEncoded = 0;
-
-  const fontPack = new R2MultipartByteStream(
-    bucket,
-    FONT_PACK_KEY,
-    {
-      httpMetadata: { contentType: 'application/json; charset=utf-8', cacheControl: 'private, no-cache' },
-      customMetadata: { metricsVersion: OPTICAL_METRICS_VERSION, version },
-    },
-    partSize
-  );
-  let fontPackCount = 0;
-  let fontPackResult: { sizeBytes: number; etag?: string };
-
   try {
-    await fontPack.write('{"ok":true,"glyphs":[');
-    for (const partDef of FONT_PARTS) {
-      const spec = getFontPartSpec(partDef.id, baseFamily);
-      const idSlices = getPartD1IdRanges(partDef.id);
-      let activePart: StreamingFontPartBuilder | null = null;
-      let lastCp = -1;
-
-      try {
-        for (const slice of idSlices) {
-          const bucketRange = bucketsByLen.get(slice.idLen);
-          if (!bucketRange) continue;
-          const lo = slice.minId > bucketRange.minId ? slice.minId : bucketRange.minId;
-          const hi = slice.maxId < bucketRange.maxId ? slice.maxId : bucketRange.maxId;
-          if (lo > hi) continue;
-
-          let cursor = '';
-          let firstPage = true;
-          while (true) {
-            const res = await runWithD1Retry(() =>
-              firstPage
-                ? db
-                    .prepare(
-                      `SELECT glyph_id, char, mean_strokes_json FROM glyphs
-                       WHERE drawing_count > 0 AND glyph_id LIKE 'U+%' AND LENGTH(glyph_id) = ? AND glyph_id >= ? AND glyph_id <= ?
-                       ORDER BY glyph_id ASC LIMIT ?`
-                    )
-                    .bind(slice.idLen, lo, hi, batchSize)
-                    .all<{ glyph_id: string; char: string; mean_strokes_json: string }>()
-                : db
-                    .prepare(
-                      `SELECT glyph_id, char, mean_strokes_json FROM glyphs
-                       WHERE drawing_count > 0 AND glyph_id LIKE 'U+%' AND LENGTH(glyph_id) = ? AND glyph_id > ? AND glyph_id <= ?
-                       ORDER BY glyph_id ASC LIMIT ?`
-                    )
-                    .bind(slice.idLen, cursor, hi, batchSize)
-                    .all<{ glyph_id: string; char: string; mean_strokes_json: string }>()
-            );
-            firstPage = false;
-            const rows = res.results || [];
-            if (rows.length === 0) break;
-            cursor = rows[rows.length - 1].glyph_id;
-            const packPieces: string[] = [];
-            for (let i = 0; i < rows.length; i++) {
-              const cp = parseGlyphCodepoint(rows[i].glyph_id, rows[i].char);
-              if (cp < 0 || cp <= lastCp || classifyFontPart(cp) !== partDef.id) continue;
-              const strokes = simplifyGlyphStrokes(safeJsonParse<Stroke[] | null>(rows[i].mean_strokes_json, null));
-              if (!strokes) continue;
-              if (!activePart) {
-                activePart = new StreamingFontPartBuilder(bucket, { ...spec, version, timestampMs, partSize });
-              }
-              await activePart.addGlyph(cp, strokes);
-              lastCp = cp;
-              totalEncoded++;
-              if (rows[i].char) {
-                packPieces.push(
-                  `${fontPackCount > 0 ? ',' : ''}${JSON.stringify({ id: rows[i].glyph_id, c: rows[i].char, s: strokes })}`
-                );
-                fontPackCount++;
-              }
-            }
-            if (packPieces.length > 0) await fontPack.write(packPieces.join(''));
-            if (rows.length < batchSize || cursor >= hi) break;
-          }
-        }
-        if (activePart && activePart.glyphCount > 0) {
-          finalizedParts.push(await activePart.finalize());
-          activePart = null;
-        }
-      } catch (err) {
-        if (activePart) await activePart.abort();
-        throw err;
+    const startedAt = Date.now();
+    const { totalDrawings, uniqueDrawn, bucketsByLen } = await queryD1FontRanges(db);
+    if (!opts.force) {
+      const existing = await readFontManifest(bucket);
+      if (
+        existing &&
+        existing.schemaVersion === FONT_MANIFEST_SCHEMA_VERSION &&
+        existing.totalDrawings === totalDrawings &&
+        existing.uniqueDrawn === uniqueDrawn &&
+        existing.metricsVersion === OPTICAL_METRICS_VERSION &&
+        Array.isArray(existing.parts) &&
+        existing.parts.length > 0 &&
+        Boolean(existing.zip?.key) &&
+        Boolean(existing.fontPack?.key)
+      ) {
+        return { ok: true, skipped: true, reason: 'unchanged', trigger, manifest: existing };
       }
     }
-    await fontPack.write(`],"count":${fontPackCount}}`);
-    fontPackResult = await fontPack.complete();
-  } catch (err) {
-    await fontPack.abort();
-    throw err;
-  }
 
-  const manifestParts: FontManifestFile[] = finalizedParts.map(({ crc32: _crc, ...part }) => part);
+    const partSize = opts.partSize ?? R2_MULTIPART_PART_SIZE;
+    const batchSize = Math.max(1, Math.min(2000, opts.batchSize ?? D1_PAGE_SIZE));
+    const timestampMs = opts.timestampMs ?? Date.now();
+    const updatedAt = new Date(timestampMs).toISOString();
+    const baseFamily = opts.familyName || 'Sinosphere Sans';
+    const version = `Version 1.${uniqueDrawn}`;
 
-  const hostedCss = buildFontFaceCss(manifestParts, { familyName: baseFamily, urlPrefix: '/api/font/', version });
-  const cssBytes = new TextEncoder().encode(hostedCss);
-  const cssObj = await bucket.put(FONT_CSS_KEY, cssBytes, {
-    httpMetadata: { contentType: 'text/css; charset=utf-8', cacheControl: 'public, max-age=300, s-maxage=3600' },
-    customMetadata: { metricsVersion: OPTICAL_METRICS_VERSION, version },
-  });
+    const finalizedParts: FinalizedFontPart[] = [];
+    let totalEncoded = 0;
 
-  const zip = new R2ZipStream(bucket, FONT_ZIP_KEY, {
-    partSize,
-    timestampMs,
-    putOpts: {
-      httpMetadata: {
-        contentType: 'application/zip',
-        contentDisposition: `attachment; filename="${FONT_ZIP_KEY}"`,
-        cacheControl: 'public, max-age=300, s-maxage=3600',
+    const fontPack = new R2MultipartByteStream(
+      bucket,
+      FONT_PACK_KEY,
+      {
+        httpMetadata: { contentType: 'application/json; charset=utf-8', cacheControl: 'private, no-cache' },
+        customMetadata: { metricsVersion: OPTICAL_METRICS_VERSION, version },
       },
-      customMetadata: { metricsVersion: OPTICAL_METRICS_VERSION, version },
-    },
-  });
-  let zipResult: { sizeBytes: number; etag?: string; entryCount: number };
-  try {
-    await zip.addBytes('README.txt', buildReadmeText(baseFamily, version, updatedAt, totalEncoded, manifestParts));
-    await zip.addBytes('LICENSE-CC0.txt', CC0_LICENSE_TEXT);
-    await zip.addBytes(
-      FONT_CSS_KEY,
-      buildFontFaceCss(manifestParts, { familyName: baseFamily, urlPrefix: './', version })
+      partSize
     );
-    for (const part of finalizedParts) {
-      const obj = await bucket.get(part.key);
-      if (!obj) throw new Error(`Missing finalized font part in R2: ${part.key}`);
-      await zip.addStream(part.filename, obj.body, { sizeBytes: part.sizeBytes, crc32: part.crc32 });
-    }
-    zipResult = await zip.finalize();
-  } catch (err) {
-    await zip.abort();
-    throw err;
-  }
+    let fontPackCount = 0;
+    let fontPackResult: { sizeBytes: number; etag?: string };
 
-  const regularPart = manifestParts.find((p) => p.id === 'regular');
-  const totalSizeBytes = manifestParts.reduce((sum, p) => sum + p.sizeBytes, 0);
-  const manifest: FontManifest = {
-    schemaVersion: FONT_MANIFEST_SCHEMA_VERSION,
-    version,
-    metricsVersion: OPTICAL_METRICS_VERSION,
-    glyphCount: totalEncoded,
-    uniqueDrawn,
-    totalDrawings,
-    sizeBytes: regularPart?.sizeBytes ?? manifestParts[0]?.sizeBytes ?? 0,
-    totalSizeBytes,
-    buildDurationMs: Math.max(0, Date.now() - startedAt),
-    updatedAt,
-    parts: manifestParts,
-    files: manifestParts,
-    zip: {
-      key: FONT_ZIP_KEY,
-      filename: FONT_ZIP_KEY,
-      sizeBytes: zipResult.sizeBytes,
-      ...(zipResult.etag ? { etag: zipResult.etag } : {}),
-    },
-    css: {
-      key: FONT_CSS_KEY,
-      filename: FONT_CSS_KEY,
-      sizeBytes: cssBytes.byteLength,
-      ...(cssObj?.httpEtag || cssObj?.etag ? { etag: cssObj.httpEtag || cssObj.etag } : {}),
-    },
-    fontPack: {
-      key: FONT_PACK_KEY,
-      filename: FONT_PACK_KEY,
-      sizeBytes: fontPackResult.sizeBytes,
-      ...(fontPackResult.etag ? { etag: fontPackResult.etag } : {}),
-    },
-  };
-  await bucket.put(FONT_MANIFEST_KEY, JSON.stringify(manifest), {
-    httpMetadata: { contentType: 'application/json; charset=utf-8', cacheControl: 'public, max-age=60, s-maxage=300' },
-  });
-  return { ok: true, skipped: false, trigger, manifest };
+    try {
+      await fontPack.write('{"ok":true,"glyphs":[');
+      for (const partDef of FONT_PARTS) {
+        const spec = getFontPartSpec(partDef.id, baseFamily);
+        const idSlices = getPartD1IdRanges(partDef.id);
+        let activePart: StreamingFontPartBuilder | null = null;
+        let lastCp = -1;
+
+        try {
+          for (const slice of idSlices) {
+            const bucketRange = bucketsByLen.get(slice.idLen);
+            if (!bucketRange) continue;
+            const lo = slice.minId > bucketRange.minId ? slice.minId : bucketRange.minId;
+            const hi = slice.maxId < bucketRange.maxId ? slice.maxId : bucketRange.maxId;
+            if (lo > hi) continue;
+
+            let cursor = '';
+            let firstPage = true;
+            while (true) {
+              const res = await runWithD1Retry(() =>
+                firstPage
+                  ? db
+                      .prepare(
+                        `SELECT glyph_id, char, mean_strokes_json FROM glyphs
+                         WHERE drawing_count > 0 AND glyph_id LIKE 'U+%' AND LENGTH(glyph_id) = ? AND glyph_id >= ? AND glyph_id <= ?
+                         ORDER BY glyph_id ASC LIMIT ?`
+                      )
+                      .bind(slice.idLen, lo, hi, batchSize)
+                      .all<{ glyph_id: string; char: string; mean_strokes_json: string }>()
+                  : db
+                      .prepare(
+                        `SELECT glyph_id, char, mean_strokes_json FROM glyphs
+                         WHERE drawing_count > 0 AND glyph_id LIKE 'U+%' AND LENGTH(glyph_id) = ? AND glyph_id > ? AND glyph_id <= ?
+                         ORDER BY glyph_id ASC LIMIT ?`
+                      )
+                      .bind(slice.idLen, cursor, hi, batchSize)
+                      .all<{ glyph_id: string; char: string; mean_strokes_json: string }>()
+              );
+              firstPage = false;
+              const rows = res.results || [];
+              if (rows.length === 0) break;
+              cursor = rows[rows.length - 1].glyph_id;
+              const packPieces: string[] = [];
+              for (let i = 0; i < rows.length; i++) {
+                const cp = parseGlyphCodepoint(rows[i].glyph_id, rows[i].char);
+                if (cp < 0 || cp <= lastCp || classifyFontPart(cp) !== partDef.id) continue;
+                const strokes = simplifyGlyphStrokes(safeJsonParse<Stroke[] | null>(rows[i].mean_strokes_json, null));
+                if (!strokes) continue;
+                if (!activePart) {
+                  activePart = new StreamingFontPartBuilder(bucket, { ...spec, version, timestampMs, partSize });
+                }
+                await activePart.addGlyph(cp, strokes);
+                lastCp = cp;
+                totalEncoded++;
+                if (rows[i].char) {
+                  packPieces.push(
+                    `${fontPackCount > 0 ? ',' : ''}${JSON.stringify({ id: rows[i].glyph_id, c: rows[i].char, s: strokes })}`
+                  );
+                  fontPackCount++;
+                }
+              }
+              if (packPieces.length > 0) await fontPack.write(packPieces.join(''));
+              if (rows.length < batchSize || cursor >= hi) break;
+            }
+          }
+          if (activePart && activePart.glyphCount > 0) {
+            finalizedParts.push(await activePart.finalize());
+            activePart = null;
+          }
+        } catch (err) {
+          if (activePart) await activePart.abort();
+          throw err;
+        }
+      }
+      await fontPack.write(`],"count":${fontPackCount}}`);
+      fontPackResult = await fontPack.complete();
+    } catch (err) {
+      await fontPack.abort();
+      throw err;
+    }
+
+    const manifestParts: FontManifestFile[] = finalizedParts.map(({ crc32: _crc, ...part }) => part);
+
+    const hostedCss = buildFontFaceCss(manifestParts, { familyName: baseFamily, urlPrefix: '/api/font/', version });
+    const cssBytes = new TextEncoder().encode(hostedCss);
+    const cssObj = await bucket.put(FONT_CSS_KEY, cssBytes, {
+      httpMetadata: { contentType: 'text/css; charset=utf-8', cacheControl: 'public, max-age=300, s-maxage=3600' },
+      customMetadata: { metricsVersion: OPTICAL_METRICS_VERSION, version },
+    });
+
+    const zip = new R2ZipStream(bucket, FONT_ZIP_KEY, {
+      partSize,
+      timestampMs,
+      putOpts: {
+        httpMetadata: {
+          contentType: 'application/zip',
+          contentDisposition: `attachment; filename="${FONT_ZIP_KEY}"`,
+          cacheControl: 'public, max-age=300, s-maxage=3600',
+        },
+        customMetadata: { metricsVersion: OPTICAL_METRICS_VERSION, version },
+      },
+    });
+    let zipResult: { sizeBytes: number; etag?: string; entryCount: number };
+    try {
+      await zip.addBytes('README.txt', buildReadmeText(baseFamily, version, updatedAt, totalEncoded, manifestParts));
+      await zip.addBytes('LICENSE-CC0.txt', CC0_LICENSE_TEXT);
+      await zip.addBytes(
+        FONT_CSS_KEY,
+        buildFontFaceCss(manifestParts, { familyName: baseFamily, urlPrefix: './', version })
+      );
+      for (const part of finalizedParts) {
+        const obj = await bucket.get(part.key);
+        if (!obj) throw new Error(`Missing finalized font part in R2: ${part.key}`);
+        await zip.addStream(part.filename, obj.body, { sizeBytes: part.sizeBytes, crc32: part.crc32 });
+      }
+      zipResult = await zip.finalize();
+    } catch (err) {
+      await zip.abort();
+      throw err;
+    }
+
+    const regularPart = manifestParts.find((p) => p.id === 'regular');
+    const totalSizeBytes = manifestParts.reduce((sum, p) => sum + p.sizeBytes, 0);
+    const manifest: FontManifest = {
+      schemaVersion: FONT_MANIFEST_SCHEMA_VERSION,
+      version,
+      metricsVersion: OPTICAL_METRICS_VERSION,
+      glyphCount: totalEncoded,
+      uniqueDrawn,
+      totalDrawings,
+      sizeBytes: regularPart?.sizeBytes ?? manifestParts[0]?.sizeBytes ?? 0,
+      totalSizeBytes,
+      buildDurationMs: Math.max(0, Date.now() - startedAt),
+      updatedAt,
+      parts: manifestParts,
+      files: manifestParts,
+      zip: {
+        key: FONT_ZIP_KEY,
+        filename: FONT_ZIP_KEY,
+        sizeBytes: zipResult.sizeBytes,
+        ...(zipResult.etag ? { etag: zipResult.etag } : {}),
+      },
+      css: {
+        key: FONT_CSS_KEY,
+        filename: FONT_CSS_KEY,
+        sizeBytes: cssBytes.byteLength,
+        ...(cssObj?.httpEtag || cssObj?.etag ? { etag: cssObj.httpEtag || cssObj.etag } : {}),
+      },
+      fontPack: {
+        key: FONT_PACK_KEY,
+        filename: FONT_PACK_KEY,
+        sizeBytes: fontPackResult.sizeBytes,
+        ...(fontPackResult.etag ? { etag: fontPackResult.etag } : {}),
+      },
+    };
+    await bucket.put(FONT_MANIFEST_KEY, JSON.stringify(manifest), {
+      httpMetadata: { contentType: 'application/json; charset=utf-8', cacheControl: 'public, max-age=60, s-maxage=300' },
+    });
+    return { ok: true, skipped: false, trigger, manifest };
+  } finally {
+    await releaseFontBuildLock(bucket, lock.token);
+  }
 }
 
 export const runHourlyFontCron = buildFontsToR2;

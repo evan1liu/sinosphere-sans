@@ -502,7 +502,7 @@ function invalidateGlyphCaches(glyphId: string, strokeCounts: ReadonlyArray<numb
         edge.delete(edgeKey(glyphPath)),
         edge.delete(edgeKey(`${glyphPath}/drawings`)),
         ...strokeCounts.map((sc) => edge.delete(edgeKey(`${glyphPath}/stroke-order?strokes=${sc}`))),
-      ])
+      ]).catch(() => {})
     );
   }
 }
@@ -670,7 +670,7 @@ export async function handleDrawingsPost(
   isoCache.delete(strokeOrderPath);
   const edge = getEdgeCache();
   if (edge && ctx?.waitUntil) {
-    ctx.waitUntil(Promise.all([edge.delete(edgeKey(glyphPath)), edge.delete(edgeKey(strokeOrderPath))]));
+    ctx.waitUntil(Promise.all([edge.delete(edgeKey(glyphPath)), edge.delete(edgeKey(strokeOrderPath))]).catch(() => {}));
   }
 
   return jsonRes(
@@ -979,7 +979,7 @@ export async function handleDrawingsBatchPost(
         Promise.all([
           edge.delete(edgeKey(glyphPath)),
           ...drawnStrokeCounts.map((sc) => edge.delete(edgeKey(`${glyphPath}/stroke-order?strokes=${sc}`))),
-        ])
+        ]).catch(() => {})
       );
     }
 

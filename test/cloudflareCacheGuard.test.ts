@@ -32,8 +32,7 @@ describe('svelte.config.js Cloudflare worktop cache guard & immutable 404 wrappe
   it('enforces source invariants, fail-fast assertions, and removal of unused renameSync', () => {
     const src = readRepoFile('svelte.config.js');
     expect(src).not.toContain('renameSync');
-    expect(src).toContain('__allowWorktopCache');
-    expect(src).toContain('__reqPath.startsWith("/api/ext-font/") || __reqPath.startsWith("/api/meta/v1/")');
+    expect(src).toContain('const __allowWorktopCache = false;');
     expect(src).not.toContain('pathname.startsWith("/api/")');
     expect(src).toContain('throw new Error(');
     expect(src).toContain("res.status >= 400 && new URL(request.url).pathname.startsWith('/_app/immutable/')");
@@ -46,7 +45,7 @@ describe('svelte.config.js Cloudflare worktop cache guard & immutable 404 wrappe
     ).toThrow(/write hook/i);
   });
 
-  it('restricts worktop/cfw.cache strictly to immutable versioned assets (/api/ext-font/* & /api/meta/v1/*) while keeping req and req.cf intact', async () => {
+  it('disables worktop/cfw.cache across all routes (single caches.default layer owned by routes) while keeping req and req.cf intact', async () => {
     const patched = patchWorktopCacheHooks(SAMPLE_ADAPTER_WORKER);
     const r2 = vi.fn(async () => undefined);
     const c = vi.fn((_req: Request, res: Response) => res);
@@ -71,7 +70,7 @@ describe('svelte.config.js Cloudflare worktop cache guard & immutable 404 wrappe
     const env = { ASSETS: { fetch: assetsFetch } };
     const ctx = { waitUntil: vi.fn() };
 
-    const bypassedUrls = [
+    const allUrls = [
       'https://sinosphere-sans.com/',
       'https://sinosphere-sans.com/about',
       'https://sinosphere-sans.com/_app/immutable/chunks/a.js',
@@ -81,30 +80,17 @@ describe('svelte.config.js Cloudflare worktop cache guard & immutable 404 wrappe
       'https://sinosphere-sans.com/api/history',
       'https://sinosphere-sans.com/api/contributors',
       'https://sinosphere-sans.com/api/glyphs/U%2B611B',
+      'https://sinosphere-sans.com/api/ext-font/v2/ext.css',
+      'https://sinosphere-sans.com/api/ext-font/v1/20000.woff2',
+      'https://sinosphere-sans.com/api/meta/v1/chunk.json',
     ];
-    for (const url of bypassedUrls) {
+    for (const url of allUrls) {
       const req = Object.assign(new Request(url), { cf });
       await worker.fetch(req, env, ctx);
       expect(r2, `worktop cache read must bypass ${url}`).not.toHaveBeenCalled();
       expect(c, `worktop cache write must bypass ${url}`).not.toHaveBeenCalled();
       expect(seenReq).toBe(req);
       if (!url.includes('/_app/immutable/')) expect(seenCf).toBe(cf);
-    }
-
-    const allowedUrls = [
-      'https://sinosphere-sans.com/api/ext-font/v2/ext.css',
-      'https://sinosphere-sans.com/api/ext-font/v1/20000.woff2',
-      'https://sinosphere-sans.com/api/meta/v1/chunk.json',
-    ];
-    for (const url of allowedUrls) {
-      r2.mockClear();
-      c.mockClear();
-      const assetReq = Object.assign(new Request(url), { cf });
-      await worker.fetch(assetReq, env, ctx);
-      expect(r2, `worktop cache read must allow ${url}`).toHaveBeenCalledWith(assetReq);
-      expect(c, `worktop cache write must allow ${url}`).toHaveBeenCalledTimes(1);
-      expect(seenReq).toBe(assetReq);
-      expect(seenCf).toBe(cf);
     }
   });
 
@@ -266,5 +252,128 @@ describe('src/app.html guard, static icons/manifest & D1 retry (#2782)', () => {
 
     expect(isRetryableD1Error(new Error('D1_ERROR: Currently processing a long-running import.'))).toBe(true);
     expect(isRetryableD1Error(new Error('SQLITE_CONSTRAINT: UNIQUE constraint failed'))).toBe(false);
+  });
+});
+
+describe('Worker hardening: single-layer route caching, stream cancel, 503 R2 guards & waitUntil resilience (#3617)', () => {
+  it('strips X-Cache before edge.put, cancels bodies on 304/HEAD, returns 503 no-store on R2 failure, and swallows waitUntil cache rejections', async () => {
+    const { GET: extV2Get, HEAD: extV2Head } = await import('../src/routes/api/ext-font/v2/[file]/+server');
+    const { GET: metaV1Get, HEAD: metaV1Head } = await import('../src/routes/api/meta/v1/[file]/+server');
+    const { cachedJson, resetWorkerCachesForTest } = await import('$lib/server/api/routerCache');
+
+    const edgeStore = new Map<string, Response>();
+    let failPut = false;
+    let cancelCount = 0;
+    const trackBody = (bytes: Uint8Array) =>
+      new ReadableStream<Uint8Array>({
+        start(c) { c.enqueue(bytes); },
+        cancel() { cancelCount++; },
+      });
+
+    const g = globalThis as { caches?: { default?: unknown } };
+    const prevCaches = g.caches;
+    g.caches = {
+      default: {
+        async match(req: Request) {
+          const hit = edgeStore.get(req.url);
+          if (!hit) return undefined;
+          const buf = new Uint8Array(await hit.clone().arrayBuffer());
+          return new Response(trackBody(buf), { status: hit.status, headers: new Headers(hit.headers) });
+        },
+        async put(req: Request, res: Response) {
+          if (failPut) throw new Error('edge put failure');
+          edgeStore.set(req.url, res.clone());
+        },
+        async delete(req: Request) { return edgeStore.delete(req.url); },
+      },
+    };
+
+    const r2Payloads = new Map<string, Uint8Array>([
+      ['ext-font/v2/ext.css', new TextEncoder().encode('@font-face{}')],
+      ['meta/v1/20000.json', new TextEncoder().encode('{"ok":1}')],
+    ]);
+    let failR2 = false;
+    const mockBucket = {
+      async head(k: string) {
+        if (failR2) throw new Error('R2 timeout');
+        const v = r2Payloads.get(k);
+        return v ? { key: k, size: v.byteLength, etag: 'et1', httpEtag: '"et1"', uploaded: new Date() } : null;
+      },
+      async get(k: string) {
+        if (failR2) throw new Error('R2 timeout');
+        const v = r2Payloads.get(k);
+        if (!v) return null;
+        return {
+          key: k, size: v.byteLength, etag: 'et1', httpEtag: '"et1"', uploaded: new Date(),
+          body: trackBody(v),
+          async arrayBuffer() { return v.slice().buffer; },
+          async text() { return new TextDecoder().decode(v); },
+          async json() { return JSON.parse(new TextDecoder().decode(v)); },
+        };
+      },
+      async put() { throw new Error('unused'); },
+      async createMultipartUpload() { throw new Error('unused'); },
+    };
+
+    try {
+      const pending: Promise<unknown>[] = [];
+      const ctx = { waitUntil: (p: Promise<unknown>) => { pending.push(p); } };
+      const mkEvt = (url: string, file: string, init?: RequestInit) => ({
+        request: new Request(url, init),
+        params: { file },
+        locals: { bucket: mockBucket, ctx } as never,
+        platform: { env: { FONT_BUCKET: mockBucket }, context: ctx } as never,
+      });
+
+      // 1. ext-font/v2 & meta/v1: MISS response has X-Cache: MISS, cached entry has NO X-Cache baked in, 2nd GET is EDGE-HIT
+      for (const [fnGet, fnHead, url, file] of [
+        [extV2Get, extV2Head, 'https://sinosphere-sans.com/api/ext-font/v2/ext.css', 'ext.css'],
+        [metaV1Get, metaV1Head, 'https://sinosphere-sans.com/api/meta/v1/20000.json', '20000.json'],
+      ] as const) {
+        const miss = await fnGet(mkEvt(url, file) as never);
+        expect([miss.status, miss.headers.get('x-cache')]).toEqual([200, 'MISS']);
+        await Promise.all(pending.splice(0));
+        const stored = [...edgeStore.entries()].find(([k]) => k.endsWith(file))?.[1];
+        expect(stored?.headers.get('x-cache')).toBeNull();
+
+        const hit = await fnGet(mkEvt(url, file) as never);
+        expect([hit.status, hit.headers.get('x-cache')]).toEqual([200, 'EDGE-HIT']);
+
+        const beforeCancel = cancelCount;
+        const notMod = await fnGet(mkEvt(url, file, { headers: { 'If-None-Match': '"et1"' } }) as never);
+        expect([notMod.status, notMod.headers.get('x-cache')]).toEqual([304, 'EDGE-HIT']);
+        const headHit = await fnHead(mkEvt(url, file, { method: 'HEAD' }) as never);
+        expect([headHit.status, headHit.headers.get('x-cache')]).toEqual([200, 'EDGE-HIT']);
+        expect(cancelCount).toBe(beforeCancel + 2);
+      }
+
+      // 2. R2 get() 304 cancels obj.body; R2 errors return 503 Cache-Control: no-store
+      edgeStore.clear();
+      const beforeObjCancel = cancelCount;
+      expect((await extV2Get(mkEvt('https://sinosphere-sans.com/api/ext-font/v2/ext.css', 'ext.css', { headers: { 'If-None-Match': '"et1"' } }) as never)).status).toBe(304);
+      expect((await metaV1Get(mkEvt('https://sinosphere-sans.com/api/meta/v1/20000.json', '20000.json', { headers: { 'If-None-Match': '"et1"' } }) as never)).status).toBe(304);
+      expect(cancelCount).toBe(beforeObjCancel + 2);
+
+      failR2 = true;
+      for (const res of [
+        await extV2Get(mkEvt('https://sinosphere-sans.com/api/ext-font/v2/ext.css', 'ext.css') as never),
+        await extV2Head(mkEvt('https://sinosphere-sans.com/api/ext-font/v2/ext.css', 'ext.css', { method: 'HEAD' }) as never),
+        await metaV1Get(mkEvt('https://sinosphere-sans.com/api/meta/v1/20000.json', '20000.json') as never),
+        await metaV1Head(mkEvt('https://sinosphere-sans.com/api/meta/v1/20000.json', '20000.json', { method: 'HEAD' }) as never),
+      ]) {
+        expect([res.status, res.headers.get('cache-control')]).toEqual([503, 'no-store']);
+      }
+
+      // 3. Rejecting edge.put inside waitUntil never produces an unhandled rejection
+      failR2 = false;
+      failPut = true;
+      resetWorkerCachesForTest();
+      await cachedJson('/api/test-waituntil', { isoTtlMs: 1000, edgeTtlSec: 10 }, ctx, async () => ({ ok: true }));
+      await extV2Get(mkEvt('https://sinosphere-sans.com/api/ext-font/v2/ext.css', 'ext.css') as never);
+      await expect(Promise.all(pending.splice(0))).resolves.toBeDefined();
+    } finally {
+      if (prevCaches === undefined) delete g.caches;
+      else g.caches = prevCaches;
+    }
   });
 });

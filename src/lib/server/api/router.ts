@@ -417,7 +417,13 @@ async function routeApiRequest(
     const edge = getEdgeCache();
     if (edge && ctx?.waitUntil) {
       const updatedIds = Array.isArray(result.updatedGlyphIds) ? (result.updatedGlyphIds as string[]) : [];
-      ctx.waitUntil(Promise.all([edge.delete(edgeKey('/api/bootstrap')), edge.delete(edgeKey('/api/history')), ...updatedIds.slice(0, 60).map((gid) => edge.delete(edgeKey(`/api/glyphs/${encodeURIComponent(gid)}`)))] ));
+      ctx.waitUntil(
+        Promise.all([
+          edge.delete(edgeKey('/api/bootstrap')),
+          edge.delete(edgeKey('/api/history')),
+          ...updatedIds.slice(0, 60).map((gid) => edge.delete(edgeKey(`/api/glyphs/${encodeURIComponent(gid)}`))),
+        ]).catch(() => {})
+      );
     }
     return jsonRes(result);
   }

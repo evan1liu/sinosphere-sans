@@ -274,7 +274,9 @@ export const handle: Handle = async ({ event, resolve }) => {
     if (platform?.context?.waitUntil) {
       const storeHeaders = new Headers(outHeaders);
       storeHeaders.set('Cache-Control', 'public, max-age=15');
-      platform.context.waitUntil(edge.put(homeCacheKey, new Response(htmlBody, { status: 200, headers: storeHeaders })));
+      platform.context.waitUntil(
+        edge.put(homeCacheKey, new Response(htmlBody, { status: 200, headers: storeHeaders })).catch(() => {})
+      );
     }
     return decorateResponse(new Response(htmlBody, { status: 200, headers: outHeaders }), isPreviewHost, backendTag);
   }
