@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compile } from 'svelte/compiler';
+import { readIndexCss } from './helpers/readCss';
 import { STROKE_WIDTH, adaptiveStrokeWidth } from '$lib/domain/strokePath';
 import {
   CARD_DEFAULT_VIEWBOX_SIZE, CARD_MIN_VIEWBOX_SIZE, GHOST_BASE_FONT_RATIO,
@@ -219,7 +220,7 @@ describe('ghostOpticalFit & card framing', () => {
     const matrixSrc = fs.readFileSync(path.join(root, 'src/lib/components/MatrixGrid.svelte'), 'utf8');
     const matrixCompiled = compile(matrixSrc, { filename: 'MatrixGrid.svelte', generate: 'server' });
     expect(matrixCompiled.warnings).toEqual([]);
-    const cssSrc = fs.readFileSync(path.join(root, 'src/lib/styles/index.css'), 'utf8');
+    const cssSrc = readIndexCss(root);
     expect(matrixSrc).toContain('autoFit');
 
     // Mobile (< 560px) 4-column grid synced between MatrixGrid virtualizer and index.css

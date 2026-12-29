@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { compile } from 'svelte/compiler';
 import { describe, expect, it } from 'vitest';
 import { getDictionary, LANGUAGES } from '$lib/server/i18n';
+import { readIndexCss } from './helpers/readCss';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -32,7 +33,7 @@ describe('Option 3 Gallery-First Floating Dock & Header Drawings Stats Popover',
   it('keeps strictly 2 top rows, preserves Option B /browse, and wires floating bottom dock + live popover', () => {
     const heroSrc = read('src/lib/components/SpecimenHero.svelte');
     const pageSrc = read('src/routes/+page.svelte');
-    const indexCss = read('src/lib/styles/index.css');
+    const indexCss = readIndexCss(ROOT);
     const themeCss = read('src/lib/styles/theme.css');
 
     for (const banned of ['atelier-wrap', 'studio-card', 'homepage-engagement-strip']) expect(heroSrc).not.toContain(banned);

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compile } from 'svelte/compiler';
+import { readIndexCss } from './helpers/readCss';
 import {
   defaultShowTraceGuide,
   isHistoricalGlyph,
@@ -155,7 +156,7 @@ describe('freeform single-character draw pads (off-by-default trace guide + pres
       expect(quickSrc).toContain(tok);
     }
 
-    const indexCss = readSrc('src/lib/styles/index.css');
+    const indexCss = readIndexCss(ROOT);
     expect(indexCss).toMatch(/\.session-prompt-char\s*\{[^}]*font-size:\s*38px[^}]*line-height:\s*1\.05/);
     expect(indexCss).toContain('.trace-guide-toggle');
 
@@ -222,7 +223,7 @@ describe('freeform single-character draw pads (off-by-default trace guide + pres
     const sessionSrc = readSrc('src/lib/components/SessionDrawPad.svelte');
     expect(sessionSrc).toContain('strokeWidth={liveStrokeBase}');
     expect(sessionSrc).toContain('showInnerFrame={true}');
-    expect(readSrc('src/lib/styles/index.css')).toContain('--grid-inner: rgba(140, 125, 105, 0.22);');
+    expect(readIndexCss(ROOT)).toContain('--grid-inner: rgba(140, 125, 105, 0.22);');
     expect((readSrc('src/lib/styles/theme.css').match(/--grid-inner:\s*rgba\(241,\s*236,\s*226,\s*0\.14\);/g) || []).length).toBe(2);
   });
 });
@@ -298,7 +299,7 @@ describe('Small Seal & historical script drawing legibility (no faux-bold, defau
     expect(runPaint(sealChar, { darkMode: true, showGhost: false }).fillTextCalls).toBe(0);
 
     // SVG trace guide (SessionDrawPad / CharDetailPanel) matches light & dark high-contrast fills
-    const indexCss = readSrc('src/lib/styles/index.css');
+    const indexCss = readIndexCss(ROOT);
     const themeCss = readSrc('src/lib/styles/theme.css');
     expect(indexCss).toContain('--canvas-ghost-fill-hist: rgba(22, 22, 20, 0.22);');
     expect(indexCss).toMatch(/\.canvas-ghost-char\.is-high-contrast\s*\{[^}]*fill:\s*var\(--canvas-ghost-fill-hist\)/);
@@ -311,7 +312,7 @@ describe('Small Seal & historical script drawing legibility (no faux-bold, defau
     expect(quickCss).toMatch(/\.quick-draw-char\.is-historical\s*\{[^}]*font-weight:\s*400;[^}]*font-synthesis:\s*none;[^}]*font-synthesis-weight:\s*none;/);
     expect(quickCss).toMatch(/\.quick-draw-char\.is-intricate\s*\{[^}]*font-size:\s*54px;/);
 
-    const indexCss = readSrc('src/lib/styles/index.css') + '\n' + readSrc('src/lib/styles/playStudio.css');
+    const indexCss = readIndexCss(ROOT) + '\n' + readSrc('src/lib/styles/playStudio.css');
     expect(indexCss).toMatch(/\.session-prompt-char\.is-historical\s*\{[^}]*font-weight:\s*400;[^}]*font-synthesis:\s*none;[^}]*font-synthesis-weight:\s*none;/);
     expect(indexCss).toMatch(/\.session-prompt-char\.is-intricate\s*\{[^}]*font-size:\s*54px;/);
     expect(indexCss).toMatch(/\.canvas-ghost-char\s*\{[^}]*font-weight:\s*400;[^}]*font-synthesis:\s*none;[^}]*font-synthesis-weight:\s*none;/);

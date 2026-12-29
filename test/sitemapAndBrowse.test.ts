@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { readIndexCss } from './helpers/readCss';
 import {
   CATALOG,
   CATALOG_BY_CHAR,
@@ -441,7 +442,7 @@ describe('Crawlable /browse directory hubs & pagination', () => {
     const heroSrc = readFileSync(resolve(root, 'src/lib/components/SpecimenHero.svelte'), 'utf8');
     const iconSrc = readFileSync(resolve(root, 'src/lib/components/Icon.svelte'), 'utf8');
     const headerSrc = readFileSync(resolve(root, 'src/lib/components/Header.svelte'), 'utf8');
-    const cssSrc = readFileSync(resolve(root, 'src/lib/styles/index.css'), 'utf8');
+    const cssSrc = readIndexCss(root);
 
     // Icon.svelte provides the crisp Lucide book-open glyph
     expect(iconSrc).toContain("'book-open'");

@@ -179,7 +179,10 @@ describe('shareSession PNG export & stroke-number/reading scoping', () => {
       expect(src).not.toMatch(/\bshortRomanization\b/);
       expect(src).not.toMatch(/\.reading\b/);
     }
-    const detailSrc = fs.readFileSync(path.join(ROOT, 'src/lib/components/CharDetailPanel.svelte'), 'utf8');
+    const detailSrc = [
+      'src/lib/components/CharDetailPanel.svelte',
+      'src/lib/components/CharDetailReadingsBar.svelte',
+    ].map((rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')).join('\n');
     expect(detailSrc).toMatch(/\bshowNumbers\b/);
     expect(detailSrc).toContain('regional-readings-bar');
   });

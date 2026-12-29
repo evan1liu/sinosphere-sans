@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { compile } from 'svelte/compiler';
 import { describe, expect, it } from 'vitest';
+import { readIndexCss } from './helpers/readCss';
 import { fitBox } from '$lib/domain/strokeGeometry';
 import { decodeStrokesPayload } from '$lib/domain/strokeCodec';
 import {
@@ -183,7 +184,7 @@ describe('Rich Drawing Telemetry Codec (K1), fitBox Invertibility, StrokeCapture
     expect(clientToBoxPoint(230, 20, squashed)).toEqual([0, 0]);
     expect(clientToBoxPoint(280, 70, squashed)).toEqual([500, 500]);
     expect(clientToBoxPoint(330, 120, squashed)).toEqual([1000, 1000]);
-    expect(fs.readFileSync(path.join(ROOT, 'src/lib/styles/index.css'), 'utf8')).toMatch(/\.canvas-frame\s*\{[^}]*flex-shrink:\s*0/);
+    expect(readIndexCss(ROOT)).toMatch(/\.canvas-frame\s*\{[^}]*flex-shrink:\s*0/);
 
     for (const rel of ['src/lib/components/SessionDrawPad.svelte', 'src/lib/components/QuickDrawGlyphModal.svelte', 'src/lib/components/DrawingSessionModal.svelte']) {
       const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');

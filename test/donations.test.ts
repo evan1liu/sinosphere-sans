@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { readIndexCss } from './helpers/readCss';
 import * as donationsMod from '$lib/domain/donations';
 import { LANGUAGES, STRINGS, t } from '$lib/server/i18n';
 import { checkAnonRateLimit, resetWorkerCachesForTest } from '$lib/server/api/routerCache';
@@ -115,7 +116,7 @@ describe('donations & 5-language copy parity (531eeae)', () => {
     expect(/server|hosting/i.test(`${STRINGS.en.donationsLead} ${STRINGS.en.donationsFactInfra} ${STRINGS.en.postRoundDonationNote}`)).toBe(false);
 
     const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-    const css = read('src/lib/styles/index.css');
+    const css = readIndexCss(ROOT);
     const playCss = read('src/lib/styles/playStudio.css');
     const mobileBlock = css.slice(css.indexOf('@media (max-width: 820px)'));
     expect(mobileBlock).toContain('grid-template-columns: repeat(5, minmax(0, 1fr))');

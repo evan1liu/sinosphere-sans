@@ -439,6 +439,7 @@ describe('Regional pronunciation audio resolution & playback (#3050, #3570)', ()
   it('compiles CharDetailPanel.svelte, SessionDrawPad.svelte, and Icon.svelte with zero Svelte warnings and wires clickable reading chips', () => {
     for (const rel of [
       'src/lib/components/CharDetailPanel.svelte',
+      'src/lib/components/CharDetailReadingsBar.svelte',
       'src/lib/components/SessionDrawPad.svelte',
       'src/lib/components/Icon.svelte',
     ]) {
@@ -448,7 +449,10 @@ describe('Regional pronunciation audio resolution & playback (#3050, #3570)', ()
         expect(out.warnings, `${rel} (${target})`).toEqual([]);
       }
     }
-    const detailSrc = fs.readFileSync(path.join(ROOT, 'src/lib/components/CharDetailPanel.svelte'), 'utf8');
+    const detailSrc = [
+      'src/lib/components/CharDetailPanel.svelte',
+      'src/lib/components/CharDetailReadingsBar.svelte',
+    ].map((rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')).join('\n');
     expect(detailSrc).toContain('regional-reading-chip regional-reading-btn');
     expect(detailSrc).toContain('handleSpeakReading(item, idx)');
     expect(detailSrc).toContain('<Icon name="volume-2"');

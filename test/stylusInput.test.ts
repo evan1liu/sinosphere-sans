@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compile } from 'svelte/compiler';
 import { describe, expect, it } from 'vitest';
+import { readIndexCss } from './helpers/readCss';
 import {
   MAX_CAPTURE_STROKE_POINTS,
   StrokeCaptureSession,
@@ -204,7 +205,7 @@ describe('iPadOS Apple Pencil fast writing, palm rejection & coalesced input gua
       expect(src).toContain("addEventListener('blur'");
     }
 
-    const indexCss = fs.readFileSync(path.join(ROOT, 'src/lib/styles/index.css'), 'utf8');
+    const indexCss = readIndexCss(ROOT);
     expect(indexCss).toMatch(/\.canvas-ink-svg\s*\{[^}]*pointer-events:\s*none/);
     const phrasesCss = fs.readFileSync(path.join(ROOT, 'src/lib/styles/phrases.css'), 'utf8');
     expect(phrasesCss).toMatch(/\.phrase-paper-frame\s*\{[^}]*touch-action:\s*none/);

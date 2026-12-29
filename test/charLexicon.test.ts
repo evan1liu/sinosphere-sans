@@ -388,12 +388,15 @@ describe('CharLexiconSection component & full-page-only scoping (#3389, #3571)',
       expect(out.warnings, `${zhuyinRel} (${target})`).toEqual([]);
     }
 
-    const detailRel = 'src/lib/components/CharDetailPanel.svelte';
-    const detailSrc = fs.readFileSync(path.join(ROOT, detailRel), 'utf8');
-    for (const target of ['server', 'client'] as const) {
-      const out = compile(detailSrc, { filename: detailRel, generate: target });
-      expect(out.warnings, `${detailRel} (${target})`).toEqual([]);
-    }
+    const detailRels = ['src/lib/components/CharDetailPanel.svelte', 'src/lib/components/CharDetailReadingsBar.svelte'];
+    const detailSrc = detailRels.map((rel) => {
+      const part = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+      for (const target of ['server', 'client'] as const) {
+        const out = compile(part, { filename: rel, generate: target });
+        expect(out.warnings, `${rel} (${target})`).toEqual([]);
+      }
+      return part;
+    }).join('\n');
 
     expect(src).toContain('{#if activeEntry.sentence}');
     expect(src).toContain('{#if activeEntry.phrases.length > 0}');

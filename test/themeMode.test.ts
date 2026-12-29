@@ -84,7 +84,7 @@ describe('System-default dark mode (`R486`)', () => {
     expect((themeCss.match(/--btn-primary-bg:\s*#2a2824;/g) || []).length).toBe(2);
     expect((themeCss.match(/--pill-active-bg:\s*#2e2b26;/g) || []).length).toBe(2);
     expect((themeCss.match(/--btn-primary-ink:\s*#f5f0e6;/g) || []).length).toBe(2);
-    for (const rel of ['src/lib/styles/index.css', 'src/lib/styles/playStudio.css', 'src/lib/styles/theme.css', 'src/lib/styles/regionalShowdown.css', 'src/lib/styles/historical.css', 'src/lib/styles/letter.css', 'src/lib/components/StrokeOrderVariants.svelte', 'src/routes/about/+page.svelte']) {
+    for (const rel of ['src/lib/styles/index.css', 'src/lib/styles/tokens.css', 'src/lib/styles/header.css', 'src/lib/styles/explore.css', 'src/lib/styles/modal.css', 'src/lib/styles/charDetail.css', 'src/lib/styles/playStudio.css', 'src/lib/styles/theme.css', 'src/lib/styles/regionalShowdown.css', 'src/lib/styles/historical.css', 'src/lib/styles/letter.css', 'src/lib/components/StrokeOrderVariants.svelte', 'src/routes/about/+page.svelte']) {
       expect(fs.readFileSync(path.join(root, rel), 'utf8'), `${rel} must not use color: var(--on-ink)`).not.toContain('color: var(--on-ink)');
     }
   });

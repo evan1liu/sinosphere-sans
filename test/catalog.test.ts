@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { performance } from 'node:perf_hooks';
+import { readCssWithImports } from './helpers/readCss';
 import {
   CATALOG,
   CATALOG_BY_CHAR,
@@ -320,7 +321,7 @@ describe('Unicode 18.0 Sinosphere catalog & 61,604 Unihan regionalReadings', () 
     expect([...sealP1.items, ...sealP2.items].every((g) => !isKnownMissingV2Glyph(g.char.codePointAt(0)!))).toBe(true);
 
     // Mobile tablist horizontal-scroll safety (prevents Historical tab clipping on 390px/360px)
-    const css = fs.readFileSync(new URL('../src/lib/styles/index.css', import.meta.url), 'utf8');
+    const css = readCssWithImports(new URL('../src/lib/styles/index.css', import.meta.url));
     expect(css).toMatch(/\.ex-tab-list\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-width:\s*0;[^}]*overflow-x:\s*auto;[^}]*-webkit-overflow-scrolling:\s*touch;/);
     expect(css).toMatch(/\.ex-tab\s*\{[^}]*white-space:\s*nowrap;[^}]*flex-shrink:\s*0;/);
   });

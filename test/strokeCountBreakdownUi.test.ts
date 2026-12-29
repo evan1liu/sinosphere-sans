@@ -4,6 +4,7 @@ import type { Component } from 'svelte';
 import { compile } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import { describe, expect, it } from 'vitest';
+import { readCssWithImports } from './helpers/readCss';
 import { ORDER_PALETTE, REGION_FLAG_MAP } from '$lib/constants';
 import { OVERFLOW_ORDER_KEY } from '$lib/domain/averagingTypes';
 import { t } from '$lib/i18n';
@@ -14,6 +15,8 @@ import type { LangCode, Stroke, StrokeCountStyleSummary } from '$lib/types';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const VARIANTS_PATH = path.join(ROOT, 'src/lib/components/StrokeOrderVariants.svelte');
 const DETAIL_PATH = path.join(ROOT, 'src/lib/components/CharDetailPanel.svelte');
+const READINGS_PATH = path.join(ROOT, 'src/lib/components/CharDetailReadingsBar.svelte');
+const ORDER_UTIL_PATH = path.join(ROOT, 'src/lib/utils/charDetailOrder.ts');
 const INDEX_CSS_PATH = path.join(ROOT, 'src/lib/styles/index.css');
 
 type SsrComponent = Component<Record<string, unknown>>;
@@ -99,8 +102,8 @@ describe('Stroke-count breakdown pills & CharDetailPanel UI (#2795)', () => {
   });
 
   it('compiles CharDetailPanel and StrokeOrderVariants for SSR and client with 0 warnings, valid CSS tokens, and clean tab/priority wiring', () => {
-    const indexCss = fs.readFileSync(INDEX_CSS_PATH, 'utf8');
-    for (const [label, filePath] of [['CharDetailPanel.svelte', DETAIL_PATH], ['StrokeOrderVariants.svelte', VARIANTS_PATH]] as const) {
+    const indexCss = readCssWithImports(INDEX_CSS_PATH);
+    for (const [label, filePath] of [['CharDetailPanel.svelte', DETAIL_PATH], ['CharDetailReadingsBar.svelte', READINGS_PATH], ['StrokeOrderVariants.svelte', VARIANTS_PATH]] as const) {
       const src = fs.readFileSync(filePath, 'utf8');
       expect(src, `${label} must not contain middle dot`).not.toContain('·');
       for (const target of ['server', 'client'] as const) {
@@ -114,7 +117,7 @@ describe('Stroke-count breakdown pills & CharDetailPanel UI (#2795)', () => {
       }
     }
 
-    const detailSrc = fs.readFileSync(DETAIL_PATH, 'utf8');
+    const detailSrc = fs.readFileSync(DETAIL_PATH, 'utf8') + '\n' + fs.readFileSync(ORDER_UTIL_PATH, 'utf8');
     expect(detailSrc).toContain('char-tab-order');
     expect(detailSrc).toContain('char-tab-writings');
     expect(detailSrc).toContain('GlyphWritingsGallery');

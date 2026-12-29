@@ -116,8 +116,10 @@ describe('averaging V7 real D1 regressions (헦, 䑞, 쒈, 又) & modal copy par
 
     const variantsSrc = fs.readFileSync(new URL('../src/lib/components/StrokeOrderVariants.svelte', import.meta.url), 'utf8');
     const detailSrc = fs.readFileSync(new URL('../src/lib/components/CharDetailPanel.svelte', import.meta.url), 'utf8');
+    const readingsSrc = fs.readFileSync(new URL('../src/lib/components/CharDetailReadingsBar.svelte', import.meta.url), 'utf8');
     expect(variantsSrc).not.toContain('·');
     expect(detailSrc).not.toContain('·');
+    expect(readingsSrc).not.toContain('·');
     expect(variantsSrc).toContain('orderScopeMatched');
     expect(variantsSrc).toContain('unalignedDrawingsLabel');
     expect(variantsSrc).toContain('OVERFLOW_ORDER_KEY');
