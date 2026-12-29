@@ -10,19 +10,19 @@ import type { Point, Stroke } from '../types';
 import { simplify } from '../domain/averaging';
 import { OPTICAL_METRICS_VERSION } from '../domain/fontBuilder';
 import {
-  FONT_CSS_KEY, FONT_MANIFEST_KEY, FONT_PARTS, FONT_REGULAR_KEY, FONT_ZIP_KEY,
+  FONT_CSS_KEY, FONT_MANIFEST_KEY, FONT_PACK_KEY, FONT_PARTS, FONT_REGULAR_KEY, FONT_ZIP_KEY,
   buildFontFaceCss, classifyFontPart, getFontPartSpec, getPartD1IdRanges,
   type FontPartId,
 } from '../domain/fontParts';
 import type { D1Database, R2Bucket, WorkerEnv } from './api/d1Types';
 import { safeJsonParse } from './api/storeCore';
-import { MultipartSfntStream, R2_MULTIPART_PART_SIZE, SFNT_HEADER_SIZE } from './r2MultipartStream';
+import { MultipartSfntStream, R2MultipartByteStream, R2_MULTIPART_PART_SIZE, SFNT_HEADER_SIZE } from './r2MultipartStream';
 import { R2ZipStream } from './r2ZipStream';
 import { StreamingFontPartBuilder, type FinalizedFontPart, type FontManifestFile } from './streamingFontPart';
 
 export {
-  FONT_CSS_KEY, FONT_MANIFEST_KEY, FONT_PARTS, FONT_REGULAR_KEY, FONT_ZIP_KEY,
-  MultipartSfntStream, R2ZipStream, R2_MULTIPART_PART_SIZE, SFNT_HEADER_SIZE,
+  FONT_CSS_KEY, FONT_MANIFEST_KEY, FONT_PACK_KEY, FONT_PARTS, FONT_REGULAR_KEY, FONT_ZIP_KEY,
+  MultipartSfntStream, R2MultipartByteStream, R2ZipStream, R2_MULTIPART_PART_SIZE, SFNT_HEADER_SIZE,
   StreamingFontPartBuilder, classifyFontPart,
 };
 export type { FinalizedFontPart, FontManifestFile, FontPartId };
@@ -54,6 +54,7 @@ export interface FontManifest {
   files: FontManifestFile[];
   zip?: FontManifestArchive;
   css?: FontManifestArchive;
+  fontPack?: FontManifestArchive;
 }
 
 export interface FontBuildRunOptions {
@@ -226,7 +227,8 @@ export async function buildFontsToR2(env: WorkerEnv, opts: FontBuildRunOptions =
       existing.metricsVersion === OPTICAL_METRICS_VERSION &&
       Array.isArray(existing.parts) &&
       existing.parts.length > 0 &&
-      Boolean(existing.zip?.key)
+      Boolean(existing.zip?.key) &&
+      Boolean(existing.fontPack?.key)
     ) {
       return { ok: true, skipped: true, reason: 'unchanged', trigger, manifest: existing };
     }
@@ -242,69 +244,97 @@ export async function buildFontsToR2(env: WorkerEnv, opts: FontBuildRunOptions =
   const finalizedParts: FinalizedFontPart[] = [];
   let totalEncoded = 0;
 
-  for (const partDef of FONT_PARTS) {
-    const spec = getFontPartSpec(partDef.id, baseFamily);
-    const idSlices = getPartD1IdRanges(partDef.id);
-    let activePart: StreamingFontPartBuilder | null = null;
-    let lastCp = -1;
+  const fontPack = new R2MultipartByteStream(
+    bucket,
+    FONT_PACK_KEY,
+    {
+      httpMetadata: { contentType: 'application/json; charset=utf-8', cacheControl: 'private, no-cache' },
+      customMetadata: { metricsVersion: OPTICAL_METRICS_VERSION, version },
+    },
+    partSize
+  );
+  let fontPackCount = 0;
+  let fontPackResult: { sizeBytes: number; etag?: string };
 
-    try {
-      for (const slice of idSlices) {
-        const bucketRange = bucketsByLen.get(slice.idLen);
-        if (!bucketRange) continue;
-        const lo = slice.minId > bucketRange.minId ? slice.minId : bucketRange.minId;
-        const hi = slice.maxId < bucketRange.maxId ? slice.maxId : bucketRange.maxId;
-        if (lo > hi) continue;
+  try {
+    await fontPack.write('{"ok":true,"glyphs":[');
+    for (const partDef of FONT_PARTS) {
+      const spec = getFontPartSpec(partDef.id, baseFamily);
+      const idSlices = getPartD1IdRanges(partDef.id);
+      let activePart: StreamingFontPartBuilder | null = null;
+      let lastCp = -1;
 
-        let cursor = '';
-        let firstPage = true;
-        while (true) {
-          const res = await runWithD1Retry(() =>
-            firstPage
-              ? db
-                  .prepare(
-                    `SELECT glyph_id, char, mean_strokes_json FROM glyphs
-                     WHERE drawing_count > 0 AND glyph_id LIKE 'U+%' AND LENGTH(glyph_id) = ? AND glyph_id >= ? AND glyph_id <= ?
-                     ORDER BY glyph_id ASC LIMIT ?`
-                  )
-                  .bind(slice.idLen, lo, hi, batchSize)
-                  .all<{ glyph_id: string; char: string; mean_strokes_json: string }>()
-              : db
-                  .prepare(
-                    `SELECT glyph_id, char, mean_strokes_json FROM glyphs
-                     WHERE drawing_count > 0 AND glyph_id LIKE 'U+%' AND LENGTH(glyph_id) = ? AND glyph_id > ? AND glyph_id <= ?
-                     ORDER BY glyph_id ASC LIMIT ?`
-                  )
-                  .bind(slice.idLen, cursor, hi, batchSize)
-                  .all<{ glyph_id: string; char: string; mean_strokes_json: string }>()
-          );
-          firstPage = false;
-          const rows = res.results || [];
-          if (rows.length === 0) break;
-          cursor = rows[rows.length - 1].glyph_id;
-          for (let i = 0; i < rows.length; i++) {
-            const cp = parseGlyphCodepoint(rows[i].glyph_id, rows[i].char);
-            if (cp < 0 || cp <= lastCp || classifyFontPart(cp) !== partDef.id) continue;
-            const strokes = simplifyGlyphStrokes(safeJsonParse<Stroke[] | null>(rows[i].mean_strokes_json, null));
-            if (!strokes) continue;
-            if (!activePart) {
-              activePart = new StreamingFontPartBuilder(bucket, { ...spec, version, timestampMs, partSize });
+      try {
+        for (const slice of idSlices) {
+          const bucketRange = bucketsByLen.get(slice.idLen);
+          if (!bucketRange) continue;
+          const lo = slice.minId > bucketRange.minId ? slice.minId : bucketRange.minId;
+          const hi = slice.maxId < bucketRange.maxId ? slice.maxId : bucketRange.maxId;
+          if (lo > hi) continue;
+
+          let cursor = '';
+          let firstPage = true;
+          while (true) {
+            const res = await runWithD1Retry(() =>
+              firstPage
+                ? db
+                    .prepare(
+                      `SELECT glyph_id, char, mean_strokes_json FROM glyphs
+                       WHERE drawing_count > 0 AND glyph_id LIKE 'U+%' AND LENGTH(glyph_id) = ? AND glyph_id >= ? AND glyph_id <= ?
+                       ORDER BY glyph_id ASC LIMIT ?`
+                    )
+                    .bind(slice.idLen, lo, hi, batchSize)
+                    .all<{ glyph_id: string; char: string; mean_strokes_json: string }>()
+                : db
+                    .prepare(
+                      `SELECT glyph_id, char, mean_strokes_json FROM glyphs
+                       WHERE drawing_count > 0 AND glyph_id LIKE 'U+%' AND LENGTH(glyph_id) = ? AND glyph_id > ? AND glyph_id <= ?
+                       ORDER BY glyph_id ASC LIMIT ?`
+                    )
+                    .bind(slice.idLen, cursor, hi, batchSize)
+                    .all<{ glyph_id: string; char: string; mean_strokes_json: string }>()
+            );
+            firstPage = false;
+            const rows = res.results || [];
+            if (rows.length === 0) break;
+            cursor = rows[rows.length - 1].glyph_id;
+            const packPieces: string[] = [];
+            for (let i = 0; i < rows.length; i++) {
+              const cp = parseGlyphCodepoint(rows[i].glyph_id, rows[i].char);
+              if (cp < 0 || cp <= lastCp || classifyFontPart(cp) !== partDef.id) continue;
+              const strokes = simplifyGlyphStrokes(safeJsonParse<Stroke[] | null>(rows[i].mean_strokes_json, null));
+              if (!strokes) continue;
+              if (!activePart) {
+                activePart = new StreamingFontPartBuilder(bucket, { ...spec, version, timestampMs, partSize });
+              }
+              await activePart.addGlyph(cp, strokes);
+              lastCp = cp;
+              totalEncoded++;
+              if (rows[i].char) {
+                packPieces.push(
+                  `${fontPackCount > 0 ? ',' : ''}${JSON.stringify({ id: rows[i].glyph_id, c: rows[i].char, s: strokes })}`
+                );
+                fontPackCount++;
+              }
             }
-            await activePart.addGlyph(cp, strokes);
-            lastCp = cp;
-            totalEncoded++;
+            if (packPieces.length > 0) await fontPack.write(packPieces.join(''));
+            if (rows.length < batchSize || cursor >= hi) break;
           }
-          if (rows.length < batchSize || cursor >= hi) break;
         }
+        if (activePart && activePart.glyphCount > 0) {
+          finalizedParts.push(await activePart.finalize());
+          activePart = null;
+        }
+      } catch (err) {
+        if (activePart) await activePart.abort();
+        throw err;
       }
-      if (activePart && activePart.glyphCount > 0) {
-        finalizedParts.push(await activePart.finalize());
-        activePart = null;
-      }
-    } catch (err) {
-      if (activePart) await activePart.abort();
-      throw err;
     }
+    await fontPack.write(`],"count":${fontPackCount}}`);
+    fontPackResult = await fontPack.complete();
+  } catch (err) {
+    await fontPack.abort();
+    throw err;
   }
 
   const manifestParts: FontManifestFile[] = finalizedParts.map(({ crc32: _crc, ...part }) => part);
@@ -373,6 +403,12 @@ export async function buildFontsToR2(env: WorkerEnv, opts: FontBuildRunOptions =
       filename: FONT_CSS_KEY,
       sizeBytes: cssBytes.byteLength,
       ...(cssObj?.httpEtag || cssObj?.etag ? { etag: cssObj.httpEtag || cssObj.etag } : {}),
+    },
+    fontPack: {
+      key: FONT_PACK_KEY,
+      filename: FONT_PACK_KEY,
+      sizeBytes: fontPackResult.sizeBytes,
+      ...(fontPackResult.etag ? { etag: fontPackResult.etag } : {}),
     },
   };
   await bucket.put(FONT_MANIFEST_KEY, JSON.stringify(manifest), {

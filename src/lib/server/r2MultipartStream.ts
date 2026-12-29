@@ -11,6 +11,64 @@ export const R2_MULTIPART_PART_SIZE = 5 * 1024 * 1024;
 export const SFNT_NUM_TABLES = 10;
 export const SFNT_HEADER_SIZE = 12 + SFNT_NUM_TABLES * 16; // 172 bytes
 const ZERO_PAD = new Uint8Array(4);
+const UTF8_ENCODER = new TextEncoder();
+
+/** Constant-RAM single-buffer R2 Multipart Upload stream (< 6 MiB RAM; atomic `put` when <= partSize). */
+export class R2MultipartByteStream {
+  private readonly buf: Uint8Array;
+  private readonly uploadedParts: R2UploadedPart[] = [];
+  private bufPos = 0;
+  private totalBytes = 0;
+  private upload: R2MultipartUpload | null = null;
+  private nextPartNumber = 1;
+  private aborted = false;
+
+  constructor(
+    private readonly bucket: R2Bucket,
+    private readonly key: string,
+    private readonly putOpts: R2PutOptions,
+    private readonly partSize = R2_MULTIPART_PART_SIZE
+  ) {
+    this.partSize = Math.max(512, Math.floor(partSize));
+    this.buf = new Uint8Array(this.partSize);
+  }
+
+  get byteLength(): number { return this.totalBytes; }
+
+  async write(data: Uint8Array | string): Promise<void> {
+    const bytes = typeof data === 'string' ? UTF8_ENCODER.encode(data) : data;
+    for (let off = 0; off < bytes.length;) {
+      const take = Math.min(this.partSize - this.bufPos, bytes.length - off);
+      this.buf.set(bytes.subarray(off, off + take), this.bufPos);
+      this.bufPos += take;
+      this.totalBytes += take;
+      off += take;
+      if (this.bufPos === this.partSize) {
+        if (!this.upload) this.upload = await this.bucket.createMultipartUpload(this.key, this.putOpts);
+        this.uploadedParts.push(await this.upload.uploadPart(this.nextPartNumber++, this.buf));
+        this.bufPos = 0;
+      }
+    }
+  }
+
+  async complete(): Promise<{ sizeBytes: number; etag?: string }> {
+    if (!this.upload) {
+      const obj = await this.bucket.put(this.key, this.buf.subarray(0, this.bufPos), this.putOpts);
+      return { sizeBytes: this.totalBytes, etag: obj?.httpEtag || obj?.etag };
+    }
+    if (this.bufPos > 0) {
+      this.uploadedParts.push(await this.upload.uploadPart(this.nextPartNumber++, this.buf.subarray(0, this.bufPos)));
+      this.bufPos = 0;
+    }
+    this.uploadedParts.sort((a, b) => a.partNumber - b.partNumber);
+    const obj = await this.upload.complete(this.uploadedParts);
+    return { sizeBytes: this.totalBytes, etag: obj?.httpEtag || obj?.etag };
+  }
+
+  async abort(): Promise<void> {
+    if (this.upload && !this.aborted) { this.aborted = true; await this.upload.abort().catch(() => {}); }
+  }
+}
 
 export class MultipartSfntStream {
   private readonly bucket: R2Bucket;

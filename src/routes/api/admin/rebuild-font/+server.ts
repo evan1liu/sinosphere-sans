@@ -30,6 +30,7 @@ export const POST: RequestHandler = async ({ request, url, platform }) => {
         '/api/font.zip',
         '/api/font.css',
         '/api/font-manifest',
+        '/api/font-pack',
         `/api/font/${FONT_CSS_KEY}`,
         ...FONT_PARTS.map((p) => `/api/font/${p.filename}`),
       ];

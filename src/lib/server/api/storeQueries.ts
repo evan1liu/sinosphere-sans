@@ -3,7 +3,7 @@ import { simplify } from '$lib/domain/averaging';
 import { isCoreCatalogGlyphId, isExtCatalogGlyphId } from '$lib/server/catalog';
 import type { AtlasEntry, BootstrapPayload, Point, Stroke } from '$lib/types';
 import { readDb, type D1Database } from './d1Types';
-import { safeJsonParse } from './storeCore';
+import { runWithD1Retry, safeJsonParse } from './storeCore';
 
 export interface StatsSummary {
   totalDrawings: number;
@@ -205,18 +205,136 @@ export async function queryBootstrapPayload(db: D1Database): Promise<BootstrapPa
   };
 }
 
-export async function queryFontPack(
-  db: D1Database
-): Promise<{ ok: true; count: number; glyphs: Array<{ id: string; c: string; s: Stroke[] }> }> {
+export const FONT_PACK_PAGE_SIZE = 1000;
+const UTF8 = new TextEncoder();
+const FONT_PACK_COLS = 'glyph_id, char, drawing_count, mean_strokes_json';
+const FONT_PACK_ORD = 'ORDER BY drawing_count DESC, glyph_id ASC';
+
+export interface FontPackEntry { id: string; c: string; s: Stroke[] }
+export interface FontPackCursor { drawingCount: number; glyphId: string }
+export interface FontPackPage { glyphs: FontPackEntry[]; nextCursor: FontPackCursor | null; hasMore: boolean }
+type FontPackRow = { glyph_id: string; char: string; drawing_count: number; mean_strokes_json: string };
+
+/** Bounded keyset page via `idx_glyphs_count` reading col 6 `mean_strokes_json` (O(pageSize) RAM & D1 I/O). */
+export async function queryFontPackPage(
+  db: D1Database,
+  { cursor = null, pageSize = FONT_PACK_PAGE_SIZE }: { cursor?: FontPackCursor | null; pageSize?: number } = {}
+): Promise<FontPackPage> {
+  const limit = Math.max(1, Math.min(1000, Math.trunc(Number(pageSize) || FONT_PACK_PAGE_SIZE)));
   const rdb = readDb(db);
-  // Read `mean_strokes_json` (col 6, BEFORE ~461 MB `groups_json` col 7) — ~56x less D1 I/O!
-  const res = await rdb
-    .prepare('SELECT glyph_id, char, mean_strokes_json FROM glyphs WHERE drawing_count > 0 ORDER BY drawing_count DESC')
-    .all<{ glyph_id: string; char: string; mean_strokes_json: string }>();
-  const glyphs: Array<{ id: string; c: string; s: Stroke[] }> = [];
-  for (const row of res.results || []) {
+  let rows: FontPackRow[];
+  if (!cursor) {
+    rows =
+      (
+        await runWithD1Retry(
+          () =>
+            rdb
+              .prepare(`SELECT ${FONT_PACK_COLS} FROM glyphs WHERE drawing_count > 0 ${FONT_PACK_ORD} LIMIT ?1`)
+              .bind(limit)
+              .all<FontPackRow>(),
+          4,
+          800
+        )
+      ).results || [];
+  } else {
+    const sameCount =
+      (
+        await runWithD1Retry(
+          () =>
+            rdb
+              .prepare(
+                `SELECT ${FONT_PACK_COLS} FROM glyphs WHERE drawing_count = ?1 AND glyph_id > ?2 ${FONT_PACK_ORD} LIMIT ?3`
+              )
+              .bind(cursor.drawingCount, cursor.glyphId, limit)
+              .all<FontPackRow>(),
+          4,
+          800
+        )
+      ).results || [];
+    if (sameCount.length < limit && cursor.drawingCount > 1) {
+      const rem = limit - sameCount.length;
+      const lowerCount =
+        (
+          await runWithD1Retry(
+            () =>
+              rdb
+                .prepare(
+                  `SELECT ${FONT_PACK_COLS} FROM glyphs WHERE drawing_count > 0 AND drawing_count < ?1 ${FONT_PACK_ORD} LIMIT ?2`
+                )
+                .bind(cursor.drawingCount, rem)
+                .all<FontPackRow>(),
+            4,
+            800
+          )
+        ).results || [];
+      rows = sameCount.length > 0 ? [...sameCount, ...lowerCount] : lowerCount;
+    } else {
+      rows = sameCount;
+    }
+  }
+  const glyphs: FontPackEntry[] = [];
+  for (const row of rows) {
     const entry = compactStrokesToAtlasEntry(1, row.mean_strokes_json);
     if (entry?.s && entry.s.length > 0 && row.char) glyphs.push({ id: row.glyph_id, c: row.char, s: entry.s });
+  }
+  const hasMore = rows.length >= limit;
+  const last = rows[rows.length - 1];
+  return { glyphs, nextCursor: hasMore && last ? { drawingCount: Number(last.drawing_count) || 0, glyphId: last.glyph_id } : null, hasMore };
+}
+
+/** Pull-based constant-RAM JSON stream: `{"ok":true,"glyphs":[...],"count":N}`. */
+export function createFontPackJsonStream(
+  db: D1Database,
+  firstPage: FontPackPage,
+  pageSize = FONT_PACK_PAGE_SIZE
+): ReadableStream<Uint8Array> {
+  let pending: FontPackPage | null = firstPage;
+  let cursor = firstPage.nextCursor;
+  let hasMore = firstPage.hasMore;
+  let opened = false, emitted = 0, closed = false;
+
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (closed) return;
+      try {
+        const page = pending ?? (hasMore && cursor ? await queryFontPackPage(db, { cursor, pageSize }) : null);
+        pending = null;
+        if (!page) {
+          closed = true;
+          controller.enqueue(UTF8.encode(`],"count":${emitted}}`));
+          controller.close();
+          return;
+        }
+        cursor = page.nextCursor;
+        hasMore = page.hasMore;
+        const isFirst = !opened;
+        opened = true;
+        const isFinal = !hasMore || !cursor;
+        const pieces: string[] = isFirst ? ['{"ok":true,"glyphs":['] : [];
+        for (const g of page.glyphs) {
+          pieces.push((emitted++ > 0 ? ',' : '') + JSON.stringify(g));
+        }
+        if (isFinal) pieces.push(`],"count":${emitted}}`);
+        controller.enqueue(UTF8.encode(pieces.join('')));
+        if (isFinal) { closed = true; controller.close(); }
+      } catch (err) {
+        closed = true;
+        controller.error(err);
+      }
+    },
+  });
+}
+
+export async function queryFontPack(
+  db: D1Database,
+  opts: { pageSize?: number } = {}
+): Promise<{ ok: true; count: number; glyphs: FontPackEntry[] }> {
+  const glyphs: FontPackEntry[] = [];
+  for (let cursor: FontPackCursor | null = null; ;) {
+    const page = await queryFontPackPage(db, { cursor, pageSize: opts.pageSize ?? FONT_PACK_PAGE_SIZE });
+    glyphs.push(...page.glyphs);
+    if (!page.hasMore || !page.nextCursor) break;
+    cursor = page.nextCursor;
   }
   return { ok: true, count: glyphs.length, glyphs };
 }
