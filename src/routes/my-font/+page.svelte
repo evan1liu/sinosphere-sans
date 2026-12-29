@@ -168,7 +168,7 @@
   }
 
   async function handleDownload(): Promise<void> {
-    if (!unlocked || building) return;
+    if (!canWriteLetter || !unlocked || building) return;
     building = true;
     buildError = '';
     buildProgress = { phase: 'loading_assets', current: 0, total: bmpCount, percent: 4, message: '' };
@@ -230,131 +230,128 @@
     </div>
   {/if}
 
-  <section class="lab-panel mf-download-card {canWriteLetter ? 'is-complete' : ''}" aria-label={t(appState.dict, 'myFontDownloadTtf')}>
-    {#if canWriteLetter}
-      <div class="mf-complete-row" id="my-font-complete-status" in:fade={{ duration: motionDuration(240) }}>
-        <span class="mf-complete-summary">
-          <Icon name="check" size={14} class="mf-complete-icon" />
-          <span>{label('myFontRefineTrainedCount', 'Learned from {n} characters', { n: PERSONAL_FONT_STEPS })}</span>
-        </span>
-        <span class="mf-complete-count">{PERSONAL_FONT_STEPS} / {PERSONAL_FONT_STEPS}</span>
-      </div>
-    {/if}
+  {#if canWriteLetter}
+    <div class="mf-download-stage" transition:slide={{ duration: motionDuration(320), easing: cubicOut }}>
+      <section class="lab-panel mf-download-card" aria-label={t(appState.dict, 'myFontDownloadTtf')} in:fade={{ duration: motionDuration(240) }}>
+        <div class="mf-complete-row" id="my-font-complete-status">
+          <span class="mf-complete-summary">
+            <Icon name="check" size={14} class="mf-complete-icon" />
+            <span>{label('myFontRefineTrainedCount', 'Learned from {n} characters', { n: PERSONAL_FONT_STEPS })}</span>
+          </span>
+          <span class="mf-complete-count">{PERSONAL_FONT_STEPS} / {PERSONAL_FONT_STEPS}</span>
+        </div>
 
-    <div class="mf-download-controls">
-      <label class="mf-field mf-download-name-field" for="my-font-name-input">
-        <span class="mf-field-label">{t(appState.dict, 'myFontNameOptionalLabel')}</span>
-        <input
-          type="text"
-          class="mf-name-input"
-          id="my-font-name-input"
-          bind:value={name}
-          maxlength={32}
-          autocomplete="off"
-          placeholder=""
-        />
-      </label>
+        <div class="mf-download-controls">
+          <label class="mf-field mf-download-name-field" for="my-font-name-input">
+            <span class="mf-field-label">{t(appState.dict, 'myFontNameOptionalLabel')}</span>
+            <input
+              type="text"
+              class="mf-name-input"
+              id="my-font-name-input"
+              bind:value={name}
+              maxlength={32}
+              autocomplete="off"
+              placeholder=""
+            />
+          </label>
 
-      <div class="mf-field mf-download-region-field">
-        <span class="mf-field-label" id="my-font-region-label">{t(appState.dict, 'myFontRegionLabel')}</span>
-        <div class="mf-region-grid" id="my-font-region-selector" role="radiogroup" aria-labelledby="my-font-region-label">
-          {#each PERSONAL_FONT_REGIONS as opt (opt.id)}
+          <div class="mf-field mf-download-region-field">
+            <span class="mf-field-label" id="my-font-region-label">{t(appState.dict, 'myFontRegionLabel')}</span>
+            <div class="mf-region-grid" id="my-font-region-selector" role="radiogroup" aria-labelledby="my-font-region-label">
+              {#each PERSONAL_FONT_REGIONS as opt (opt.id)}
+                <button
+                  type="button"
+                  id="my-font-region-{opt.id}"
+                  class="mf-region-btn {region === opt.id ? 'is-active' : ''}"
+                  role="radio"
+                  aria-checked={region === opt.id}
+                  disabled={building}
+                  onclick={() => handleRegionChange(opt.id)}
+                >
+                  <span class="mf-region-flag" aria-hidden="true">{opt.flag}</span>
+                  <span class="mf-region-code">{opt.label}</span>
+                </button>
+              {/each}
+            </div>
+          </div>
+        </div>
+
+        <div class="mf-download-head">
+          <div class="mf-font-id">
+            <span class="mf-font-name">{fontDisplayName}</span>
+            <span class="mf-font-meta">
+              <span>{formatCount(bmpCount)} {t(appState.dict, 'myFontGlyphsUnit')}</span>
+              <span>{region.toUpperCase()}</span>
+              <span>.ttf</span>
+            </span>
+          </div>
+          <div class="mf-download-actions">
             <button
               type="button"
-              id="my-font-region-{opt.id}"
-              class="mf-region-btn {region === opt.id ? 'is-active' : ''}"
-              role="radio"
-              aria-checked={region === opt.id}
-              disabled={building}
-              onclick={() => handleRegionChange(opt.id)}
+              class="btn-ghost mf-letter-cta-btn {letterStudioOpen ? 'active' : ''}"
+              id="my-font-write-letter-btn"
+              aria-expanded={letterStudioOpen}
+              aria-controls="my-font-letter-stage"
+              onclick={handleToggleLetterStudio}
             >
-              <span class="mf-region-flag" aria-hidden="true">{opt.flag}</span>
-              <span class="mf-region-code">{opt.label}</span>
+              <Icon name="mail" size={14} />
+              <span>{label('myFontTabLetter', 'Write a Letter')}</span>
             </button>
-          {/each}
+            {#if building}
+              <button type="button" class="btn-ghost mf-cancel-btn" onclick={() => engine.cancel()}>
+                <span>{t(appState.dict, 'myFontCancel')}</span>
+              </button>
+            {/if}
+            <button
+              type="button"
+              class="cta-pill mf-download-btn"
+              id="my-font-download-btn"
+              disabled={!unlocked || building || reencodingRegion}
+              onclick={handleDownload}
+            >
+              <Icon name={building || reencodingRegion ? 'loader-2' : 'download'} size={16} class={building || reencodingRegion ? 'mf-spin' : ''} />
+              <span>{t(appState.dict, 'myFontDownloadTtf')}</span>
+            </button>
+          </div>
         </div>
-      </div>
-    </div>
 
-    <div class="mf-download-head">
-      <div class="mf-font-id">
-        <span class="mf-font-name">{fontDisplayName}</span>
-        <span class="mf-font-meta">
-          <span>{formatCount(bmpCount)} {t(appState.dict, 'myFontGlyphsUnit')}</span>
-          <span>{region.toUpperCase()}</span>
-          <span>.ttf</span>
-        </span>
-      </div>
-      <div class="mf-download-actions">
-        {#if canWriteLetter}
-          <button
-            type="button"
-            class="btn-ghost mf-letter-cta-btn {letterStudioOpen ? 'active' : ''}"
-            id="my-font-write-letter-btn"
-            aria-expanded={letterStudioOpen}
-            aria-controls="my-font-letter-stage"
-            in:fade={{ duration: motionDuration(240) }}
-            onclick={handleToggleLetterStudio}
-          >
-            <Icon name="mail" size={14} />
-            <span>{label('myFontTabLetter', 'Write a Letter')}</span>
-          </button>
+        {#if building && buildProgress}
+          <div class="mf-build-progress" role="status" aria-live="polite">
+            <div class="mf-status-row">
+              <span>{buildProgress.message}</span>
+              {#if buildProgress.total > 0}
+                <span class="mf-status-pct">{formatCount(buildProgress.current)} / {formatCount(buildProgress.total)}</span>
+              {/if}
+            </div>
+            <div class="mf-progress-track" aria-hidden="true">
+              <div class="mf-progress-fill" style="width:{Math.max(4, buildProgress.percent)}%;"></div>
+            </div>
+          </div>
         {/if}
-        {#if building}
-          <button type="button" class="btn-ghost mf-cancel-btn" onclick={() => engine.cancel()}>
-            <span>{t(appState.dict, 'myFontCancel')}</span>
-          </button>
+
+        {#if buildError}
+          <div class="inline-alert error mf-build-alert" role="alert">{buildError}</div>
         {/if}
-        <button
-          type="button"
-          class="cta-pill mf-download-btn"
-          id="my-font-download-btn"
-          disabled={!unlocked || building || reencodingRegion}
-          onclick={handleDownload}
-        >
-          <Icon name={building || reencodingRegion ? 'loader-2' : 'download'} size={16} class={building || reencodingRegion ? 'mf-spin' : ''} />
-          <span>{t(appState.dict, 'myFontDownloadTtf')}</span>
-        </button>
-      </div>
+
+        {#if buildResult && !building}
+          <div class="mf-ready-box" role="status" aria-live="polite">
+            <a class="mf-redownload-link" href={buildResult.downloadUrl} download={buildResult.filename}>
+              <Icon name="check" size={15} />
+              <span>{buildResult.filename}</span>
+            </a>
+            <p class="mf-install-tip">{t(appState.dict, 'myFontInstallTip')}</p>
+          </div>
+        {/if}
+
+        <div class="mf-restart-row">
+          <button type="button" class="btn-ghost mf-restart-btn" id="my-font-restart-btn" disabled={building} onclick={handleRestart}>
+            <Icon name="rotate-ccw" size={14} />
+            <span>{t(appState.dict, 'myFontRestart')}</span>
+          </button>
+        </div>
+      </section>
     </div>
-
-    {#if building && buildProgress}
-      <div class="mf-build-progress" role="status" aria-live="polite">
-        <div class="mf-status-row">
-          <span>{buildProgress.message}</span>
-          {#if buildProgress.total > 0}
-            <span class="mf-status-pct">{formatCount(buildProgress.current)} / {formatCount(buildProgress.total)}</span>
-          {/if}
-        </div>
-        <div class="mf-progress-track" aria-hidden="true">
-          <div class="mf-progress-fill" style="width:{Math.max(4, buildProgress.percent)}%;"></div>
-        </div>
-      </div>
-    {/if}
-
-    {#if buildError}
-      <div class="inline-alert error mf-build-alert" role="alert">{buildError}</div>
-    {/if}
-
-    {#if buildResult && !building}
-      <div class="mf-ready-box" role="status" aria-live="polite">
-        <a class="mf-redownload-link" href={buildResult.downloadUrl} download={buildResult.filename}>
-          <Icon name="check" size={15} />
-          <span>{buildResult.filename}</span>
-        </a>
-        <p class="mf-install-tip">{t(appState.dict, 'myFontInstallTip')}</p>
-      </div>
-    {/if}
-
-    {#if samples.length > 0}
-      <div class="mf-restart-row">
-        <button type="button" class="btn-ghost mf-restart-btn" id="my-font-restart-btn" disabled={building} onclick={handleRestart}>
-          <Icon name="rotate-ccw" size={14} />
-          <span>{t(appState.dict, 'myFontRestart', { n: PERSONAL_FONT_STEPS })}</span>
-        </button>
-      </div>
-    {/if}
-  </section>
+  {/if}
 
   {#if canWriteLetter && letterStudioOpen}
     <div
@@ -387,7 +384,8 @@
     align-self: flex-start;
   }
 
-  .mf-writing-stage {
+  .mf-writing-stage,
+  .mf-download-stage {
     width: 100%;
     margin-top: 8px;
   }
@@ -551,12 +549,6 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
-    margin-top: 20px;
-    transition: margin-top 0.3s var(--ease-apple, cubic-bezier(0.22, 1, 0.36, 1));
-  }
-
-  .mf-download-card.is-complete {
-    margin-top: 10px;
   }
 
   .mf-download-head {

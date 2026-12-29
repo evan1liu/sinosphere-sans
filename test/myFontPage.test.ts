@@ -270,12 +270,16 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
     }
   });
 
-  it('places the regional glyph standard selector inside the final .ttf download card in [cn, jp, kr, tw, hk] order (#3802)', () => {
+  it('gates the entire download/export card behind 30/30 completion and places the regional glyph standard selector inside it in [cn, jp, kr, tw, hk] order (#3802)', () => {
     const pageSrc = read(PAGE);
     const studioSrc = read(STUDIO);
-    const downloadSrc = sliceBetween(pageSrc, '<section class="lab-panel mf-download-card', '</section>');
+    const gatedDownloadStage = sliceBetween(pageSrc, '{#if canWriteLetter}', '{#if canWriteLetter && letterStudioOpen}');
+    const downloadSrc = sliceBetween(gatedDownloadStage, '<section class="lab-panel mf-download-card', '</section>');
 
-    // Optional font name + regional standard selector live inside the download card
+    // Entire download/export card (name, region, Write a Letter, Download .ttf, Start over) is strictly gated behind canWriteLetter (30/30 completion)
+    expect(gatedDownloadStage).toContain('class="mf-download-stage"');
+    expect(gatedDownloadStage).toContain('transition:slide=');
+    expect(downloadSrc).toContain('id="my-font-complete-status"');
     expect(downloadSrc).toContain('id="my-font-name-input"');
     expect(downloadSrc).toContain('myFontNameOptionalLabel');
     expect(downloadSrc).toContain('placeholder=""');
@@ -285,10 +289,25 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
     expect(downloadSrc).toContain('handleRegionChange(opt.id)');
     expect(downloadSrc).toContain('id="my-font-download-btn"');
     expect(downloadSrc).toContain('id="my-font-write-letter-btn"');
+    expect(downloadSrc).toContain('id="my-font-restart-btn"');
+    expect(downloadSrc).toContain("t(appState.dict, 'myFontRestart')");
+    expect(downloadSrc).not.toContain("'myFontRestart',");
 
-    // Region selector does NOT appear outside the download card
-    const beforeDownload = pageSrc.slice(0, pageSrc.indexOf('<section class="lab-panel mf-download-card'));
-    expect(beforeDownload).not.toContain('my-font-region-selector');
+    // None of the download card controls appear before the {#if canWriteLetter} completion gate
+    const beforeGate = pageSrc.slice(0, pageSrc.indexOf('{#if canWriteLetter}'));
+    for (const gatedToken of [
+      'mf-download-card',
+      'my-font-region-selector',
+      'my-font-name-input',
+      'my-font-download-btn',
+      'my-font-write-letter-btn',
+      'my-font-restart-btn',
+    ]) {
+      expect(beforeGate, `${gatedToken} must not render before 30/30 completion`).not.toContain(gatedToken);
+    }
+
+    const downloadFn = sliceBetween(pageSrc, 'async function handleDownload(', 'onMount(');
+    expect(downloadFn).toContain('if (!canWriteLetter || !unlocked || building) return;');
 
     // Switching region re-encodes live and invalidates stale Letter Studio glyphs
     const regionFn = sliceBetween(pageSrc, 'function handleRegionChange(', 'function handleRestart(');
@@ -533,5 +552,51 @@ describe('my-font copy regressions', () => {
     expect(source).not.toContain('myFontUnlockNote');
     expect(i18n).not.toContain('myFontUnlockNote');
     expect(i18n.toLowerCase()).not.toMatch(/staging.{0,30}preview|preview.{0,30}staging/);
+  });
+
+  it('replaces confusing "Write 30 new characters" restart copy across all 6 locales and shows a simple learning-your-handwriting cue', () => {
+    const i18nRaw = read(I18N);
+    const i18n = JSON.parse(i18nRaw) as Record<string, Record<string, string>>;
+    const refineSrc = read(REFINE);
+
+    // Confusing restart wording is completely gone across every locale
+    for (const banned of [
+      'Write {n} new characters',
+      'Write 30 new characters',
+      '重新寫 {n} 個字',
+      '重新写 {n} 个字',
+      '新しく {n} 文字を書く',
+      '새 {n}글자 쓰기',
+    ]) {
+      expect(i18nRaw).not.toContain(banned);
+    }
+
+    expect(i18n.en.myFontRestart).toBe('Start over');
+    expect(i18n['zh-TW'].myFontRestart).toBe('重新開始');
+    expect(i18n['zh-HK'].myFontRestart).toBe('重新開始');
+    expect(i18n['zh-CN'].myFontRestart).toBe('重新开始');
+    expect(i18n.ja.myFontRestart).toBe('やり直す');
+    expect(i18n.ko.myFontRestart).toBe('다시 시작');
+    for (const [locale, dict] of Object.entries(i18n)) {
+      expect(dict.myFontRestart, `${locale}.myFontRestart must not interpolate {n}`).not.toContain('{n}');
+    }
+
+    // Simple learning-your-handwriting cue is rendered in PersonalFontRefine and localized across all 6 locales
+    expect(refineSrc).toContain("label('myFontRefineHeading', 'Learning your handwriting')");
+    expect(refineSrc).toContain("label('myFontRefineUpdating', 'Updating your style…')");
+    expect(refineSrc).toContain('id="my-font-learning-cue"');
+    expect(refineSrc).toContain('class="mf-learning-dot');
+    expect(refineSrc).toContain('id="my-font-refine-progress"');
+
+    expect(i18n.en.myFontRefineHeading).toBe('Learning your handwriting');
+    expect(i18n['zh-TW'].myFontRefineHeading).toBe('正在學習你的筆跡');
+    expect(i18n['zh-HK'].myFontRefineHeading).toBe('正在學習你嘅筆跡');
+    expect(i18n['zh-CN'].myFontRefineHeading).toBe('正在学习你的笔迹');
+    expect(i18n.ja.myFontRefineHeading).toBe('あなたの筆跡を学習中');
+    expect(i18n.ko.myFontRefineHeading).toBe('손글씨를 학습하는 중');
+    for (const [locale, dict] of Object.entries(i18n)) {
+      expect(dict.myFontRefineHeading.length, `${locale}.myFontRefineHeading`).toBeGreaterThan(0);
+      expect(dict.myFontRefineUpdating.length, `${locale}.myFontRefineUpdating`).toBeGreaterThan(0);
+    }
   });
 });

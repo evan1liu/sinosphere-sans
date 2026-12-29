@@ -89,14 +89,10 @@
   const clampedCount = $derived(Math.min(samples.length, PERSONAL_FONT_STEPS));
   const progressPercent = $derived(Math.min(100, (clampedCount / PERSONAL_FONT_STEPS) * 100));
   const inspectLabel = $derived(t(dict, 'playInspectChar'));
-  const headingText = $derived(t(dict, 'myFontTitle'));
+  const headingText = $derived(label('myFontRefineHeading', 'Learning your handwriting'));
+  const learningCueText = $derived(adapting ? label('myFontRefineUpdating', 'Updating your style…') : headingText);
   const overlayPredictedWidth = $derived(adaptiveStrokeWidth(STROKE_WIDTH.STANDARD, comparedPredicted.length || 1));
   const overlayActualWidth = $derived(adaptiveStrokeWidth(STROKE_WIDTH.STANDARD, comparedActual.length || 1));
-
-  const statusText = $derived.by(() => {
-    if (adapting) return label('myFontRefineUpdating', 'Updating your handwriting model…');
-    return `${clampedCount} / ${PERSONAL_FONT_STEPS}`;
-  });
 
   function prefetchPrediction(target: PersonalFontPrompt, targetRegion: PersonalFontRegion, targetSamples: PersonalFontReference[]): void {
     const seq = ++predictionSeq;
@@ -255,12 +251,12 @@
   </div>
 
   <div class="mf-refine-head">
-    <h2 class="mf-refine-title">{headingText}</h2>
-    <span class="mf-refine-status" role="status" aria-live="polite">
-      {#if adapting}
-        <Icon name="loader-2" size={13} class="mf-spin" />
-      {/if}
-      <span>{statusText}</span>
+    <div class="mf-refine-cue" role="status" aria-live="polite">
+      <span class="mf-learning-dot {adapting ? 'is-updating' : ''}" aria-hidden="true"></span>
+      <h2 class="mf-refine-title" id="my-font-learning-cue">{learningCueText}</h2>
+    </div>
+    <span class="mf-refine-status" id="my-font-refine-progress">
+      {clampedCount} / {PERSONAL_FONT_STEPS}
     </span>
   </div>
 
@@ -438,15 +434,56 @@
   .mf-refine-head {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     gap: 6px 14px;
     width: 100%;
   }
 
+  .mf-refine-cue {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .mf-learning-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--seal);
+    flex-shrink: 0;
+    opacity: 0.85;
+    animation: mf-learn-pulse 2.4s ease-in-out infinite;
+  }
+
+  .mf-learning-dot.is-updating {
+    opacity: 1;
+    box-shadow: 0 0 0 3px var(--seal-soft);
+    animation: mf-learn-pulse 0.85s ease-in-out infinite;
+  }
+
+  @keyframes mf-learn-pulse {
+    0%, 100% {
+      opacity: 0.45;
+      transform: scale(0.9);
+    }
+    50% {
+      opacity: 1;
+      transform: scale(1.08);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mf-learning-dot {
+      animation: none;
+      opacity: 0.85;
+    }
+  }
+
   .mf-refine-title {
     margin: 0;
-    font-size: 16px;
+    font-size: 15px;
     font-weight: 600;
     letter-spacing: -0.015em;
     color: var(--ink);
