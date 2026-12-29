@@ -55,6 +55,7 @@
   const allCharactersDone = $derived(isPersonalFontComplete(samples.length));
   const showWritingPanel = $derived(!writingCompleted);
   const canWriteLetter = $derived(allCharactersDone && writingCompleted);
+  const isReadyCentered = $derived(canWriteLetter && !letterStudioOpen);
 
   function motionDuration(ms: number): number {
     if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return 0;
@@ -193,7 +194,7 @@
 
 <SeoHead seo={data.seo} />
 
-<main class="page-container mf-page letter-page">
+<main class="page-container mf-page letter-page {isReadyCentered ? 'is-ready-centered' : ''}">
   <h1 class="sr-only">{t(appState.dict, 'myFontTitle')}</h1>
   <BackButton fallbackHref="/" />
 
@@ -213,7 +214,10 @@
   {/if}
 
   {#if canWriteLetter}
-    <div class="mf-download-stage" transition:slide={{ duration: motionDuration(320), easing: cubicOut }}>
+    <div
+      class="mf-download-stage {isReadyCentered ? 'is-centered' : ''}"
+      transition:slide={{ duration: motionDuration(320), easing: cubicOut }}
+    >
       <section class="lab-panel mf-download-card" aria-labelledby="my-font-ready-title" in:fade={{ duration: motionDuration(240) }}>
         <div class="mf-ready-hero">
           <h2 class="mf-ready-title" id="my-font-ready-title">
@@ -329,14 +333,30 @@
     flex: 1;
   }
 
+  .mf-page.is-ready-centered {
+    padding-bottom: 72px;
+  }
+
   .mf-page :global(.page-back-btn) {
     align-self: flex-start;
   }
 
-  .mf-writing-stage,
+  .mf-writing-stage {
+    width: 100%;
+    margin-top: 8px;
+  }
+
   .mf-download-stage {
     width: 100%;
     margin-top: 8px;
+    display: flex;
+    justify-content: center;
+  }
+
+  .mf-download-stage.is-centered {
+    flex: 1;
+    align-items: center;
+    margin-top: 0;
   }
 
   .mf-letter-stage {
@@ -348,22 +368,25 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 22px;
-    padding: 34px 24px 20px;
+    width: min(100%, 456px);
+    gap: 16px;
+    padding: 24px 24px 18px;
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card);
   }
 
   .mf-ready-hero {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 20px;
+    gap: 14px;
     width: 100%;
     text-align: center;
   }
 
   .mf-ready-title {
     margin: 0;
-    font-size: 20px;
+    font-size: 19px;
     font-weight: 600;
     letter-spacing: -0.02em;
     line-height: 1.35;
@@ -375,17 +398,17 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    gap: 12px;
+    gap: 10px;
   }
 
   .mf-letter-cta-btn {
-    min-height: 46px;
-    padding: 0 24px;
+    min-height: 44px;
+    padding: 0 20px;
     border-radius: 999px;
-    font-size: 14.5px;
+    font-size: 14px;
     font-weight: 600;
     letter-spacing: -0.01em;
-    gap: 8px;
+    gap: 7px;
     white-space: nowrap;
     cursor: pointer;
     transition:
@@ -410,9 +433,9 @@
   }
 
   .mf-download-btn {
-    min-height: 46px;
-    padding: 0 26px;
-    font-size: 14.5px;
+    min-height: 44px;
+    padding: 0 22px;
+    font-size: 14px;
     cursor: pointer;
   }
 
@@ -424,7 +447,7 @@
   }
 
   .mf-cancel-btn {
-    min-height: 46px;
+    min-height: 44px;
     padding: 0 16px;
     border-radius: 999px;
     cursor: pointer;
@@ -434,7 +457,7 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    width: min(480px, 100%);
+    width: 100%;
   }
 
   .mf-status-row {
@@ -470,7 +493,7 @@
   }
 
   .mf-build-alert {
-    width: min(480px, 100%);
+    width: 100%;
     margin: 0;
   }
 
@@ -478,7 +501,7 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    width: min(480px, 100%);
+    width: 100%;
     padding: 12px 14px;
     border-radius: var(--radius-sm);
     background: var(--ok-bg);
@@ -510,16 +533,16 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    gap: 10px 20px;
+    gap: 8px 14px;
     width: 100%;
-    padding-top: 16px;
+    padding-top: 14px;
     border-top: 1px solid var(--hairline);
   }
 
   .mf-option-group {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     min-width: 0;
   }
 
@@ -622,34 +645,43 @@
   }
 
   @media (max-width: 560px) {
+    .mf-page.is-ready-centered {
+      padding-bottom: 64px;
+    }
+
     .mf-download-card {
-      padding: 24px 16px 18px;
-      gap: 18px;
+      padding: 20px 16px 16px;
+      gap: 14px;
+    }
+
+    .mf-ready-hero {
+      gap: 12px;
     }
 
     .mf-ready-title {
-      font-size: 18px;
+      font-size: 17.5px;
     }
 
     .mf-download-actions {
       width: 100%;
+      gap: 8px;
     }
 
     .mf-letter-cta-btn,
     .mf-download-btn {
       flex: 1 1 140px;
-      min-height: 44px;
-      padding: 0 16px;
+      min-height: 42px;
+      padding: 0 14px;
     }
 
     .mf-download-options {
-      padding-top: 14px;
+      padding-top: 12px;
     }
 
     .mf-option-region {
       flex-direction: column;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       width: 100%;
     }
 
@@ -660,7 +692,7 @@
     }
 
     .mf-region-btn {
-      height: 32px;
+      height: 30px;
       padding: 0 4px;
       gap: 3px;
     }

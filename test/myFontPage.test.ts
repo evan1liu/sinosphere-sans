@@ -277,8 +277,25 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
     const downloadSrc = sliceBetween(gatedDownloadStage, '<section class="lab-panel mf-download-card', '</section>');
 
     // Entire completion/download card is strictly gated behind canWriteLetter (30/30 completion)
-    expect(gatedDownloadStage).toContain('class="mf-download-stage"');
+    // and centers vertically + horizontally with compact card proportions while Letter Studio is closed
+    expect(pageSrc).toContain('const isReadyCentered = $derived(canWriteLetter && !letterStudioOpen);');
+    expect(pageSrc).toContain("isReadyCentered ? 'is-ready-centered' : ''");
+    expect(gatedDownloadStage).toContain('class="mf-download-stage {isReadyCentered ? \'is-centered\' : \'\'}"');
     expect(gatedDownloadStage).toContain('transition:slide=');
+
+    const downloadStageRule = sliceBetween(pageSrc, '.mf-download-stage {', '}');
+    expect(downloadStageRule).toContain('display: flex;');
+    expect(downloadStageRule).toContain('justify-content: center;');
+
+    const centeredStageRule = sliceBetween(pageSrc, '.mf-download-stage.is-centered {', '}');
+    expect(centeredStageRule).toContain('flex: 1;');
+    expect(centeredStageRule).toContain('align-items: center;');
+    expect(centeredStageRule).toContain('margin-top: 0;');
+
+    const downloadCardRule = sliceBetween(pageSrc, '.mf-download-card {', '}');
+    expect(downloadCardRule).toContain('width: min(100%, 456px);');
+    expect(downloadCardRule).toContain('gap: 16px;');
+    expect(downloadCardRule).toContain('padding: 24px 24px 18px;');
 
     // Single action-oriented title replaces "Learned from 30 characters" and "30 / 30"
     expect(downloadSrc).toContain('id="my-font-ready-title"');
