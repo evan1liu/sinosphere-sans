@@ -13,3 +13,4 @@ wrangler.jsonc
 *.local
 *.log
 .DS_Store
+scripts/lexicon_batch_*.json

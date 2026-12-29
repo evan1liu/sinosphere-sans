@@ -4,6 +4,16 @@
  * `src/lib/server/data/charLexiconData.json`.
  *
  * Re-runnable whenever new batches (e.g. `lexicon_batch_3.json`) are added.
+ *
+ * The raw batch source files are untracked/gitignored and archived in Cloudflare R2:
+ *   sinosphere-sans-fonts/backups/lexicon-source/lexicon_batch_*.json
+ *   (lexicon_batch_1.json, lexicon_batch_2.json, lexicon_batch_3.json,
+ *    lexicon_batch_3b.json, lexicon_batch_4.json)
+ *
+ * Restore any batch locally via:
+ *   npx wrangler r2 object get --remote \
+ *     "sinosphere-sans-fonts/backups/lexicon-source/<filename>" \
+ *     --file "scripts/<filename>"
  */
 import fs from 'node:fs';
 import path from 'node:path';
