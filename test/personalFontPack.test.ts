@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import {
   NUM_POINTS,
+  REGION_TO_MODEL_ID,
   alignTargetStrokes,
   decodePackedSkeletonFloat,
   packDecoderBatch,
   packedSkeletonToCanvasStrokes,
   parseSkeletonPack,
+  partialAlignTargetStrokes,
   predTensorToCanvasStrokes,
   resampleCanvasStrokes,
 } from '$lib/utils/personalFontPack';
@@ -79,6 +81,45 @@ describe('personalFontPack', () => {
 
     const alreadyAligned = alignTargetStrokes(canon, canon, 1);
     for (let i = 0; i < canon.length; i++) expect(alreadyAligned[i]).toBeCloseTo(canon[i], 6);
+  });
+
+  it('partial-Hungarian aligns both exact and cursive/merged stroke counts (parity with model/v5/geometry_v5.py)', () => {
+    expect(REGION_TO_MODEL_ID).toEqual({ cn: 0, tw: 1, hk: 2, jp: 3, kr: 4 });
+
+    const canonStrokes: Stroke[] = [
+      [[200, 200], [800, 200]], // 0: top horiz
+      [[500, 200], [500, 800]], // 1: center vert
+      [[200, 800], [800, 800]], // 2: bottom horiz
+    ];
+    const canon = makeResampled(canonStrokes);
+
+    // Case 1: cursive writer merges/omits stroke 1 (draws only 2 strokes, reordered & reversed)
+    const cursiveWriter = makeResampled([
+      [[790, 810], [210, 795]], // matches canon 2 (reversed!)
+      [[210, 205], [790, 195]], // matches canon 0 (forward)
+    ]);
+    const resCursive = partialAlignTargetStrokes(canon, 3, cursiveWriter, 2);
+    expect(Array.from(resCursive.matchMask)).toEqual([1, 0, 1]);
+    const stride = NUM_POINTS * 2;
+    // Slot 0 matched forward
+    expect(resCursive.matchedData[0]).toBeCloseTo(0.21, 3);
+    expect(resCursive.matchedData[15 * 2]).toBeCloseTo(0.79, 3);
+    // Slot 1 unmatched -> zeros
+    expect(resCursive.matchedData[stride]).toBe(0);
+    // Slot 2 matched and reversed back to left->right
+    expect(resCursive.matchedData[2 * stride]).toBeCloseTo(0.21, 3);
+    expect(resCursive.matchedData[2 * stride + 15 * 2]).toBeCloseTo(0.79, 3);
+
+    // Case 2: writer draws an extra stroke (sy > sx)
+    const extraWriter = makeResampled([
+      [[205, 195], [795, 205]], // matches canon 0
+      [[505, 205], [495, 795]], // matches canon 1
+      [[205, 795], [795, 805]], // matches canon 2
+      [[100, 500], [150, 520]], // stray extra dot
+    ]);
+    const resExtra = partialAlignTargetStrokes(canon, 3, extraWriter, 4);
+    expect(Array.from(resExtra.matchMask)).toEqual([1, 1, 1]);
+    expect(resExtra.matchedData[stride]).toBeCloseTo(0.505, 3);
   });
 
   it('parses real exported skel_core_v4.bin, decodes float skeletons, & packs decoder batch cleanly', () => {

@@ -1,8 +1,18 @@
 import type { Stroke } from '$lib/types';
+import type { PersonalFontRegion } from '$lib/domain/personalFontTypes';
 
 export const SKEL_MAGIC = 'SSSKEL04';
 export const NUM_POINTS = 16;
 export const MAX_STROKES = 48;
+
+/** Exact parity with sinosphere-font-ml/export/common.py ID_TO_REGION. */
+export const REGION_TO_MODEL_ID: Readonly<Record<PersonalFontRegion, number>> = {
+  cn: 0,
+  tw: 1,
+  hk: 2,
+  jp: 3,
+  kr: 4,
+};
 
 export interface PackedSkeleton {
   codepoint: number;
@@ -291,6 +301,221 @@ export function alignTargetStrokes(
     }
   }
   return aligned;
+}
+
+/** BBox-centered glyph normalization matching model/v5/geometry_v5.py:_normalize_glyph_for_matching. */
+function normalizeGlyphForMatching(
+  data: Float32Array,
+  numStrokes: number,
+  numPoints = NUM_POINTS
+): { normed: Float32Array; lengths: Float64Array; rawCentroids: Float64Array; normCentroids: Float64Array } {
+  const stride = numPoints * 2;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let s = 0; s < numStrokes; s++) {
+    const base = s * stride;
+    for (let p = 0; p < numPoints; p++) {
+      const x = data[base + p * 2];
+      const y = data[base + p * 2 + 1];
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  const cx = 0.5 * (minX + maxX);
+  const cy = 0.5 * (minY + maxY);
+  const invW = 1 / Math.max(maxX - minX, 0.15);
+  const invH = 1 / Math.max(maxY - minY, 0.15);
+  const invP = 1 / numPoints;
+
+  const normed = new Float32Array(numStrokes * stride);
+  const lengths = new Float64Array(numStrokes);
+  const rawCentroids = new Float64Array(numStrokes * 2);
+  const normCentroids = new Float64Array(numStrokes * 2);
+
+  for (let s = 0; s < numStrokes; s++) {
+    const base = s * stride;
+    let rSumX = 0;
+    let rSumY = 0;
+    let nSumX = 0;
+    let nSumY = 0;
+    let len = 0;
+    for (let p = 0; p < numPoints; p++) {
+      const rx = data[base + p * 2];
+      const ry = data[base + p * 2 + 1];
+      const nx = (rx - cx) * invW;
+      const ny = (ry - cy) * invH;
+      normed[base + p * 2] = nx;
+      normed[base + p * 2 + 1] = ny;
+      rSumX += rx;
+      rSumY += ry;
+      nSumX += nx;
+      nSumY += ny;
+      if (p > 0) {
+        const px = normed[base + (p - 1) * 2];
+        const py = normed[base + (p - 1) * 2 + 1];
+        len += Math.hypot(nx - px, ny - py);
+      }
+    }
+    lengths[s] = len;
+    rawCentroids[s * 2] = rSumX * invP;
+    rawCentroids[s * 2 + 1] = rSumY * invP;
+    normCentroids[s * 2] = nSumX * invP;
+    normCentroids[s * 2 + 1] = nSumY * invP;
+  }
+  return { normed, lengths, rawCentroids, normCentroids };
+}
+
+/**
+ * Exact parity with sinosphere-font-ml/model/v5/geometry_v5.py:partial_hungarian_align_strokes:
+ * Optimal partial Hungarian alignment for BOTH exact (sx === sy) and cursive/merged (sx !== sy) glyphs.
+ */
+export function partialAlignTargetStrokes(
+  canonicalData: Float32Array,
+  canonicalStrokes: number,
+  targetData: Float32Array,
+  targetStrokes: number,
+  maxMatchCost = 0.48,
+  numPoints = NUM_POINTS
+): { matchedData: Float32Array; matchMask: Uint8Array } {
+  const sx = Math.max(0, canonicalStrokes);
+  const sy = Math.max(0, targetStrokes);
+  const stride = numPoints * 2;
+  const matchedData = new Float32Array(sx * stride);
+  const matchMask = new Uint8Array(sx);
+  if (sx === 0 || sy === 0 || canonicalData.length < sx * stride || targetData.length < sy * stride) {
+    return { matchedData, matchMask };
+  }
+
+  const xNorm = normalizeGlyphForMatching(canonicalData, sx, numPoints);
+  const yNorm = normalizeGlyphForMatching(targetData, sy, numPoints);
+
+  const mid = Math.floor(numPoints / 2);
+  const revMid = numPoints - 1 - mid;
+  const last = numPoints - 1;
+  const invP = 1 / numPoints;
+  const isExact = sx === sy;
+
+  const n = Math.max(sx, sy);
+  const bestCost = new Float64Array(sx * sy);
+  const solveCost = new Float64Array(n * n);
+  const revBetter = new Uint8Array(sx * sy);
+
+  for (let r = 0; r < sx; r++) {
+    const aBase = r * stride;
+    const ax0 = xNorm.normed[aBase];
+    const ay0 = xNorm.normed[aBase + 1];
+    const axLast = xNorm.normed[aBase + last * 2];
+    const ayLast = xNorm.normed[aBase + last * 2 + 1];
+    const axMid = xNorm.normed[aBase + mid * 2];
+    const ayMid = xNorm.normed[aBase + mid * 2 + 1];
+    const xcx = xNorm.normCentroids[r * 2];
+    const xcy = xNorm.normCentroids[r * 2 + 1];
+    const rxCx = xNorm.rawCentroids[r * 2];
+    const rxCy = xNorm.rawCentroids[r * 2 + 1];
+    const xLen = xNorm.lengths[r];
+
+    for (let c = 0; c < sy; c++) {
+      const bBase = c * stride;
+      const bx0 = yNorm.normed[bBase];
+      const by0 = yNorm.normed[bBase + 1];
+      const bxLast = yNorm.normed[bBase + last * 2];
+      const byLast = yNorm.normed[bBase + last * 2 + 1];
+      const bxMid = yNorm.normed[bBase + mid * 2];
+      const byMid = yNorm.normed[bBase + mid * 2 + 1];
+      const bxRevMid = yNorm.normed[bBase + revMid * 2];
+      const byRevMid = yNorm.normed[bBase + revMid * 2 + 1];
+
+      const cCent = Math.hypot(xcx - yNorm.normCentroids[c * 2], xcy - yNorm.normCentroids[c * 2 + 1]);
+      const cLen = Math.abs(xLen - yNorm.lengths[c]);
+
+      let sumFwd = 0;
+      let sumRev = 0;
+      for (let p = 0; p < numPoints; p++) {
+        const ax = xNorm.normed[aBase + p * 2];
+        const ay = xNorm.normed[aBase + p * 2 + 1];
+        const fp = bBase + p * 2;
+        const rp = bBase + (last - p) * 2;
+        sumFwd += Math.hypot(ax - yNorm.normed[fp], ay - yNorm.normed[fp + 1]);
+        sumRev += Math.hypot(ax - yNorm.normed[rp], ay - yNorm.normed[rp + 1]);
+      }
+
+      const epFwd =
+        0.4 * Math.hypot(ax0 - bx0, ay0 - by0) +
+        0.4 * Math.hypot(axLast - bxLast, ayLast - byLast) +
+        0.2 * Math.hypot(axMid - bxMid, ayMid - byMid);
+      const epRev =
+        0.4 * Math.hypot(ax0 - bxLast, ay0 - byLast) +
+        0.4 * Math.hypot(axLast - bx0, ayLast - by0) +
+        0.2 * Math.hypot(axMid - bxRevMid, ayMid - byRevMid);
+
+      const cFwd = 0.35 * cCent + 0.35 * epFwd + 0.2 * (sumFwd * invP) + 0.1 * cLen;
+      const cRev = 0.35 * cCent + 0.35 * epRev + 0.2 * (sumRev * invP) + 0.1 * cLen;
+
+      const idx = r * sy + c;
+      let best = cFwd;
+      if (cRev < cFwd - 1e-4) {
+        revBetter[idx] = 1;
+        best = cRev;
+      }
+      bestCost[idx] = best;
+      if (isExact) {
+        const rawCent = Math.hypot(rxCx - yNorm.rawCentroids[c * 2], rxCy - yNorm.rawCentroids[c * 2 + 1]);
+        solveCost[r * n + c] = 0.85 * best + 0.15 * rawCent;
+      } else {
+        solveCost[r * n + c] = best;
+      }
+    }
+  }
+
+  const colOfRow = n === 1 ? new Int32Array([0]) : solveHungarian(solveCost, n);
+
+  const assignStroke = (r: number, c: number) => {
+    const flip = revBetter[r * sy + c] === 1;
+    const dstBase = r * stride;
+    const srcBase = c * stride;
+    if (!flip) {
+      matchedData.set(targetData.subarray(srcBase, srcBase + stride), dstBase);
+    } else {
+      for (let p = 0; p < numPoints; p++) {
+        const sp = srcBase + (last - p) * 2;
+        matchedData[dstBase + p * 2] = targetData[sp];
+        matchedData[dstBase + p * 2 + 1] = targetData[sp + 1];
+      }
+    }
+    matchMask[r] = 1;
+  };
+
+  if (isExact) {
+    for (let r = 0; r < sx; r++) assignStroke(r, colOfRow[r]);
+  } else {
+    let accepted = 0;
+    let bestR = -1;
+    let bestC = -1;
+    let bestVal = Infinity;
+    for (let r = 0; r < sx; r++) {
+      const c = colOfRow[r];
+      if (c < 0 || c >= sy) continue;
+      const costVal = bestCost[r * sy + c];
+      if (costVal < bestVal) {
+        bestVal = costVal;
+        bestR = r;
+        bestC = c;
+      }
+      if (costVal <= maxMatchCost) {
+        assignStroke(r, c);
+        accepted++;
+      }
+    }
+    if (accepted === 0 && bestR >= 0 && bestVal <= maxMatchCost * 1.4) {
+      assignStroke(bestR, bestC);
+    }
+  }
+
+  return { matchedData, matchMask };
 }
 
 /** Decode PackedSkeleton uint8 bytes into canvas-space Stroke[] (0..1000). */

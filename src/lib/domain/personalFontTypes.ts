@@ -35,6 +35,13 @@ export interface PersonalFontProgress {
 
 export interface PersonalFontManifest {
   version: string;
+  arch?: string;
+  decoderMode?: string;
+  odeSteps?: number;
+  cfgScale?: number;
+  solver?: string;
+  dStyle?: number;
+  numStyleQueries?: number;
   coreCount: number;
   bmpCount: number;
   files: Record<string, { size: number }>;

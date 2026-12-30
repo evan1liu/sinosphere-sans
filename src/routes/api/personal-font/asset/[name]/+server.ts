@@ -1,18 +1,34 @@
 import type { RequestHandler } from './$types';
 
-const ALLOWED_ASSETS: Readonly<Record<string, { contentType: string; cacheControl: string }>> = {
-  'manifest_v4.json': { contentType: 'application/json; charset=utf-8', cacheControl: 'public, max-age=60, s-maxage=60' },
-  'encoder_int8.onnx': { contentType: 'application/octet-stream', cacheControl: 'public, max-age=31536000, immutable' },
-  'decoder_int8.onnx': { contentType: 'application/octet-stream', cacheControl: 'public, max-age=31536000, immutable' },
-  'skel_core_v4.bin': { contentType: 'application/octet-stream', cacheControl: 'public, max-age=31536000, immutable' },
-  'skel_bmp_v4.bin': { contentType: 'application/octet-stream', cacheControl: 'public, max-age=31536000, immutable' },
-  'skel_reg_cn_v4.bin': { contentType: 'application/octet-stream', cacheControl: 'public, max-age=31536000, immutable' },
-  'skel_reg_tw_v4.bin': { contentType: 'application/octet-stream', cacheControl: 'public, max-age=31536000, immutable' },
-  'skel_reg_hk_v4.bin': { contentType: 'application/octet-stream', cacheControl: 'public, max-age=31536000, immutable' },
-  'skel_reg_jp_v4.bin': { contentType: 'application/octet-stream', cacheControl: 'public, max-age=31536000, immutable' },
-  'skel_reg_kr_v4.bin': { contentType: 'application/octet-stream', cacheControl: 'public, max-age=31536000, immutable' },
-  'ort-wasm-simd-threaded.wasm': { contentType: 'application/wasm', cacheControl: 'public, max-age=31536000, immutable' },
-  'ort-wasm-simd-threaded.mjs': { contentType: 'application/javascript; charset=utf-8', cacheControl: 'public, max-age=31536000, immutable' },
+interface AssetSpec {
+  r2Key: string;
+  contentType: string;
+  cacheControl: string;
+}
+
+const IMMUTABLE_BIN = 'public, max-age=31536000, immutable';
+const MANIFEST_CACHE = 'public, max-age=60, s-maxage=60';
+
+const ALLOWED_ASSETS: Readonly<Record<string, AssetSpec>> = {
+  // V5.1 isolated staging assets (never overwrites personal-font/v4/*)
+  'manifest_v5_1.json': { r2Key: 'personal-font/v5.1/manifest_v5_1.json', contentType: 'application/json; charset=utf-8', cacheControl: MANIFEST_CACHE },
+  'encoder_v5_1_int8.onnx': { r2Key: 'personal-font/v5.1/encoder_v5_1_int8.onnx', contentType: 'application/octet-stream', cacheControl: IMMUTABLE_BIN },
+  'flow_base_v5_1.onnx': { r2Key: 'personal-font/v5.1/flow_base_v5_1.onnx', contentType: 'application/octet-stream', cacheControl: IMMUTABLE_BIN },
+  'flow_step_v5_1_int8.onnx': { r2Key: 'personal-font/v5.1/flow_step_v5_1_int8.onnx', contentType: 'application/octet-stream', cacheControl: IMMUTABLE_BIN },
+
+  // Shared skeleton packs, ORT WASM runtime, and backwards-compatible V4 assets
+  'manifest_v4.json': { r2Key: 'personal-font/v4/manifest_v4.json', contentType: 'application/json; charset=utf-8', cacheControl: MANIFEST_CACHE },
+  'encoder_int8.onnx': { r2Key: 'personal-font/v4/encoder_int8.onnx', contentType: 'application/octet-stream', cacheControl: IMMUTABLE_BIN },
+  'decoder_int8.onnx': { r2Key: 'personal-font/v4/decoder_int8.onnx', contentType: 'application/octet-stream', cacheControl: IMMUTABLE_BIN },
+  'skel_core_v4.bin': { r2Key: 'personal-font/v4/skel_core_v4.bin', contentType: 'application/octet-stream', cacheControl: IMMUTABLE_BIN },
+  'skel_bmp_v4.bin': { r2Key: 'personal-font/v4/skel_bmp_v4.bin', contentType: 'application/octet-stream', cacheControl: IMMUTABLE_BIN },
+  'skel_reg_cn_v4.bin': { r2Key: 'personal-font/v4/skel_reg_cn_v4.bin', contentType: 'application/octet-stream', cacheControl: IMMUTABLE_BIN },
+  'skel_reg_tw_v4.bin': { r2Key: 'personal-font/v4/skel_reg_tw_v4.bin', contentType: 'application/octet-stream', cacheControl: IMMUTABLE_BIN },
+  'skel_reg_hk_v4.bin': { r2Key: 'personal-font/v4/skel_reg_hk_v4.bin', contentType: 'application/octet-stream', cacheControl: IMMUTABLE_BIN },
+  'skel_reg_jp_v4.bin': { r2Key: 'personal-font/v4/skel_reg_jp_v4.bin', contentType: 'application/octet-stream', cacheControl: IMMUTABLE_BIN },
+  'skel_reg_kr_v4.bin': { r2Key: 'personal-font/v4/skel_reg_kr_v4.bin', contentType: 'application/octet-stream', cacheControl: IMMUTABLE_BIN },
+  'ort-wasm-simd-threaded.wasm': { r2Key: 'personal-font/v4/ort-wasm-simd-threaded.wasm', contentType: 'application/wasm', cacheControl: IMMUTABLE_BIN },
+  'ort-wasm-simd-threaded.mjs': { r2Key: 'personal-font/v4/ort-wasm-simd-threaded.mjs', contentType: 'application/javascript; charset=utf-8', cacheControl: IMMUTABLE_BIN },
 };
 
 const CORS_HEADERS: Record<string, string> = {
@@ -40,7 +56,7 @@ async function serveAsset(
     });
   }
 
-  const key = `personal-font/v4/${name}`;
+  const key = spec.r2Key;
   const obj = method === 'HEAD' ? await bucket.head(key) : await bucket.get(key);
   if (!obj) {
     return new Response(JSON.stringify({ ok: false, error: 'Asset missing from bucket.' }), {

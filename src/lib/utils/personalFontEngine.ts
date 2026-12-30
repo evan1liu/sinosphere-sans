@@ -9,7 +9,7 @@ import type {
 } from '$lib/domain/personalFontTypes';
 
 export async function fetchMyFontManifest(): Promise<PersonalFontManifest> {
-  const res = await fetch('/api/personal-font/asset/manifest_v4.json', { cache: 'no-cache' });
+  const res = await fetch('/api/personal-font/asset/manifest_v5_1.json', { cache: 'no-cache' });
   if (!res.ok) throw new Error(`Failed to load font manifest (HTTP ${res.status})`);
   return (await res.json()) as PersonalFontManifest;
 }

@@ -5,6 +5,7 @@ import { resolveFontNaming } from '$lib/domain/personalFontSession';
 import { fitBox } from '$lib/domain/strokeGeometry';
 import type { Stroke } from '$lib/types';
 import type {
+  PersonalFontManifest,
   PersonalFontPreviewGlyph,
   PersonalFontProgress,
   PersonalFontReference,
@@ -14,20 +15,29 @@ import type {
 import {
   MAX_STROKES,
   NUM_POINTS,
-  alignTargetStrokes,
+  REGION_TO_MODEL_ID,
   decodePackedSkeletonFloat,
   packDecoderBatch,
   packedSkeletonToCanvasStrokes,
   parseSkeletonPack,
+  partialAlignTargetStrokes,
   predTensorToCanvasStrokes,
   resampleCanvasStrokes,
   type PackedSkeleton,
 } from '$lib/utils/personalFontPack';
 
-const CACHE_NAME = 'sinosphere-personal-font-v4';
+const CACHE_NAME = 'sinosphere-personal-font-v5.1';
 const ASSET_BASE = '/api/personal-font/asset';
+const MANIFEST_ASSET = 'manifest_v5_1.json';
+const ENCODER_ASSET = 'encoder_v5_1_int8.onnx';
+const FLOW_BASE_ASSET = 'flow_base_v5_1.onnx';
+const FLOW_STEP_ASSET = 'flow_step_v5_1_int8.onnx';
 /** Letter Studio preview cap (comfortably above the letter composer's MAX_LETTER_LEN). */
 const MAX_PREVIEW_CHARS = 240;
+
+const DEFAULT_ODE_STEPS = 2;
+const DEFAULT_D_STYLE = 384;
+const DEFAULT_STYLE_QUERIES = 16;
 
 ort.env.wasm.numThreads = 1;
 ort.env.wasm.proxy = false;
@@ -37,9 +47,14 @@ ort.env.wasm.wasmPaths = {
 };
 
 let encoderSession: ort.InferenceSession | null = null;
-let decoderSession: ort.InferenceSession | null = null;
+let flowBaseSession: ort.InferenceSession | null = null;
+let flowStepSession: ort.InferenceSession | null = null;
 let coreSkeletons: Map<number, PackedSkeleton> | null = null;
 let bmpSkeletons: Map<number, PackedSkeleton> | null = null;
+
+let odeSteps = DEFAULT_ODE_STEPS;
+let dStyle = DEFAULT_D_STYLE;
+let numStyleQueries = DEFAULT_STYLE_QUERIES;
 
 let cachedStyleKey = '';
 let cachedRegion: PersonalFontRegion | null = null;
@@ -62,16 +77,39 @@ function resetStyleState(): void {
   decodedGlyphCache.clear();
 }
 
-let resolvedModelVersionPromise: Promise<string> | null = null;
+interface ResolvedModelConfig {
+  version: string;
+  odeSteps: number;
+  dStyle: number;
+  numStyleQueries: number;
+}
 
-function resolveModelVersion(): Promise<string> {
-  if (!resolvedModelVersionPromise) {
-    resolvedModelVersionPromise = fetch(`${ASSET_BASE}/manifest_v4.json`, { cache: 'no-cache' })
-      .then((res) => (res.ok ? (res.json() as Promise<{ version?: string }>) : null))
-      .then((data) => (typeof data?.version === 'string' && data.version.trim() ? data.version.trim() : 'v4'))
-      .catch(() => 'v4');
+let resolvedModelConfigPromise: Promise<ResolvedModelConfig> | null = null;
+
+function resolveModelConfig(): Promise<ResolvedModelConfig> {
+  if (!resolvedModelConfigPromise) {
+    resolvedModelConfigPromise = fetch(`${ASSET_BASE}/${MANIFEST_ASSET}`, { cache: 'no-cache' })
+      .then((res) => (res.ok ? (res.json() as Promise<Partial<PersonalFontManifest>>) : null))
+      .then((data) => ({
+        version: typeof data?.version === 'string' && data.version.trim() ? data.version.trim() : 'v5.1',
+        odeSteps:
+          typeof data?.odeSteps === 'number' && Number.isInteger(data.odeSteps) && data.odeSteps >= 1 && data.odeSteps <= 8
+            ? data.odeSteps
+            : DEFAULT_ODE_STEPS,
+        dStyle: typeof data?.dStyle === 'number' && data.dStyle > 0 ? data.dStyle : DEFAULT_D_STYLE,
+        numStyleQueries:
+          typeof data?.numStyleQueries === 'number' && data.numStyleQueries > 0
+            ? data.numStyleQueries
+            : DEFAULT_STYLE_QUERIES,
+      }))
+      .catch(() => ({
+        version: 'v5.1',
+        odeSteps: DEFAULT_ODE_STEPS,
+        dStyle: DEFAULT_D_STYLE,
+        numStyleQueries: DEFAULT_STYLE_QUERIES,
+      }));
   }
-  return resolvedModelVersionPromise;
+  return resolvedModelConfigPromise;
 }
 
 async function fetchCachedBinary(assetName: string, versionTag?: string): Promise<ArrayBuffer> {
@@ -123,20 +161,35 @@ async function loadCoreAndModels(id: number): Promise<void> {
   };
 
   if (!coreSkeletons) {
-    emitProgress(id, { phase: 'loading_assets', current: 1, total: 3, percent: 15, message: 'Loading character skeletons...' });
+    emitProgress(id, { phase: 'loading_assets', current: 1, total: 4, percent: 15, message: 'Loading character skeletons...' });
     const buf = await fetchCachedBinary('skel_core_v4.bin');
     coreSkeletons = parseSkeletonPack(buf);
   }
-  const modelVersion = !encoderSession || !decoderSession ? await resolveModelVersion() : '';
+
+  const needsModels = !encoderSession || !flowBaseSession || !flowStepSession;
+  let modelVersion = '';
+  if (needsModels) {
+    const cfg = await resolveModelConfig();
+    modelVersion = cfg.version;
+    odeSteps = cfg.odeSteps;
+    dStyle = cfg.dStyle;
+    numStyleQueries = cfg.numStyleQueries;
+  }
+
   if (!encoderSession) {
-    emitProgress(id, { phase: 'loading_assets', current: 2, total: 3, percent: 45, message: 'Loading style encoder...' });
-    const buf = await fetchCachedBinary('encoder_int8.onnx', modelVersion);
+    emitProgress(id, { phase: 'loading_assets', current: 2, total: 4, percent: 40, message: 'Loading style encoder...' });
+    const buf = await fetchCachedBinary(ENCODER_ASSET, modelVersion);
     encoderSession = await ort.InferenceSession.create(new Uint8Array(buf), sessionOpts);
   }
-  if (!decoderSession) {
-    emitProgress(id, { phase: 'loading_assets', current: 3, total: 3, percent: 85, message: 'Loading stroke generator...' });
-    const buf = await fetchCachedBinary('decoder_int8.onnx', modelVersion);
-    decoderSession = await ort.InferenceSession.create(new Uint8Array(buf), sessionOpts);
+  if (!flowBaseSession) {
+    emitProgress(id, { phase: 'loading_assets', current: 3, total: 4, percent: 62, message: 'Loading stroke alignment model...' });
+    const buf = await fetchCachedBinary(FLOW_BASE_ASSET, modelVersion);
+    flowBaseSession = await ort.InferenceSession.create(new Uint8Array(buf), sessionOpts);
+  }
+  if (!flowStepSession) {
+    emitProgress(id, { phase: 'loading_assets', current: 4, total: 4, percent: 85, message: 'Loading stroke generator...' });
+    const buf = await fetchCachedBinary(FLOW_STEP_ASSET, modelVersion);
+    flowStepSession = await ort.InferenceSession.create(new Uint8Array(buf), sessionOpts);
   }
 }
 
@@ -173,7 +226,7 @@ function ensureBmpPack(id: number): Promise<Map<number, PackedSkeleton>> {
   return bmpReady;
 }
 
-/** Serialize encoder & decoder runs so live-adapt encodes, previews, region switches, and .ttf builds never overlap in WASM. */
+/** Serialize encoder & flow runs so live-adapt encodes, previews, region switches, and .ttf builds never overlap in WASM. */
 let encoderChain: Promise<unknown> = Promise.resolve();
 function runEncoder(feeds: Record<string, ort.Tensor>): ReturnType<ort.InferenceSession['run']> {
   const next = encoderChain.then(() => encoderSession!.run(feeds));
@@ -182,8 +235,67 @@ function runEncoder(feeds: Record<string, ort.Tensor>): ReturnType<ort.Inference
 }
 
 let decoderChain: Promise<unknown> = Promise.resolve();
-function runDecoder(feeds: Record<string, ort.Tensor>): ReturnType<ort.InferenceSession['run']> {
-  const next = decoderChain.then(() => decoderSession!.run(feeds));
+function runFlowDecode(
+  tgtX: Float32Array,
+  tgtXMask: Uint8Array,
+  B: number,
+  S: number,
+  zBank: Float32Array,
+  zGlobal: Float32Array
+): Promise<Float32Array> {
+  const next = decoderChain.then(async () => {
+    const tgtXTensor = new ort.Tensor('float32', tgtX, [B, S, NUM_POINTS, 2]);
+    const tgtXMaskTensor = new ort.Tensor('bool', tgtXMask, [B, S]);
+    const zBankTensor = new ort.Tensor('float32', zBank, [1, numStyleQueries, dStyle]);
+    const zGlobalTensor = new ort.Tensor('float32', zGlobal, [1, dStyle]);
+
+    // 1. Hierarchical Global + Per-Radical Affine base x_0 = x_base (computed once per batch)
+    const baseOut = await flowBaseSession!.run({
+      tgt_x: tgtXTensor,
+      tgt_x_mask: tgtXMaskTensor,
+      z_bank: zBankTensor,
+      z_global: zGlobalTensor,
+    });
+    const xBaseData = new Float32Array(baseOut.x_base.data as Float32Array);
+    const xBaseTensor = new ort.Tensor('float32', xBaseData, [B, S, NUM_POINTS, 2]);
+
+    const x = new Float32Array(xBaseData.length);
+    const strokeStride = NUM_POINTS * 2;
+    for (let bs = 0; bs < B * S; bs++) {
+      if (tgtXMask[bs]) {
+        const off = bs * strokeStride;
+        for (let k = 0; k < strokeStride; k++) x[off + k] = xBaseData[off + k];
+      }
+    }
+
+    // 2. Smooth Rectified Flow Euler ODE integration (cfg_scale = 1.0, odeSteps = 2)
+    const steps = Math.max(1, odeSteps);
+    const dt = 1 / steps;
+    for (let step = 0; step < steps; step++) {
+      const tBuf = new Float32Array(B);
+      tBuf.fill(step * dt);
+      const stepOut = await flowStepSession!.run({
+        x_t: new ort.Tensor('float32', x, [B, S, NUM_POINTS, 2]),
+        t: new ort.Tensor('float32', tBuf, [B]),
+        tgt_x: tgtXTensor,
+        tgt_x_mask: tgtXMaskTensor,
+        x_base: xBaseTensor,
+        z_bank: zBankTensor,
+        z_global: zGlobalTensor,
+      });
+      const vel = stepOut.velocity.data as Float32Array;
+      for (let bs = 0; bs < B * S; bs++) {
+        const off = bs * strokeStride;
+        if (tgtXMask[bs]) {
+          for (let k = 0; k < strokeStride; k++) x[off + k] += dt * vel[off + k];
+        } else {
+          for (let k = 0; k < strokeStride; k++) x[off + k] = 0;
+        }
+      }
+    }
+
+    return x;
+  });
   decoderChain = next.catch(() => undefined);
   return next;
 }
@@ -206,7 +318,7 @@ async function encodeWriterStyle(
   const base = bmpSkeletons ?? coreSkeletons!;
 
   const pairs: Array<{ x: PackedSkeleton; yData: Float32Array; yStrokes: number }> = [];
-  // V4's WriterStyleBank Perceiver takes a variable K of 1..64 references natively.
+  // V5.1 WriterStyleEncoderV5 Perceiver takes a variable K of 1..64 references natively.
   for (const ref of refs.slice(0, 64)) {
     const cp = ref.char.codePointAt(0);
     if (!cp) continue;
@@ -240,6 +352,8 @@ async function encodeWriterStyle(
   const refXMask = new Uint8Array(K * S);
   const refY = new Float32Array(K * S * NUM_POINTS * 2);
   const refYMask = new Uint8Array(K * S);
+  const refYMatched = new Float32Array(K * S * NUM_POINTS * 2);
+  const refMatchMask = new Uint8Array(K * S);
   const refMask = new Uint8Array(K);
   const refExact = new Uint8Array(K);
 
@@ -251,23 +365,32 @@ async function encodeWriterStyle(
     const sy = Math.min(MAX_STROKES, yStrokes);
     const isExact = sx === sy && sx > 0;
     refExact[i] = isExact ? 1 : 0;
-    // Match train/dataset.py: Hungarian-align stroke order & direction for exact-stroke-count pairs.
-    const alignedY = isExact ? alignTargetStrokes(xDecoded.data, yData, sx) : yData;
+
+    // Match model/v5/geometry_v5.py: partial Hungarian alignment for BOTH exact and cursive/merged pairs.
+    const { matchedData, matchMask } = partialAlignTargetStrokes(xDecoded.data, sx, yData, sy);
+    const yInput = isExact ? matchedData : yData;
+
     const baseOff = i * S * NUM_POINTS * 2;
     const maskOff = i * S;
     for (let s = 0; s < sx; s++) {
       refXMask[maskOff + s] = 1;
+      refMatchMask[maskOff + s] = matchMask[s];
       const srcOff = s * NUM_POINTS * 2;
       const dstOff = baseOff + srcOff;
-      for (let k = 0; k < NUM_POINTS * 2; k++) refX[dstOff + k] = xDecoded.data[srcOff + k];
+      for (let k = 0; k < NUM_POINTS * 2; k++) {
+        refX[dstOff + k] = xDecoded.data[srcOff + k];
+        refYMatched[dstOff + k] = matchedData[srcOff + k];
+      }
     }
     for (let s = 0; s < sy; s++) {
       refYMask[maskOff + s] = 1;
       const srcOff = s * NUM_POINTS * 2;
       const dstOff = baseOff + srcOff;
-      for (let k = 0; k < NUM_POINTS * 2; k++) refY[dstOff + k] = alignedY[srcOff + k];
+      for (let k = 0; k < NUM_POINTS * 2; k++) refY[dstOff + k] = yInput[srcOff + k];
     }
   }
+
+  const writerRegion = new BigInt64Array([BigInt(REGION_TO_MODEL_ID[region] ?? 6)]);
 
   const t0 = performance.now();
   const out = await runEncoder({
@@ -277,6 +400,9 @@ async function encodeWriterStyle(
     ref_y_mask: new ort.Tensor('bool', refYMask, [1, K, S]),
     ref_mask: new ort.Tensor('bool', refMask, [1, K]),
     ref_exact: new ort.Tensor('bool', refExact, [1, K]),
+    ref_y_matched: new ort.Tensor('float32', refYMatched, [1, K, S, NUM_POINTS, 2]),
+    ref_match_mask: new ort.Tensor('bool', refMatchMask, [1, K, S]),
+    writer_region: new ort.Tensor('int64', writerRegion, [1]),
   });
 
   cachedZBank = new Float32Array(out.z_bank.data as Float32Array);
@@ -340,7 +466,7 @@ async function previewText(
   const uniqueMissing: number[] = [];
   const skelByCp = new Map<number, PackedSkeleton>();
 
-  // Every glyph (including the writer's own style samples) is synthesized by the neural decoder
+  // Every glyph (including the writer's own style samples) is synthesized by the neural flow generator
   // from its canonical / regional skeleton + (z_bank, z_global); only already-decoded ones are skipped.
   for (const ch of chars) {
     const cp = ch.codePointAt(0);
@@ -362,13 +488,7 @@ async function previewText(
   const styleKeyAtStart = cachedStyleKey;
   if (toDecode.length > 0) {
     const { tgtX, tgtXMask, B, S } = packDecoderBatch(toDecode);
-    const out = await runDecoder({
-      tgt_x: new ort.Tensor('float32', tgtX, [B, S, NUM_POINTS, 2]),
-      tgt_x_mask: new ort.Tensor('bool', tgtXMask, [B, S]),
-      z_bank: new ort.Tensor('float32', cachedZBank!, [1, 8, 256]),
-      z_global: new ort.Tensor('float32', cachedZGlobal!, [1, 256]),
-    });
-    const pred = out.pred_strokes.data as Float32Array;
+    const pred = await runFlowDecode(tgtX, tgtXMask, B, S, cachedZBank!, cachedZGlobal!);
     if (styleKeyAtStart === cachedStyleKey) {
       for (let i = 0; i < B; i++) {
         const sk = toDecode[i];
@@ -404,7 +524,7 @@ async function buildPersonalFont(
   }
 
   // Merge base pack + regional overrides (only for codepoints in base pack so tier size stays exact!).
-  // Every glyph, including the writer's own style samples, is decoded by the neural decoder.
+  // Every glyph, including the writer's own style samples, is decoded by the neural flow generator.
   const targets: PackedSkeleton[] = [];
   const glyphEntries: FontGlyphEntry[] = [];
   for (const [cp, baseSk] of basePack.entries()) targets.push(regMap.get(cp) ?? baseSk);
@@ -412,22 +532,16 @@ async function buildPersonalFont(
   // Sort by stroke count before batching -> tight per-batch S padding gives 3x-5x faster WASM inference!
   targets.sort((a, b) => a.numStrokes - b.numStrokes);
 
-  const BATCH_SIZE = 32;
+  const BATCH_SIZE = 16;
   const total = targets.length;
-  const zBankTensor = new ort.Tensor('float32', cachedZBank!, [1, 8, 256]);
-  const zGlobalTensor = new ort.Tensor('float32', cachedZGlobal!, [1, 256]);
+  const zBankSnapshot = cachedZBank!;
+  const zGlobalSnapshot = cachedZGlobal!;
 
   for (let start = 0; start < total; start += BATCH_SIZE) {
     if (myToken !== activeCancelToken) throw new Error('Font generation cancelled.');
     const batch = targets.slice(start, Math.min(total, start + BATCH_SIZE));
     const { tgtX, tgtXMask, B, S } = packDecoderBatch(batch);
-    const out = await runDecoder({
-      tgt_x: new ort.Tensor('float32', tgtX, [B, S, NUM_POINTS, 2]),
-      tgt_x_mask: new ort.Tensor('bool', tgtXMask, [B, S]),
-      z_bank: zBankTensor,
-      z_global: zGlobalTensor,
-    });
-    const pred = out.pred_strokes.data as Float32Array;
+    const pred = await runFlowDecode(tgtX, tgtXMask, B, S, zBankSnapshot, zGlobalSnapshot);
     for (let i = 0; i < B; i++) {
       const sk = batch[i];
       const sc = Math.min(MAX_STROKES, sk.numStrokes);
@@ -460,8 +574,8 @@ async function buildPersonalFont(
   const ttfBytes = buildTrueTypeFont(glyphEntries, {
     familyName: naming.familyName,
     subfamilyName: 'Regular',
-    version: '4.000',
-    description: `Personal Pan-Sinosphere handwriting typeface generated with Sinosphere Sans V4 (${opts.region.toUpperCase()} standard).`,
+    version: '5.100',
+    description: `Personal Pan-Sinosphere handwriting typeface generated with Sinosphere Sans V5.1 (${opts.region.toUpperCase()} standard).`,
     halfWidth: 25,
   });
 

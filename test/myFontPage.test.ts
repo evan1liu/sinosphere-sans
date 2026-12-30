@@ -491,46 +491,62 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
     expect(isPanSinosphereChar('ˇ')).toBe(true);
   });
 
-  it('fixes V4 worker inference: fitBox normalization, Hungarian stroke alignment, 0-shot char #1 prior, serialized encoder, and neural-only decoding', () => {
+  it('wires V5.1 hierarchical affine + flow worker inference: fitBox normalization, partial Hungarian alignment, 0-shot char #1 prior, serialized encoder, and neural-only decoding', () => {
     const workerSrc = read(WORKER);
     const typesSrc = read(TYPES);
     const studioSrc = read(STUDIO);
     const engineSrc = read(ENGINE);
+    const assetRouteSrc = read('src/routes/api/personal-font/asset/[name]/+server.ts');
 
     // Verbatim-copy bypass and its flag are gone everywhere.
     for (const src of [workerSrc, typesSrc, studioSrc, read(PAGE), engineSrc]) {
       expect(src).not.toMatch(/userRefByCp|isUserReference|userRef\b/);
     }
     expect(workerSrc).not.toMatch(/strokes: (ref|r|userRef)\.strokes/);
-    expect(workerSrc).toContain("await fetchCachedBinary('decoder_int8.onnx', modelVersion)");
-    expect(workerSrc).toContain("await fetchCachedBinary('encoder_int8.onnx', modelVersion)");
-    expect(workerSrc).toContain('resolveModelVersion()');
 
-    // encodeWriterStyle: fitBox + resampleCanvasStrokes + Hungarian alignTargetStrokes + serialized runEncoder + K=1..64.
+    // V5.1 isolated R2 prefix & manifest/ONNX asset wiring (keeping V4 route intact)
+    expect(assetRouteSrc).toContain("personal-font/v5.1/manifest_v5_1.json");
+    expect(assetRouteSrc).toContain("personal-font/v5.1/encoder_v5_1_int8.onnx");
+    expect(assetRouteSrc).toContain("personal-font/v5.1/flow_base_v5_1.onnx");
+    expect(assetRouteSrc).toContain("personal-font/v5.1/flow_step_v5_1_int8.onnx");
+    expect(assetRouteSrc).toContain("personal-font/v4/manifest_v4.json");
+    expect(engineSrc).toContain('/api/personal-font/asset/manifest_v5_1.json');
+    expect(workerSrc).toContain("const ENCODER_ASSET = 'encoder_v5_1_int8.onnx';");
+    expect(workerSrc).toContain("const FLOW_BASE_ASSET = 'flow_base_v5_1.onnx';");
+    expect(workerSrc).toContain("const FLOW_STEP_ASSET = 'flow_step_v5_1_int8.onnx';");
+    expect(workerSrc).toContain('await fetchCachedBinary(ENCODER_ASSET, modelVersion)');
+    expect(workerSrc).toContain('await fetchCachedBinary(FLOW_BASE_ASSET, modelVersion)');
+    expect(workerSrc).toContain('await fetchCachedBinary(FLOW_STEP_ASSET, modelVersion)');
+    expect(workerSrc).toContain('resolveModelConfig()');
+
+    // encodeWriterStyle: fitBox + resampleCanvasStrokes + V5.1 partial Hungarian alignment + writer_region + serialized runEncoder + K=1..64.
     const encodeFn = sliceBetween(workerSrc, 'async function encodeWriterStyle(', 'async function previewText(');
     expect(encodeFn).toContain('refs.slice(0, 64)');
     expect(encodeFn).not.toMatch(/refs\.slice\(0, (12|24|30)\)/);
     expect(workerSrc.match(/\.strokes\b/g)).toHaveLength(1);
     expect(encodeFn).toContain('resampleCanvasStrokes(fitBox(ref.strokes))');
-    expect(encodeFn).toContain('alignTargetStrokes(xDecoded.data, yData, sx)');
+    expect(encodeFn).toContain('partialAlignTargetStrokes(xDecoded.data, sx, yData, sy)');
+    expect(encodeFn).toContain('ref_y_matched:');
+    expect(encodeFn).toContain('ref_match_mask:');
+    expect(encodeFn).toContain('writer_region:');
     expect(encodeFn).toContain('await runEncoder({');
     expect(encodeFn).toContain('Write at least 1 character');
 
-    // previewText: supports 0-shot regional skeleton prior for char #1 (refs.length === 0) and neural decoder for K >= 1.
+    // previewText: supports 0-shot regional skeleton prior for char #1 (refs.length === 0) and V5.1 neural flow decoder for K >= 1.
     const previewFn = sliceBetween(workerSrc, 'async function previewText(', 'async function buildPersonalFont(');
     expect(previewFn).toContain('packedSkeletonToCanvasStrokes(sk)');
     expect(previewFn).toContain('cachedRegion !== region');
     expect(previewFn).toContain('if (!cp || skelByCp.has(cp) || decodedGlyphCache.has(cp)) continue;');
-    expect(previewFn).toContain('const out = await runDecoder({');
+    expect(previewFn).toContain('await runFlowDecode(tgtX, tgtXMask, B, S, cachedZBank!, cachedZGlobal!)');
     expect(previewFn).toContain('decodedGlyphCache.set(sk.codepoint, predTensorToCanvasStrokes(pred, i, S, Math.min(MAX_STROKES, sk.numStrokes)));');
 
-    // buildPersonalFont: every base-pack codepoint becomes a decoder target; glyph entries come only from decoder output.
+    // buildPersonalFont: every base-pack codepoint becomes a flow target; glyph entries come only from flow decoder output.
     const buildFn = sliceBetween(workerSrc, 'async function buildPersonalFont(', 'self.onmessage');
     expect(buildFn).toContain('cachedRegion !== opts.region');
     expect(buildFn).toContain('for (const [cp, baseSk] of basePack.entries()) targets.push(regMap.get(cp) ?? baseSk);');
     expect(buildFn.match(/glyphEntries\.push\(/g)).toHaveLength(1);
     expect(sliceBetween(buildFn, 'glyphEntries.push(', '});')).toContain('strokes: predTensorToCanvasStrokes(pred, i, S, sc)');
-    expect(buildFn).toContain('const out = await runDecoder({');
+    expect(buildFn).toContain('await runFlowDecode(tgtX, tgtXMask, B, S, zBankSnapshot, zGlobalSnapshot)');
     expect(buildFn).not.toContain('basePack.has(cp)');
 
     // Reset clears stale session style on restart
