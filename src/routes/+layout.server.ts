@@ -49,5 +49,6 @@ export const load: LayoutServerLoad = async ({ locals }) => {
     stats: bootstrap.stats,
     logoAtlas,
     isProductionHost: locals.isProductionHost,
+    myFontEnabled: Boolean(locals.myFontEnabled),
   };
 };

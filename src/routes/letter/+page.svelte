@@ -9,16 +9,27 @@
 
   let { data }: { data: PageData } = $props();
   const appState = getAppState();
-  const target = $derived(data.redirectTarget || '/my-font?tab=letter');
+  const target = $derived(
+    data.redirectTarget === undefined
+      ? data.myFontEnabled
+        ? '/my-font?tab=letter'
+        : null
+      : data.redirectTarget
+  );
 
-  let showLegacyLetter = $state(browser && window.location.hash.startsWith('#letter='));
+  let hasLegacyHash = $state(browser && window.location.hash.startsWith('#letter='));
+  const showLegacyLetter = $derived(!target || hasLegacyHash);
 
   function syncLegacyOrRedirect(): void {
     if (!browser) return;
+    if (!target) {
+      hasLegacyHash = false;
+      return;
+    }
     if (window.location.hash.startsWith('#letter=')) {
-      showLegacyLetter = true;
+      hasLegacyHash = true;
     } else {
-      showLegacyLetter = false;
+      hasLegacyHash = false;
       void goto(target, { replaceState: true });
     }
   }
@@ -37,9 +48,11 @@
 <SeoHead seo={data.seo} />
 
 <svelte:head>
-  <noscript>
-    <meta http-equiv="refresh" content={`0;url=${target}`} />
-  </noscript>
+  {#if target}
+    <noscript>
+      <meta http-equiv="refresh" content={`0;url=${target}`} />
+    </noscript>
+  {/if}
 </svelte:head>
 
 {#if showLegacyLetter}

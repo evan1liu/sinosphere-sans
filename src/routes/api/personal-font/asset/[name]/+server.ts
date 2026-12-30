@@ -84,11 +84,24 @@ async function serveAsset(
   return new Response((obj as unknown as { body: ReadableStream }).body, { status: 200, headers });
 }
 
-export const GET: RequestHandler = async ({ params, request, locals }) =>
-  serveAsset(params.name, 'GET', request, locals.bucket);
+function notFoundResponse(): Response {
+  return new Response(JSON.stringify({ ok: false, error: 'Not found.' }), {
+    status: 404,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+  });
+}
 
-export const HEAD: RequestHandler = async ({ params, request, locals }) =>
-  serveAsset(params.name, 'HEAD', request, locals.bucket);
+export const GET: RequestHandler = async ({ params, request, locals }) => {
+  if (!locals.myFontEnabled) return notFoundResponse();
+  return serveAsset(params.name, 'GET', request, locals.bucket);
+};
 
-export const OPTIONS: RequestHandler = async () =>
-  new Response(null, { status: 204, headers: { ...CORS_HEADERS, 'Access-Control-Max-Age': '86400' } });
+export const HEAD: RequestHandler = async ({ params, request, locals }) => {
+  if (!locals.myFontEnabled) return notFoundResponse();
+  return serveAsset(params.name, 'HEAD', request, locals.bucket);
+};
+
+export const OPTIONS: RequestHandler = async ({ locals }) => {
+  if (!locals.myFontEnabled) return notFoundResponse();
+  return new Response(null, { status: 204, headers: { ...CORS_HEADERS, 'Access-Control-Max-Age': '86400' } });
+};

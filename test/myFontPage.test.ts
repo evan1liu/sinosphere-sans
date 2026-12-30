@@ -86,7 +86,7 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
 
     const stagingData = await load({
       url: new URL('https://staging.example.pages.dev/my-font'),
-      locals: { isProductionHost: false },
+      locals: { isProductionHost: false, myFontEnabled: true },
     } as Parameters<typeof load>[0]);
     const loaded = stagingData as { seo: { canonical: string }; sessionSeed: number };
     expect(loaded.seo.canonical).toBe('https://staging.example.pages.dev/my-font');

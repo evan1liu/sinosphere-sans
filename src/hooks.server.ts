@@ -6,6 +6,7 @@ import { resolveGlyphParam } from '$lib/server/catalogQuery';
 import { resolveUpstreamOrigin, UPSTREAM_UA } from '$lib/server/upstream';
 import { handleApiRequest } from '$lib/server/api/router';
 import { isBinaryWriteEnabled, setDbBinaryWrites } from '$lib/server/api/d1Types';
+import { isMyFontEnabled } from '$lib/server/featureFlags';
 import { edgeKey, getEdgeCache } from '$lib/server/api/routerCache';
 
 const LOCAL_API_PATHS = new Set([
@@ -136,7 +137,10 @@ export const handle: Handle = async ({ event, resolve }) => {
   const db = platform?.env?.DB ?? null;
   const backendTag: 'sveltekit-d1' | 'upstream-proxy' = db ? 'sveltekit-d1' : 'upstream-proxy';
 
+  const myFontEnabled = isMyFontEnabled(platform?.env);
+
   event.locals.isProductionHost = isProdHost;
+  event.locals.myFontEnabled = myFontEnabled;
   event.locals.upstreamOrigin = upstreamOrigin;
   event.locals.canonicalOrigin = canonicalOrigin;
   event.locals.db = db;
@@ -147,6 +151,24 @@ export const handle: Handle = async ({ event, resolve }) => {
   event.locals.binaryWrites = binaryWrites;
   setDbBinaryWrites(db, binaryWrites);
   event.locals.lang = detectRequestLanguage(cookies.get('ss_lang'), request.headers.get('accept-language'));
+
+  // 0. Staging-only gate for `/api/personal-font/*`: fail closed with HTTP 404 when ENABLE_MY_FONT !== '1'.
+  if (
+    !myFontEnabled &&
+    (url.pathname === '/api/personal-font' || url.pathname.startsWith('/api/personal-font/'))
+  ) {
+    return decorateResponse(
+      new Response(JSON.stringify({ ok: false, error: 'Not found.' }), {
+        status: 404,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+        },
+      }),
+      isPreviewHost,
+      backendTag
+    );
+  }
 
   // 1. Handle /api/* (except SvelteKit-local catalog/round/glyph-meta/i18n/font/ext-font/meta endpoints)
   if (

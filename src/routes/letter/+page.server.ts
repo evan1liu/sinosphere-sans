@@ -10,11 +10,17 @@ export const load: PageServerLoad = async ({ url, locals, parent }) => {
   const parentData = await parent();
   const origin = locals.isProductionHost ? CANONICAL_ORIGIN : url.origin;
   const baseSeo = buildStaticPageSeo(origin, '/letter', parentData.stats);
+  if (!locals.myFontEnabled) {
+    return {
+      seo: baseSeo,
+      redirectTarget: null as string | null,
+    };
+  }
   return {
     seo: {
       ...baseSeo,
       canonical: `${origin}/my-font`,
     },
-    redirectTarget: '/my-font?tab=letter',
+    redirectTarget: '/my-font?tab=letter' as string | null,
   };
 };

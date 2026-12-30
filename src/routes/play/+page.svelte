@@ -53,6 +53,7 @@
       dict={appState.dict}
       initialReplay={replay}
       initialScript={data.script}
+      myFontEnabled={data.myFontEnabled}
     />
   {/key}
 </main>

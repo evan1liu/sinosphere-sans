@@ -141,9 +141,16 @@ export function buildSitemapIndexXml(origin = DEFAULT_ORIGIN, totalDrawnCount = 
   return `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</sitemapindex>\n`;
 }
 
-export function buildCoreSitemapXml(origin = DEFAULT_ORIGIN): string {
+export function buildCoreSitemapXml(
+  origin = DEFAULT_ORIGIN,
+  opts?: { includeMyFont?: boolean }
+): string {
   const base = normOrigin(origin);
-  return renderUrlsetXml(CORE_SITEMAP_PATHS.map((p) => ({ loc: `${base}${p.path}`, priority: p.priority, changefreq: p.changefreq })));
+  const includeMyFont = Boolean(opts?.includeMyFont);
+  const paths = includeMyFont
+    ? CORE_SITEMAP_PATHS
+    : CORE_SITEMAP_PATHS.filter((p) => p.path !== '/my-font');
+  return renderUrlsetXml(paths.map((p) => ({ loc: `${base}${p.path}`, priority: p.priority, changefreq: p.changefreq })));
 }
 
 export function buildCharSitemapXml(origin = DEFAULT_ORIGIN, rows: Array<{ char: string; count: number; lastmod?: string }>): string {

@@ -1,3 +1,4 @@
+import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { CANONICAL_ORIGIN, SITE_NAME } from '$lib/constants';
 import {
@@ -55,6 +56,9 @@ export function _buildMyFontSeo(origin = CANONICAL_ORIGIN): SeoMeta {
 }
 
 export const load: PageServerLoad = async ({ url, locals }) => {
+  if (!locals.myFontEnabled) {
+    throw error(404, 'Not found');
+  }
   const origin = locals.isProductionHost ? CANONICAL_ORIGIN : url.origin;
   return {
     seo: _buildMyFontSeo(origin),

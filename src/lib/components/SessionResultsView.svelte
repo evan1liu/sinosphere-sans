@@ -38,6 +38,7 @@
     saveState: 'idle' | 'saving' | 'done';
     savedCount: number;
     failedCount: number;
+    myFontEnabled?: boolean;
     onSyncNickname: () => string;
     onRetryFailed: () => void;
     onStartAnother: () => void;
@@ -56,6 +57,7 @@
     saveState,
     savedCount,
     failedCount,
+    myFontEnabled = false,
     onSyncNickname,
     onRetryFailed,
     onStartAnother,
@@ -427,9 +429,11 @@
         <button type="button" class="ex-link-secondary results-secondary-btn" id="download-image-card-btn" disabled={savingImage} onclick={handleSaveImage}>
           <Icon name="download" size={13} /><span>{savingImage ? t(dict, 'creatingCard') : saveImageLabel}</span>
         </button>
-        <a href="/my-font" class="ex-link-secondary results-my-font-link" id="post-round-my-font-btn">
-          <Icon name="pen-tool" size={13} /><span>{myFontLabel}</span><span aria-hidden="true">→</span>
-        </a>
+        {#if myFontEnabled}
+          <a href="/my-font" class="ex-link-secondary results-my-font-link" id="post-round-my-font-btn">
+            <Icon name="pen-tool" size={13} /><span>{myFontLabel}</span><span aria-hidden="true">→</span>
+          </a>
+        {/if}
       </div>
 
       {#if stripeUrl}

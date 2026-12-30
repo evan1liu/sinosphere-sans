@@ -20,6 +20,7 @@
     <DrawingSessionModal
       dict={appState.dict}
       initialReplay={data.replay}
+      myFontEnabled={data.myFontEnabled}
       onDrawOwn={() => void goto('/play')}
     />
   {/key}

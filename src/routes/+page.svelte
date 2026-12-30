@@ -470,6 +470,7 @@
   <SpecimenHero
     lang={appState.lang} dict={appState.dict} stats={appState.stats} {recentFeed} {activeGroup} {activeScript} {searchQuery}
     dockHidden={Boolean(appState.charModal)}
+    myFontEnabled={data.myFontEnabled}
     onSelectGroup={handleSelectGroup} onSelectScript={handleSelectScript} onSearchChange={handleSearchChange}
     onStartDrawing={() => appState.openSession('matrix', activeGroup === 'historical' ? activeScript : null)}
     onStartHistoricalDrawing={() => appState.openSession('historical', activeScript)}

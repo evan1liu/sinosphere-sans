@@ -15,6 +15,7 @@
     activeScript?: HistoricalScriptId;
     searchQuery: string;
     dockHidden?: boolean;
+    myFontEnabled?: boolean;
     onSelectGroup: (group: GroupId) => void;
     onSelectScript?: (script: HistoricalScriptId) => void;
     onSearchChange: (q: string, immediate?: boolean) => void;
@@ -32,6 +33,7 @@
     activeScript = 'all',
     searchQuery,
     dockHidden = false,
+    myFontEnabled = false,
     onSelectGroup,
     onSelectScript,
     onSearchChange,
@@ -267,15 +269,17 @@
         <span>{t(dict, 'startDrawing')}</span>
       </a>
 
-      <a
-        href="/my-font"
-        class="dock-link-secondary"
-        id="hero-my-font-cta"
-        onclick={() => (liveOpen = false)}
-      >
-        <span>{t(dict, 'navMyFont') !== 'navMyFont' ? t(dict, 'navMyFont') : 'My Font'}</span>
-        <span class="dock-link-arrow" aria-hidden="true">→</span>
-      </a>
+      {#if myFontEnabled}
+        <a
+          href="/my-font"
+          class="dock-link-secondary"
+          id="hero-my-font-cta"
+          onclick={() => (liveOpen = false)}
+        >
+          <span>{t(dict, 'navMyFont') !== 'navMyFont' ? t(dict, 'navMyFont') : 'My Font'}</span>
+          <span class="dock-link-arrow" aria-hidden="true">→</span>
+        </a>
+      {/if}
 
       {#if showLiveTrigger}
         <span class="dock-divider" aria-hidden="true"></span>

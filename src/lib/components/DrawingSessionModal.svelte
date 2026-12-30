@@ -46,12 +46,13 @@
     dict: Dict;
     initialReplay?: ReplayPayload | null;
     initialScript?: HistoricalScriptId | null;
+    myFontEnabled?: boolean;
     onClose?: () => void;
     onDrawOwn?: () => void;
     onDrawingSaved?: (glyphId: string, atlasEntry: AtlasEntry) => void;
   }
 
-  let { dict, initialReplay = null, initialScript = null, onClose = () => {}, onDrawOwn, onDrawingSaved }: Props = $props();
+  let { dict, initialReplay = null, initialScript = null, myFontEnabled = false, onClose = () => {}, onDrawOwn, onDrawingSaved }: Props = $props();
 
   const initReplay = untrack(() => initialReplay);
   const activeScript = untrack(() => initialScript);
@@ -614,6 +615,7 @@
       {saveState}
       {savedCount}
       failedCount={failedTotalSteps}
+      {myFontEnabled}
       onSyncNickname={() => {
         const clean = nickname.trim();
         if (clean) { appState.contributorName = clean; void saveContributorNameApi(clean); }

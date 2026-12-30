@@ -8,6 +8,7 @@ declare global {
       upstreamOrigin: string;
       canonicalOrigin: string;
       isProductionHost: boolean;
+      myFontEnabled?: boolean;
       db: D1Database | null;
       phraseDb: D1Database | null;
       bucket?: R2Bucket | null;
@@ -37,6 +38,7 @@ declare global {
         CANONICAL_ORIGIN?: string;
         STRIPE_RESTRICTED_KEY?: string;
         D1_BINARY_WRITES?: string;
+        ENABLE_MY_FONT?: string;
       };
       context?: {
         waitUntil(promise: Promise<unknown>): void;
