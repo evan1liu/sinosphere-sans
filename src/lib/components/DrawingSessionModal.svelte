@@ -11,6 +11,7 @@
   import { saveContributorNameApi, submitDrawingApi, submitDrawingsBatchApi } from '$lib/utils/drawApi';
   import { buildClientDrawingMeta, type CaptureStateSnapshot } from '$lib/utils/strokeCapture';
   import { trackEvent } from '$lib/utils/telemetry';
+  import { recoverFromStaleChunk } from '$lib/utils/chunkRecovery';
   import { getAppState } from '$lib/state/appState.svelte';
   import type { AtlasEntry, GlyphMeta, RegionalReading, RegionId, ReplayItem, ReplayPayload, Stroke } from '$lib/types';
   import { fallbackGamePhrase, getPhraseTranslation, pickPhraseDirection, type PhrasePrompt } from '$lib/domain/phraseCatalog';
@@ -349,8 +350,8 @@
         }
       }
       if (hasNewBuild) {
-        window.location.href = window.location.href;
-        return;
+        loadingRound = false;
+        if (recoverFromStaleChunk(window.location.href)) return;
       }
     }
     const chosen = ORIGIN_BY_ID[chosenId] || ORIGIN_BY_ID.other;

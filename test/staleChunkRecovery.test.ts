@@ -180,6 +180,14 @@ describe('SvelteKit stale-chunk recovery wiring', () => {
     expect(layoutSrc).toContain("window.addEventListener('unhandledrejection'");
     expect(layoutSrc).toContain("window.removeEventListener('vite:preloadError'");
     expect(layoutSrc).toContain("window.removeEventListener('unhandledrejection'");
+    expect(layoutSrc).toContain("document.addEventListener('visibilitychange', onVisibilityChange)");
+    expect(layoutSrc).toContain("document.removeEventListener('visibilitychange', onVisibilityChange)");
+    expect(layoutSrc).toContain("document.visibilityState === 'visible'");
+    expect(layoutSrc).toContain('updated.check()');
+
+    const modalSrc = readRepoFile('src/lib/components/DrawingSessionModal.svelte');
+    expect(modalSrc).toContain('updated.check()');
+    expect(modalSrc).toContain('recoverFromStaleChunk(window.location.href)');
     expect(layoutSrc).toContain("import('$lib/components/DrawStudioModal.svelte')");
     expect(layoutSrc).toContain('if (isStaleChunkError(err)) recoverFromStaleChunk(window.location.href)');
 
