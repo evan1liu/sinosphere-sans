@@ -124,11 +124,11 @@ describe('SEO builders, sitemaps, llms.txt & hooks.server.ts 301/noindex rules',
 
     const core = buildCoreSitemapXml(ORIGIN);
     expect((core.match(/<url>/g) || []).length).toBeGreaterThanOrEqual(30);
-    for (const p of ['/', '/browse', '/play', '/my-font', '/contributors', '/about', '/donations', '/browse/all', '/browse/cn', '/browse/hiragana', '/browse/ext-j', '/browse/seal']) {
+    for (const p of ['/', '/browse', '/play', '/letter', '/contributors', '/about', '/donations', '/browse/all', '/browse/cn', '/browse/hiragana', '/browse/ext-j', '/browse/seal']) {
       expect(core).toContain(`<loc>${ORIGIN}${p}</loc>`);
     }
     expect(core).not.toContain(`<loc>${ORIGIN}/history</loc>`);
-    expect(core).not.toContain(`<loc>${ORIGIN}/letter</loc>`);
+    expect(core).not.toContain(`<loc>${ORIGIN}/my-font</loc>`);
     expect(core).not.toContain('#');
 
     const charXml = buildCharSitemapXml(ORIGIN, [

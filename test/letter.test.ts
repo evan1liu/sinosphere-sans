@@ -174,18 +174,19 @@ describe('letterShare & latinStrokes', () => {
     expect(findPendingLookupChars('修好', metaByChar, inFlight, atlas)).toEqual([]);
   });
 
-  it('redirects bare /letter to /my-font?tab=letter while preserving legacy #letter= hashes and keeping loading cells invisible', () => {
+  it('renders /letter directly with LetterView (community font) and keeps loading cells invisible', () => {
     const root = process.cwd();
     const letterPage = fs.readFileSync(path.join(root, 'src/routes/letter/+page.svelte'), 'utf8');
     const letterServer = fs.readFileSync(path.join(root, 'src/routes/letter/+page.server.ts'), 'utf8');
     const letterCss = fs.readFileSync(path.join(root, 'src/lib/styles/letter.css'), 'utf8');
     const hero = fs.readFileSync(path.join(root, 'src/lib/components/SpecimenHero.svelte'), 'utf8');
 
-    expect(letterServer).toContain("redirectTarget: '/my-font?tab=letter'");
-    expect(letterPage).toContain("window.location.hash.startsWith('#letter=')");
-    expect(letterPage).toContain('goto(target, { replaceState: true })');
+    expect(letterServer).not.toContain('/my-font');
+    expect(letterPage).not.toContain('/my-font');
     expect(letterPage).toContain('<LetterView');
-    expect(hero).not.toContain('hero-letter-cta');
+    expect(hero).toContain('id="hero-letter-cta"');
+    expect(hero).toContain('href="/letter"');
+    expect(hero).not.toContain('hero-my-font-cta');
 
     // Pending loading cells must stay completely borderless and invisible (no gray box flash).
     expect(letterCss).toMatch(/\.letter-glyph-cell\.is-loading-glyph\s*\{[^}]*opacity:\s*0;[^}]*border-color:\s*transparent;[^}]*background:\s*transparent;/);

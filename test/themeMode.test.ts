@@ -97,11 +97,8 @@ describe('letter paper dark-mode defaults', () => {
     expect(resolveDefaultLetterPaper(false)).toBe('washi');
     const root = process.cwd();
     const letter = fs.readFileSync(path.join(root, 'src/lib/components/LetterView.svelte'), 'utf8');
-    const personal = fs.readFileSync(path.join(root, 'src/lib/components/PersonalFontLetterStudio.svelte'), 'utf8');
     expect(letter).toContain('if (!paperUserPicked && !isReading) paper = resolveDefaultLetterPaper(appState.isDark)');
     expect(letter).toContain('paperUserPicked = true');
     expect(letter).toContain('paper = initialLetter?.paper || resolveDefaultLetterPaper(appState.isDark)');
-    expect(personal).toContain('if (!paperUserPicked) paper = resolveDefaultLetterPaper(appState.isDark)');
-    expect(personal).toContain('paperUserPicked = true');
   });
 });

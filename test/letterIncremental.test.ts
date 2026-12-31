@@ -91,17 +91,14 @@ describe('letter incremental draw-out planning', () => {
 
 
 describe('letter pending glyph rendering contract', () => {
-  it('suppresses pending fallback text in LetterPaper and passes pending sets from both editors', () => {
+  it('suppresses pending fallback text in LetterPaper and passes pending sets from LetterView', () => {
     const root = process.cwd();
     const paper = fs.readFileSync(path.join(root, 'src/lib/components/LetterPaper.svelte'), 'utf8');
     const letter = fs.readFileSync(path.join(root, 'src/lib/components/LetterView.svelte'), 'utf8');
-    const personal = fs.readFileSync(path.join(root, 'src/lib/components/PersonalFontLetterStudio.svelte'), 'utf8');
     expect(paper).toContain('pendingChars?: ReadonlySet<string>');
     expect(paper).toContain('pendingChars?.has(tok.ch)');
     expect(paper).toContain('is-loading-glyph');
     expect(paper).toContain('!isLoadingGlyph && !hideMissingDraw');
     expect(letter).toContain('{pendingChars} onDrawMissing=');
-    expect(personal).toContain('{activeDurSec} {pendingChars}');
-    expect(personal).toContain('isPanSinosphereChar(ch)');
   });
 });

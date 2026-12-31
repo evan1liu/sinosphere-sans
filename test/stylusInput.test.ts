@@ -503,9 +503,8 @@ describe('iPadOS Apple Pencil fast writing, palm rejection & coalesced input gua
     expect(lowPEnd.stroke).toHaveLength(2);
     expect(lowPEnd.snapshot.pointerType).toBe('pen');
 
-    // 6. All 4 drawing pads compile cleanly with zero warnings, wire recover_start, and isolate PersonalFontPad CSS & zh-HK QuickDraw region
+    // 6. All 3 drawing pads compile cleanly with zero warnings, wire recover_start, and isolate zh-HK QuickDraw region
     for (const rel of [
-      'src/lib/components/PersonalFontPad.svelte',
       'src/lib/components/SessionDrawPad.svelte',
       'src/lib/components/PhraseDrawPad.svelte',
       'src/lib/components/QuickDrawGlyphModal.svelte',
@@ -518,11 +517,6 @@ describe('iPadOS Apple Pencil fast writing, palm rejection & coalesced input gua
       expect(src).toContain('attachDrawingSurfaceGuards');
       expect(src).toContain('onlostpointercapture');
     }
-    const pfSrc = fs.readFileSync(path.join(ROOT, 'src/lib/components/PersonalFontPad.svelte'), 'utf8');
-    expect(pfSrc).toContain('-webkit-touch-callout: none;');
-    expect(pfSrc).toContain('-webkit-user-select: none;');
-    expect(pfSrc).toContain('-webkit-tap-highlight-color: transparent;');
-    expect(pfSrc).toContain('if (e.target === padEl) onPointerDown(e)');
     const qdSrc = fs.readFileSync(path.join(ROOT, 'src/lib/components/QuickDrawGlyphModal.svelte'), 'utf8');
     expect(qdSrc).toContain("'zh-HK': 'hk'");
   });

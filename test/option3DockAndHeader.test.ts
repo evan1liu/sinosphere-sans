@@ -40,7 +40,7 @@ describe('Option 3 Gallery-First Floating Dock & Header Drawings Stats Popover',
     expect(heroSrc.slice(0, heroSrc.indexOf('<div class="ex-tabs-bar">'))).not.toContain('<section');
     for (const tok of [
       'class="ex-slot-divider"', 'id="ex-browse-trigger"', 'href="/browse"',
-      'id="homepage-floating-dock"', 'id="start-drawing-cta"', 'id="hero-my-font-cta"',
+      'id="homepage-floating-dock"', 'id="start-drawing-cta"', 'id="hero-letter-cta"', 'href="/letter"',
       'id="homepage-online-now"', 'id="live-atelier-strip"', 'id="dock-live-scrim"',
       'dockHidden = false', "e.key === 'Escape'",
     ]) expect(heroSrc, tok).toContain(tok);

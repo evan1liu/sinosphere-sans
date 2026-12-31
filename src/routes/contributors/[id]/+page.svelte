@@ -119,11 +119,6 @@
       <span style="font-family:var(--font-mono);font-size:12.5px;color:var(--ink-soft);flex-shrink:0;">
         {formatCount(data.contributor.drawingCount || 0)} {t(appState.dict, 'drawings')}
       </span>
-      {#if isOwnProfile}
-        <a href="/my-font" class="btn-ghost" style="padding:5px 11px;font-size:12.5px;border-radius:999px;white-space:nowrap;">
-          {t(appState.dict, 'myFontMakeCta') !== 'myFontMakeCta' ? t(appState.dict, 'myFontMakeCta') : 'Generate my font'} →
-        </a>
-      {/if}
     </div>
   </div>
 

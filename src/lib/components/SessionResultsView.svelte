@@ -83,7 +83,6 @@
   const currentOriginLabel = $derived(t(dict, `region_${currentOrigin.id}`));
   const cleanNickname = $derived(nickname.trim());
   const inspectLabel = $derived(t(dict, 'playInspectChar') !== 'playInspectChar' ? t(dict, 'playInspectChar') : 'Inspect character');
-  const myFontLabel = $derived(t(dict, 'myFontMakeCta') !== 'myFontMakeCta' ? t(dict, 'myFontMakeCta') : 'Generate my font');
   const saveImageLabel = $derived(t(dict, 'saveImageCard') !== 'saveImageCard' ? t(dict, 'saveImageCard') : 'Save image');
   const linkCopiedLabel = $derived(t(dict, 'shareLinkCopied') !== 'shareLinkCopied' ? t(dict, 'shareLinkCopied') : 'Link copied!');
 
@@ -427,9 +426,6 @@
         <button type="button" class="ex-link-secondary results-secondary-btn" id="download-image-card-btn" disabled={savingImage} onclick={handleSaveImage}>
           <Icon name="download" size={13} /><span>{savingImage ? t(dict, 'creatingCard') : saveImageLabel}</span>
         </button>
-        <a href="/my-font" class="ex-link-secondary results-my-font-link" id="post-round-my-font-btn">
-          <Icon name="pen-tool" size={13} /><span>{myFontLabel}</span><span aria-hidden="true">→</span>
-        </a>
       </div>
 
       {#if stripeUrl}
@@ -475,7 +471,6 @@
   }
   .results-card-inspectable:focus-visible,
   .results-phrase-char-btn:focus-visible,
-  .results-my-font-link:focus-visible,
   .results-secondary-btn:focus-visible {
     outline: 2px solid var(--seal);
     outline-offset: 2px;
@@ -504,8 +499,7 @@
     flex-wrap: wrap;
     gap: 10px;
   }
-  .results-secondary-btn,
-  .results-my-font-link {
+  .results-secondary-btn {
     display: inline-flex;
     align-items: center;
     gap: 6px;

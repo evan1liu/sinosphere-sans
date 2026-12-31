@@ -156,7 +156,6 @@ export const handle: Handle = async ({ event, resolve }) => {
     !url.pathname.startsWith('/api/ext-font/') &&
     !url.pathname.startsWith('/api/meta/') &&
     !url.pathname.startsWith('/api/phrases/') &&
-    !url.pathname.startsWith('/api/personal-font/') &&
     !url.pathname.startsWith('/api/replays') &&
     !url.pathname.startsWith('/api/og/')
   ) {

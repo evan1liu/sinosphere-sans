@@ -268,12 +268,12 @@
       </a>
 
       <a
-        href="/my-font"
+        href="/letter"
         class="dock-link-secondary"
-        id="hero-my-font-cta"
+        id="hero-letter-cta"
         onclick={() => (liveOpen = false)}
       >
-        <span>{t(dict, 'navMyFont') !== 'navMyFont' ? t(dict, 'navMyFont') : 'My Font'}</span>
+        <span>{t(dict, 'navLetter')}</span>
         <span class="dock-link-arrow" aria-hidden="true">→</span>
       </a>
 

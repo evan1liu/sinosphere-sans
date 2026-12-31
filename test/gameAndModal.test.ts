@@ -158,7 +158,7 @@ describe('Dedicated /play game page, in-game pronunciation & post-game clickable
     const heroSrc = read('src/lib/components/SpecimenHero.svelte');
     expect(heroSrc).toMatch(/href=\{playHref\}[\s\S]*id="start-drawing-cta"/);
     expect(heroSrc).toMatch(/href=\{historicalPlayHref\}[\s\S]*id="draw-historical-cta"/);
-    expect(heroSrc).toContain('href="/my-font"');
+    expect(heroSrc).toContain('href="/letter"');
     expect(heroSrc.match(/class="cta-pill/g)?.length).toBe(1);
 
     const sessionSrc = read('src/lib/components/DrawingSessionModal.svelte');
@@ -233,7 +233,7 @@ describe('Dedicated /play game page, in-game pronunciation & post-game clickable
     const resSrc = read('src/lib/components/SessionResultsView.svelte');
     expect(resSrc).toContain('appState.openCharModal(ch, item.glyphId, { meta: item.meta ?? null })');
     expect(resSrc).toContain('appState.openCharModal(ch)');
-    expect(resSrc).toContain('href="/my-font"');
+    expect(resSrc).not.toContain('href="/my-font"');
     expect(resSrc).not.toContain('class="phrase-flags"');
 
     for (const rel of [

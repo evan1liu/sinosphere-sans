@@ -62,7 +62,7 @@ const CORE_SITEMAP_PATHS = [
   { path: '/', priority: '1.00', changefreq: 'daily' },
   { path: '/browse', priority: '0.90', changefreq: 'daily' },
   { path: '/play', priority: '0.85', changefreq: 'weekly' },
-  { path: '/my-font', priority: '0.80', changefreq: 'weekly' },
+  { path: '/letter', priority: '0.80', changefreq: 'weekly' },
   { path: '/contributors', priority: '0.70', changefreq: 'daily' },
   { path: '/about', priority: '0.70', changefreq: 'monthly' },
   { path: '/donations', priority: '0.50', changefreq: 'monthly' },
@@ -321,11 +321,6 @@ export function buildReplaySeo(origin = DEFAULT_ORIGIN, replayId: string, replay
 }
 
 const STATIC_PAGES: Record<string, { title: string; type: string; license?: string; desc: (s: string) => string }> = {
-  '/my-font': {
-    title: 'My Personal Handwriting Font',
-    type: 'WebPage',
-    desc: () => 'Create a personal East Asian handwriting font and write animated letters in your own handwriting across China, Japan, Korea, Taiwan & Hong Kong.',
-  },
   '/letter': {
     title: 'Write a Letter',
     type: 'WebPage',

@@ -89,7 +89,7 @@ export function classifyClientContainer(userAgent: string | null | undefined): C
 }
 
 const EXACT_ROUTES = new Set<string>([
-  '/', '/play', '/letter', '/my-font', '/history', '/contributors', '/about', '/donations',
+  '/', '/play', '/letter', '/history', '/contributors', '/about', '/donations',
   '/api/bootstrap', '/api/drawings', '/api/atlas', '/api/letters', '/api/replays', '/api/rank',
   '/api/history', '/api/contributors', '/api/metrics', '/api/metrics/event',
   '/api/telemetry', '/api/font-pack', '/api/health', '/api/identity',
