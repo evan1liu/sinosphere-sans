@@ -13,3 +13,6 @@ wrangler.jsonc
 *.local
 *.log
 .DS_Store
+__pycache__/
+*.pyc
+scripts/lexicon_batch_*.json

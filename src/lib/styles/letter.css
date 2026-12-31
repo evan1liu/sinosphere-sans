@@ -355,3 +355,33 @@
   .letter-emoji { font-size: 26px; }
   .letter-name-field input { font-size: 16px; }
 }
+
+
+:root[data-theme='dark'] .letter-textarea,
+:root[data-theme='dark'] .letter-name-field input {
+  color: var(--ink);
+}
+:root[data-theme='dark'] .letter-textarea::placeholder,
+:root[data-theme='dark'] .letter-name-field input::placeholder {
+  color: var(--ink-muted);
+  opacity: 1;
+}
+:root[data-theme='dark'] .letter-paper {
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.26), 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+:root[data-theme='dark'] .letter-envelope {
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.34), 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+:root[data-theme='dark'] .ink-dot {
+  box-shadow: 0 0 0 1px rgba(232, 232, 240, 0.42);
+}
+:root[data-theme='dark'] .letter-envelope.is-night .envelope-flap {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(0, 0, 0, 0.06));
+  border-bottom-color: rgba(218, 198, 160, 0.22);
+}
+.letter-glyph-cell.is-loading-glyph {
+  opacity: 0;
+  border-color: transparent;
+  background: transparent;
+  pointer-events: none;
+}

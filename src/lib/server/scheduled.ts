@@ -17,9 +17,9 @@ export async function handleScheduled(
         JSON.stringify({
           skipped: res.skipped,
           reason: res.reason,
-          glyphCount: res.manifest.glyphCount,
-          sizeBytes: res.manifest.sizeBytes,
-          buildDurationMs: res.manifest.buildDurationMs,
+          glyphCount: res.manifest?.glyphCount ?? 0,
+          sizeBytes: res.manifest?.sizeBytes ?? 0,
+          buildDurationMs: res.manifest?.buildDurationMs ?? 0,
         })
       );
     })

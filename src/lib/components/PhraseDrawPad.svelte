@@ -1,11 +1,13 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
+  import type { PhraseRegion } from '$lib/domain/phraseCatalog';
   import type { PhraseStrokeInput } from '$lib/domain/phraseCodec';
   import { computePhraseInkWidth, drawCalligraphyStroke, renderWashiBackdrop } from '$lib/utils/phraseInk';
   import type { PhraseCapturePayload } from '$lib/utils/phraseApi';
+  import { speakRegionalText, stopPronunciationSpeech } from '$lib/utils/pronunciationAudio';
   import {
     StylusPointerGuard, attachDrawingSurfaceGuards, extractCoalescedPointerEvents,
-    getEventTimestamp, normalizeStylusPointerType, tryReleasePointerCapture, trySetPointerCapture,
+    getEventTimestamp, tryReleasePointerCapture, trySetPointerCapture, type StylusPointerType,
   } from '$lib/utils/stylusGuard';
   import { t, type Dict } from '$lib/i18n';
   import { getAppState } from '$lib/state/appState.svelte';
@@ -14,12 +16,18 @@
 
   const appState = getAppState();
 
+  const FLAG_TO_PHRASE_REGION: ReadonlyArray<readonly [string, PhraseRegion]> = [
+    ['🇨🇳', 'cn'], ['🇯🇵', 'jp'], ['🇰🇷', 'kr'], ['🇹🇼', 'tw'], ['🇭🇰', 'hk'],
+  ];
+
   interface Props {
     dict: Dict;
     phrase: string;
+    region?: PhraseRegion | null;
     flags?: string;
     translation?: string;
     dir: 'h' | 'v';
+    stepBadgeText?: string;
     compact?: boolean;
     hidePromptTitle?: boolean;
     saving?: boolean;
@@ -35,9 +43,11 @@
   let {
     dict,
     phrase,
+    region = null,
     flags = '',
     translation = '',
     dir,
+    stepBadgeText = '',
     compact = false,
     hidePromptTitle = false,
     saving = false,
@@ -74,6 +84,30 @@
   const strokeCount = $derived(strokes.length + (activeStroke ? 1 : 0));
   const inkWidth = $derived(computePhraseInkWidth(canvasW, canvasH, isPenInput));
   const displayTranslation = $derived(translation);
+  const phraseChars = $derived(Array.from(phrase));
+  const effectiveRegion = $derived.by<PhraseRegion | null>(() => {
+    if (region) return region;
+    for (const [flag, r] of FLAG_TO_PHRASE_REGION) {
+      if (flags.includes(flag)) return r;
+    }
+    return null;
+  });
+  const pronounceLabel = $derived(t(dict, 'playPronounceChar') !== 'playPronounceChar' ? t(dict, 'playPronounceChar') : 'Listen');
+  let speaking = $state(false);
+
+  function handlePronounce(): void {
+    const targetRegion = effectiveRegion;
+    if (!targetRegion || !phrase.trim()) return;
+    let ended = false;
+    speaking = true;
+    const started = speakRegionalText(targetRegion, phrase, {
+      onStart: () => { if (!ended) speaking = true; },
+      onEnd: () => { ended = true; speaking = false; },
+    });
+    if (!started) speaking = false;
+  }
+
+  $effect(() => () => stopPronunciationSpeech());
 
   function cancelPendingFrame(): void {
     if (pendingRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(pendingRaf);
@@ -148,6 +182,7 @@
     const key = `${phrase}|${dir}`;
     if (key !== prevResetKey) {
       prevResetKey = key;
+      if (untrack(() => speaking)) { stopPronunciationSpeech(); speaking = false; }
       resetPadState(false, untrack(() => initialStrokes ?? []));
     }
   });
@@ -206,7 +241,8 @@
     ev: PointerEvent,
     rect: DOMRect,
     minDist = 1.2,
-    fallbackFromPrev = false
+    fallbackFromPrev = false,
+    parentEv?: PointerEvent
   ): boolean {
     if (!Number.isFinite(ev.clientX) || !Number.isFinite(ev.clientY)) return false;
     const rawX = (ev.clientX - rect.left) * (rect.width > 0 ? canvasW / rect.width : 1);
@@ -220,14 +256,27 @@
     lastPtMs = pts.length === 0 ? now : Math.max(lastPtMs, now);
     pts.push([x, y] as Point); st.dt?.push(dt);
     const prevP = st.p && st.p.length > 0 ? st.p[st.p.length - 1] : 500;
-    const hasLiveP = typeof ev.pressure === 'number' && Number.isFinite(ev.pressure) && ev.pressure > 0;
-    st.p?.push(hasLiveP ? Math.round(Math.max(0, Math.min(1, ev.pressure)) * 1000) : (fallbackFromPrev ? prevP : 500));
+    const liveP =
+      typeof ev.pressure === 'number' && Number.isFinite(ev.pressure) && ev.pressure > 0
+        ? ev.pressure
+        : parentEv && typeof parentEv.pressure === 'number' && Number.isFinite(parentEv.pressure) && parentEv.pressure > 0
+          ? parentEv.pressure
+          : 0;
+    st.p?.push(liveP > 0 ? Math.max(1, Math.round(Math.max(0, Math.min(1, liveP)) * 1000)) : (fallbackFromPrev ? prevP : 500));
     const prevTx = st.tx && st.tx.length > 0 ? st.tx[st.tx.length - 1] : 0;
     const prevTy = st.ty && st.ty.length > 0 ? st.ty[st.ty.length - 1] : 0;
-    const txVal = typeof ev.tiltX === 'number' && Number.isFinite(ev.tiltX) && (ev.tiltX !== 0 || !fallbackFromPrev)
-      ? Math.round(ev.tiltX) : prevTx;
-    const tyVal = typeof ev.tiltY === 'number' && Number.isFinite(ev.tiltY) && (ev.tiltY !== 0 || !fallbackFromPrev)
-      ? Math.round(ev.tiltY) : prevTy;
+    const rawTx =
+      typeof ev.tiltX === 'number' && Number.isFinite(ev.tiltX) && (ev.tiltX !== 0 || !parentEv?.tiltX)
+        ? ev.tiltX
+        : parentEv?.tiltX;
+    const rawTy =
+      typeof ev.tiltY === 'number' && Number.isFinite(ev.tiltY) && (ev.tiltY !== 0 || !parentEv?.tiltY)
+        ? ev.tiltY
+        : parentEv?.tiltY;
+    const txVal = typeof rawTx === 'number' && Number.isFinite(rawTx) && (rawTx !== 0 || !fallbackFromPrev)
+      ? Math.round(rawTx) : prevTx;
+    const tyVal = typeof rawTy === 'number' && Number.isFinite(rawTy) && (rawTy !== 0 || !fallbackFromPrev)
+      ? Math.round(rawTy) : prevTy;
     st.tx?.push(txVal); st.ty?.push(tyVal);
     return true;
   }
@@ -263,13 +312,11 @@
     redrawCanvas();
   }
 
-  function handlePointerDown(e: PointerEvent): void {
+  function startStrokeFromDecision(
+    e: PointerEvent,
+    decision: { pointerId: number; pointerType: StylusPointerType; prior: 'none' | 'commit' | 'discard'; priorPointerId: number | null }
+  ): void {
     if (!canvasEl) return;
-    const decision = guard.onPointerDown(e);
-    if (decision.action === 'ignore') {
-      if (decision.reason === 'palm_suppressed') e.preventDefault();
-      return;
-    }
     e.preventDefault();
     window.getSelection?.()?.removeAllRanges?.();
     if (decision.priorPointerId !== null && decision.priorPointerId !== decision.pointerId) {
@@ -278,7 +325,7 @@
     if (decision.prior === 'commit') commitActiveStroke(null, false);
     else if (decision.prior === 'discard') discardActiveStroke();
     prevIsPenInput = isPenInput;
-    isPenInput = e.pointerType === 'pen';
+    isPenInput = decision.pointerType === 'pen';
     trySetPointerCapture(canvasEl, decision.pointerId);
 
     const rect = canvasEl.getBoundingClientRect();
@@ -287,28 +334,51 @@
       canvasW = Math.round(rect.width);
       canvasH = Math.round(rect.height);
     }
-    const now = getEventTimestamp(e);
+    const events = extractCoalescedPointerEvents(e);
+    const first = events[0] ?? e;
+    const now = getEventTimestamp(first);
     prevFirstStrokeStartMs = firstStrokeStartMs;
     prevLastPointerType = lastPointerType;
     if (firstStrokeStartMs === 0) firstStrokeStartMs = now;
     const gapMs = strokes.length > 0 && lastStrokeEndMs > 0 ? Math.max(0, Math.round(now - lastStrokeEndMs)) : 0;
-    const ptr = normalizeStylusPointerType(e.pointerType);
+    const ptr = decision.pointerType;
     if (ptr === 'pen' || lastPointerType !== 'pen') lastPointerType = ptr;
     lastPtMs = now;
     const st: PhraseStrokeInput = { pts: [], dt: [], p: [], tx: [], ty: [], gapMs, pointerType: ptr };
-    pushSample(st, e, rect);
+    if (events.length > 0) {
+      for (let i = 0; i < events.length; i++) pushSample(st, events[i], rect, 1.2, false, e);
+    } else {
+      pushSample(st, e, rect);
+    }
     activeStroke = st;
     redrawCanvas();
   }
 
+  function handlePointerDown(e: PointerEvent): void {
+    if (!canvasEl) return;
+    const decision = guard.onPointerDown(e);
+    if (decision.action === 'ignore') {
+      if (decision.reason === 'palm_suppressed') e.preventDefault();
+      return;
+    }
+    startStrokeFromDecision(e, decision);
+  }
+
   function handlePointerMove(e: PointerEvent): void {
-    if (!guard.onPointerMove(e) || !activeStroke || !canvasEl) return;
+    if (!canvasEl) return;
+    const decision = guard.onPointerMoveDecision(e);
+    if (decision.action === 'ignore') return;
+    if (decision.action === 'recover_start') {
+      startStrokeFromDecision(e, decision);
+      return;
+    }
+    if (!activeStroke) return;
     e.preventDefault();
     const rect = activeRect ?? (activeRect = canvasEl.getBoundingClientRect());
     const events = extractCoalescedPointerEvents(e);
     let added = false;
     for (let i = 0; i < events.length; i++) {
-      if (pushSample(activeStroke, events[i], rect)) added = true;
+      if (pushSample(activeStroke, events[i], rect, 1.2, false, e)) added = true;
     }
     if (added) scheduleRedraw();
   }
@@ -344,24 +414,76 @@
   }
 </script>
 
-<div class="phrase-pad-shell">
-  {#if !hidePromptTitle || displayTranslation || dir === 'v'}
+<div class="phrase-pad-shell {dir === 'v' ? 'is-vertical-studio' : 'is-horizontal-studio'}">
+  {#if dir === 'v'}
+    <div class="phrase-v-specimen">
+      <div class="phrase-v-stack">
+        <span class="phrase-dir-pill">
+          <svg class="phrase-dir-icon" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 5v14" /><path d="m19 12-7 7-7-7" />
+          </svg>
+          <span>{t(dict, 'phraseWriteVertically')}</span>
+        </span>
+        {#if !hidePromptTitle}
+          <div class="phrase-pad-prompt is-vertical {phraseChars.length >= 4 ? 'is-long' : ''}" data-len={phraseChars.length} aria-label={phrase}>
+            {#each phraseChars as ch, chIdx (`${chIdx}-${ch}`)}
+              <span class="phrase-prompt-char-static">{ch}</span>
+            {/each}
+          </div>
+        {/if}
+        <div class="phrase-v-submeta">
+          {#if stepBadgeText}<span class="session-step-badge">{stepBadgeText}</span>{/if}
+          {#if flags || effectiveRegion}
+            <div class="phrase-v-origin-audio">
+              {#if flags}<span class="phrase-flags" aria-hidden="true">{flags}</span>{/if}
+              {#if effectiveRegion}
+                <button
+                  type="button"
+                  class="game-pronounce-btn {speaking ? 'is-speaking' : ''}"
+                  id="phrase-pronounce-btn"
+                  title={pronounceLabel}
+                  aria-label={`${pronounceLabel}: ${phrase}`}
+                  aria-pressed={speaking}
+                  onclick={handlePronounce}
+                >
+                  <Icon name="volume-2" size={15} />
+                </button>
+              {/if}
+            </div>
+          {/if}
+          <span class="phrase-pad-counter">{strokeCount} {strokeCount === 1 ? t(dict, 'strokeWordSingular') : t(dict, 'strokeWordPlural')}</span>
+        </div>
+        {#if displayTranslation}
+          <span class="phrase-pad-gloss phrase-v-gloss-desktop">{displayTranslation}</span>
+        {/if}
+      </div>
+    </div>
+    {#if displayTranslation}
+      <span class="phrase-pad-gloss phrase-v-gloss-mobile">{displayTranslation}</span>
+    {/if}
+  {:else if stepBadgeText || !hidePromptTitle || displayTranslation}
     <div class="phrase-pad-head">
       <div class="phrase-pad-prompt-wrap">
+        {#if stepBadgeText}<span class="session-step-badge">{stepBadgeText}</span>{/if}
         {#if !hidePromptTitle}
           {#if flags}<span class="phrase-flags" aria-hidden="true">{flags}</span>{/if}
           <span class="phrase-pad-prompt">{phrase}</span>
+          {#if effectiveRegion}
+            <button
+              type="button"
+              class="game-pronounce-btn {speaking ? 'is-speaking' : ''}"
+              id="phrase-pronounce-btn"
+              title={pronounceLabel}
+              aria-label={`${pronounceLabel}: ${phrase}`}
+              aria-pressed={speaking}
+              onclick={handlePronounce}
+            >
+              <Icon name="volume-2" size={15} />
+            </button>
+          {/if}
         {/if}
         {#if displayTranslation}
           <span class="phrase-pad-gloss">{displayTranslation}</span>
-        {/if}
-        {#if dir === 'v'}
-          <span class="phrase-dir-pill">
-            <svg class="phrase-dir-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 5v14" /><path d="m19 12-7 7-7-7" />
-            </svg>
-            <span>{t(dict, 'phraseWriteVertically')}</span>
-          </span>
         {/if}
       </div>
       <span class="phrase-pad-counter">{strokeCount} {strokeCount === 1 ? t(dict, 'strokeWordSingular') : t(dict, 'strokeWordPlural')}</span>
@@ -372,10 +494,17 @@
     </div>
   {/if}
 
-  <div class="phrase-paper-frame is-{dir} {compact ? 'is-compact' : ''}" bind:this={frameEl}>
+  <div
+    class="phrase-paper-frame is-{dir} {compact ? 'is-compact' : ''}"
+    bind:this={frameEl}
+    role="presentation"
+    onpointerenter={(e) => guard.recordPenActivity(e, getEventTimestamp(e))}
+    onpointerdown={(e) => { if (e.target === frameEl) handlePointerDown(e); }}
+    onpointermove={(e) => { if (e.target === frameEl) handlePointerMove(e); }}
+  >
     <canvas
       bind:this={canvasEl} class="phrase-paper-canvas" aria-label={phrase}
-      onpointerenter={(e) => guard.recordPenActivity(e.pointerType, getEventTimestamp(e))}
+      onpointerenter={(e) => guard.recordPenActivity(e, getEventTimestamp(e))}
       onpointerdown={handlePointerDown} onpointermove={handlePointerMove}
       onpointerup={(e) => handlePointerEnd(e, 'up')} onpointercancel={(e) => handlePointerEnd(e, 'cancel')}
       onlostpointercapture={(e) => handlePointerEnd(e, 'lostcapture')}
@@ -383,27 +512,37 @@
     ></canvas>
   </div>
 
-  <div class="phrase-pad-toolbar">
-    <div class="phrase-pad-tools">
-      <button type="button" class="btn-ghost" disabled={strokes.length === 0 || saving} onclick={handleUndo}>
-        <Icon name="undo-2" size={14} /><span>{t(dict, 'undo')}</span>
+  <div class="phrase-pad-toolbar play-unified-bar {dir === 'v' ? 'is-vertical-controls' : 'is-horizontal-controls'}">
+    <div class="play-draw-tools phrase-pad-tools">
+      <button type="button" class="btn-ghost play-tool-btn" disabled={strokes.length === 0 || saving} onclick={handleUndo}>
+        <Icon name="undo-2" size={15} /><span>{t(dict, 'undo')}</span>
       </button>
-      <button type="button" class="btn-ghost" disabled={strokes.length === 0 || saving} onclick={() => resetPadState(true)}>
-        <Icon name="trash-2" size={14} /><span>{t(dict, 'clear')}</span>
+      <button type="button" class="btn-ghost play-tool-btn" disabled={strokes.length === 0 || saving} onclick={() => resetPadState(true)}>
+        <Icon name="trash-2" size={15} /><span>{t(dict, 'clear')}</span>
       </button>
     </div>
 
-    <div class="phrase-pad-actions">
+    <div class="play-draw-nav phrase-pad-actions">
       {#if showBack && onBack}
-        <button type="button" class="btn-ghost" disabled={saving} onclick={onBack}>
-          <Icon name="arrow-left" size={14} /><span>{t(dict, 'back')}</span>
+        <button type="button" class="btn-ghost play-nav-back-btn" disabled={saving} onclick={onBack}>
+          <Icon name="arrow-left" size={16} /><span>{t(dict, 'back')}</span>
         </button>
       {/if}
-      <button type="button" class="btn-seal" disabled={strokes.length === 0 || saving} onclick={handleSubmit}>
+      <button type="button" class="btn-start-drawing play-nav-next-btn" disabled={strokes.length === 0 || saving} onclick={handleSubmit}>
         <span>{saving ? t(dict, 'phraseSaving') : (submitLabel || t(dict, 'next'))}</span>
-        <Icon name="arrow-right" size={14} />
+        <Icon name="arrow-right" size={17} />
       </button>
     </div>
   </div>
   {#if errorText}<p class="phrase-error-note">{errorText}</p>{/if}
 </div>
+
+<style>
+  .phrase-pad-prompt.is-vertical .phrase-prompt-char-static {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 6px;
+    line-height: 1.05;
+  }
+</style>

@@ -244,3 +244,56 @@ export function matchesHistoricalScript(cp: number, scriptId: HistoricalScriptId
   const norm = normalizeHistoricalScript(scriptId);
   return norm === 'all' || block.historicalScript === norm;
 }
+
+const HISTORICAL_SCRIPT_TYPE_SET = new Set<string>([
+  'seal', 'small_seal', 'oracle_bone',
+  'tangut', 'jurchen', 'khitan', 'nushu', 'hentaigana', 'old_hangul',
+]);
+
+const INTRICATE_HISTORICAL_SCRIPT_SET = new Set<string>([
+  'seal', 'small_seal', 'oracle_bone',
+  'tangut', 'jurchen', 'khitan', 'nushu',
+]);
+
+export interface GlyphScriptHint {
+  char?: string;
+  scriptType?: string;
+  tier?: number;
+}
+
+/** True for any historical script glyph (by scriptType, tier, or Unicode 18.0 codepoint range). */
+export function isHistoricalGlyph(meta?: GlyphScriptHint | null): boolean {
+  if (!meta) return false;
+  const st = String(meta.scriptType || '').trim().toLowerCase();
+  if (st && HISTORICAL_SCRIPT_TYPE_SET.has(st)) return true;
+  if (meta.tier === 4) return true;
+  const cp = meta.char ? meta.char.codePointAt(0) : undefined;
+  if (cp !== undefined) {
+    const block = lookupExtendedRange(cp);
+    if (block?.historicalScript) return true;
+  }
+  return false;
+}
+
+/**
+ * True for intricate ancient/historical scripts (Small Seal, Tangut, Jurchen, Khitan, Nüshu)
+ * that need high-legibility trace guides and enlarged reference inspection while drawing.
+ * Modern CJK / Kana / Hangul / Bopomofo always return false.
+ */
+export function isIntricateHistoricalGlyph(meta?: GlyphScriptHint | null): boolean {
+  if (!meta) return false;
+  const st = String(meta.scriptType || '').trim().toLowerCase();
+  if (st && INTRICATE_HISTORICAL_SCRIPT_SET.has(st)) return true;
+  if (meta.tier === 4) return true;
+  const cp = meta.char ? meta.char.codePointAt(0) : undefined;
+  if (cp !== undefined) {
+    const block = lookupExtendedRange(cp);
+    if (block?.pool === 'historical') return true;
+  }
+  return false;
+}
+
+/** Single source of truth for default trace-guide visibility on single-character drawing pads. */
+export function defaultShowTraceGuide(meta?: GlyphScriptHint | null): boolean {
+  return isIntricateHistoricalGlyph(meta);
+}

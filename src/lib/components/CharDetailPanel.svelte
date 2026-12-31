@@ -1,21 +1,20 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { ORDER_PALETTE, ORDER_PALETTE_DARK, REGION_FLAG_MAP, parseOrderKey } from '$lib/constants';
-  import { OVERFLOW_ORDER_KEY } from '$lib/domain/averagingTypes';
   import { getRegionalEntry } from '$lib/domain/regionalShowdown';
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
-  import { ensureExtFontLoaded } from '$lib/domain/tofuGuard';
   import { t, type Dict } from '$lib/i18n';
-  import { submitDrawingApi } from '$lib/utils/drawApi';
-  import { resolveSpeechTarget, speakRegionalReading, stopPronunciationSpeech } from '$lib/utils/pronunciationAudio';
-  import { trackEvent } from '$lib/utils/telemetry';
   import {
-    cleanVisibleUcdText,
-    fetchSmallSealAncestor,
-    fetchUcdGlyphMeta,
-    type SmallSealAncestor,
-    type UcdGlyphMeta,
-  } from '$lib/utils/ucdMeta';
+    buildSortedVariants,
+    computeOverflowOrderCount,
+    fetchStrokeCountOrder,
+    resolveActiveOrderArray,
+    resolveHeroOrderArray,
+    resolveStyleOrderArray,
+    type StrokeCountOrderPayload,
+  } from '$lib/utils/charDetailOrder';
+  import { formatCount } from '$lib/utils/formatNumber';
+  import { submitDrawingApi } from '$lib/utils/drawApi';
+  import { trackEvent } from '$lib/utils/telemetry';
   import { getAppState } from '$lib/state/appState.svelte';
   import type {
     AtlasEntry,
@@ -23,32 +22,16 @@
     GlyphDrawingItem,
     GlyphMeta,
     LangCode,
-    OrderVariantEntry,
     RegionalReading,
-    Stroke,
     SubmitDrawingParams,
     SubmitDrawingResult,
-    TimelinePoint,
   } from '$lib/types';
+  import CharDetailHeroControls from './CharDetailHeroControls.svelte';
+  import CharDetailReadingsBar from './CharDetailReadingsBar.svelte';
   import GlyphSvg from './GlyphSvg.svelte';
   import GlyphWritingsGallery from './GlyphWritingsGallery.svelte';
   import RegionalShowdownBar from './RegionalShowdownBar.svelte';
-  import StrokeOrderVariants, { type VariantRow } from './StrokeOrderVariants.svelte';
-  import Icon from './Icon.svelte';
-
-  interface StrokeCountOrderPayload {
-    ok: true;
-    glyphId: string;
-    char: string;
-    strokeCount: number;
-    totalDrawings: number;
-    inlierCount: number;
-    meanStrokes: Stroke[];
-    consensusOrder: number[];
-    dominantShare: number;
-    orderVariants: Record<string, OrderVariantEntry>;
-    orderTimeline: TimelinePoint[];
-  }
+  import StrokeOrderVariants from './StrokeOrderVariants.svelte';
 
   const appState = getAppState();
 
@@ -93,10 +76,8 @@
   let playStep = $state(1);
   let internalQuickDraw = $state(false);
   let QuickDrawComp = $state<typeof import('./QuickDrawGlyphModal.svelte').default | null>(null);
-  let ucdMeta = $state<UcdGlyphMeta | null>(null);
-  let sealAncestor = $state<SmallSealAncestor | null>(null);
-  let speakingIdx = $state<number | null>(null);
 
+  const glyphId = $derived(glyphMeta.id);
   const quickDrawOpen = $derived(externalQuickDrawOpen || internalQuickDraw);
   const activeRegion = $derived(onSelectRegion ? (selectedRegion ?? null) : internalRegion);
   const activeRegionEntry = $derived(getRegionalEntry(glyphDetail?.regionalShowdown, activeRegion));
@@ -120,86 +101,40 @@
     isViewingAltStyle && selectedStrokeCount != null ? (styleOrderCache[selectedStrokeCount] ?? null) : null
   );
 
-  const overflowOrderCount = $derived.by((): number => {
-    if (activeRegionEntry) return 0;
-    if (isViewingAltStyle) {
-      const ov = activeStyleDetail?.orderVariants?.[OVERFLOW_ORDER_KEY] as { count?: number; strokeCount?: number } | undefined;
-      if (!ov || !ov.count) return 0;
-      const targetSc = activeStyleDetail?.strokeCount || selectedStrokeCount || 0;
-      if (targetSc && ov.strokeCount && ov.strokeCount !== targetSc) return 0;
-      return Number(ov.count) || 0;
-    }
-    const ov = glyphDetail?.orderVariants?.[OVERFLOW_ORDER_KEY] as { count?: number; strokeCount?: number } | undefined;
-    if (!ov || !ov.count) return 0;
-    if (strokeCount && ov.strokeCount && ov.strokeCount !== strokeCount) return 0;
-    return Number(ov.count) || 0;
-  });
+  const overflowOrderCount = $derived(
+    computeOverflowOrderCount({
+      activeRegionEntry,
+      isViewingAltStyle,
+      activeStyleDetail,
+      selectedStrokeCount,
+      glyphDetail,
+      strokeCount,
+    })
+  );
 
-  const sortedVariants = $derived.by((): VariantRow[] => {
-    if (activeRegionEntry?.topOrders?.length) {
-      const ordered = [...activeRegionEntry.topOrders].sort((a, b) => b.count - a.count);
-      const denom =
-        Math.max(
-          activeRegionEntry.inlierCount ?? 0,
-          ordered.reduce((s, o) => s + o.count, 0)
-        ) || 1;
-      const palette = appState.isDark ? ORDER_PALETTE_DARK : ORDER_PALETTE;
-      return ordered.map((o, idx) => ({
-        key: o.orderKey,
-        count: o.count,
-        share: Math.round((o.count / denom) * 100),
-        regions: { [activeRegionEntry.region]: o.count },
-        color: palette[idx % palette.length],
-      }));
-    }
-    if (isViewingAltStyle) {
-      if (!activeStyleDetail) return [];
-      const targetSc = activeStyleDetail.strokeCount || selectedStrokeCount || 0;
-      const entries = Object.entries(activeStyleDetail.orderVariants || {})
-        .filter(([key]) => key !== OVERFLOW_ORDER_KEY && (!targetSc || parseOrderKey(key).length === targetSc))
-        .map(([key, v]) => ({ key, count: v.count || 0, weight: v.weight || 0, regions: v.regions || {} }))
-        .filter((e) => e.count > 0)
-        .sort((a, b) => (b.count - a.count) || (b.weight - a.weight));
-      const total =
-        Math.max(
-          activeStyleDetail.inlierCount || 0,
-          entries.reduce((s, e) => s + e.count, 0) + overflowOrderCount
-        ) || 1;
-      const palette = appState.isDark ? ORDER_PALETTE_DARK : ORDER_PALETTE;
-      return entries.map((e, idx) => ({
-        key: e.key,
-        count: e.count,
-        share: Math.round((e.count / total) * 100),
-        regions: e.regions,
-        color: palette[idx % palette.length],
-      }));
-    }
-    const entries = Object.entries(glyphDetail?.orderVariants || {})
-      .filter(([key]) => key !== OVERFLOW_ORDER_KEY && (!strokeCount || parseOrderKey(key).length === strokeCount))
-      .map(([key, v]) => ({ key, count: v.count || 0, weight: v.weight || 0, regions: v.regions || {} }))
-      .filter((e) => e.count > 0)
-      .sort((a, b) => (b.count - a.count) || (b.weight - a.weight));
-    const total = entries.reduce((s, e) => s + e.count, 0) + overflowOrderCount || 1;
-    const palette = appState.isDark ? ORDER_PALETTE_DARK : ORDER_PALETTE;
-    return entries.map((e, idx) => ({
-      key: e.key,
-      count: e.count,
-      share: Math.round((e.count / total) * 100),
-      regions: e.regions,
-      color: palette[idx % palette.length],
-    }));
-  });
+  const sortedVariants = $derived(
+    buildSortedVariants({
+      activeRegionEntry,
+      isViewingAltStyle,
+      activeStyleDetail,
+      selectedStrokeCount,
+      glyphDetail,
+      strokeCount,
+      overflowOrderCount,
+      isDark: appState.isDark,
+    })
+  );
 
-  const activeOrderArray = $derived.by(() => {
-    if (selectedOrderKey) {
-      const parsed = parseOrderKey(selectedOrderKey);
-      if (parsed.length === strokeCount) return parsed;
-    }
-    if (activeRegionEntry?.consensusOrder?.length === strokeCount) return activeRegionEntry.consensusOrder;
-    if (glyphDetail?.consensusOrder?.length === strokeCount) return glyphDetail.consensusOrder;
-    if (atlasEntry?.o?.length === strokeCount) return atlasEntry.o;
-    return crowdStrokes.map((_, i) => i);
-  });
+  const activeOrderArray = $derived(
+    resolveActiveOrderArray({
+      selectedOrderKey,
+      activeRegionEntry,
+      glyphDetail,
+      atlasEntry,
+      crowdStrokes,
+      strokeCount,
+    })
+  );
 
   const timeline = $derived(
     activeRegionEntry
@@ -231,17 +166,7 @@
           : null
       : null
   );
-  const activeStyleOrder = $derived.by(() => {
-    if (activeStyleDetail?.meanStrokes?.length) {
-      const len = activeStyleDetail.meanStrokes.length;
-      if (activeStyleDetail.consensusOrder?.length === len) return activeStyleDetail.consensusOrder;
-      return activeStyleDetail.meanStrokes.map((_, i) => i);
-    }
-    if (!activeStyleEntry?.meanStrokes?.length) return null;
-    const len = activeStyleEntry.meanStrokes.length;
-    if (activeStyleEntry.consensusOrder?.length === len) return activeStyleEntry.consensusOrder;
-    return activeStyleEntry.meanStrokes.map((_, i) => i);
-  });
+  const activeStyleOrder = $derived(resolveStyleOrderArray(activeStyleDetail, activeStyleEntry));
   const isViewingSingle = $derived(Boolean(selectedDrawing && selectedDrawing.strokes.length > 0));
   const heroStrokes = $derived(
     isViewingSingle && selectedDrawing
@@ -249,23 +174,23 @@
       : activeStyleStrokes ?? crowdStrokes
   );
   const heroStrokeCount = $derived(heroStrokes.length);
-  const heroOrderArray = $derived.by(() => {
-    if (isViewingSingle) return heroStrokes.map((_, i) => i);
-    if (selectedOrderKey) {
-      const parsed = parseOrderKey(selectedOrderKey);
-      if (parsed.length === heroStrokeCount) return parsed;
-    }
-    if (activeStyleStrokes) {
-      return activeStyleOrder ?? activeStyleStrokes.map((_, i) => i);
-    }
-    return activeOrderArray;
-  });
+  const heroOrderArray = $derived(
+    resolveHeroOrderArray({
+      isViewingSingle,
+      heroStrokes,
+      heroStrokeCount,
+      selectedOrderKey,
+      activeStyleStrokes,
+      activeStyleOrder,
+      activeOrderArray,
+    })
+  );
   const shownVisibleCount = $derived(
     mounted ? Math.min(playStep, Math.max(1, heroStrokeCount)) : heroStrokeCount
   );
   const shownActiveStep = $derived(mounted && shownVisibleCount > 0 ? shownVisibleCount - 1 : -1);
 
-  async function loadStrokeCountOrder(glyphId: string, targetStrokes: number): Promise<void> {
+  async function loadStrokeCountOrder(targetGlyphId: string, targetStrokes: number): Promise<void> {
     const seq = ++styleOrderSeq;
     styleOrderController?.abort();
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -273,29 +198,8 @@
     styleOrderLoading = true;
     styleOrderError = false;
     try {
-      const res = await fetch(
-        `/api/glyphs/${encodeURIComponent(glyphId)}/stroke-order?strokes=${targetStrokes}`,
-        { signal: controller?.signal, cache: 'no-cache' }
-      );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as Partial<StrokeCountOrderPayload>;
+      const payload = await fetchStrokeCountOrder(targetGlyphId, glyphMeta.char, targetStrokes, controller?.signal);
       if (seq !== styleOrderSeq) return;
-      if (!data?.ok || !Array.isArray(data.meanStrokes)) {
-        throw new Error('Invalid stroke-order payload');
-      }
-      const payload: StrokeCountOrderPayload = {
-        ok: true,
-        glyphId: data.glyphId ?? glyphId,
-        char: data.char ?? glyphMeta.char,
-        strokeCount: Number(data.strokeCount) || targetStrokes,
-        totalDrawings: Number(data.totalDrawings) || 0,
-        inlierCount: Number(data.inlierCount) || 0,
-        meanStrokes: data.meanStrokes,
-        consensusOrder: Array.isArray(data.consensusOrder) ? data.consensusOrder : [],
-        dominantShare: Number(data.dominantShare) || 0,
-        orderVariants: data.orderVariants && typeof data.orderVariants === 'object' ? data.orderVariants : {},
-        orderTimeline: Array.isArray(data.orderTimeline) ? data.orderTimeline : [],
-      };
       styleOrderCache = { ...styleOrderCache, [targetStrokes]: payload };
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError' || seq !== styleOrderSeq) return;
@@ -317,22 +221,12 @@
   });
 
   $effect(() => {
-    void glyphMeta.id;
+    void glyphId;
     activeRightTab = 'order';
   });
 
   $effect(() => {
-    void glyphMeta.id;
-    speakingIdx = null;
-    stopPronunciationSpeech();
-    return () => {
-      speakingIdx = null;
-      stopPronunciationSpeech();
-    };
-  });
-
-  $effect(() => {
-    void glyphMeta.id; void activeRegion;
+    void glyphId; void activeRegion;
     selectedOrderKey = null;
     selectedDrawing = null;
     selectedStrokeCount = null;
@@ -341,7 +235,7 @@
   });
 
   $effect(() => {
-    void glyphMeta.id;
+    void glyphId;
     void activeRegion;
     void writingsReloadNonce;
     styleOrderSeq += 1;
@@ -353,7 +247,7 @@
   });
 
   $effect(() => {
-    const id = glyphMeta.id;
+    const id = glyphId;
     const target = selectedStrokeCount;
     const isRegion = Boolean(activeRegionEntry);
     const domCount = strokeCount;
@@ -380,26 +274,6 @@
       styleOrderController?.abort();
       styleOrderController = null;
     };
-  });
-
-  $effect(() => {
-    const id = glyphMeta.id;
-    const ch = glyphMeta.char;
-    const scriptType = glyphMeta.scriptType;
-    ucdMeta = null;
-    sealAncestor = null;
-    if (typeof window === 'undefined') return;
-    let cancelled = false;
-    void fetchUcdGlyphMeta(id, ch).then((meta) => {
-      if (!cancelled && meta) ucdMeta = meta;
-    });
-    void fetchSmallSealAncestor(id, scriptType).then((anc) => {
-      if (!cancelled && anc) {
-        sealAncestor = anc;
-        void ensureExtFontLoaded(anc.sealChar);
-      }
-    });
-    return () => { cancelled = true; };
   });
 
   $effect(() => {
@@ -466,24 +340,6 @@
     }
   }
 
-  function readingAudioLabel(item: RegionalReading): string {
-    const { lang: speechLang } = resolveSpeechTarget(item, glyphMeta.char, lang);
-    return `Play ${glyphMeta.char} (${item.reading}, ${speechLang})`;
-  }
-
-  function handleSpeakReading(item: RegionalReading, idx: number): void {
-    let ended = false;
-    speakingIdx = idx;
-    const started = speakRegionalReading(item, glyphMeta.char, lang, {
-      onStart: () => { if (!ended) speakingIdx = idx; },
-      onEnd: () => {
-        ended = true;
-        if (speakingIdx === idx) speakingIdx = null;
-      },
-    });
-    if (!started && speakingIdx === idx) speakingIdx = null;
-  }
-
   async function openQuickDraw(): Promise<void> {
     if (!QuickDrawComp) QuickDrawComp = (await import('./QuickDrawGlyphModal.svelte')).default;
     trackEvent('quick_draw_opened', { dim: appState.selectedOriginId || 'other', lang });
@@ -511,62 +367,7 @@
   }
 </script>
 
-{#if regionalReadings.length > 0}
-  <div class="regional-readings-bar" id="modal-regional-readings" aria-label="Pronunciation by region">
-    {#each regionalReadings as item, idx (`${item.flags}-${idx}`)}
-      <button
-        type="button"
-        class="regional-reading-chip regional-reading-btn {speakingIdx === idx ? 'is-speaking' : ''}"
-        onclick={() => handleSpeakReading(item, idx)}
-        aria-label={readingAudioLabel(item)}
-        title={readingAudioLabel(item)}
-      >
-        <span class="regional-reading-flags">{item.flags}</span>
-        <span class="regional-reading-text">{item.reading}</span>
-        <Icon name="volume-2" size={12} class="regional-reading-audio-icon" />
-      </button>
-    {/each}
-  </div>
-{/if}
-
-{#if ucdMeta || sealAncestor}
-  <div class="char-ucd-meta-strip" id="char-ucd-meta-strip">
-    {#if ucdMeta?.script}
-      <span class="char-ucd-chip">{ucdMeta.script}</span>
-    {/if}
-    {#if ucdMeta?.reading}
-      <span class="char-ucd-chip char-ucd-mono">{cleanVisibleUcdText(ucdMeta.reading)}</span>
-    {/if}
-    {#if ucdMeta?.meaning}
-      <span class="char-ucd-chip">{cleanVisibleUcdText(ucdMeta.meaning)}</span>
-    {/if}
-    {#if ucdMeta?.sourceRef}
-      <span class="char-ucd-chip char-ucd-muted">{cleanVisibleUcdText(ucdMeta.sourceRef)}</span>
-    {/if}
-    {#if ucdMeta?.modernHanzi}
-      <a
-        href={`/char/${encodeURIComponent(ucdMeta.modernHanzi)}`}
-        class="seal-ancestor-link"
-        id="modern-hanzi-cognate-link"
-      >
-        <span>{t(dict, 'modernHanziCognate')}:</span>
-        <span class="seal-ancestor-glyph">{ucdMeta.modernHanzi}</span>
-        <span aria-hidden="true">→</span>
-      </a>
-    {/if}
-    {#if sealAncestor}
-      <a
-        href={`/char/${encodeURIComponent(sealAncestor.sealChar)}`}
-        class="seal-ancestor-link"
-        id="seal-ancestor-link"
-      >
-        <span>{t(dict, 'smallSealAncestor')}:</span>
-        <span class="seal-ancestor-glyph">{sealAncestor.sealChar}</span>
-        <span aria-hidden="true">→</span>
-      </a>
-    {/if}
-  </div>
-{/if}
+<CharDetailReadingsBar {lang} {dict} {glyphMeta} {regionalReadings} />
 
 <div class="studio-grid">
   <div style="display:flex;flex-direction:column;gap:12px;">
@@ -596,66 +397,22 @@
       {/if}
     </div>
 
-    {#if heroStrokeCount > 0 || showInlineDrawButton}
-      <div style="display:flex;flex-direction:column;gap:8px;">
-        <div class="char-detail-controls">
-          <div class="char-detail-actions">
-            {#if heroStrokeCount > 0}
-              <button
-                type="button"
-                class="btn-ghost"
-                id="hero-play-toggle"
-                style="padding:6px 11px;font-size:12.5px;"
-                onclick={() => { if (!playing && playStep >= heroStrokeCount) playStep = 1; playing = !playing; }}
-              >
-                <Icon name={playing ? 'pause' : 'play'} size={13} />
-                <span>{playing ? t(dict, 'pause') : t(dict, 'play')}</span>
-              </button>
-            {/if}
-            {#if isViewingSingle}
-              <button
-                type="button"
-                class="btn-ghost"
-                id="hero-reset-average"
-                style="padding:6px 11px;font-size:12.5px;"
-                onclick={resetToCrowdAverage}
-              >
-                <Icon name="rotate-ccw" size={13} />
-                <span>{t(dict, 'backToAverage')}</span>
-              </button>
-            {/if}
-            {#if showInlineDrawButton}
-              <button type="button" class="btn-primary" id="char-direct-draw-btn" style="padding:6px 12px;font-size:12.5px;" onclick={openQuickDraw}>
-                <Icon name="pen-tool" size={13} />
-                <span>{t(dict, 'draw')}</span>
-              </button>
-            {/if}
-          </div>
-
-          {#if heroStrokeCount > 0}
-            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:12px;font-family:var(--font-mono);color:var(--ink-muted);">
-              <span>{t(dict, 'strokeProgress', { cur: Math.min(shownVisibleCount, heroStrokeCount), total: heroStrokeCount })}</span>
-              {#if isViewingSingle && selectedDrawing}
-                <span>{REGION_FLAG_MAP[selectedDrawing.region] || '🌐'} {t(dict, 'viewingSingleWriting')}</span>
-              {:else if isViewingAltStyle && activeStrokeCountTotal > 0}
-                <span>{activeStrokeCountTotal.toLocaleString()} {activeStrokeCountTotal === 1 ? t(dict, 'drawingSingular') : t(dict, 'drawings')}</span>
-              {:else}
-                <span>{totalDrawings.toLocaleString()} {totalDrawings === 1 ? t(dict, 'drawingSingular') : t(dict, 'drawings')}</span>
-              {/if}
-            </div>
-          {/if}
-        </div>
-
-        {#if heroStrokeCount > 0}
-          <input
-            type="range" min={1} max={heroStrokeCount} value={Math.min(shownVisibleCount || 1, heroStrokeCount)}
-            aria-label={t(dict, 'strokeOrderTitle')}
-            oninput={(e) => { playing = false; playStep = Number(e.currentTarget.value); }}
-            style="width:100%;accent-color:var(--seal);"
-          />
-        {/if}
-      </div>
-    {/if}
+    <CharDetailHeroControls
+      {dict}
+      {heroStrokeCount}
+      {shownVisibleCount}
+      {playing}
+      {isViewingSingle}
+      selectedDrawingRegion={selectedDrawing?.region ?? null}
+      {isViewingAltStyle}
+      {activeStrokeCountTotal}
+      {totalDrawings}
+      {showInlineDrawButton}
+      onTogglePlay={() => { if (!playing && playStep >= heroStrokeCount) playStep = 1; playing = !playing; }}
+      onResetToAverage={resetToCrowdAverage}
+      onOpenQuickDraw={openQuickDraw}
+      onScrub={(step) => { playing = false; playStep = step; }}
+    />
   </div>
 
   <div style="display:flex;flex-direction:column;gap:14px;">
@@ -682,7 +439,7 @@
           onclick={() => (activeRightTab = 'writings')}
         >
           <span>{t(dict, 'tabWritings')}</span>
-          <span class="char-panel-tab-count">{writingsBadgeCount.toLocaleString()}</span>
+          <span class="char-panel-tab-count">{formatCount(writingsBadgeCount)}</span>
         </button>
       </div>
 
@@ -742,88 +499,6 @@
 {/if}
 
 <style>
-  .regional-reading-btn {
-    appearance: none;
-    cursor: pointer;
-    line-height: 1.35;
-    transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
-  }
-
-  .regional-reading-btn:hover {
-    background: var(--surface);
-    border-color: var(--hairline-strong);
-  }
-
-  .regional-reading-btn:hover .regional-reading-text {
-    color: var(--ink);
-  }
-
-  .regional-reading-btn:active {
-    transform: scale(0.97);
-  }
-
-  .regional-reading-btn:focus-visible {
-    outline: 2px solid var(--seal);
-    outline-offset: 2px;
-  }
-
-  .regional-reading-btn :global(.regional-reading-audio-icon) {
-    color: var(--ink-muted);
-    opacity: 0.55;
-    flex-shrink: 0;
-    margin-left: 1px;
-    transition: opacity 0.14s ease, color 0.14s ease;
-  }
-
-  .regional-reading-btn:hover :global(.regional-reading-audio-icon) {
-    opacity: 1;
-    color: var(--ink);
-  }
-
-  .regional-reading-btn.is-speaking {
-    background: var(--seal-soft);
-    border-color: var(--seal);
-    color: var(--seal);
-    animation: readingSpeakPulse 1.15s ease-in-out infinite;
-  }
-
-  .regional-reading-btn.is-speaking .regional-reading-text,
-  .regional-reading-btn.is-speaking :global(.regional-reading-audio-icon) {
-    color: var(--seal);
-    opacity: 1;
-  }
-
-  :global(:root[data-theme='dark']) .regional-reading-btn.is-speaking {
-    background: rgba(196, 75, 62, 0.22);
-    color: #f5978b;
-  }
-
-  :global(:root[data-theme='dark']) .regional-reading-btn.is-speaking .regional-reading-text,
-  :global(:root[data-theme='dark']) .regional-reading-btn.is-speaking :global(.regional-reading-audio-icon) {
-    color: #f5978b;
-  }
-
-  @media (prefers-color-scheme: dark) {
-    :global(:root:not([data-theme='light'])) .regional-reading-btn.is-speaking {
-      background: rgba(196, 75, 62, 0.22);
-      color: #f5978b;
-    }
-
-    :global(:root:not([data-theme='light'])) .regional-reading-btn.is-speaking .regional-reading-text,
-    :global(:root:not([data-theme='light'])) .regional-reading-btn.is-speaking :global(.regional-reading-audio-icon) {
-      color: #f5978b;
-    }
-  }
-
-  @keyframes readingSpeakPulse {
-    0%, 100% { box-shadow: 0 0 0 0 var(--seal-soft); }
-    50% { box-shadow: 0 0 0 3px var(--seal-soft); }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .regional-reading-btn.is-speaking { animation: none; }
-  }
-
   .char-right-panel {
     padding: 16px;
     display: flex;

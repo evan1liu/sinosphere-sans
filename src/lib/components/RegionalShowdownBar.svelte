@@ -1,6 +1,7 @@
 <script lang="ts">
   import { REGION_FLAG_MAP } from '$lib/constants';
   import { t, type Dict } from '$lib/i18n';
+  import { formatCount } from '$lib/utils/formatNumber';
   import type { RegionalShowdown } from '$lib/types';
   import '$lib/styles/regionalShowdown.css';
 
@@ -37,12 +38,12 @@
           type="button"
           class={isActive ? 'rs-pill is-active' : 'rs-pill'}
           aria-pressed={isActive}
-          aria-label={`${regionLabel} (${entry.drawingCount.toLocaleString()})`}
-          title={`${regionLabel} (${entry.drawingCount.toLocaleString()})`}
+          aria-label={`${regionLabel} (${formatCount(entry.drawingCount)})`}
+          title={`${regionLabel} (${formatCount(entry.drawingCount)})`}
           onclick={() => onSelectRegion(entry.region)}
         >
           <span class="rs-pill-flag" aria-hidden="true">{flag}</span>
-          <span class="rs-pill-count">{entry.drawingCount.toLocaleString()}</span>
+          <span class="rs-pill-count">{formatCount(entry.drawingCount)}</span>
         </button>
       {/each}
     </div>

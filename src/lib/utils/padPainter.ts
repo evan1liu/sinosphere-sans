@@ -1,7 +1,13 @@
+import { isIntricateHistoricalGlyph } from '$lib/domain/catalogRanges';
 import { BOX_SIZE } from '$lib/domain/strokeGeometry';
 import { adaptiveStrokeWidth, orderStepColor, traceSmoothStroke, STROKE_WIDTH } from '$lib/domain/strokePath';
 import { measureGhostOpticalFit, resolveGhostFontFamily } from '$lib/utils/ghostOpticalFit';
 import type { Stroke } from '$lib/types';
+
+export const GHOST_FILL_LIGHT = 'rgba(22, 22, 20, 0.085)';
+export const GHOST_FILL_DARK = 'rgba(241, 236, 226, 0.11)';
+export const GHOST_FILL_HIGH_CONTRAST_LIGHT = 'rgba(22, 22, 20, 0.22)';
+export const GHOST_FILL_HIGH_CONTRAST_DARK = 'rgba(241, 236, 226, 0.28)';
 
 export function paintDrawingPad(
   canvas: HTMLCanvasElement | null,
@@ -13,7 +19,8 @@ export function paintDrawingPad(
   darkMode = false,
   showGhost = true,
   strokeBaseWidth: number = STROKE_WIDTH.STANDARD,
-  showInnerFrame = false
+  showInnerFrame = false,
+  highContrastGhost?: boolean
 ): void {
   const ctx = canvas?.getContext('2d');
   if (!canvas || !ctx) return;
@@ -62,9 +69,12 @@ export function paintDrawingPad(
     const fit = measureGhostOpticalFit(ghostChar, fontFamily);
     ghostEstimatedStrokes = fit.estimatedStrokeCount;
     if (showGhost) {
+      const useHighContrast = highContrastGhost ?? isIntricateHistoricalGlyph({ char: ghostChar });
       const fontPx = Math.max(12, Math.round(size * fit.fontSizeRatio * 10) / 10);
       ctx.textAlign = 'center';
-      ctx.fillStyle = darkMode ? 'rgba(241, 236, 226, 0.11)' : 'rgba(22, 22, 20, 0.085)';
+      ctx.fillStyle = useHighContrast
+        ? (darkMode ? GHOST_FILL_HIGH_CONTRAST_DARK : GHOST_FILL_HIGH_CONTRAST_LIGHT)
+        : (darkMode ? GHOST_FILL_DARK : GHOST_FILL_LIGHT);
       ctx.textBaseline = fit.measured ? 'alphabetic' : 'middle';
       ctx.font = `400 ${fontPx}px ${fontFamily}`;
       ctx.fillText(ghostChar, fit.drawXRatio * size, fit.drawYRatio * size);

@@ -4,6 +4,8 @@
   import { getAppState } from '$lib/state/appState.svelte';
   import { ORIGIN_BY_ID, REGION_FLAG_MAP } from '$lib/constants';
   import { t } from '$lib/i18n';
+  import { formatCount } from '$lib/utils/formatNumber';
+  import { getAnonIdSync, ownerIdFromAnon } from '$lib/utils/identity';
   import { buildReplayFromRun, mergeRuns } from '$lib/utils/feedHelpers';
   import type { DrawingRun, GlyphMeta } from '$lib/types';
   import BackButton from '$lib/components/BackButton.svelte';
@@ -22,6 +24,7 @@
   let loadingMore = $state(false);
   let loadMoreError = $state(false);
   let nowMs = $state(init.serverNowMs);
+  let isOwnProfile = $state(false);
   let sentinelEl = $state<HTMLDivElement | null>(null);
   let lastOwnerId = init.ownerId;
 
@@ -73,6 +76,7 @@
 
   onMount(() => {
     nowMs = Date.now();
+    try { isOwnProfile = ownerIdFromAnon(getAnonIdSync()) === data.ownerId; } catch { isOwnProfile = false; }
     const tick = setInterval(() => (nowMs = Date.now()), 60000);
     return () => clearInterval(tick);
   });
@@ -106,14 +110,14 @@
     />
     <div style="display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;">
       {#if data.contributor.rank}
-        <span class="contributor-rank-num" style="min-width:auto;">#{data.contributor.rank.toLocaleString()}</span>
+        <span class="contributor-rank-num" style="min-width:auto;">#{formatCount(data.contributor.rank)}</span>
       {/if}
       <span class="contributor-rank-flag">{REGION_FLAG_MAP[data.contributor.region] || '🌐'}</span>
       <h1 style="margin:0;font-size:17px;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
         {displayName}
       </h1>
       <span style="font-family:var(--font-mono);font-size:12.5px;color:var(--ink-soft);flex-shrink:0;">
-        {(data.contributor.drawingCount || 0).toLocaleString()} {t(appState.dict, 'drawings')}
+        {formatCount(data.contributor.drawingCount || 0)} {t(appState.dict, 'drawings')}
       </span>
     </div>
   </div>

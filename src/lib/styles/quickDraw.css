@@ -21,6 +21,142 @@
   font-size: 36px;
   font-weight: 600;
   line-height: 1.05;
+  font-synthesis: none;
+  font-synthesis-weight: none;
+}
+
+.quick-draw-char.is-historical {
+  font-family: 'SinosphereExt', var(--font-cjk);
+  font-weight: 400;
+  font-synthesis: none;
+  font-synthesis-weight: none;
+}
+
+.quick-draw-char.is-intricate {
+  font-size: 54px;
+  line-height: 1;
+}
+
+.quick-draw-ref-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 66px;
+  height: 66px;
+  padding: 5px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.quick-draw-ref-btn:hover:not(:disabled),
+.quick-draw-ref-btn[aria-expanded='true'] {
+  border-color: var(--ink);
+  background: var(--surface);
+}
+
+.quick-draw-ref-btn:focus-visible {
+  outline: 2px solid var(--seal);
+  outline-offset: 2px;
+}
+
+.quick-draw-ref-zoom-badge {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-muted);
+  pointer-events: none;
+  opacity: 0.75;
+}
+
+.quick-draw-ref-btn:hover .quick-draw-ref-zoom-badge {
+  color: var(--ink);
+  opacity: 1;
+}
+
+.quick-draw-zoom-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  border: 0;
+  margin: 0;
+  background: var(--backdrop-bg);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  cursor: pointer;
+}
+
+.quick-draw-zoom-card {
+  position: relative;
+  width: min(268px, calc(100vw - 48px), calc(100dvh - 48px));
+  height: min(268px, calc(100vw - 48px), calc(100dvh - 48px));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--canvas-bg);
+  box-shadow: var(--shadow-modal);
+}
+
+.quick-draw-zoom-card::before,
+.quick-draw-zoom-card::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+}
+
+.quick-draw-zoom-card::before {
+  left: 14px;
+  right: 14px;
+  top: 50%;
+  border-top: 1px dashed var(--grid-line);
+}
+
+.quick-draw-zoom-card::after {
+  top: 14px;
+  bottom: 14px;
+  left: 50%;
+  border-left: 1px dashed var(--grid-line);
+}
+
+.quick-draw-zoom-char {
+  position: relative;
+  z-index: 1;
+  font-family: 'SinosphereExt', var(--font-cjk);
+  font-size: clamp(160px, 46vw, 204px);
+  font-weight: 400;
+  font-synthesis: none;
+  font-synthesis-weight: none;
+  line-height: 1;
+  color: var(--ink);
+  user-select: none;
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .quick-draw-ref-btn {
+    min-width: 54px;
+    height: 54px;
+    padding: 4px 7px;
+  }
+  .quick-draw-char.is-intricate {
+    font-size: 44px;
+  }
+  .quick-draw-zoom-char {
+    font-size: clamp(132px, 44dvh, 188px);
+  }
 }
 
 .quick-draw-flags {

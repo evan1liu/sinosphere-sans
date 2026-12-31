@@ -41,6 +41,7 @@ export interface D1IdRangeSlice {
 }
 
 export const FONT_MANIFEST_KEY = 'manifest.json';
+export const FONT_PACK_KEY = 'font-pack.json';
 export const FONT_REGULAR_KEY = 'SinosphereSans-Regular.ttf';
 export const FONT_ZIP_KEY = 'SinosphereSans-Complete.zip';
 export const FONT_CSS_KEY = 'sinosphere-sans.css';

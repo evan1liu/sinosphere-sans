@@ -6,11 +6,13 @@
 //! - `'K1'` binary drawing kinematics metadata codec
 //! - V9 continuous seam-penalized cyclic stroke averaging engine
 //! - TrueType (`.ttf`) outline expansion & SFNT binary font builder
+//! - Editorial 1200×630 dynamic Open Graph PNG renderer
 
 pub mod averaging;
 pub mod binary;
 pub mod font;
 pub mod geometry;
 pub mod meta_codec;
+pub mod og_png;
 pub mod phrase_codec;
 pub mod stroke_codec;

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compile, parse } from 'svelte/compiler';
 import { describe, expect, it } from 'vitest';
+import { readCssWithImports } from './helpers/readCss';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const COMPONENT_PATH = path.join(ROOT, 'src/lib/components/DesktopQrDialog.svelte');
@@ -32,7 +33,7 @@ function extractRuleBody(css: string, selectorPattern: RegExp): string | null {
 
 describe('DesktopQrDialog scoped modal overlay styling (#2767)', () => {
   const source = fs.readFileSync(COMPONENT_PATH, 'utf8');
-  const indexCss = fs.readFileSync(INDEX_CSS_PATH, 'utf8');
+  const indexCss = readCssWithImports(INDEX_CSS_PATH);
 
   it('compiles cleanly with svelte/compiler for client and server with 0 warnings and emits scoped CSS', () => {
     const client = compile(source, {

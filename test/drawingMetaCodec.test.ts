@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { compile } from 'svelte/compiler';
 import { describe, expect, it } from 'vitest';
+import { readIndexCss } from './helpers/readCss';
 import { fitBox } from '$lib/domain/strokeGeometry';
 import { decodeStrokesPayload } from '$lib/domain/strokeCodec';
 import {
@@ -82,8 +83,9 @@ describe('Rich Drawing Telemetry Codec (K1), fitBox Invertibility, StrokeCapture
     const touchMeta: DrawingMeta = { pointerType: 'touch', surface: 'session', rawBbox: bbox, canvasCssW: 360, dpr10: 30, drawDurationMs: 4820, undoCount: 1, clearCount: 0, cfCountry: 'KR', uiLang: 'ko', osFamily: 'ios', strokesTiming: makeTiming(strokes8, false) };
     const penMeta: DrawingMeta = { pointerType: 'pen', surface: 'letter', rawBbox: bbox, canvasCssW: 340, dpr10: 20, drawDurationMs: 5340, undoCount: 2, clearCount: 1, cfCountry: 'JP', uiLang: 'ja', osFamily: 'ipados', strokesTiming: makeTiming(strokes8, true) };
     const mouseMeta: DrawingMeta = { pointerType: 'mouse', surface: 'quick_draw', rawBbox: [-12.5, 0, 1020.4, 999.9], canvasCssW: 340, dpr10: 20, drawDurationMs: 2150, undoCount: 0, clearCount: 0, cfCountry: 'TW', uiLang: 'zh-TW', osFamily: 'macos', strokesTiming: makeTiming(makeRawStrokes(4, 15), false) };
+    const hkMeta: DrawingMeta = { pointerType: 'touch', surface: 'quick_draw', rawBbox: bbox, canvasCssW: 390, dpr10: 30, drawDurationMs: 1900, undoCount: 0, clearCount: 0, cfCountry: 'HK', uiLang: 'zh-HK', osFamily: 'ios', strokesTiming: [] };
     const legacyMeta: DrawingMeta = { pointerType: 'unknown', surface: 'unknown', rawBbox: bbox, canvasCssW: 0, dpr10: 0, drawDurationMs: 0, undoCount: 0, clearCount: 0, cfCountry: 'US', uiLang: 'en', osFamily: 'windows', strokesTiming: [] };
-    for (const sample of [touchMeta, penMeta, mouseMeta, legacyMeta]) {
+    for (const sample of [touchMeta, penMeta, mouseMeta, hkMeta, legacyMeta]) {
       const blob = encodeDrawingMeta(sample);
       expect([blob[0], blob[1]]).toEqual([DRAWING_META_MAGIC_0, DRAWING_META_MAGIC_1]);
       expect(isDrawingMetaBlob(blob)).toBe(true);
@@ -103,8 +105,10 @@ describe('Rich Drawing Telemetry Codec (K1), fitBox Invertibility, StrokeCapture
     expect(parseOsFamily('Mozilla/5.0 (X11; Linux x86_64; rv:124.0)')).toBe('linux');
     expect(parseOsFamily('')).toBe('unknown');
     expect(parseUiLangFromHeaders('ss_lang=zh-TW', 'en-US')).toBe('zh-TW');
+    expect(parseUiLangFromHeaders('ss_lang=zh-HK', 'en-US')).toBe('zh-HK');
     expect(parseUiLangFromHeaders(null, 'ko-KR,ko;q=0.9')).toBe('ko');
-    expect(parseUiLangFromHeaders(null, 'zh-Hant-HK')).toBe('zh-TW');
+    expect(parseUiLangFromHeaders(null, 'zh-Hant-HK')).toBe('zh-HK');
+    expect(parseUiLangFromHeaders(null, 'zh-Hant-TW')).toBe('zh-TW');
     expect(parseUiLangFromHeaders(null, 'zh-CN')).toBe('zh-CN');
     expect(parseUiLangFromHeaders(null, 'fr-FR')).toBe('unknown');
   });
@@ -180,7 +184,7 @@ describe('Rich Drawing Telemetry Codec (K1), fitBox Invertibility, StrokeCapture
     expect(clientToBoxPoint(230, 20, squashed)).toEqual([0, 0]);
     expect(clientToBoxPoint(280, 70, squashed)).toEqual([500, 500]);
     expect(clientToBoxPoint(330, 120, squashed)).toEqual([1000, 1000]);
-    expect(fs.readFileSync(path.join(ROOT, 'src/lib/styles/index.css'), 'utf8')).toMatch(/\.canvas-frame\s*\{[^}]*flex-shrink:\s*0/);
+    expect(readIndexCss(ROOT)).toMatch(/\.canvas-frame\s*\{[^}]*flex-shrink:\s*0/);
 
     for (const rel of ['src/lib/components/SessionDrawPad.svelte', 'src/lib/components/QuickDrawGlyphModal.svelte', 'src/lib/components/DrawingSessionModal.svelte']) {
       const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');

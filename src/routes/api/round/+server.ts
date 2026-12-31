@@ -3,8 +3,9 @@ import type { RequestHandler } from './$types';
 import { pickCrossRegionRound, pickHistoricalRound } from '$lib/server/roundPickerEngine';
 import { getRequestBootstrap } from '$lib/server/upstream';
 import { compactMeta } from '$lib/server/catalogQuery';
+import { getRegionalReadings } from '$lib/server/regionalReadings';
 import { normalizeRegionId } from '$lib/constants';
-import type { GlyphMeta } from '$lib/types';
+import type { GlyphMeta, RegionalReading } from '$lib/types';
 import { VALID_HISTORICAL_SCRIPTS, type HistoricalScriptId } from '$lib/domain/catalogRanges';
 
 function parseOptionalScript(raw: unknown): HistoricalScriptId | null {
@@ -22,7 +23,11 @@ async function buildRoundResponse(
   const bootstrap = await getRequestBootstrap(locals);
   const counts = bootstrap.counts || {};
   const atlas = bootstrap.atlas || {};
+  // Official per-country readings (usage-filtered from the FULL catalog meta) for the in-game pronounce button.
+  const readingsById: Record<string, RegionalReading[]> = {};
   const toRoundMeta = (g: GlyphMeta): GlyphMeta => {
+    const readings = getRegionalReadings(g);
+    if (readings.length > 0) readingsById[g.id] = readings;
     const compact = compactMeta(g);
     const crowdCount = atlas[g.id]?.s?.length ?? 0;
     return crowdCount > 0 ? { ...compact, expectedStrokeCount: crowdCount } : compact;
@@ -40,7 +45,7 @@ async function buildRoundResponse(
       .map(toRoundMeta);
 
     return json(
-      { ok: true, originId, script, glyphs: picked, backups: backup },
+      { ok: true, originId, script, glyphs: picked, backups: backup, readingsById },
       { headers: { 'Cache-Control': 'no-store' } }
     );
   }
@@ -57,7 +62,7 @@ async function buildRoundResponse(
     .map(toRoundMeta);
 
   return json(
-    { ok: true, originId, glyphs: picked, backups: backup },
+    { ok: true, originId, glyphs: picked, backups: backup, readingsById },
     { headers: { 'Cache-Control': 'no-store' } }
   );
 }

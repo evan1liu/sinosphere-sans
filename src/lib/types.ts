@@ -1,4 +1,4 @@
-export type LangCode = 'en' | 'zh-CN' | 'ja' | 'ko' | 'zh-TW';
+export type LangCode = 'en' | 'zh-CN' | 'ja' | 'ko' | 'zh-TW' | 'zh-HK';
 export type RegionId = 'cn' | 'jp' | 'kr' | 'tw' | 'hk' | 'other';
 export type GroupId = 'all' | 'cn' | 'jp' | 'kr' | 'tw' | 'hk' | 'historical';
 
@@ -279,6 +279,8 @@ export interface SeoMeta {
   title: string;
   description: string;
   canonical: string;
+  prevUrl?: string;
+  nextUrl?: string;
   ogType: string;
   ogImage: string;
   ogImageType: 'image/jpeg' | 'image/png';

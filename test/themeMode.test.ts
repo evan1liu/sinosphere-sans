@@ -6,6 +6,7 @@ import {
   applyResolvedThemeToDom, loadStoredThemeMode, parseThemeMode, resolveTheme, saveStoredThemeMode,
 } from '$lib/utils/theme';
 import { getDictionary } from '$lib/server/i18n';
+import { resolveDefaultLetterPaper } from '$lib/domain/letterThemes';
 import type { LangCode } from '$lib/types';
 
 function makeMemoryStorage(initial: Record<string, string> = {}) {
@@ -83,8 +84,21 @@ describe('System-default dark mode (`R486`)', () => {
     expect((themeCss.match(/--btn-primary-bg:\s*#2a2824;/g) || []).length).toBe(2);
     expect((themeCss.match(/--pill-active-bg:\s*#2e2b26;/g) || []).length).toBe(2);
     expect((themeCss.match(/--btn-primary-ink:\s*#f5f0e6;/g) || []).length).toBe(2);
-    for (const rel of ['src/lib/styles/index.css', 'src/lib/styles/theme.css', 'src/lib/styles/regionalShowdown.css', 'src/lib/styles/historical.css', 'src/lib/styles/letter.css', 'src/lib/components/StrokeOrderVariants.svelte', 'src/routes/about/+page.svelte']) {
+    for (const rel of ['src/lib/styles/index.css', 'src/lib/styles/tokens.css', 'src/lib/styles/header.css', 'src/lib/styles/explore.css', 'src/lib/styles/modal.css', 'src/lib/styles/charDetail.css', 'src/lib/styles/playStudio.css', 'src/lib/styles/theme.css', 'src/lib/styles/regionalShowdown.css', 'src/lib/styles/historical.css', 'src/lib/styles/letter.css', 'src/lib/components/StrokeOrderVariants.svelte', 'src/routes/about/+page.svelte']) {
       expect(fs.readFileSync(path.join(root, rel), 'utf8'), `${rel} must not use color: var(--on-ink)`).not.toContain('color: var(--on-ink)');
     }
+  });
+});
+
+
+describe('letter paper dark-mode defaults', () => {
+  it('uses night for dark mode and tracks theme until a paper is explicitly picked', () => {
+    expect(resolveDefaultLetterPaper(true)).toBe('night');
+    expect(resolveDefaultLetterPaper(false)).toBe('washi');
+    const root = process.cwd();
+    const letter = fs.readFileSync(path.join(root, 'src/lib/components/LetterView.svelte'), 'utf8');
+    expect(letter).toContain('if (!paperUserPicked && !isReading) paper = resolveDefaultLetterPaper(appState.isDark)');
+    expect(letter).toContain('paperUserPicked = true');
+    expect(letter).toContain('paper = initialLetter?.paper || resolveDefaultLetterPaper(appState.isDark)');
   });
 });

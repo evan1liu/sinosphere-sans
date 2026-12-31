@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { isHistoricalGlyph } from '$lib/domain/catalogRanges';
   import { replaceState } from '$app/navigation';
   import { page } from '$app/state';
   import type { PageData } from './$types';
@@ -8,6 +9,7 @@
   import type { GlyphDetail } from '$lib/types';
   import BackButton from '$lib/components/BackButton.svelte';
   import CharDetailPanel from '$lib/components/CharDetailPanel.svelte';
+  import CharLexiconSection from '$lib/components/CharLexiconSection.svelte';
   import RelatedCharactersGrid from '$lib/components/RelatedCharactersGrid.svelte';
   import SeoHead from '$lib/components/SeoHead.svelte';
 
@@ -60,14 +62,18 @@
   <header class="char-page-header">
     <div class="char-page-title-row">
       <h1 class="char-page-h1">
-        <span class="char-page-h1-glyph">{data.meta.char}</span>
+        <span class="char-page-h1-glyph {isHistoricalGlyph(data.meta) ? 'is-historical' : ''}">{data.meta.char}</span>
       </h1>
       <span style="font-size:18px;letter-spacing:1.5px;">{data.meta.flags}</span>
     </div>
-    {#if data.scriptLabel || data.meta.meaning}
+    {#if data.scriptLabel || data.browseHub}
       <div class="char-page-meta">
-        {#if data.scriptLabel}<span>{data.scriptLabel}</span>{/if}
-        {#if data.meta.meaning}<span>{data.meta.meaning}</span>{/if}
+        {#if data.scriptLabel}
+          <span>{data.scriptLabel}</span>
+        {/if}
+        {#if data.browseHub}
+          <a class="char-hub-link" href={`/browse/${data.browseHub.slug}`}>{data.browseHub.label}</a>
+        {/if}
       </div>
     {/if}
   </header>
@@ -81,6 +87,14 @@
     {selectedRegion}
     onSelectRegion={handleSelectRegion}
     onGlyphUpdated={handleGlyphUpdated}
+  />
+
+  <CharLexiconSection
+    lang={appState.lang}
+    dict={appState.dict}
+    glyphMeta={data.meta}
+    lexicon={data.lexicon}
+    {selectedRegion}
   />
 
   <RelatedCharactersGrid

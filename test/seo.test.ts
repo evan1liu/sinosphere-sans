@@ -1,3 +1,4 @@
+import { formatCount } from '$lib/utils/formatNumber';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +19,7 @@ import {
   buildCoreSitemapXml,
   buildHomeSeo,
   buildLetterSeo,
+  buildReplaySeo,
   buildLlmsTxt,
   buildRobotsTxt,
   buildSitemapIndexXml,
@@ -107,9 +109,9 @@ describe('SEO builders, sitemaps, llms.txt & hooks.server.ts 301/noindex rules',
     expect(robots).not.toContain('com//sitemap');
 
     const llms = buildLlmsTxt(ORIGIN, { totalDrawings: 12345, totalContributors: 678, uniqueDrawn: 910 });
-    expect(llms).toContain('12,345');
+    expect(llms).toContain('1,2345');
     expect(llms).toContain('678');
-    expect(llms).toContain(`910 / ${TOTAL_CATALOG_COUNT.toLocaleString('en-US')}`);
+    expect(llms).toContain(`910 / ${formatCount(TOTAL_CATALOG_COUNT)}`);
     expect(llms).toContain('MIT License');
     expect(llms).toContain('CC0 1.0 Public Domain');
     expect(llms).not.toContain('/#');
@@ -121,29 +123,38 @@ describe('SEO builders, sitemaps, llms.txt & hooks.server.ts 301/noindex rules',
     expect((buildSitemapIndexXml(ORIGIN, TOTAL_CATALOG_COUNT).match(/<sitemap>/g) || []).length).toBe(15);
 
     const core = buildCoreSitemapXml(ORIGIN);
-    expect((core.match(/<url>/g) || []).length).toBe(6);
-    for (const p of ['/', '/letter', '/history', '/contributors', '/about', '/donations']) {
+    expect((core.match(/<url>/g) || []).length).toBeGreaterThanOrEqual(30);
+    for (const p of ['/', '/browse', '/play', '/letter', '/contributors', '/about', '/donations', '/browse/all', '/browse/cn', '/browse/hiragana', '/browse/ext-j', '/browse/seal']) {
       expect(core).toContain(`<loc>${ORIGIN}${p}</loc>`);
     }
+    expect(core).not.toContain(`<loc>${ORIGIN}/history</loc>`);
+    expect(core).not.toContain(`<loc>${ORIGIN}/my-font</loc>`);
     expect(core).not.toContain('#');
 
     const charXml = buildCharSitemapXml(ORIGIN, [
       { char: '月', count: 135, lastmod: '2026-12-24' },
       { char: '보', count: 42, lastmod: '2026-12-23' },
       { char: '𰻞', count: 3, lastmod: '2026-12-22' },
+      { char: '𲎰', count: 0 },
     ]);
     expect(charXml).toContain(`<loc>${ORIGIN}/char/${encodeURIComponent('月')}</loc>`);
     expect(charXml).toContain(`<loc>${ORIGIN}/char/${encodeURIComponent('𰻞')}</loc>`);
+    expect(charXml).toContain(`<loc>${ORIGIN}/char/${encodeURIComponent('𲎰')}</loc>`);
     expect(charXml).toContain('<lastmod>2026-12-24</lastmod>');
+    expect(charXml).toContain('<priority>0.40</priority>');
+    expect(charXml).toContain('<changefreq>monthly</changefreq>');
   });
 
   it('emits structured JSON-LD & canonical metadata for Home, Char, Letter, Static Pages, and Contributor', () => {
     const home = buildHomeSeo(ORIGIN, { totalDrawings: 25000, totalContributors: 1400, uniqueDrawn: 3200 });
     expect(home.canonical).toBe(`${ORIGIN}/`);
-    expect(home.description).toContain('25,000 drawings');
+    expect(home.description).toContain('2,5000 drawings');
     const homeLd = parseJsonLd(home.jsonLdScript);
+    const appNode = homeLd['@graph'].find((n: { '@type': string }) => n['@type'] === 'WebApplication');
     const datasetNode = homeLd['@graph'].find((n: { '@type': string }) => n['@type'] === 'Dataset');
+    expect(appNode?.inLanguage).toEqual(['en', 'zh-CN', 'ja', 'ko', 'zh-TW', 'zh-HK']);
     expect(datasetNode).toBeTruthy();
+    expect(datasetNode.inLanguage).toEqual(['en', 'zh-CN', 'ja', 'ko', 'zh-TW', 'zh-HK']);
     expect(datasetNode.creator).toEqual({
       '@type': 'Person',
       name: 'Evan Liu',
@@ -278,7 +289,6 @@ describe('SEO builders, sitemaps, llms.txt & hooks.server.ts 301/noindex rules',
       buildStaticPageSeo(ORIGIN, '/history', null),
       buildCharSeo(ORIGIN, ai, null, getRegionalReadings(ai)),
       buildContributorSeo(ORIGIN, 'anon_abc123', 'Mina', 42),
-      buildLetterSeo(ORIGIN, 'ab12cd34', { text: '平安喜樂', to: 'Mina', from: 'Evan', paper: 'washi', ink: 'sumi', dir: 'h', seal: 'gong' }),
     ];
     for (const seo of allOtherSeo) {
       expect(seo.ogImage).toBe(`${ORIGIN}${DEFAULT_OG_IMAGE_PATH}`);
@@ -290,6 +300,29 @@ describe('SEO builders, sitemaps, llms.txt & hooks.server.ts 301/noindex rules',
       const assetRel = new URL(seo.ogImage).pathname.replace(/^\/+/, '');
       expect(fs.existsSync(path.join(ROOT, 'static', assetRel))).toBe(true);
     }
+
+    // 3b. Dynamic handwritten OG PNGs for /l/[id] letters and /r/[id] replays
+    const dynamicLetterSeo = buildLetterSeo(ORIGIN, 'ab12cd34', { text: '平安喜樂', to: 'Mina', from: 'Evan', paper: 'washi', ink: 'sumi', dir: 'h', seal: 'gong' });
+    expect(dynamicLetterSeo.ogImage).toBe(`${ORIGIN}/api/og/letter/ab12cd34.png`);
+    expect(dynamicLetterSeo.ogImageType).toBe('image/png');
+    expect(dynamicLetterSeo.ogImageWidth).toBe(DEFAULT_OG_IMAGE_WIDTH);
+    expect(dynamicLetterSeo.ogImageHeight).toBe(DEFAULT_OG_IMAGE_HEIGHT);
+    expect(dynamicLetterSeo.twitterCard).toBe('summary_large_image');
+
+    const dynamicReplaySeo = buildReplaySeo(ORIGIN, 'k9m2p4x7', {
+      originId: 'jp',
+      nickname: 'Yuki',
+      items: [{ char: '愛', glyphId: 'U+611B' }, { char: '心', glyphId: 'U+5FC3' }],
+    });
+    expect(dynamicReplaySeo.canonical).toBe(`${ORIGIN}/r/k9m2p4x7`);
+    expect(dynamicReplaySeo.title).toContain('Yuki');
+    expect(dynamicReplaySeo.description).toContain('愛');
+    expect(dynamicReplaySeo.description).toContain('心');
+    expect(dynamicReplaySeo.ogImage).toBe(`${ORIGIN}/api/og/run/k9m2p4x7.png`);
+    expect(dynamicReplaySeo.ogImageType).toBe('image/png');
+    expect(dynamicReplaySeo.ogImageWidth).toBe(DEFAULT_OG_IMAGE_WIDTH);
+    expect(dynamicReplaySeo.ogImageHeight).toBe(DEFAULT_OG_IMAGE_HEIGHT);
+    expect(dynamicReplaySeo.twitterCard).toBe('summary_large_image');
 
     // 4. Verify shared SeoHead renders every required OG & Twitter image tag and every route mounts it
     const seoHeadSrc = fs.readFileSync(path.join(ROOT, 'src/lib/components/SeoHead.svelte'), 'utf8');
@@ -309,16 +342,26 @@ describe('SEO builders, sitemaps, llms.txt & hooks.server.ts 301/noindex rules',
     const pageRoutes = [
       'src/routes/+page.svelte',
       'src/routes/about/+page.svelte',
+      'src/routes/browse/+page.svelte',
       'src/routes/char/[char]/+page.svelte',
       'src/routes/contributors/+page.svelte',
       'src/routes/contributors/[id]/+page.svelte',
       'src/routes/donations/+page.svelte',
       'src/routes/letter/+page.svelte',
       'src/routes/l/[id]/+page.svelte',
+      'src/routes/r/[id]/+page.svelte',
     ];
     for (const rel of pageRoutes) {
       const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
       expect(src, `${rel} must render <SeoHead>`).toContain('<SeoHead');
     }
+  });
+
+  it('never emits meta robots noindex on transient 5xx error pages (+error.svelte)', () => {
+    const errorSrc = fs.readFileSync(path.join(ROOT, 'src/routes/+error.svelte'), 'utf8');
+    expect(errorSrc).toContain('name="robots" content="noindex, nofollow"');
+    expect(errorSrc).toMatch(
+      /\{#if\s+page\.status\s*>=\s*400\s*&&\s*page\.status\s*<\s*500\s*\}\s*<meta\s+name="robots"\s+content="noindex,\s*nofollow"\s*\/>/
+    );
   });
 });

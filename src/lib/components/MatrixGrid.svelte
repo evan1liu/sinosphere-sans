@@ -1,8 +1,10 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+  import { isHistoricalGlyph } from '$lib/domain/catalogRanges';
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
   import { t, type Dict } from '$lib/i18n';
+  import { formatCount } from '$lib/utils/formatNumber';
   import {
     LOAD_AHEAD_MARGIN_PX,
     OVERSCAN_PX,
@@ -12,7 +14,7 @@
     computeWaveDelaySec,
     shouldAnimateCardOnReveal,
   } from '$lib/utils/matrixScroll';
-  import type { AtlasEntry, GlyphMeta, GroupId } from '$lib/types';
+  import type { AtlasEntry, GlyphDetail, GlyphMeta, GroupId } from '$lib/types';
   import GlyphSvg from './GlyphSvg.svelte';
 
   interface Props {
@@ -50,7 +52,127 @@
   let startRow = $state(0);
   let endRow = $state(24);
   let hasScrolled = false;
+  let lastScrollAt = 0;
+  let hoverPrefetchTimer: ReturnType<typeof setTimeout> | null = null;
+  let modalChunkPreloaded = false;
   const waveDelayMap = new SvelteMap<string, number>();
+
+  interface SharedCacheEntry<T> {
+    data: T;
+    expiresAt: number;
+  }
+
+  interface SharedModalCacheStore {
+    glyphs: Map<string, SharedCacheEntry<GlyphDetail>>;
+    glyphInFlight: Map<string, Promise<GlyphDetail | null>>;
+    metas: Map<string, SharedCacheEntry<Record<string, unknown>>>;
+    metaInFlight: Map<string, Promise<Record<string, unknown> | null>>;
+  }
+
+  const MODAL_CACHE_KEY = '__sinosphereModalCacheV1';
+  const PREFETCH_TTL_MS = 60_000;
+  const PREFETCH_MAX_ENTRIES = 64;
+  const MAX_CONCURRENT_PREFETCH = 4;
+  const HOVER_INTENT_MS = 85;
+  const SCROLL_COOLDOWN_MS = 180;
+
+  function getSharedModalCache(): SharedModalCacheStore {
+    const g = globalThis as Record<string, unknown>;
+    let store = g[MODAL_CACHE_KEY] as SharedModalCacheStore | undefined;
+    if (!store) {
+      store = {
+        glyphs: new Map(),
+        glyphInFlight: new Map(),
+        metas: new Map(),
+        metaInFlight: new Map(),
+      };
+      g[MODAL_CACHE_KEY] = store;
+    }
+    return store;
+  }
+
+  function putLru<T>(map: Map<string, SharedCacheEntry<T>>, key: string, data: T): void {
+    if (map.size >= PREFETCH_MAX_ENTRIES && !map.has(key)) {
+      const oldest = map.keys().next().value;
+      if (oldest !== undefined) map.delete(oldest);
+    }
+    map.delete(key);
+    map.set(key, { data, expiresAt: Date.now() + PREFETCH_TTL_MS });
+  }
+
+  function prefetchGlyphForModal(id: string, includeMeta: boolean): void {
+    if (typeof window === 'undefined' || !id) return;
+    if (!modalChunkPreloaded) {
+      modalChunkPreloaded = true;
+      void import('./DrawStudioModal.svelte').catch(() => {
+        modalChunkPreloaded = false;
+      });
+    }
+    const store = getSharedModalCache();
+    const now = Date.now();
+    const gHit = store.glyphs.get(id);
+    if ((!gHit || now >= gHit.expiresAt) && !store.glyphInFlight.has(id) && store.glyphInFlight.size < MAX_CONCURRENT_PREFETCH) {
+      const req = fetch(`/api/glyphs/${encodeURIComponent(id)}`)
+        .then((r) => r.json() as Promise<{ ok?: boolean; glyph?: GlyphDetail }>)
+        .then((res) => {
+          if (res?.ok && res.glyph) {
+            putLru(store.glyphs, id, res.glyph);
+            return res.glyph;
+          }
+          return null;
+        })
+        .catch(() => null)
+        .finally(() => {
+          if (store.glyphInFlight.get(id) === req) store.glyphInFlight.delete(id);
+        });
+      store.glyphInFlight.set(id, req);
+    }
+    if (includeMeta) {
+      const mKey = `${id}|0`;
+      const mHit = store.metas.get(mKey);
+      if ((!mHit || now >= mHit.expiresAt) && !store.metaInFlight.has(mKey) && store.metaInFlight.size < MAX_CONCURRENT_PREFETCH) {
+        const req = fetch(`/api/glyph-meta?ids=${encodeURIComponent(id)}&readings=1&related=1`)
+          .then((r) => r.json() as Promise<Record<string, unknown>>)
+          .then((res) => {
+            if (res?.ok) {
+              putLru(store.metas, mKey, res);
+              return res;
+            }
+            return null;
+          })
+          .catch(() => null)
+          .finally(() => {
+            if (store.metaInFlight.get(mKey) === req) store.metaInFlight.delete(mKey);
+          });
+        store.metaInFlight.set(mKey, req);
+      }
+    }
+  }
+
+  function cancelHoverPrefetch(): void {
+    if (hoverPrefetchTimer) {
+      clearTimeout(hoverPrefetchTimer);
+      hoverPrefetchTimer = null;
+    }
+  }
+
+  function handleCardPointerDown(e: PointerEvent, g: GlyphMeta): void {
+    if (e.pointerType === 'touch' || e.button !== 0) return;
+    cancelHoverPrefetch();
+    prefetchGlyphForModal(g.id, true);
+  }
+
+  function handleCardPointerEnter(e: PointerEvent, g: GlyphMeta): void {
+    if (e.pointerType !== 'mouse') return;
+    if (Date.now() - lastScrollAt < SCROLL_COOLDOWN_MS) return;
+    cancelHoverPrefetch();
+    hoverPrefetchTimer = setTimeout(() => {
+      hoverPrefetchTimer = null;
+      if (Date.now() - lastScrollAt >= SCROLL_COOLDOWN_MS) {
+        prefetchGlyphForModal(g.id, false);
+      }
+    }, HOVER_INTENT_MS);
+  }
 
   function measureGrid(): void {
     if (!gridEl || typeof window === 'undefined') return;
@@ -108,6 +230,8 @@
     let rafId = 0;
     const onScroll = () => {
       hasScrolled = true;
+      lastScrollAt = Date.now();
+      cancelHoverPrefetch();
       if (!rafId) rafId = requestAnimationFrame(() => { rafId = 0; syncVirtualWindow(true); });
     };
     const onResize = () => {
@@ -116,6 +240,7 @@
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onResize, { passive: true });
     return () => {
+      cancelHoverPrefetch();
       if (rafId) cancelAnimationFrame(rafId);
       ro?.disconnect();
       window.removeEventListener('scroll', onScroll);
@@ -289,6 +414,8 @@
   function handleCardClick(e: MouseEvent, g: GlyphMeta): void {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
     e.preventDefault();
+    cancelHoverPrefetch();
+    prefetchGlyphForModal(g.id, true);
     onOpenGlyph(g);
   }
 </script>
@@ -315,8 +442,12 @@
         href={`/char/${encodeURIComponent(g.char)}`}
         data-glyph-id={g.id}
         data-grid-idx={idx}
-        class="m-card {count > 0 ? 'is-drawn' : ''} {g.id === 'U+611B' ? 'pinned-love' : ''} {g.tier === 4 || String(activeGroup).startsWith('historical') ? 'is-historical' : ''} {liveTick > 0 ? 'is-live-updated' : ''}"
+        class="m-card {count > 0 ? 'is-drawn' : ''} {g.id === 'U+611B' ? 'pinned-love' : ''} {isHistoricalGlyph(g) || String(activeGroup).startsWith('historical') ? 'is-historical' : ''} {liveTick > 0 ? 'is-live-updated' : ''}"
         title={`${g.char} ${g.flags}`}
+        onpointerdown={(e) => handleCardPointerDown(e, g)}
+        onpointerenter={(e) => handleCardPointerEnter(e, g)}
+        onpointerleave={cancelHoverPrefetch}
+        onfocus={() => prefetchGlyphForModal(g.id, true)}
         onclick={(e) => handleCardClick(e, g)}
       >
         <div class="cell-flags-top"><span class="cell-flags">{g.flags}</span></div>
@@ -339,8 +470,8 @@
             <span class="cell-ghost-char">{g.char}</span>
           {/if}
         </div>
-        <div class="cell-count-bottom" title={count > 0 ? `${count} ${drawingsLabel}` : undefined}>
-          {count > 0 ? count.toLocaleString() : '\u00a0'}
+        <div class="cell-count-bottom" title={count > 0 ? `${formatCount(count)} ${drawingsLabel}` : undefined}>
+          {count > 0 ? formatCount(count) : '\u00a0'}
         </div>
       </a>
     {/each}

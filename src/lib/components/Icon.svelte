@@ -30,7 +30,9 @@
     | 'monitor'
     | 'volume-2'
     | 'eye'
-    | 'eye-off';
+    | 'eye-off'
+    | 'zoom-in'
+    | 'book-open';
 
   let { name, size = 16, class: className = '' }: { name: IconName; size?: number; class?: string } = $props();
 </script>
@@ -116,6 +118,12 @@
     <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
     <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" />
     <path d="m2 2 20 20" />
+  {:else if name === 'zoom-in'}
+    <circle cx="11" cy="11" r="8" /><line x1="21" x2="16.65" y1="21" y2="16.65" />
+    <line x1="11" x2="11" y1="8" y2="14" /><line x1="8" x2="14" y1="11" y2="11" />
+  {:else if name === 'book-open'}
+    <path d="M12 7v14" />
+    <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" />
   {:else if name === 'github'}
     <path
       fill="currentColor"

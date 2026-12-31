@@ -16,7 +16,7 @@ export const MAX_TELEMETRY_BATCH = 25;
 export const VALID_CLIENT_EVENTS = Object.freeze(new Set<string>([
   'start_drawing', 'pad_opened', 'char_submitted', 'round_completed', 'round_abandoned',
   'quick_draw_opened', 'quick_draw_submitted',
-  'donate_click', 'share_click', 'share_success', 'font_download_start', 'font_download_done',
+  'donate_click', 'share_click', 'share_success', 'share_save_image', 'font_download_start', 'font_download_done',
   'view_change', 'modal_open', 'showdown_region_click', 'letter_created', 'search_query', 'qr_banner_dismiss',
   'client_error', 'api_retry', 'drawing_input',
 ]));
@@ -26,7 +26,7 @@ export interface SanitizedTelemetryEvent { name: string; dim: string; ptr: strin
 export interface DailyRollupKey { metric: string; dim: string; }
 
 const POINTER_SET = new Set<string>(['touch', 'pen', 'mouse']);
-const LANG_SET = new Set<string>(['en', 'zh-TW', 'zh-CN', 'ja', 'ko']);
+const LANG_SET = new Set<string>(['en', 'zh-TW', 'zh-HK', 'zh-CN', 'ja', 'ko']);
 const REGION_SET = new Set<string>(['cn', 'jp', 'kr', 'tw', 'hk', 'other']);
 const ROUND_ABANDONED_DIMS = new Set<string>(['1', '2', '3', '4', '5', '6', '7', '8', '9', ...REGION_SET]);
 const ERROR_SOURCES = new Set<string>(['window', 'promise', 'font', 'canvas', 'api', 'runtime']);
@@ -35,6 +35,7 @@ const ENUM_DIMS: Record<string, [Set<string>, string]> = {
   donate_click: [new Set(['post_round', 'top_bar', 'font_toast', 'donations_page', 'about_page', 'header', 'header_coffee']), 'other'],
   share_click: [new Set(['results_card', 'letter_link', 'replay']), 'other'],
   share_success: [new Set(['results_card', 'letter_link', 'replay']), 'other'],
+  share_save_image: [new Set(['results_card', 'letter_card']), 'other'],
   view_change: [new Set(['matrix', 'letter', 'history', 'contributors', 'notes', 'donations']), 'other'],
   start_drawing: [new Set(['matrix', 'letter', 'history', 'contributors', 'notes', 'donations', 'replay']), ''],
   modal_open: [new Set(['glyph_studio', 'drawing_session', 'replay', 'quick_draw', 'nav_drawer']), 'other'],
@@ -88,8 +89,8 @@ export function classifyClientContainer(userAgent: string | null | undefined): C
 }
 
 const EXACT_ROUTES = new Set<string>([
-  '/', '/letter', '/history', '/contributors', '/about', '/donations',
-  '/api/bootstrap', '/api/drawings', '/api/atlas', '/api/letters', '/api/rank',
+  '/', '/play', '/letter', '/history', '/contributors', '/about', '/donations',
+  '/api/bootstrap', '/api/drawings', '/api/atlas', '/api/letters', '/api/replays', '/api/rank',
   '/api/history', '/api/contributors', '/api/metrics', '/api/metrics/event',
   '/api/telemetry', '/api/font-pack', '/api/health', '/api/identity',
   '/api/contributor-name', '/api/admin/import', '/api/donate/checkout',
@@ -107,6 +108,10 @@ export function normalizeRouteTemplate(rawPath: string | null | undefined): stri
   if (p.startsWith('/api/letters/') && p.length > 13) return '/api/letters/:id';
   if (p.startsWith('/api/contributors/') && p.length > 18) return '/api/contributors/:id/runs';
   if (p.startsWith('/l/') && p.length > 3) return '/l/:id';
+  if (p.startsWith('/r/') && p.length > 3) return '/r/:id';
+  if (p.startsWith('/api/replays/') && p.length > 13) return '/api/replays/:id';
+  if (p.startsWith('/api/og/run/') && p.length > 12) return '/api/og/run/:file';
+  if (p.startsWith('/api/og/letter/') && p.length > 15) return '/api/og/letter/:file';
   if (p === '/assets' || p.startsWith('/assets/')) return '/assets';
   if (p === '/robots.txt' || p === '/llms.txt' || p === '/sitemap.xml' || p === '/sitemap-pages.xml' || /^\/sitemap-chars-\d+\.xml$/.test(p)) {
     return '/seo';
@@ -169,7 +174,7 @@ export function sanitizeTelemetryEvent(raw: unknown): SanitizedTelemetryEvent | 
 }
 
 const DAILY_ROLLUP_FIXED = new Set<string>(['start_drawing', 'round_completed', 'round_abandoned', 'font_download_done', 'client_error']);
-const DAILY_ROLLUP_DIM = new Set<string>(['donate_click', 'share_click', 'share_success', 'drawing_input']);
+const DAILY_ROLLUP_DIM = new Set<string>(['donate_click', 'share_click', 'share_success', 'share_save_image', 'drawing_input']);
 const DAILY_ROLLUP_VIEWS = new Set<string>(['donations', 'letter', 'history', 'contributors', 'notes']);
 
 export function getDailyRollupForEvent(ev: SanitizedTelemetryEvent | null | undefined): DailyRollupKey | null {

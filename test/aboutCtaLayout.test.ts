@@ -133,8 +133,8 @@ describe('/about CTA swap layout (#2831)', () => {
     expect(styleBlock).not.toContain('.about-download-btn');
   });
 
-  it('preserves 5-language CTA copy parity and about_page donate_click telemetry', () => {
-    expect(LANGUAGES.length).toBe(5);
+  it('preserves 6-language CTA copy parity and about_page donate_click telemetry', () => {
+    expect(LANGUAGES.length).toBe(6);
     for (const { code } of LANGUAGES) {
       for (const key of ['starOnGitHub', 'navDonations', 'startDrawing', 'inspectAi', 'downloadFont'] as const) {
         expect(t(code, key).trim().length).toBeGreaterThan(0);

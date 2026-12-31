@@ -9,7 +9,7 @@ import {
   hasNonTrivialPressure, hasNonZeroTilt, normalizePointerType, normalizeUiLang,
   type ClientDrawingMetaPayload, type ClientStrokeTimingPayload, type DrawingSurface, type PointerTypeCode, type UiLangMeta,
 } from '$lib/domain/drawingMetaCodec';
-import { extractCoalescedPointerEvents } from '$lib/utils/stylusGuard';
+import { extractCoalescedPointerEvents, resolveStylusPointerType } from '$lib/utils/stylusGuard';
 import type { LangCode, Point, Stroke } from '$lib/types';
 
 export const MAX_CAPTURE_STROKE_POINTS = 4096;
@@ -24,9 +24,12 @@ export interface PointerSampleEvent {
   pointerId?: number;
   timeStamp?: number;
   pointerType?: string;
+  buttons?: number;
   pressure?: number;
   tiltX?: number;
   tiltY?: number;
+  twist?: number;
+  altitudeAngle?: number;
   type?: string;
   getCoalescedEvents?: () => ReadonlyArray<PointerSampleEvent>;
 }
@@ -146,7 +149,12 @@ export class StrokeCaptureSession {
 
   beginStroke(e: PointerSampleEvent, rect: CaptureRect, dpr?: number): Stroke | null {
     if (this.activePointerId !== null) return null;
-    const t = eventTs(e), ptr = normalizePointerType(e.pointerType);
+    const samples = getCoalescedSamples(e);
+    const first = samples[0] ?? e;
+    const t = sampleTs(first, e);
+    const ptr = resolveStylusPointerType(e) === 'pen' || resolveStylusPointerType(first) === 'pen'
+      ? 'pen'
+      : resolveStylusPointerType(e);
     this.prevVisitFirstDownMs = this.visitFirstDownMs;
     this.prevPointerType = this.pointerType;
     if (rect.width > 0) this.canvasCssW = clampInt(rect.width, 0, 65_535);
@@ -157,17 +165,41 @@ export class StrokeCaptureSession {
     const prevEnd = this.committed.length > 0 ? this.committed[this.committed.length - 1].endMs : null;
     if (this.visitFirstDownMs === null) this.visitFirstDownMs = t;
 
+    const firstP = typeof first.pressure === 'number' && Number.isFinite(first.pressure) && (first.pressure > 0 || !e.pressure) ? first.pressure : e.pressure;
+    const firstTx = typeof first.tiltX === 'number' && Number.isFinite(first.tiltX) && (first.tiltX !== 0 || !e.tiltX) ? first.tiltX : e.tiltX;
+    const firstTy = typeof first.tiltY === 'number' && Number.isFinite(first.tiltY) && (first.tiltY !== 0 || !e.tiltY) ? first.tiltY : e.tiltY;
+
     this.activePointerId = typeof e.pointerId === 'number' ? e.pointerId : 0;
     this.activeRect = rect;
-    this.activePoints = [clientToBoxPoint(e.clientX, e.clientY, rect)];
+    this.activePoints = [clientToBoxPoint(first.clientX, first.clientY, rect)];
     this.activeTimes = [t];
-    this.activePressures = [qPressure(e.pressure)];
-    this.activeTiltXs = [qTilt(e.tiltX)];
-    this.activeTiltYs = [qTilt(e.tiltY)];
+    this.activePressures = [qPressure(firstP)];
+    this.activeTiltXs = [qTilt(firstTx)];
+    this.activeTiltYs = [qTilt(firstTy)];
     this.activePointerType = ptr;
     this.activeStartMs = t; this.activeLastMs = t;
     this.activeGapMs = prevEnd !== null ? clampInt(t - prevEnd, 0, MAX_DUR) : 0;
+
+    for (let i = 1; i < samples.length; i++) {
+      this.appendSample(samples[i], e, rect);
+    }
     return this.activePoints;
+  }
+
+  private appendSample(ev: PointerSampleEvent, parent: PointerSampleEvent, rect: CaptureRect): boolean {
+    if (!this.activePoints) return false;
+    const pt = clientToBoxPoint(ev.clientX, ev.clientY, rect);
+    const last = this.activePoints[this.activePoints.length - 1];
+    if (Math.hypot(pt[0] - last[0], pt[1] - last[1]) < MIN_CAPTURE_POINT_STEP) return false;
+    if (this.activePoints.length >= MAX_CAPTURE_STROKE_POINTS) this.decimateActiveStroke();
+    const t = Math.max(this.activeLastMs, sampleTs(ev, parent));
+    const rawP = typeof ev.pressure === 'number' && Number.isFinite(ev.pressure) && (ev.pressure > 0 || !parent.pressure) ? ev.pressure : parent.pressure;
+    const rawTx = typeof ev.tiltX === 'number' && Number.isFinite(ev.tiltX) && (ev.tiltX !== 0 || !parent.tiltX) ? ev.tiltX : parent.tiltX;
+    const rawTy = typeof ev.tiltY === 'number' && Number.isFinite(ev.tiltY) && (ev.tiltY !== 0 || !parent.tiltY) ? ev.tiltY : parent.tiltY;
+    this.activePoints.push(pt); this.activeTimes.push(t);
+    this.activePressures.push(qPressure(rawP)); this.activeTiltXs.push(qTilt(rawTx)); this.activeTiltYs.push(qTilt(rawTy));
+    this.activeLastMs = t;
+    return true;
   }
 
   /**
@@ -210,17 +242,7 @@ export class StrokeCaptureSession {
     this.activeRect = rect;
     let changed = false;
     for (const ev of getCoalescedSamples(e)) {
-      const pt = clientToBoxPoint(ev.clientX, ev.clientY, rect);
-      const last = this.activePoints[this.activePoints.length - 1];
-      if (Math.hypot(pt[0] - last[0], pt[1] - last[1]) < MIN_CAPTURE_POINT_STEP) continue;
-      if (this.activePoints.length >= MAX_CAPTURE_STROKE_POINTS) this.decimateActiveStroke();
-      const t = Math.max(this.activeLastMs, sampleTs(ev, e));
-      const rawP = typeof ev.pressure === 'number' && Number.isFinite(ev.pressure) && (ev.pressure > 0 || !e.pressure) ? ev.pressure : e.pressure;
-      const rawTx = typeof ev.tiltX === 'number' && Number.isFinite(ev.tiltX) && (ev.tiltX !== 0 || !e.tiltX) ? ev.tiltX : e.tiltX;
-      const rawTy = typeof ev.tiltY === 'number' && Number.isFinite(ev.tiltY) && (ev.tiltY !== 0 || !e.tiltY) ? ev.tiltY : e.tiltY;
-      this.activePoints.push(pt); this.activeTimes.push(t);
-      this.activePressures.push(qPressure(rawP)); this.activeTiltXs.push(qTilt(rawTx)); this.activeTiltYs.push(qTilt(rawTy));
-      this.activeLastMs = t; changed = true;
+      if (this.appendSample(ev, e, rect)) changed = true;
     }
     return changed;
   }

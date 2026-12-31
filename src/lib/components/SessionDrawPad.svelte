@@ -1,15 +1,17 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { defaultShowTraceGuide, isHistoricalGlyph, isIntricateHistoricalGlyph } from '$lib/domain/catalogRanges';
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
   import { StrokeCaptureSession, type CaptureStateSnapshot } from '$lib/utils/strokeCapture';
   import {
     StylusPointerGuard, attachDrawingSurfaceGuards, getEventTimestamp,
-    tryReleasePointerCapture, trySetPointerCapture,
+    tryReleasePointerCapture, trySetPointerCapture, type StylusPointerType,
   } from '$lib/utils/stylusGuard';
   import { trackEvent } from '$lib/utils/telemetry';
-  import { getAppState } from '$lib/state/appState.svelte';
+  import { getAppState, pickGameRegionReading } from '$lib/state/appState.svelte';
+  import { speakRegionalReading, stopPronunciationSpeech } from '$lib/utils/pronunciationAudio';
   import { t, type Dict } from '$lib/i18n';
-  import type { GlyphMeta, LangCode, Stroke } from '$lib/types';
+  import type { GlyphMeta, LangCode, RegionalReading, RegionId, Stroke } from '$lib/types';
   import GlyphSvg from './GlyphSvg.svelte';
   import Icon from './Icon.svelte';
 
@@ -17,40 +19,40 @@
     lang: LangCode;
     dict: Dict;
     glyph: GlyphMeta;
+    originId?: RegionId | null;
+    regionalReadings?: RegionalReading[];
     stepIdx: number;
     totalSteps: number;
     stepBadgeText?: string;
-    progressPct?: number;
     isLastStep?: boolean;
     strokes: Stroke[];
     captureState?: CaptureStateSnapshot | null;
     onStrokesChange: (next: Stroke[], capture?: CaptureStateSnapshot) => void;
     onBack: () => void;
     onNext: () => void;
-    onClose: () => void;
   }
 
   let {
     lang,
     dict,
     glyph,
+    originId = null,
+    regionalReadings = [],
     stepIdx,
     totalSteps,
     stepBadgeText,
-    progressPct,
     isLastStep,
     strokes,
     captureState = null,
     onStrokesChange,
     onBack,
     onNext,
-    onClose,
   }: Props = $props();
 
   const appState = getAppState();
   let canvasEl = $state<HTMLDivElement | null>(null);
   let activeStroke = $state.raw<Stroke | null>(null);
-  let showTraceGuide = $state(false);
+  let showTraceGuide = $state(defaultShowTraceGuide(untrack(() => glyph)));
   let isPenInput = $state(false);
   let prevIsPenInput = false;
   let reportedPointer = false;
@@ -59,11 +61,30 @@
   let pendingRaf = 0;
   const capture = new StrokeCaptureSession();
   const guard = new StylusPointerGuard();
+  const isHistorical = $derived(isHistoricalGlyph(glyph));
+  const isIntricateHistorical = $derived(isIntricateHistoricalGlyph(glyph));
   const liveStrokeBase = $derived(isPenInput ? STROKE_WIDTH.STYLUS_LIVE : STROKE_WIDTH.STANDARD);
   const previewStrokes = $derived(activeStroke ? [...strokes, activeStroke] : strokes);
   const badgeText = $derived(stepBadgeText ?? `${stepIdx + 1} / ${totalSteps}`);
-  const fillPct = $derived(progressPct ?? ((stepIdx + 1) / Math.max(1, totalSteps)) * 100);
   const finalStep = $derived(isLastStep ?? stepIdx + 1 >= totalSteps);
+  // Pronounce in player's own language when used in their country, else in the character's native region [R566].
+  const gameReading = $derived(pickGameRegionReading(glyph, regionalReadings, originId, lang));
+  const pronounceLabel = $derived(t(dict, 'playPronounceChar') !== 'playPronounceChar' ? t(dict, 'playPronounceChar') : 'Listen');
+  let speaking = $state(false);
+
+  function handlePronounce(): void {
+    const item = gameReading;
+    if (!item) return;
+    let ended = false;
+    speaking = true;
+    const started = speakRegionalReading(item, glyph.char, lang, {
+      onStart: () => { if (!ended) speaking = true; },
+      onEnd: () => { ended = true; speaking = false; },
+    });
+    if (!started) speaking = false;
+  }
+
+  $effect(() => () => stopPronunciationSpeech());
 
   function cancelPendingFrame(): void {
     if (pendingRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(pendingRaf);
@@ -111,7 +132,8 @@
     const key = `${stepIdx}:${glyph.id}`;
     if (key === syncedStepKey) return;
     syncedStepKey = key;
-    showTraceGuide = false;
+    showTraceGuide = defaultShowTraceGuide(untrack(() => glyph));
+    if (untrack(() => speaking)) { stopPronunciationSpeech(); speaking = false; }
     cancelPendingFrame();
     guard.resetActive();
     activeStroke = null;
@@ -153,6 +175,14 @@
       if (decision.reason === 'palm_suppressed') e.preventDefault();
       return;
     }
+    startStrokeFromDecision(e, decision);
+  }
+
+  function startStrokeFromDecision(
+    e: PointerEvent,
+    decision: { pointerId: number; pointerType: StylusPointerType; prior: 'none' | 'commit' | 'discard'; priorPointerId: number | null }
+  ): void {
+    if (!canvasEl) return;
     e.preventDefault();
     window.getSelection?.()?.removeAllRanges?.();
     if (decision.priorPointerId !== null && decision.priorPointerId !== decision.pointerId) {
@@ -162,10 +192,11 @@
     else if (decision.prior === 'discard') discardActiveStroke();
     prevIsPenInput = isPenInput;
     isPenInput = e.pointerType === 'pen';
+    if (decision.pointerType === 'pen') isPenInput = true;
     trySetPointerCapture(canvasEl, decision.pointerId);
     if (!reportedPointer) {
       reportedPointer = true;
-      trackEvent('drawing_input', { dim: 'session', ptr: e.pointerType || 'unknown', lang });
+      trackEvent('drawing_input', { dim: 'session', ptr: decision.pointerType, lang });
     }
     const rect = canvasEl.getBoundingClientRect();
     activeRect = rect;
@@ -174,7 +205,14 @@
   }
 
   function handlePointerMove(e: PointerEvent): void {
-    if (!guard.onPointerMove(e) || !capture.isDrawing || !canvasEl) return;
+    if (!canvasEl) return;
+    const decision = guard.onPointerMoveDecision(e);
+    if (decision.action === 'ignore') return;
+    if (decision.action === 'recover_start') {
+      startStrokeFromDecision(e, decision);
+      return;
+    }
+    if (!capture.isDrawing) return;
     e.preventDefault();
     const rect = activeRect ?? (activeRect = canvasEl.getBoundingClientRect());
     if (capture.moveStroke(e, rect)) scheduleActivePreview();
@@ -212,29 +250,46 @@
   }
 </script>
 
-<div class="session-progress-bar" aria-hidden="true">
-  <div class="session-progress-fill" style="width:{fillPct}%;"></div>
-</div>
-
-<div class="modal-header" style="padding:10px 16px;">
-  <span class="session-step-badge">{badgeText}</span>
-  <div style="display:flex;align-items:center;gap:8px;">
-    <span style="font-size:13px;letter-spacing:0.5px;">{glyph.flags}</span>
-    <span class="session-prompt-char">{glyph.char}</span>
+<div class="play-char-studio">
+  <div class="play-char-prompt">
+    <div class="play-char-specimen">
+      {#if badgeText}
+        <span class="session-step-badge play-step-pill">{badgeText}</span>
+      {/if}
+      <span
+        class="session-prompt-char-display {isIntricateHistorical ? 'is-intricate' : ''}"
+        id="game-prompt-char"
+      ><span class="session-prompt-char {isHistorical ? 'is-historical' : ''} {isIntricateHistorical ? 'is-intricate' : ''}">{glyph.char}</span></span>
+      {#if glyph.flags || gameReading}
+        <div class="play-char-meta">
+          {#if glyph.flags}
+            <span class="play-char-flags" aria-hidden="true">{glyph.flags}</span>
+          {/if}
+          {#if gameReading}
+            <button
+              type="button"
+              class="game-pronounce-btn {speaking ? 'is-speaking' : ''}"
+              id="game-pronounce-btn"
+              title={pronounceLabel}
+              aria-label={`${pronounceLabel}: ${glyph.char}`}
+              aria-pressed={speaking}
+              onclick={handlePronounce}
+            >
+              <Icon name="volume-2" size={15} />
+            </button>
+          {/if}
+        </div>
+      {/if}
+    </div>
   </div>
-  <button type="button" class="menu-trigger" onclick={onClose} aria-label={t(dict, 'close')}>
-    <Icon name="x" size={20} />
-  </button>
-</div>
 
-<div class="modal-body session-draw-body">
   <div
     bind:this={canvasEl}
-    class="canvas-frame session-draw-canvas"
+    class="canvas-frame play-char-canvas"
     id="session-draw-canvas"
     role="application"
     aria-label={glyph.char}
-    onpointerenter={(e) => guard.recordPenActivity(e.pointerType, getEventTimestamp(e))}
+    onpointerenter={(e) => guard.recordPenActivity(e, getEventTimestamp(e))}
     onpointerdown={handlePointerDown}
     onpointermove={handlePointerMove}
     onpointerup={(e) => handlePointerEnd(e, 'up')}
@@ -252,21 +307,22 @@
       showInnerFrame={true}
       ghostChar={glyph.char}
       showGhost={showTraceGuide}
+      highContrastGhost={isIntricateHistorical}
       class="canvas-ink-svg"
     />
   </div>
 
-  <div class="session-draw-controls">
-    <div class="session-draw-tools">
-      <button type="button" class="btn-ghost" id="session-undo-btn" style="flex:1;padding:8px 12px;" disabled={strokes.length === 0} onclick={handleUndo}>
-        <Icon name="undo-2" size={14} /><span>{t(dict, 'undo')}</span>
+  <div class="play-char-controls play-unified-bar">
+    <div class="play-draw-tools">
+      <button type="button" class="btn-ghost play-tool-btn" id="session-undo-btn" disabled={strokes.length === 0} onclick={handleUndo}>
+        <Icon name="undo-2" size={15} /><span>{t(dict, 'undo')}</span>
       </button>
-      <button type="button" class="btn-ghost" id="session-clear-btn" style="flex:1;padding:8px 12px;" disabled={strokes.length === 0} onclick={handleClear}>
-        <Icon name="trash-2" size={14} /><span>{t(dict, 'clear')}</span>
+      <button type="button" class="btn-ghost play-tool-btn" id="session-clear-btn" disabled={strokes.length === 0} onclick={handleClear}>
+        <Icon name="trash-2" size={15} /><span>{t(dict, 'clear')}</span>
       </button>
       <button
         type="button"
-        class="btn-ghost trace-guide-toggle {showTraceGuide ? 'active' : ''}"
+        class="btn-ghost play-tool-btn trace-guide-toggle {showTraceGuide ? 'active' : ''}"
         id="session-guide-btn"
         aria-pressed={showTraceGuide}
         aria-label="Trace guide"
@@ -277,16 +333,57 @@
       </button>
     </div>
 
-    <div class="session-draw-nav">
+    <div class="play-draw-nav">
       {#if stepIdx > 0}
-        <button type="button" class="btn-ghost" id="session-back-btn" style="padding:12px 16px;border-radius:999px;font-size:15px;" onclick={onBack}>
+        <button type="button" class="btn-ghost play-nav-back-btn" id="session-back-btn" onclick={onBack}>
           <Icon name="arrow-left" size={16} /><span>{t(dict, 'back')}</span>
         </button>
       {/if}
-      <button type="button" class="btn-start-drawing" id="session-next-btn" style="flex:1;width:auto;padding:13px 22px;font-size:16px;" disabled={strokes.length === 0} onclick={onNext}>
+      <button type="button" class="btn-start-drawing play-nav-next-btn" id="session-next-btn" disabled={strokes.length === 0} onclick={onNext}>
         <span>{finalStep ? t(dict, 'seeMyResults') : t(dict, 'next')}</span>
         <Icon name="arrow-right" size={17} />
       </button>
     </div>
   </div>
 </div>
+
+<style>
+  .session-prompt-char-display {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font: inherit;
+    color: inherit;
+    padding: 4px 8px;
+    margin: 0;
+    border-radius: 12px;
+  }
+  .session-prompt-char-display.is-intricate {
+    min-width: 68px;
+    height: 68px;
+    padding: 4px 8px;
+    border: 1px solid var(--hairline-strong);
+    background: var(--surface);
+    border-radius: 12px;
+  }
+  @media (min-width: 720px) {
+    .session-prompt-char-display {
+      padding: 6px 10px;
+    }
+    .session-prompt-char-display.is-intricate {
+      min-width: 100px;
+      height: 100px;
+      padding: 6px 10px;
+    }
+  }
+  @media (orientation: landscape) and (max-height: 540px) {
+    .session-prompt-char-display {
+      padding: 2px 6px;
+    }
+    .session-prompt-char-display.is-intricate {
+      min-width: 68px;
+      height: 68px;
+      padding: 4px 6px;
+    }
+  }
+</style>

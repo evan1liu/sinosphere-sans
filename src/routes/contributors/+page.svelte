@@ -6,6 +6,7 @@
   import { getAppState } from '$lib/state/appState.svelte';
   import { ORIGIN_BY_ID, REGION_FLAG_MAP } from '$lib/constants';
   import { t } from '$lib/i18n';
+  import { formatCount } from '$lib/utils/formatNumber';
   import { adoptAnonId, buildSyncUrl, getAnonIdSync, ownerIdFromAnon } from '$lib/utils/identity';
   import { buildReplayFromRun, mergeContributors, mergeRuns } from '$lib/utils/feedHelpers';
   import RunCard, { formatRelativeTime } from '$lib/components/RunCard.svelte';
@@ -160,8 +161,8 @@
     <h1>{t(appState.dict, 'navContributors')}</h1>
     <p>
       {t(appState.dict, 'historySummary', {
-        drawings: (appState.stats.totalDrawings || 0).toLocaleString(),
-        contributors: (appState.stats.totalContributors || 0).toLocaleString(),
+        drawings: formatCount(appState.stats.totalDrawings || 0),
+        contributors: formatCount(appState.stats.totalContributors || 0),
       })}
     </p>
   </div>
@@ -197,8 +198,8 @@
                   <span style="font-size:13px;font-weight:600;">{t(appState.dict, `region_${rid}`)}</span>
                 </div>
                 <div class="region-stat-metrics">
-                  <span class="region-stat-people">{t(appState.dict, 'peopleUnit', { n: people.toLocaleString() })}</span>
-                  <span class="region-stat-draws"><strong>{draws.toLocaleString()}</strong> {t(appState.dict, 'drawings')}</span>
+                  <span class="region-stat-people">{t(appState.dict, 'peopleUnit', { n: formatCount(people) })}</span>
+                  <span class="region-stat-draws"><strong>{formatCount(draws)}</strong> {t(appState.dict, 'drawings')}</span>
                 </div>
               </div>
             {/if}
@@ -241,8 +242,8 @@
                 <div class="my-rank-headline">
                   <span class="my-rank-pos">
                     {t(appState.dict, 'rankOf', {
-                      rank: (myRank.rank || 0).toLocaleString(),
-                      total: (myRank.totalRanked || totalRankedDisplay || myRank.rank || 0).toLocaleString(),
+                      rank: formatCount(myRank.rank || 0),
+                      total: formatCount(myRank.totalRanked || totalRankedDisplay || myRank.rank || 0),
                     })}
                   </span>
                   <span class="you-badge">{t(appState.dict, 'youBadge')}</span>
@@ -250,14 +251,14 @@
               </div>
               <div class="my-rank-right">
                 <div class="my-rank-count">
-                  <strong>{(myRank.drawingCount || 0).toLocaleString()}</strong>
+                  <strong>{formatCount(myRank.drawingCount || 0)}</strong>
                   <span>{myRank.drawingCount === 1 ? t(appState.dict, 'drawingSingular') : t(appState.dict, 'drawings')}</span>
                 </div>
                 <div class="my-rank-delta">
                   {#if myRank.rank === 1}
                     {t(appState.dict, 'topRankBadge')}
                   {:else if myRank.drawingsToNextRank}
-                    {t(appState.dict, 'toNextRank', { n: myRank.drawingsToNextRank.toLocaleString(), next: ((myRank.rank || 2) - 1).toLocaleString() })}
+                    {t(appState.dict, 'toNextRank', { n: formatCount(myRank.drawingsToNextRank), next: formatCount((myRank.rank || 2) - 1) })}
                   {/if}
                 </div>
               </div>
@@ -283,7 +284,7 @@
             <div class="my-rank-left">
               <span class="my-rank-eyebrow">{t(appState.dict, 'yourRanking')}</span>
               <div class="my-rank-unranked">
-                {t(appState.dict, 'unrankedPrompt', { total: (myRank.totalRanked || totalRankedDisplay).toLocaleString() })}
+                {t(appState.dict, 'unrankedPrompt', { total: formatCount(myRank.totalRanked || totalRankedDisplay) })}
               </div>
             </div>
             <button type="button" class="btn-primary" style="flex-shrink:0;border-radius:999px;padding:7px 14px;" onclick={() => appState.openSession()}>
@@ -298,14 +299,14 @@
           {const isMe = $derived(Boolean(currentOwnerId && c.id === currentOwnerId))}
           <a href={`/contributors/${encodeURIComponent(c.id)}`} class="contributor-rank-row {isMe ? 'is-me' : ''}">
             <div class="contributor-rank-left">
-              <span class="contributor-rank-num">#{(c.rank || 0).toLocaleString()}</span>
+              <span class="contributor-rank-num">#{formatCount(c.rank || 0)}</span>
               <span class="contributor-rank-flag">{REGION_FLAG_MAP[c.region] || '🌐'}</span>
               <span class="contributor-rank-name">{contributorLabel(c)}</span>
               {#if isMe}<span class="you-badge">{t(appState.dict, 'youBadge')}</span>{/if}
             </div>
             <div class="contributor-rank-right">
               <span style="font-family:var(--font-mono);font-size:12.5px;color:var(--ink);">
-                <strong>{(c.drawingCount || 0).toLocaleString()}</strong> {t(appState.dict, 'drawings')}
+                <strong>{formatCount(c.drawingCount || 0)}</strong> {t(appState.dict, 'drawings')}
               </span>
               {#if c.updatedAt}
                 <span style="font-family:var(--font-mono);font-size:11.5px;color:var(--ink-muted);">
@@ -327,7 +328,7 @@
           {:else}
             <button type="button" class="btn-ghost" onclick={() => loadMoreContributors()}>
               {totalRankedDisplay > contributors.length
-                ? `${t(appState.dict, 'loadMore')} (${contributors.length.toLocaleString()} / ${totalRankedDisplay.toLocaleString()})`
+                ? `${t(appState.dict, 'loadMore')} (${formatCount(contributors.length)} / ${formatCount(totalRankedDisplay)})`
                 : t(appState.dict, 'loadMore')}
             </button>
           {/if}

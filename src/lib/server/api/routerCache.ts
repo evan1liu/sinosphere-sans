@@ -4,6 +4,9 @@ import { sanitizeAnonId } from './storeCore';
 import { queryBootstrapPayload, type StatsSummary } from './storeQueries';
 
 export const CACHE_ORIGIN = 'https://cache.sinosphere.internal/v4';
+export const ISO_CACHE_MAX_ENTRY_CHARS = 4 * 1024 * 1024;
+export const ISO_CACHE_MAX_TOTAL_CHARS = 16 * 1024 * 1024;
+const ISO_CACHE_MAX_ENTRIES = 400;
 const ISO_STALE_MS = 2 * 60 * 1000;
 const BOOTSTRAP_ISO_STALE_MS = 90 * 1000;
 const ANON_RATE_WINDOW_MS = 10 * 60 * 1000;
@@ -321,11 +324,20 @@ export function setIsoCacheEntry(path: string, body: string, isoTtlMs: number, s
       return false;
     }
   }
-  if (isoCache.size >= 400 && !isoCache.has(path)) {
-    const oldest = isoCache.keys().next().value;
-    if (oldest) isoCache.delete(oldest);
+  if (body.length > ISO_CACHE_MAX_ENTRY_CHARS) {
+    isoCache.delete(path);
+    return false;
   }
   isoCache.delete(path);
+  let totalChars = 0;
+  for (const entry of isoCache.values()) totalChars += entry.body.length;
+  while (isoCache.size >= ISO_CACHE_MAX_ENTRIES || (totalChars + body.length > ISO_CACHE_MAX_TOTAL_CHARS && isoCache.size > 0)) {
+    const oldestKey = isoCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    const evicted = isoCache.get(oldestKey);
+    isoCache.delete(oldestKey);
+    if (evicted) totalChars -= evicted.body.length;
+  }
   isoCache.set(path, { body, expiresAt: ts + isoTtlMs, staleUntil: ts + effectiveStaleMs, bootstrapFreshness });
   return true;
 }
@@ -368,7 +380,9 @@ export async function cachedJson(
         setIsoCacheEntry(path, body, isoTtlMs, staleMs);
         const storedBody = isoCache.get(path)?.body || body;
         if (edge && ctx?.waitUntil) {
-          ctx.waitUntil(edge.put(key, rawJson(storedBody, 200, { 'Cache-Control': `public, max-age=${edgeTtlSec}` })));
+          ctx.waitUntil(
+            edge.put(key, rawJson(storedBody, 200, { 'Cache-Control': `public, max-age=${edgeTtlSec}` })).catch(() => {})
+          );
         }
         return { body: storedBody, cacheable };
       }
@@ -386,7 +400,8 @@ export async function cachedJson(
       const hit = await edge.match(key);
       if (hit) {
         const body = await hit.text();
-        if (setIsoCacheEntry(path, body, isoTtlMs, staleMs)) {
+        const stored = setIsoCacheEntry(path, body, isoTtlMs, staleMs);
+        if (stored || (path !== '/api/bootstrap' && body.length > ISO_CACHE_MAX_ENTRY_CHARS)) {
           return rawJson(body, 200, { 'Cache-Control': cc, 'X-Cache': 'EDGE-HIT' });
         }
       }

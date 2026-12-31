@@ -36,6 +36,8 @@ export const LETTER_INK_BY_CODE: Record<string, string> = Object.fromEntries(LET
 export const LETTER_SEAL_MAP: Record<string, LetterSealTheme> = Object.fromEntries(LETTER_SEALS.map((s) => [s.id, s]));
 export const LETTER_SEAL_BY_CODE: Record<string, string> = Object.fromEntries(LETTER_SEALS.map((s) => [s.code, s.id]));
 
+export function resolveDefaultLetterPaper(isDark: boolean): string { return isDark ? 'night' : 'washi'; }
+
 export function getPaperTheme(id: string): LetterPaperTheme { return LETTER_PAPER_MAP[id] || LETTER_PAPERS[0]; }
 export function getSealTheme(id: string): LetterSealTheme { return LETTER_SEAL_MAP[id] || LETTER_SEALS[0]; }
 
@@ -51,7 +53,7 @@ export function isNarrowPunct(ch: string): boolean { return /^[，。、！？�
 
 export function formatLetterDate(lang = 'en', date = new Date()): string {
   const y = date.getFullYear(), m = date.getMonth() + 1, d = date.getDate();
-  if (lang === 'zh-TW' || lang === 'zh-CN' || lang === 'ja') return `${y}年${m}月${d}日`;
+  if (lang === 'zh-TW' || lang === 'zh-HK' || lang === 'zh-CN' || lang === 'ja') return `${y}年${m}月${d}日`;
   if (lang === 'ko') return `${y}년 ${m}월 ${d}일`;
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }

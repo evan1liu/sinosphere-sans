@@ -19,6 +19,7 @@ const LOCAL_API_PATHS = new Set([
   '/api/font-manifest',
   '/api/admin/rebuild-font',
   '/api/donate/checkout',
+  '/api/tts',
 ]);
 
 const LEGACY_REDIRECT_HOSTS = new Set(['www.sinosphere-sans.com', 'sinosphere-sans.pages.dev']);
@@ -154,7 +155,9 @@ export const handle: Handle = async ({ event, resolve }) => {
     !url.pathname.startsWith('/api/font/') &&
     !url.pathname.startsWith('/api/ext-font/') &&
     !url.pathname.startsWith('/api/meta/') &&
-    !url.pathname.startsWith('/api/phrases/')
+    !url.pathname.startsWith('/api/phrases/') &&
+    !url.pathname.startsWith('/api/replays') &&
+    !url.pathname.startsWith('/api/og/')
   ) {
     if (db || (url.pathname === '/api/telemetry' && platform?.env?.AE)) {
       const res = await handleApiRequest(request, platform?.env || {}, platform?.context ?? null);
@@ -270,7 +273,9 @@ export const handle: Handle = async ({ event, resolve }) => {
     if (platform?.context?.waitUntil) {
       const storeHeaders = new Headers(outHeaders);
       storeHeaders.set('Cache-Control', 'public, max-age=15');
-      platform.context.waitUntil(edge.put(homeCacheKey, new Response(htmlBody, { status: 200, headers: storeHeaders })));
+      platform.context.waitUntil(
+        edge.put(homeCacheKey, new Response(htmlBody, { status: 200, headers: storeHeaders })).catch(() => {})
+      );
     }
     return decorateResponse(new Response(htmlBody, { status: 200, headers: outHeaders }), isPreviewHost, backendTag);
   }

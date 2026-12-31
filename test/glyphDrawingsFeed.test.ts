@@ -3,6 +3,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { compile } from 'svelte/compiler';
 import { describe, expect, it } from 'vitest';
+import { readIndexCss } from './helpers/readCss';
 import { handleApiRequest, resetWorkerCachesForTest } from '$lib/server/api/router';
 import { parseDrawingsCursor, queryGlyphDrawings } from '$lib/server/api/storeFeeds';
 import type { D1Database, D1PreparedStatement, WorkerEnv } from '$lib/server/api/d1Types';
@@ -275,8 +276,8 @@ describe('Per-character Writings gallery API, i18n, and Svelte compilation (#279
   });
 
   it('compiles CharDetailPanel, StrokeOrderVariants, and GlyphWritingsGallery for SSR and client with 0 warnings, realtime wave + live polling, and monotonic badge updates (#2816)', () => {
-    const indexCss = fs.readFileSync(path.join(ROOT, 'src/lib/styles/index.css'), 'utf8');
-    for (const file of ['CharDetailPanel.svelte', 'StrokeOrderVariants.svelte', 'GlyphWritingsGallery.svelte']) {
+    const indexCss = readIndexCss(ROOT);
+    for (const file of ['CharDetailPanel.svelte', 'CharDetailReadingsBar.svelte', 'StrokeOrderVariants.svelte', 'GlyphWritingsGallery.svelte']) {
       const src = fs.readFileSync(path.join(ROOT, 'src/lib/components', file), 'utf8');
       expect(src, `${file} must not contain middle dot`).not.toContain('·');
       for (const target of ['server', 'client'] as const) {
@@ -332,7 +333,7 @@ describe('Per-character Writings gallery API, i18n, and Svelte compilation (#279
     expect(detailSrc).toContain('Math.max(totalDrawings, liveWritingsFloor)');
     expect(detailSrc).toContain('Math.max(liveWritingsFloor, totalDrawings)');
     expect(detailSrc).toContain('onNewDrawings={handleNewDrawings}');
-    expect(detailSrc).toContain('{writingsBadgeCount.toLocaleString()}');
+    expect(detailSrc).toContain('{formatCount(writingsBadgeCount)}');
     expect(detailSrc).toContain('char-tab-order');
     expect(detailSrc).toContain('char-tab-writings');
     expect(detailSrc).toMatch(/<StrokeOrderVariants[\s\S]*?\{totalDrawings\}/);

@@ -1,0 +1,107 @@
+:root {
+  /* Xuan Paper & Sumi Ink Palette — Gallery Minimalism inspired by Community Sans */
+  --paper: #f7f5f0;
+  --paper-deep: #efece4;
+  --surface: #ffffff;
+  --hairline: #e4dfd4;
+  --hairline-strong: #d4cdc0;
+  --ink: #161614;
+  --ink-soft: #4e4a43;
+  --ink-muted: #847e73;
+  --ink-ghost: #c5bfb3;
+
+  /* Cinnabar Seal Accent (used sparingly for stroke-order playback & active marks) */
+  --seal: #b8372c;
+  --seal-soft: #f7e9e7;
+  --seal-border: #e5bbb6;
+
+  /* Subtle editorial origin pill tints */
+  --tag-bg: #f1ede4;
+  --tag-border: #e2dcd0;
+
+  /* Semantic theme tokens (light defaults; dark overrides in theme.css) */
+  --bg: var(--paper); --border: var(--hairline); --surface-alt: #f4f1ea; --surface-hover: #eae5da; --ink-hover: #2b2a26; --seal-hover: #a12e24;
+  --btn-primary-bg: #161614; --btn-primary-hover: #2b2a26; --btn-primary-ink: #ffffff; --btn-primary-border: #161614; --btn-outline-border: #161614; --canvas-border: #161614;
+  --btn-primary-shadow: 0 8px 24px rgba(22, 22, 20, 0.13), 0 1px 2px rgba(22, 22, 20, 0.08); --btn-primary-shadow-hover: 0 12px 28px rgba(22, 22, 20, 0.17);
+  --pill-active-bg: #161614; --pill-active-border: #161614; --pill-active-ink: #ffffff;
+  --header-bg: rgba(247, 245, 240, 0.94); --sticky-bg: rgba(247, 245, 240, 0.95); --backdrop-bg: rgba(22, 22, 20, 0.44); --drawer-backdrop-bg: rgba(22, 22, 20, 0.28);
+  --canvas-bg: #fdfcf9; --canvas-badge-bg: rgba(253, 252, 249, 0.85); --canvas-ghost-fill: rgba(22, 22, 20, 0.08); --canvas-ghost-fill-hist: rgba(22, 22, 20, 0.22);
+  --glyph-ink: #161614; --glyph-ghost: #ddd7cb; --grid-frame: #c8c0b1; --grid-line: #d7d1c4; --grid-diag: #e2dcd0; --grid-inner: rgba(140, 125, 105, 0.22); --badge-bg: #ffffff; --ghost-char: #b7b0a4; --ghost-char-hist: #8f877b;
+  --ok-bg: #edf5ef; --ok-border: #b7d7bf; --ok-ink: #1f4f2b; --err-ink: #7d2018; --cross-bg: #fbf7f6; --fresh-bg: #fffcfa; --love-border: rgba(184, 55, 44, 0.36);
+  --shadow-card: 0 8px 26px rgba(22, 22, 20, 0.045); --shadow-modal: 0 24px 64px rgba(22, 22, 20, 0.22);
+  --dock-bg: rgba(255, 255, 255, 0.92); --dock-border: rgba(212, 205, 192, 0.92); --dock-shadow: 0 12px 32px rgba(22, 22, 20, 0.12), 0 2px 6px rgba(22, 22, 20, 0.06); --popover-bg: rgba(255, 255, 255, 0.97); color-scheme: light;
+
+  /* Typography — crisp system CJK stack (all glyphs are SVG!) + lightweight async Latin Inter/JetBrains Mono */
+  --font-ui: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang TC', 'PingFang SC', 'Hiragino Sans', 'Apple SD Gothic Neo', 'Microsoft JhengHei', 'Malgun Gothic', 'SinosphereExt', sans-serif;
+  --font-cjk: 'PingFang TC', 'Hiragino Sans', 'PingFang SC', 'Apple SD Gothic Neo', 'Microsoft JhengHei', 'Malgun Gothic', 'SinosphereExt', sans-serif;
+  --font-serif: 'Songti TC', 'Hiragino Mincho ProN', 'PingFang TC', 'AppleMyungjo', Georgia, 'SinosphereExt', serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --header-h: 52px;
+  --ease-apple: cubic-bezier(0.22, 1, 0.36, 1);
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --shadow-float: 0 12px 36px rgba(22, 22, 20, 0.08), 0 1px 3px rgba(22, 22, 20, 0.05);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  max-width: 100%;
+  overflow-x: clip;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+input,
+textarea,
+.manifesto-prose {
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+svg,
+svg text {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}

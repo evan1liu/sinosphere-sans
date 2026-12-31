@@ -8,19 +8,18 @@ const WORKTOP_CACHE_WRITE_HOOK =
   'return pragma && res.status < 400 ? c(req, res, ctx) : res;';
 
 const WORKTOP_CACHE_READ_PATCH = [
-  'const __reqPath = new URL(req.url).pathname;',
-  '    const __allowWorktopCache = __reqPath.startsWith("/api/ext-font/") || __reqPath.startsWith("/api/meta/v1/");',
-  '    let pragma = req.headers.get("cache-control") || "";',
-  '    let res = __allowWorktopCache && !pragma.includes("no-cache") && await r2(req);',
+  'const __allowWorktopCache = false;',
+  '    let pragma = "";',
+  '    let res = false;',
 ].join('\n');
 
 const WORKTOP_CACHE_WRITE_PATCH =
   'return __allowWorktopCache && pragma && res.status < 400 ? c(req, res, ctx) : res;';
 
 /**
- * Restrict @sveltejs/adapter-cloudflare's worktop/cfw.cache hooks strictly to immutable
- * versioned asset endpoints (/api/ext-font/* and /api/meta/v1/*), keeping req unmodified
- * so req.cf is 100% preserved and never caching HTML, /_app/immutable/*, or dynamic JSON APIs.
+ * Disable @sveltejs/adapter-cloudflare's worktop/cfw.cache hooks across all routes so each
+ * cacheable endpoint owns a single authoritative caches.default layer (no double caching or
+ * baked X-Cache: MISS headers), keeping req unmodified so req.cf is 100% preserved.
  * Throws loudly if either hook is missing so adapter upgrades cannot silently regress this.
  * @param {string} workerSrc
  * @returns {string}
@@ -100,6 +99,14 @@ const cloudflareWithCron = {
 /** @type {import('@sveltejs/kit').Config} */
 const config = {
   preprocess: vitePreprocess(),
+  vitePlugin: {
+    onwarn(warning, handler) {
+      // SvelteKit 2.70.4 emits these deprecated {@const} tags in its generated root component.
+      // Their exact generated expression is unique; keep all other application and dependency warnings visible.
+      if (warning.code === 'const_tag_deprecated' && warning.frame?.includes('Pyramid_0 = constructors[0]')) return;
+      handler(warning);
+    },
+  },
   kit: {
     adapter: cloudflareWithCron,
     inlineStyleThreshold: 12288,

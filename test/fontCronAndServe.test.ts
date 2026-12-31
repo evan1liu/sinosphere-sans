@@ -5,13 +5,14 @@ import { crc32 as nodeCrc32 } from 'node:zlib';
 import { crc32Bytes, crc32Combine } from '$lib/domain/crc32';
 import { calcTableChecksum } from '$lib/domain/sfntTables';
 import {
-  FONT_CSS_KEY, FONT_MANIFEST_KEY, FONT_REGULAR_KEY, FONT_ZIP_KEY,
+  FONT_BUILD_LOCK_KEY, FONT_CSS_KEY, FONT_MANIFEST_KEY, FONT_REGULAR_KEY, FONT_ZIP_KEY,
   R2ZipStream, buildFontsToR2, classifyFontPart, runHourlyFontCron,
 } from '$lib/server/fontCron';
 import {
-  handleExtFontRequest, handleFontBinaryRequest, handleFontCssRequest,
+  MAX_EDGE_CACHE_BYTES, handleExtFontRequest, handleFontBinaryRequest, handleFontCssRequest,
   handleFontFileRequest, handleFontManifestRequest, handleFontZipRequest,
 } from '$lib/server/fontServe';
+import { handleScheduled } from '$lib/server/scheduled';
 import type {
   D1Database, D1PreparedStatement, R2Bucket, R2GetOptions, R2HTTPMetadata,
   R2MultipartUpload, R2Object, R2ObjectBody, R2PutOptions, R2Range, R2UploadedPart, WorkerEnv,
@@ -436,5 +437,123 @@ describe('Streaming R2 Multipart semantic 4-part font Cron, STORE ZIP & serving 
     } finally {
       (globalThis as { caches?: unknown }).caches = origCaches;
     }
+  });
+
+  it('streams large R2 assets (> 4 MiB) without .tee(), returns 503 no-store on R2 failure, cancels 304/HEAD bodies, and guards fontCron with an R2 lease lock (#3617)', async () => {
+    // 1. Large R2 asset (> MAX_EDGE_CACHE_BYTES) skips .tee() & edge.put and streams directly from R2
+    const origCaches = (globalThis as { caches?: unknown }).caches;
+    let edgePuts = 0;
+    let teeCalled = false;
+    let cancelCalls = 0;
+    const bigSize = MAX_EDGE_CACHE_BYTES + 1024;
+    const makeTrackedStream = (chunk: Uint8Array) => {
+      const s = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(chunk); }, cancel() { cancelCalls++; } });
+      const origTee = s.tee.bind(s);
+      s.tee = () => { teeCalled = true; return origTee(); };
+      return s;
+    };
+    const edgeStore = new Map<string, Response>();
+    (globalThis as { caches?: unknown }).caches = {
+      default: {
+        async match(req: Request) {
+          const h = edgeStore.get(req.url);
+          if (!h) return undefined;
+          return new Response(makeTrackedStream(new Uint8Array([1, 2, 3])), { status: h.status, headers: new Headers(h.headers) });
+        },
+        async put(req: Request, res: Response) { edgePuts++; edgeStore.set(req.url, res.clone()); },
+        async delete(req: Request) { return edgeStore.delete(req.url); },
+      },
+    };
+    let failR2 = false;
+    const mockLargeBucket: R2Bucket = {
+      async head(key) {
+        if (failR2) throw new Error('R2 failure');
+        return { key, size: bigSize, etag: 'big1', httpEtag: '"big1"', uploaded: new Date('2026-12-28T00:00:00Z') };
+      },
+      async get(key) {
+        if (failR2) throw new Error('R2 failure');
+        const chunk = new Uint8Array([0x50, 0x4b, 0x03, 0x04]);
+        return {
+          key, size: bigSize, etag: 'big1', httpEtag: '"big1"', uploaded: new Date('2026-12-28T00:00:00Z'),
+          body: makeTrackedStream(chunk),
+          async arrayBuffer() { return chunk.slice().buffer; },
+          async text() { return '{}'; },
+          async json<T>() { return {} as T; },
+        };
+      },
+      async put() { throw new Error('unused'); },
+      async createMultipartUpload() { throw new Error('unused'); },
+    };
+    try {
+      const bg: Promise<unknown>[] = [];
+      const ctx = { waitUntil(p: Promise<unknown>) { bg.push(p); } };
+      const env: WorkerEnv = { FONT_BUCKET: mockLargeBucket };
+
+      const largeRes = await handleFontZipRequest(new Request('https://sinosphere-sans.com/api/font.zip'), env, ctx);
+      await Promise.all(bg.splice(0));
+      expect(largeRes.status).toBe(200);
+      expect(largeRes.headers.get('cache-control')).toBe('public, max-age=300, s-maxage=3600');
+      expect(largeRes.headers.get('x-cache')).toBe('BYPASS');
+      expect(teeCalled).toBe(false);
+      expect(edgePuts).toBe(0);
+      await largeRes.body?.cancel();
+
+      // Cancel unused body on manifest 304/HEAD and ext-font/v1 304
+      const beforeCancel = cancelCalls;
+      expect((await handleFontManifestRequest(new Request('https://sinosphere-sans.com/api/font-manifest', { method: 'HEAD' }), env)).status).toBe(200);
+      expect((await handleFontManifestRequest(new Request('https://sinosphere-sans.com/api/font-manifest', { headers: { 'If-None-Match': '"big1"' } }), env)).status).toBe(304);
+      expect((await handleExtFontRequest(new Request('https://sinosphere-sans.com/api/ext-font/v1/ext.css', { headers: { 'If-None-Match': '"big1"' } }), env, ctx, 'ext.css')).status).toBe(304);
+      expect(cancelCalls).toBe(beforeCancel + 3);
+
+      // R2 errors return 503 with Cache-Control: no-store
+      failR2 = true;
+      for (const res of [
+        await handleFontBinaryRequest(new Request('https://sinosphere-sans.com/api/font.ttf'), env, ctx),
+        await handleFontBinaryRequest(new Request('https://sinosphere-sans.com/api/font.ttf', { method: 'HEAD' }), env, ctx),
+        await handleFontManifestRequest(new Request('https://sinosphere-sans.com/api/font-manifest'), env),
+        await handleExtFontRequest(new Request('https://sinosphere-sans.com/api/ext-font/v1/ext.css'), env, ctx, 'ext.css'),
+      ]) {
+        expect([res.status, res.headers.get('cache-control')]).toEqual([503, 'no-store']);
+      }
+    } finally {
+      (globalThis as { caches?: unknown }).caches = origCaches;
+    }
+
+    // 2. Font cron R2 lease lock prevents overlapping builds, skips cleanly in scheduled.ts, and takes over stale leases
+    const db = createMockD1();
+    const r2 = createMockR2();
+    r2.bucket.delete = async (keys) => {
+      for (const k of Array.isArray(keys) ? keys : [keys]) r2.store.delete(k);
+    };
+    insertGlyph(db, 'U+4E00', '一', 5);
+    const env: WorkerEnv = { DB: db, FONT_BUCKET: r2.bucket };
+
+    // Active lock -> buildFontsToR2 skips cleanly even with force: true, and handleScheduled does NOT throw (even with no manifest!)
+    await r2.bucket.put(FONT_BUILD_LOCK_KEY, JSON.stringify({ token: 'other-run', trigger: 'admin', acquiredAt: Date.now(), expiresAt: Date.now() + 60_000 }));
+    const lockedRes = await buildFontsToR2(env, { force: true, trigger: 'admin' });
+    expect(lockedRes.ok).toBe(true);
+    expect(lockedRes.skipped).toBe(true);
+    expect(lockedRes.reason).toBe('locked');
+    expect(r2.store.has(FONT_MANIFEST_KEY)).toBe(false);
+
+    const cronTasks: Promise<unknown>[] = [];
+    await handleScheduled({ cron: '0 * * * *' }, env, { waitUntil(p) { cronTasks.push(p); } });
+    await expect(Promise.all(cronTasks)).resolves.toBeDefined();
+
+    // Expired/stale lock is reclaimed and deleted in finally after build finishes
+    await r2.bucket.put(FONT_BUILD_LOCK_KEY, JSON.stringify({ token: 'stale-run', trigger: 'cron', acquiredAt: 1, expiresAt: Date.now() - 1000 }));
+    const built = await buildFontsToR2(env, { force: true, partSize: 64 * 1024 });
+    expect(built.skipped).toBe(false);
+    expect(built.manifest.glyphCount).toBe(1);
+    expect(r2.store.has(FONT_BUILD_LOCK_KEY)).toBe(false);
+
+    // Concurrent calls race safely: exactly one builds and one skips with reason 'locked'
+    const [a, b] = await Promise.all([
+      buildFontsToR2(env, { force: true, partSize: 64 * 1024 }),
+      buildFontsToR2(env, { force: true, partSize: 64 * 1024 }),
+    ]);
+    expect([a.skipped, b.skipped].sort()).toEqual([false, true]);
+    expect((a.skipped ? a.reason : b.reason)).toBe('locked');
+    expect(r2.store.has(FONT_BUILD_LOCK_KEY)).toBe(false);
   });
 });

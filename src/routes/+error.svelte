@@ -28,7 +28,9 @@
 
 <svelte:head>
   <title>HTTP {page.status} — Sinosphere Sans</title>
-  <meta name="robots" content="noindex, nofollow" />
+  {#if page.status >= 400 && page.status < 500}
+    <meta name="robots" content="noindex, nofollow" />
+  {/if}
 </svelte:head>
 
 <main class="page-container">

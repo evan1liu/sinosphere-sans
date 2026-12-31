@@ -5,13 +5,18 @@
 import {
   FONT_CSS_KEY, FONT_MANIFEST_KEY, FONT_PART_BY_FILENAME, FONT_PART_BY_ID, FONT_REGULAR_KEY, FONT_ZIP_KEY,
 } from '../domain/fontParts';
-import type { ExecutionCtx, R2Object, R2Range, WorkerEnv } from './api/d1Types';
+import type { ExecutionCtx, R2Object, R2ObjectBody, R2Range, WorkerEnv } from './api/d1Types';
 import { bumpMetric, CORS_HEADERS, edgeKey, getEdgeCache, jsonRes } from './api/routerCache';
 
 const FONT_CACHE_CONTROL = 'public, max-age=300, s-maxage=3600';
 const MANIFEST_CACHE_CONTROL = 'private, no-cache';
 const EXT_FONT_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 const EXT_FONT_FILE_RE = /^([0-9a-f]{5}\.woff2|ext\.css|OFL\.txt)$/;
+export const MAX_EDGE_CACHE_BYTES = 4 * 1024 * 1024;
+
+function r2UnavailableRes(extra?: Record<string, unknown>): Response {
+  return jsonRes({ ok: false, ...extra, error: 'Font bucket unavailable.' }, 503, { 'Cache-Control': 'no-store' });
+}
 
 export function resolveFontObjectKey(url: URL): { key: string; filename: string } {
   const part = (url.searchParams.get('part') || '').trim().toLowerCase();
@@ -136,7 +141,12 @@ async function serveR2FontAsset(
   const rangeHeader = request.headers.get('range');
 
   if (method === 'HEAD') {
-    const head = await bucket.head(opts.key);
+    let head: R2Object | null;
+    try {
+      head = await bucket.head(opts.key);
+    } catch {
+      return r2UnavailableRes();
+    }
     if (!head) {
       return jsonRes({ ok: false, error: 'Font build not ready yet.' }, 404, { 'Cache-Control': 'no-store' });
     }
@@ -149,7 +159,12 @@ async function serveR2FontAsset(
   }
 
   if (rangeHeader) {
-    const head = await bucket.head(opts.key);
+    let head: R2Object | null;
+    try {
+      head = await bucket.head(opts.key);
+    } catch {
+      return r2UnavailableRes();
+    }
     if (!head) {
       return jsonRes({ ok: false, error: 'Font build not ready yet.' }, 404, { 'Cache-Control': 'no-store' });
     }
@@ -160,7 +175,12 @@ async function serveR2FontAsset(
       return new Response(null, { status: 416, headers });
     }
     if (parsedRange) {
-      const partial = await bucket.get(opts.key, { range: parsedRange.r2Range });
+      let partial: R2ObjectBody | null;
+      try {
+        partial = await bucket.get(opts.key, { range: parsedRange.r2Range });
+      } catch {
+        return r2UnavailableRes();
+      }
       if (!partial) {
         return jsonRes({ ok: false, error: 'Font build not ready yet.' }, 404, { 'Cache-Control': 'no-store' });
       }
@@ -182,6 +202,7 @@ async function serveR2FontAsset(
         headers.set('X-Cache', 'EDGE-HIT');
         const hitEtag = headers.get('etag') || '';
         if (hitEtag && etagMatchesHeader(ifNoneMatch, hitEtag)) {
+          hit.body?.cancel().catch(() => {});
           return new Response(null, { status: 304, headers });
         }
         if (opts.trackDownload) await trackFontDownload(env, ctx);
@@ -191,7 +212,12 @@ async function serveR2FontAsset(
   }
 
   if (ifNoneMatch) {
-    const head = await bucket.head(opts.key);
+    let head: R2Object | null;
+    try {
+      head = await bucket.head(opts.key);
+    } catch {
+      return r2UnavailableRes();
+    }
     if (!head) {
       return jsonRes({ ok: false, error: 'Font build not ready yet.' }, 404, { 'Cache-Control': 'no-store' });
     }
@@ -200,7 +226,12 @@ async function serveR2FontAsset(
     }
   }
 
-  const obj = await bucket.get(opts.key);
+  let obj: R2ObjectBody | null;
+  try {
+    obj = await bucket.get(opts.key);
+  } catch {
+    return r2UnavailableRes();
+  }
   if (!obj) {
     return jsonRes({ ok: false, error: 'Font build not ready yet.' }, 404, { 'Cache-Control': 'no-store' });
   }
@@ -210,9 +241,10 @@ async function serveR2FontAsset(
   const headers = buildAssetHeaders(opts, obj);
   headers.set('Content-Length', String(obj.size));
 
-  if (edge && cacheKey) {
+  if (edge && cacheKey && obj.size <= MAX_EDGE_CACHE_BYTES) {
     const [clientBody, cacheBody] = obj.body.tee();
     const cacheHeaders = new Headers(headers);
+    cacheHeaders.delete('X-Cache');
     const putPromise = edge.put(cacheKey, new Response(cacheBody, { status: 200, headers: cacheHeaders })).catch(() => {});
     if (ctx?.waitUntil) ctx.waitUntil(putPromise);
     else await putPromise;
@@ -220,6 +252,7 @@ async function serveR2FontAsset(
     return new Response(clientBody, { status: 200, headers });
   }
 
+  if (edge && cacheKey) headers.set('X-Cache', 'BYPASS');
   return new Response(obj.body, { status: 200, headers });
 }
 
@@ -324,7 +357,12 @@ export async function handleFontManifestRequest(request: Request, env: WorkerEnv
   if (!bucket) {
     return jsonRes({ ok: false, ready: false, error: 'Font bucket unavailable.' }, 503, { 'Cache-Control': 'no-store' });
   }
-  const obj = await bucket.get(FONT_MANIFEST_KEY);
+  let obj: R2ObjectBody | null;
+  try {
+    obj = await bucket.get(FONT_MANIFEST_KEY);
+  } catch {
+    return r2UnavailableRes({ ready: false });
+  }
   if (!obj) {
     return jsonRes({ ok: false, ready: false }, 404, { 'Cache-Control': 'no-store' });
   }
@@ -336,9 +374,11 @@ export async function handleFontManifestRequest(request: Request, env: WorkerEnv
   const etag = obj.httpEtag || (obj.etag ? `"${obj.etag}"` : '');
   if (etag) headers.set('ETag', etag);
   if (etagMatchesHeader(request.headers.get('if-none-match'), obj.httpEtag, obj.etag)) {
+    obj.body?.cancel().catch(() => {});
     return new Response(null, { status: 304, headers });
   }
   if (method === 'HEAD') {
+    obj.body?.cancel().catch(() => {});
     headers.set('Content-Length', String(obj.size));
     return new Response(null, { status: 200, headers });
   }
@@ -394,23 +434,33 @@ export async function handleExtFontRequest(
         headers.set('X-Cache', 'EDGE-HIT');
         const hitEtag = headers.get('etag') || '';
         if (hitEtag && etagMatchesHeader(ifNoneMatch, hitEtag)) {
+          hit.body?.cancel().catch(() => {});
           return new Response(null, { status: 304, headers });
         }
-        return new Response(method === 'HEAD' ? null : hit.body, { status: hit.status, headers });
+        if (method === 'HEAD') {
+          hit.body?.cancel().catch(() => {});
+          return new Response(null, { status: hit.status, headers });
+        }
+        return new Response(hit.body, { status: hit.status, headers });
       }
     } catch { /* ignore edge cache read failure */ }
   }
 
   const bucket = env.FONT_BUCKET;
   if (!bucket) {
-    return jsonRes({ ok: false, error: 'Font bucket unavailable.' }, 503, { 'Cache-Control': 'no-store' });
+    return r2UnavailableRes();
   }
 
   const r2Key = `ext-font/v1/${file}`;
   const contentType = extFontContentType(file);
 
   if (method === 'HEAD') {
-    const head = await bucket.head(r2Key);
+    let head: R2Object | null;
+    try {
+      head = await bucket.head(r2Key);
+    } catch {
+      return r2UnavailableRes();
+    }
     if (!head) {
       return new Response('Not found', {
         status: 404,
@@ -436,7 +486,12 @@ export async function handleExtFontRequest(
     return new Response(null, { status: 200, headers });
   }
 
-  const obj = await bucket.get(r2Key);
+  let obj: R2ObjectBody | null;
+  try {
+    obj = await bucket.get(r2Key);
+  } catch {
+    return r2UnavailableRes();
+  }
   if (!obj) {
     return new Response('Not found', {
       status: 404,
@@ -458,10 +513,16 @@ export async function handleExtFontRequest(
   const etag = obj.httpEtag || (obj.etag ? `"${obj.etag}"` : '');
   if (etag) headers.set('ETag', etag);
   if (etagMatchesHeader(ifNoneMatch, obj.httpEtag, obj.etag)) {
+    obj.body?.cancel().catch(() => {});
     return new Response(null, { status: 304, headers });
   }
 
-  const bytes = await obj.arrayBuffer();
+  let bytes: ArrayBuffer;
+  try {
+    bytes = await obj.arrayBuffer();
+  } catch {
+    return r2UnavailableRes();
+  }
   if (edge && cacheKey) {
     const cacheHeaders = new Headers(headers);
     cacheHeaders.delete('X-Cache');

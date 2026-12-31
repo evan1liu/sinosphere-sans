@@ -5,6 +5,7 @@
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
   import { trackEvent } from '$lib/utils/telemetry';
   import { t } from '$lib/i18n';
+  import { formatCount } from '$lib/utils/formatNumber';
   import BackButton from '$lib/components/BackButton.svelte';
   import GlyphSvg from '$lib/components/GlyphSvg.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -75,7 +76,15 @@
           <Icon name="pen-tool" size={14} />
           <span>{t(appState.dict, 'startDrawing')}</span>
         </button>
-        <a href={`/char/${encodeURIComponent('愛')}`} class="btn-ghost">
+        <a
+          href={`/char/${encodeURIComponent('愛')}`}
+          class="btn-ghost"
+          onclick={(e) => {
+            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+            e.preventDefault();
+            appState.openCharModal('愛', 'U+611B');
+          }}
+        >
           <span>{t(appState.dict, 'inspectAi')}</span>
         </a>
         <a
@@ -99,6 +108,11 @@
       <a
         href={`/char/${encodeURIComponent('愛')}`}
         style="display:block;width:100%;aspect-ratio:1/1;background:var(--canvas-bg);border:1px solid var(--hairline);border-radius:8px;padding:12px;"
+        onclick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          appState.openCharModal('愛', 'U+611B');
+        }}
       >
         {#if liveStrokes.length > 0}
           <GlyphSvg strokes={liveStrokes} order={liveOrder} strokeWidth={STROKE_WIDTH.STANDARD} showGrid="tian" colorByOrder darkMode={appState.isDark} animateWave />
@@ -108,7 +122,7 @@
       </a>
       <p style="font-size:12.5px;color:var(--ink-soft);margin-top:10px;line-height:1.5;">
         {liveCount > 0
-          ? t(appState.dict, 'specimenLive', { n: liveCount.toLocaleString(), share: liveShare })
+          ? t(appState.dict, 'specimenLive', { n: formatCount(liveCount), share: liveShare })
           : t(appState.dict, 'specimenEmpty')}
       </p>
     </aside>

@@ -104,6 +104,21 @@ export const DONATION_UI_COPY: Readonly<Record<LangCode, DonationUiCopy>> = {
     thanksTitle: '謝謝你的贊助。',
     thanksBody: '你的支持讓漢字圈共書能持續免費且開放給所有人。',
   },
+  'zh-HK': {
+    ctaLabel: '贊助支持',
+    checkoutNote: '透過 Stripe 安全結帳，支援信用卡、Apple Pay 及本地流動支付，毋須註冊帳號。',
+    amountLabel: '金額',
+    currencyLabel: '貨幣',
+    amountPlaceholder: '任意金額',
+    processing: '正在前往結帳…',
+    errInvalidAmount: '請輸入有效金額。',
+    errTooLow: '最低金額為 {min}。',
+    errTooHigh: '最高金額為 {max}。',
+    errGeneric: '暫時未能開啟結帳頁面，請稍後再試。',
+    fallbackLinkLabel: '前往標準 Stripe 付款頁',
+    thanksTitle: '多謝你嘅支持。',
+    thanksBody: '你嘅支持讓漢字圈共書可以繼續免費並開放畀所有人。',
+  },
   'zh-CN': {
     ctaLabel: '支持项目',
     checkoutNote: '通过 Stripe 安全结账，支持银行卡、Apple Pay 与本地支付方式，无需注册账号。',
@@ -168,6 +183,7 @@ export function defaultCurrencyForLang(lang: string | null | undefined): Donatio
   if (lang === 'ko') return 'krw';
   if (lang === 'ja') return 'jpy';
   if (lang === 'zh-TW') return 'twd';
+  if (lang === 'zh-HK') return 'hkd';
   if (lang === 'zh-CN') return 'cny';
   return 'usd';
 }
@@ -197,7 +213,7 @@ export function toStripeLocale(
   const l = String(lang || '').trim().toLowerCase();
   if (l === 'ko' || l.startsWith('ko-')) return 'ko';
   if (l === 'ja' || l.startsWith('ja-')) return 'ja';
-  if (l === 'zh-hk') return 'zh-HK';
+  if (l === 'zh-hk' || l === 'zh-hant-hk' || l.startsWith('zh-hk-')) return 'zh-HK';
   if (l === 'zh-tw' || l === 'zh-hant') return currency === 'hkd' ? 'zh-HK' : 'zh-TW';
   if (l === 'zh-cn' || l === 'zh-hans' || l === 'zh') return 'zh';
   if (l === 'en' || l.startsWith('en-')) return 'en';

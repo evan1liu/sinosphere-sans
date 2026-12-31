@@ -8,7 +8,7 @@ import { ByteWriter, q10, readByte, readUint16LE, readVarSint, readVarUint, toBy
 export const DRAWING_META_MAGIC_0 = 0x4b, DRAWING_META_MAGIC_1 = 0x31; // 'K1'
 export type PointerTypeCode = 'unknown' | 'mouse' | 'touch' | 'pen';
 export type DrawingSurface = 'unknown' | 'session' | 'quick_draw' | 'letter';
-export type UiLangMeta = 'unknown' | 'en' | 'zh-CN' | 'zh-TW' | 'ja' | 'ko';
+export type UiLangMeta = 'unknown' | 'en' | 'zh-CN' | 'zh-TW' | 'ja' | 'ko' | 'zh-HK';
 export type OsFamily = 'unknown' | 'ios' | 'ipados' | 'android' | 'macos' | 'windows' | 'linux' | 'chromeos';
 export type RawBbox = [number, number, number, number];
 export interface StrokeTimingMeta { gapMs: number; dt: number[]; pressure?: number[]; tiltX?: number[]; tiltY?: number[]; }
@@ -28,7 +28,7 @@ const FLAG_RAW_BBOX = 0x01, FLAG_CANVAS = 0x02, FLAG_DURATION = 0x04, FLAG_COUNT
 const FLAG_TIMING = 0x10, FLAG_PRESSURE = 0x20, FLAG_TILT = 0x40, FLAG_EDITS = 0x80;
 const POINTERS: readonly PointerTypeCode[] = ['unknown', 'mouse', 'touch', 'pen'];
 const SURFACES: readonly DrawingSurface[] = ['unknown', 'session', 'quick_draw', 'letter'];
-const LANGS: readonly UiLangMeta[] = ['unknown', 'en', 'zh-CN', 'zh-TW', 'ja', 'ko'];
+const LANGS: readonly UiLangMeta[] = ['unknown', 'en', 'zh-CN', 'zh-TW', 'ja', 'ko', 'zh-HK'];
 const OS_LIST: readonly OsFamily[] = ['unknown', 'ios', 'ipados', 'android', 'macos', 'windows', 'linux', 'chromeos'];
 const POINTER_ID = new Map<string, number>(POINTERS.map((v, i) => [v, i]));
 const SURFACE_ID = new Map<string, number>(SURFACES.map((v, i) => [v, i]));
@@ -143,7 +143,11 @@ export function parseUiLangFromHeaders(cookieHeader: string | null | undefined, 
       const low = (part.split(';')[0] || '').trim().toLowerCase();
       if (low.startsWith('ja')) return 'ja';
       if (low.startsWith('ko')) return 'ko';
-      if (low.startsWith('zh')) return (low.includes('hant') || low.includes('-tw') || low.includes('-hk') || low.includes('-mo')) ? 'zh-TW' : 'zh-CN';
+      if (low.startsWith('yue')) return 'zh-HK';
+      if (low.startsWith('zh')) {
+        if (low.includes('-hk') || low.includes('-mo') || low.includes('yue')) return 'zh-HK';
+        return (low.includes('hant') || low.includes('-tw')) ? 'zh-TW' : 'zh-CN';
+      }
       if (low.startsWith('en')) return 'en';
     }
   }

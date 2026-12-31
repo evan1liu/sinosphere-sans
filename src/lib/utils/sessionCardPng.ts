@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 import { fitBox } from '$lib/domain/strokeGeometry';
 import { emBoxOpticalStrokeScale, projectStrokesToEmBox, resolveGlyphEmBox } from '$lib/domain/glyphBox';
 import { adaptiveStrokeWidth, traceSmoothStroke } from '$lib/domain/strokePath';
@@ -21,16 +22,54 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.closePath();
 }
 
+function formatShortShareLabel(shareUrl?: string): { url: string | null; label: string } {
+  const raw = String(shareUrl || '').trim();
+  if (raw && !raw.includes('#replay=')) {
+    try {
+      const parsed = new URL(raw);
+      if (/^\/r\/[a-z0-9]{6,16}$/i.test(parsed.pathname)) {
+        return { url: parsed.toString(), label: `${parsed.host}${parsed.pathname}` };
+      }
+    } catch { /* ignore invalid URL */ }
+  }
+  const host = typeof window !== 'undefined' ? window.location.host : 'sinosphere-sans.com';
+  return { url: null, label: host };
+}
+
+function drawQrModules(ctx: CanvasRenderingContext2D, url: string, x: number, y: number, size: number): void {
+  try {
+    const qr = QRCode.create(url, { errorCorrectionLevel: 'M' });
+    const count = qr.modules.size;
+    if (count <= 0) return;
+    const quiet = 6;
+    ctx.fillStyle = '#ffffff';
+    roundRect(ctx, x, y, size, size, 12);
+    ctx.fill();
+    const inner = size - quiet * 2;
+    const cell = inner / count;
+    ctx.fillStyle = '#161614';
+    for (let r = 0; r < count; r++) {
+      for (let c = 0; c < count; c++) {
+        if (qr.modules.get(r, c)) {
+          ctx.fillRect(x + quiet + c * cell, y + quiet + r * cell, Math.ceil(cell), Math.ceil(cell));
+        }
+      }
+    }
+  } catch { /* fallback to URL text only */ }
+}
+
 export async function renderSessionCardBlob({
   originId = 'other',
   nickname = '',
   items = [],
   dict,
+  shareUrl,
 }: {
   originId?: RegionId;
   nickname?: string;
   items: ReplayItem[];
   dict: Dict;
+  shareUrl?: string;
 }): Promise<Blob | null> {
   const W = 1080, H = 1350;
   const canvas = document.createElement('canvas');
@@ -139,15 +178,34 @@ export async function renderSessionCardBlob({
     });
   });
 
-  ctx.fillStyle = '#161614';
-  roundRect(ctx, 170, 1210, W - 340, 82, 41);
-  ctx.fill();
-  ctx.fillStyle = '#d4cdc0';
-  ctx.font = `400 19px ${uiFont}`;
-  ctx.fillText(t(dict, 'drawYourOwnTen'), W / 2, 1237);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '700 22px "JetBrains Mono", ui-monospace, monospace';
-  ctx.fillText(typeof window !== 'undefined' ? window.location.host : 'sinosphere-sans.com', W / 2, 1268);
+  const footer = formatShortShareLabel(shareUrl);
+  if (footer.url) {
+    const pillX = 110, pillY = 1196, pillW = W - 220, pillH = 104;
+    ctx.fillStyle = '#161614';
+    roundRect(ctx, pillX, pillY, pillW, pillH, 24);
+    ctx.fill();
+    const qrSize = 84;
+    drawQrModules(ctx, footer.url, pillX + pillW - qrSize - 12, pillY + (pillH - qrSize) / 2, qrSize);
+    ctx.textAlign = 'left';
+    const maxTextW = pillW - qrSize - 64;
+    ctx.fillStyle = '#d4cdc0';
+    ctx.font = `400 19px ${uiFont}`;
+    ctx.fillText(t(dict, 'drawYourOwnTen'), pillX + 32, pillY + 34, maxTextW);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 23px "JetBrains Mono", ui-monospace, monospace';
+    ctx.fillText(footer.label, pillX + 32, pillY + 69, maxTextW);
+  } else {
+    ctx.fillStyle = '#161614';
+    roundRect(ctx, 170, 1210, W - 340, 82, 41);
+    ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#d4cdc0';
+    ctx.font = `400 19px ${uiFont}`;
+    ctx.fillText(t(dict, 'drawYourOwnTen'), W / 2, 1237);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 22px "JetBrains Mono", ui-monospace, monospace';
+    ctx.fillText(footer.label, W / 2, 1268);
+  }
 
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/png'));
 }

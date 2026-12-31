@@ -10,7 +10,7 @@ import type { D1Database, ExecutionCtx, WorkerEnv } from './d1Types';
 
 const MAX_TELEMETRY_BYTES = 16384;
 const SAFE_METHODS = new Set(['GET', 'POST', 'HEAD', 'OPTIONS', 'PUT', 'DELETE', 'PATCH']);
-const SAFE_CACHE_TAGS = new Set(['ISO-HIT', 'ISO-STALE', 'EDGE-HIT', 'MISS', 'ISO-STALE-FALLBACK', 'BYPASS']);
+const SAFE_CACHE_TAGS = new Set(['ISO-HIT', 'ISO-STALE', 'EDGE-HIT', 'R2-HIT', 'MISS', 'ISO-STALE-FALLBACK', 'BYPASS']);
 const COUNTRY_RE = /^[A-Z]{2}$/;
 const CORS = {
   'Access-Control-Allow-Origin': '*',

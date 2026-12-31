@@ -4,6 +4,7 @@ import { performance } from 'node:perf_hooks';
 import { DatabaseSync } from 'node:sqlite';
 import { compile } from 'svelte/compiler';
 import { afterEach, describe, expect, it } from 'vitest';
+import { readIndexCss } from './helpers/readCss';
 import { handleApiRequest, resetWorkerCachesForTest } from '$lib/server/api/router';
 import type { D1Database, D1PreparedStatement, WorkerEnv } from '$lib/server/api/d1Types';
 import { CATALOG_BY_CHAR, CATALOG_BY_ID } from '$lib/server/catalog';
@@ -330,7 +331,11 @@ describe('Modal Related Characters API & Svelte 5 component compliance (#2829)',
     expect(charPageSrc).toContain('<RelatedCharactersGrid');
     expect(charPageSrc).not.toContain('related-chars-grid');
 
-    const indexCss = fs.readFileSync(path.join(ROOT, 'src/lib/styles/index.css'), 'utf8');
+    // #3809: Related characters belong ONLY on /char/[char], NOT inside the floating DrawStudioModal
+    const modalSrc = fs.readFileSync(path.join(ROOT, 'src/lib/components/DrawStudioModal.svelte'), 'utf8');
+    expect(modalSrc).not.toContain('RelatedCharactersGrid');
+
+    const indexCss = readIndexCss(ROOT);
     expect(indexCss).toContain('.related-chars-section.is-modal');
     expect(indexCss).toContain('repeat(6, minmax(0, 1fr))');
     expect(indexCss).toContain('repeat(4, minmax(0, 1fr))');

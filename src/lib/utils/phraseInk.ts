@@ -128,8 +128,8 @@ export function drawCalligraphyStroke(
 
 /**
  * Renders warm Xuan paper fiber texture with an always-on subtle directional flow guide
- * (horizontal left→right baseline for 'h', vertical top→bottom spine for 'v') and zero
- * ghost-character watermark so multi-character writers produce authentic natural spacing & kerning [R491].
+ * (horizontal left→right bottom baseline for 'h', vertical top→bottom left-aligned guide for 'v' [R567])
+ * and zero ghost-character watermark so multi-character writers produce authentic natural spacing & kerning [R491].
  */
 export function renderWashiBackdrop(
   ctx: CanvasRenderingContext2D,
@@ -182,7 +182,8 @@ export function renderWashiBackdrop(
     ctx.lineTo(endX - arrowLen, baseY + arrowHalf);
     ctx.stroke();
   } else {
-    const axisX = Math.round(w * 0.5) + 0.5;
+    // Align vertical directional guide along the left margin so writers clearly write to its right [R567]
+    const axisX = Math.max(18, Math.round(w * 0.14)) + 0.5;
     const startY = pad + 2;
     const endY = h - pad - 2;
     ctx.moveTo(axisX, Math.min(startY + 5, endY - 2));

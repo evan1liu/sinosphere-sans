@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   MAX_LETTER_LEN,
@@ -9,10 +11,16 @@ import {
   splitGraphemes,
 } from '$lib/utils/letterShare';
 import { getLatinGlyph } from '$lib/domain/latinStrokes';
+import { resolveDefaultLetterPaper } from '$lib/domain/letterThemes';
 import { CATALOG_BY_CHAR } from '$lib/server/catalog';
 import type { AtlasEntry } from '$lib/types';
 
 describe('letterShare & latinStrokes', () => {
+  it('chooses the calm paper default for the resolved site theme', () => {
+    expect(resolveDefaultLetterPaper(true)).toBe('night');
+    expect(resolveDefaultLetterPaper(false)).toBe('washi');
+  });
+
   it('round-trips v2 themed stationery and remains v1 backward-compatible', () => {
     const input = {
       text: '生日快樂！\nありがとう · 사랑해 🎉',
@@ -129,6 +137,10 @@ describe('letterShare & latinStrokes', () => {
     expect(tlBang.lines[0][2].meta?.id).toBe(bang.id);
   });
 
+  it('keeps aliased punctuation lookup keys available for pending-letter suppression', () => {
+    expect(findPendingLookupChars('!', {}, new Set(), {}, new Set())).toEqual(['！']);
+  });
+
   it('keeps rapidly typed characters like 修 pending after cancelled debounce timers until actually fetched', () => {
     const xiu = CATALOG_BY_CHAR['修']!;
     const hao = CATALOG_BY_CHAR['好']!;
@@ -160,5 +172,24 @@ describe('letterShare & latinStrokes', () => {
     // Once strokes arrive, it is also settled without retried guard.
     atlas[xiu.id] = { n: 23, s: [[[300, 200], [200, 500]]] };
     expect(findPendingLookupChars('修好', metaByChar, inFlight, atlas)).toEqual([]);
+  });
+
+  it('renders /letter directly with LetterView (community font) and keeps loading cells invisible', () => {
+    const root = process.cwd();
+    const letterPage = fs.readFileSync(path.join(root, 'src/routes/letter/+page.svelte'), 'utf8');
+    const letterServer = fs.readFileSync(path.join(root, 'src/routes/letter/+page.server.ts'), 'utf8');
+    const letterCss = fs.readFileSync(path.join(root, 'src/lib/styles/letter.css'), 'utf8');
+    const hero = fs.readFileSync(path.join(root, 'src/lib/components/SpecimenHero.svelte'), 'utf8');
+
+    expect(letterServer).not.toContain('/my-font');
+    expect(letterPage).not.toContain('/my-font');
+    expect(letterPage).toContain('<LetterView');
+    expect(hero).toContain('id="hero-letter-cta"');
+    expect(hero).toContain('href="/letter"');
+    expect(hero).not.toContain('hero-my-font-cta');
+
+    // Pending loading cells must stay completely borderless and invisible (no gray box flash).
+    expect(letterCss).toMatch(/\.letter-glyph-cell\.is-loading-glyph\s*\{[^}]*opacity:\s*0;[^}]*border-color:\s*transparent;[^}]*background:\s*transparent;/);
+    expect(letterCss).not.toContain('opacity: 0.34;');
   });
 });

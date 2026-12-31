@@ -123,11 +123,6 @@
   min-width: 0;
 }
 
-.run-phrase-flag {
-  font-size: 13px;
-  line-height: 1;
-  flex-shrink: 0;
-}
 
 .run-phrase-text {
   font-family: var(--font-cjk);
@@ -142,13 +137,6 @@
   white-space: nowrap;
 }
 
-.run-phrase-strokes {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ink-muted);
-  font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
-}
 
 .run-phrase-svg {
   width: 100%;

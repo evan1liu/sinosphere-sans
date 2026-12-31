@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { goto } from '$app/navigation';
-  import { getPaperTheme, getSealTheme, resolveInkStyle, formatLetterDate } from '$lib/domain/letterThemes';
+  import { getPaperTheme, getSealTheme, resolveInkStyle, resolveDefaultLetterPaper, formatLetterDate } from '$lib/domain/letterThemes';
   import {
-    buildLetterTimeline, buildLetterUrl, decodeLetterPayload, findPendingLookupChars, type LetterKerningEntry,
+    buildLetterTimeline, buildLetterUrl, decodeLetterPayload, findPendingLookupChars, PUNCT_ALIAS, splitGraphemes, type LetterKerningEntry,
   } from '$lib/utils/letterShare';
+  import { planIncrementalPlayback, timelinePlaybackTokens, type PlaybackToken } from '$lib/utils/letterIncremental';
   import { fetchPhraseKerningApi } from '$lib/utils/phraseApi';
   import { getAnonIdSync } from '$lib/utils/identity';
   import { submitDrawingApi } from '$lib/utils/drawApi';
@@ -43,7 +44,9 @@
   let text = $state(initLetter?.text || '');
   let to = $state(initLetter?.to || '');
   let from = $state(initLetter?.text ? initLetter.from || '' : appState.contributorName || '');
-  let paper = $state(initLetter?.paper || 'washi');
+  let paper = $state(initLetter?.paper || resolveDefaultLetterPaper(appState.isDark));
+  let paperUserPicked = $state(Boolean(initLetter?.paper));
+  let failedLookupChars = $state(new Set<string>());
   let ink = $state(initLetter?.ink || (initLetter?.colorByOrder ? 'order' : 'sumi'));
   let dir = $state<'h' | 'v'>(initLetter?.dir || 'h');
   let seal = $state(initLetter?.seal || 'gong');
@@ -61,7 +64,9 @@
     text = initialLetter?.text || '';
     to = initialLetter?.to || '';
     from = initialLetter?.text ? initialLetter.from || '' : appState.contributorName || '';
-    paper = initialLetter?.paper || 'washi';
+    paper = initialLetter?.paper || resolveDefaultLetterPaper(appState.isDark);
+    paperUserPicked = Boolean(initialLetter?.paper);
+    failedLookupChars = new Set();
     ink = initialLetter?.ink || (initialLetter?.colorByOrder ? 'order' : 'sumi');
     dir = initialLetter?.dir || 'h';
     seal = initialLetter?.seal || 'gong';
@@ -71,6 +76,9 @@
   let globalTick = $state(0);
   let playing = $state(false);
   let replayNonce = $state(0);
+  /** Exclusive step bound of the current draw-out; later tokens stay fully drawn (Infinity = full replay). */
+  let animEnd = $state(Number.POSITIVE_INFINITY);
+  let prevPlaybackTokens: PlaybackToken[] = [];
   let shareFeedback = $state('');
   let sharing = $state(false);
   let textareaEl = $state<HTMLTextAreaElement | null>(null);
@@ -82,7 +90,19 @@
   const retriedIncompleteChars = new Set<string>();
 
   const timeline = $derived(buildLetterTimeline(text, atlas, metaByChar, kerningMap));
+  const pendingChars = $derived.by(() => {
+    const pending = new Set(findPendingLookupChars(text, metaByChar, new Set(), atlas, retriedIncompleteChars));
+    const chars = new Set<string>();
+    for (const ch of splitGraphemes(text)) {
+      const lookup = PUNCT_ALIAS[ch] || ch;
+      if (pending.has(ch) || pending.has(lookup)) {
+        if (!failedLookupChars.has(ch) && !failedLookupChars.has(lookup)) chars.add(ch);
+      }
+    }
+    return chars;
+  });
   const paperTheme = $derived(getPaperTheme(paper));
+  $effect(() => { if (!paperUserPicked && !isReading) paper = resolveDefaultLetterPaper(appState.isDark); });
   const sealTheme = $derived(getSealTheme(seal));
   const inkStyle = $derived(resolveInkStyle(paper, ink));
   const dateLabel = $derived(formatLetterDate(lang));
@@ -92,14 +112,41 @@
     `--lp-bg:${paperTheme.paperBg};--lp-border:${paperTheme.border};--lp-frame:${paperTheme.innerFrame};--lp-rule:${paperTheme.ruleColor};--lp-muted:${paperTheme.mutedText};--lp-head:${paperTheme.headerText};--lp-ink:${inkStyle.strokeColor};`
   );
 
-  const restartPlayback = () => { globalTick = 1; playing = true; replayNonce += 1; };
+  const previewLabel = $derived(t(dict, 'letterPreview') !== 'letterPreview' ? t(dict, 'letterPreview') : 'Preview');
+
+  const restartPlayback = () => { globalTick = 1; playing = true; animEnd = Number.POSITIVE_INFINITY; replayNonce += 1; };
+
+  // Composer: whenever the timeline changes (typing, deleting, async glyph lookups, quick-draw saves),
+  // draw out ONLY the changed characters; everything already on the paper stays steady.
+  $effect.pre(() => {
+    const nextTokens = timelinePlaybackTokens(timeline);
+    untrack(() => {
+      if (!isReading && !envelopeSealed) {
+        const plan = planIncrementalPlayback(prevPlaybackTokens, nextTokens, { playing, tick: globalTick, end: animEnd });
+        playing = plan.playing; globalTick = plan.tick; animEnd = plan.end;
+      }
+      prevPlaybackTokens = nextTokens;
+    });
+  });
+
+  function handlePreview(): void {
+    if (timeline.totalSteps === 0) return;
+    restartPlayback();
+    const paperEl = document.querySelector<HTMLElement>('.letter-page .letter-paper');
+    if (!paperEl) return;
+    const rect = paperEl.getBoundingClientRect();
+    if (rect.top < 0 || rect.top > window.innerHeight - 120) {
+      const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      paperEl.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    }
+  }
 
   onMount(() => {
     if (!initialLetter && window.location.hash.startsWith('#letter=')) {
       const decoded = decodeLetterPayload(window.location.hash);
       if (decoded?.text) {
         isReading = true; envelopeSealed = true; text = decoded.text; to = decoded.to || '';
-        from = decoded.from || ''; paper = decoded.paper || 'washi'; ink = decoded.ink || 'sumi';
+        from = decoded.from || ''; if (decoded.paper) { paper = decoded.paper; paperUserPicked = true; } ink = decoded.ink || 'sumi';
         dir = decoded.dir || 'h'; seal = decoded.seal || 'gong';
       }
     } else if (!initialLetter) {
@@ -138,13 +185,13 @@
           return r.json();
         })
         .then((res: { ok?: boolean; byChar?: Record<string, GlyphMeta>; atlas?: Record<string, AtlasEntry> }) => {
-          if (!res?.ok) return;
+          if (!res?.ok) throw new Error('Glyph lookup failed');
           const nextMeta: Record<string, GlyphMeta | null> = { ...metaByChar };
           for (const ch of batch) nextMeta[ch] = res.byChar?.[ch] ?? null;
           metaByChar = nextMeta;
           if (res.atlas && Object.keys(res.atlas).length > 0) atlas = mergeAtlasMap(atlas, res.atlas);
         })
-        .catch(() => { /* inFlightChars cleared in finally so next change can retry cleanly */ })
+        .catch(() => { failedLookupChars = new Set([...failedLookupChars, ...batch]); })
         .finally(() => {
           for (const ch of batch) inFlightChars.delete(ch);
         });
@@ -156,11 +203,11 @@
     if (!playing || timeline.totalSteps === 0 || envelopeSealed) return;
     const cur = timeline.steps[Math.min(Math.max(globalTick - 1, 0), timeline.totalSteps - 1)];
     if (!cur) return;
-    if (globalTick >= timeline.totalSteps) {
+    if (globalTick >= Math.min(animEnd, timeline.totalSteps)) {
       const done = setTimeout(() => (playing = false), cur.drawMs + 80);
       return () => clearTimeout(done);
     }
-    const timer = setTimeout(() => (globalTick = Math.min(timeline.totalSteps, globalTick + 1)), Math.max(45, cur.drawMs + cur.gapMs));
+    const timer = setTimeout(() => (globalTick = Math.min(animEnd, timeline.totalSteps, globalTick + 1)), Math.max(45, cur.drawMs + cur.gapMs));
     return () => clearTimeout(timer);
   });
 
@@ -175,6 +222,7 @@
 
   function handleCreateOwn(): void {
     isReading = false; envelopeSealed = false; text = ''; to = ''; from = appState.contributorName || '';
+    paperUserPicked = false; paper = resolveDefaultLetterPaper(appState.isDark); failedLookupChars = new Set();
     globalTick = 0; playing = false;
     void goto('/letter', { replaceState: true });
     setTimeout(() => textareaEl?.focus(), 40);
@@ -218,13 +266,19 @@
       } catch { /* fallback below */ } finally { sharing = false; }
     }
     if (!shareUrl) shareUrl = buildLetterUrl(payload);
-    trackEvent('letter_shared', { dim: paper, lang });
+    trackEvent('share_click', { dim: 'letter_link', lang });
     if (typeof navigator !== 'undefined' && navigator.share) {
-      try { await navigator.share({ title: t(dict, 'brandNative'), url: shareUrl }); return; }
-      catch (err) { if ((err as Error)?.name === 'AbortError') return; }
+      try {
+        await navigator.share({ title: t(dict, 'brandNative'), url: shareUrl });
+        trackEvent('share_success', { dim: 'letter_link', lang });
+        return;
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
+      }
     }
     try {
       await navigator.clipboard.writeText(shareUrl);
+      trackEvent('share_success', { dim: 'letter_link', lang });
       shareFeedback = t(dict, 'letterLinkCopied');
       setTimeout(() => (shareFeedback = ''), 2600);
     } catch { window.prompt(t(dict, 'letterShareLink'), shareUrl); }
@@ -238,8 +292,8 @@
   {#if !isReading}
     <LetterComposerBar
       {dict} {text} {to} {from} {paper} {ink} {dir} {seal} bind:textareaEl
-      onTextChange={(v) => { text = v; if (v.trim()) restartPlayback(); }}
-      onToChange={(v) => (to = v)} onFromChange={(v) => (from = v)} onPaperChange={(v) => (paper = v)}
+      onTextChange={(v) => { text = v; failedLookupChars = new Set(); }}
+      onToChange={(v) => (to = v)} onFromChange={(v) => (from = v)} onPaperChange={(v) => { paper = v; paperUserPicked = true; }}
       onInkChange={(v) => (ink = v)} onToggleDir={() => (dir = dir === 'h' ? 'v' : 'h')} onSealChange={(v) => (seal = v)}
     />
   {/if}
@@ -262,16 +316,19 @@
       </div>
     </div>
   {:else}
-    <LetterPaper {dict} {paper} {dir} {paperStyle} {dateLabel} {to} {from} {sealTheme} {inkStyle} {timeline} {playing} {globalTick} {replayNonce} {activeDurSec} onDrawMissing={openQuickDraw} />
+    <LetterPaper {dict} {paper} {dir} {paperStyle} {dateLabel} {to} {from} {sealTheme} {inkStyle} {timeline} {playing} {globalTick} {animEnd} {replayNonce} {activeDurSec} {pendingChars} onDrawMissing={openQuickDraw} />
   {/if}
 
   <div class="letter-toolbar">
-    {#if !envelopeSealed}
+    {#if isReading && !envelopeSealed}
       <button type="button" id="letter-replay-btn" class="btn-ghost" disabled={timeline.totalSteps === 0} onclick={() => timeline.totalSteps > 0 && restartPlayback()}>
         <Icon name="play" size={14} /><span>{t(dict, 'replayRun')}</span>
       </button>
     {/if}
     {#if !isReading && !envelopeSealed}
+      <button type="button" id="letter-preview-btn" class="btn-ghost" disabled={timeline.totalSteps === 0} onclick={handlePreview}>
+        <Icon name="play" size={14} /><span>{previewLabel}</span>
+      </button>
       <button type="button" class="btn-ghost" disabled={!text.trim()} onclick={() => (envelopeSealed = true)}>
         <Icon name="mail" size={14} /><span>{t(dict, 'letterPreviewEnvelope')}</span>
       </button>
@@ -294,7 +351,7 @@
       {lang} {dict} glyphMeta={drawMissingMeta} initialRegion={appState.selectedOriginId} surface="letter"
       onSelectRegion={(rid) => (appState.selectedOriginId = rid)}
       onSubmitDrawing={handleQuickSubmit}
-      onClose={(res) => { drawMissingMeta = null; if (res?.ok) restartPlayback(); }}
+      onClose={(res) => { drawMissingMeta = null; if (res?.ok && isReading) restartPlayback(); }}
     />
   {/if}
 </main>

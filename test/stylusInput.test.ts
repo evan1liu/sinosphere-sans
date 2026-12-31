@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compile } from 'svelte/compiler';
 import { describe, expect, it } from 'vitest';
+import { readIndexCss } from './helpers/readCss';
 import {
   MAX_CAPTURE_STROKE_POINTS,
   StrokeCaptureSession,
@@ -25,6 +26,8 @@ import {
   StylusPointerGuard,
   attachDrawingSurfaceGuards,
   extractCoalescedPointerEvents,
+  isPenPhysicallyInContact,
+  resolveStylusPointerType,
   trySetPointerCapture,
 } from '$lib/utils/stylusGuard';
 import type { Point, Stroke } from '$lib/types';
@@ -202,7 +205,7 @@ describe('iPadOS Apple Pencil fast writing, palm rejection & coalesced input gua
       expect(src).toContain("addEventListener('blur'");
     }
 
-    const indexCss = fs.readFileSync(path.join(ROOT, 'src/lib/styles/index.css'), 'utf8');
+    const indexCss = readIndexCss(ROOT);
     expect(indexCss).toMatch(/\.canvas-ink-svg\s*\{[^}]*pointer-events:\s*none/);
     const phrasesCss = fs.readFileSync(path.join(ROOT, 'src/lib/styles/phrases.css'), 'utf8');
     expect(phrasesCss).toMatch(/\.phrase-paper-frame\s*\{[^}]*touch-action:\s*none/);
@@ -362,5 +365,159 @@ describe('iPadOS Apple Pencil fast writing, palm rejection & coalesced input gua
 
     // DoS ceiling still rejects >32,768 total phrase points
     expect(sanitizePhraseStrokes([{ pts: makePhrasePts(32_769) }])).toBeNull();
+  });
+
+  it('recovers tilted Apple Pencil first strokes across all failure modes (#3771)', () => {
+    // 1. Tilt-aware stylus classification: tilted stylus misreported as `touch` is NEVER palm-suppressed
+    const guard = new StylusPointerGuard(PALM_REJECT_WINDOW_MS);
+    expect(resolveStylusPointerType({ pointerType: 'touch', tiltX: 28, tiltY: 0 })).toBe('pen');
+    expect(resolveStylusPointerType({ pointerType: 'touch', tiltX: 0, tiltY: -22 })).toBe('pen');
+    expect(resolveStylusPointerType({ pointerType: 'touch', altitudeAngle: 0.72 })).toBe('pen');
+    expect(resolveStylusPointerType({ pointerType: 'touch', tiltX: 0, tiltY: 0, altitudeAngle: Math.PI / 2 })).toBe('touch');
+    expect(resolveStylusPointerType({ pointerType: 'touch', tiltX: 0, tiltY: 0, altitudeAngle: 0 })).toBe('touch');
+
+    // Pen hovers via pointerenter -> opens 450ms palm-reject window
+    guard.recordPenActivity({ pointerType: 'pen', timeStamp: 1000 }, 1000);
+    // Real flat palm touch (tiltX=0, tiltY=0) within 450ms is still strictly suppressed
+    expect(guard.onPointerDown({ pointerId: 30, pointerType: 'touch', tiltX: 0, tiltY: 0, timeStamp: 1120 }, 1120)).toEqual({
+      action: 'ignore',
+      reason: 'palm_suppressed',
+    });
+    // Tilted stylus misreported as `touch` within 450ms starts cleanly as `pen`
+    const tiltedDown = guard.onPointerDown(
+      { pointerId: 31, pointerType: 'touch', tiltX: 34, tiltY: -16, pressure: 0.001, timeStamp: 1150 },
+      1150
+    );
+    expect(tiltedDown).toEqual({ action: 'start', pointerId: 31, pointerType: 'pen', prior: 'none', priorPointerId: null });
+    expect(guard.onPointerEnd({ pointerId: 31, pointerType: 'touch', tiltX: 34, tiltY: -16, timeStamp: 1200 }, 'up', 1200)).toEqual({
+      action: 'commit',
+      pointerId: 31,
+      pointerType: 'pen',
+      appendFinalPoint: true,
+    });
+
+    // 2. Hover pen pointermove (buttons=0, pressure=0) NEVER starts a stroke
+    const hoverGuard = new StylusPointerGuard(PALM_REJECT_WINDOW_MS);
+    expect(isPenPhysicallyInContact({ pointerType: 'pen', buttons: 0, pressure: 0 })).toBe(false);
+    expect(isPenPhysicallyInContact({ pointerType: 'pen', buttons: 1, pressure: 0 })).toBe(true);
+    expect(isPenPhysicallyInContact({ pointerType: 'pen', buttons: 0, pressure: 0.001 })).toBe(true);
+    expect(
+      hoverGuard.onPointerMoveDecision(
+        { pointerId: 40, pointerType: 'pen', buttons: 0, pressure: 0, tiltX: 35, tiltY: -12, timeStamp: 2000 },
+        2000
+      )
+    ).toEqual({ action: 'ignore' });
+    expect(hoverGuard.isActive).toBe(false);
+    expect(hoverGuard.lastPenMs).toBe(2000); // hover still keeps palm-reject window warm
+
+    // 3. Missed pointerdown -> active pen pointermove with buttons=1 or pressure>0 recovers full stroke from first coalesced point
+    const recCapture = new StrokeCaptureSession();
+    const recMove = {
+      pointerId: 41,
+      pointerType: 'pen',
+      buttons: 1,
+      pressure: 0.28,
+      tiltX: 38,
+      tiltY: -14,
+      clientX: 180,
+      clientY: 180,
+      timeStamp: 2058,
+      getCoalescedEvents: () => [
+        { clientX: 60, clientY: 60, timeStamp: 2050, pressure: 0.001, tiltX: 38, tiltY: -14 },
+        { clientX: 120, clientY: 120, timeStamp: 2054, pressure: 0.18, tiltX: 38, tiltY: -14 },
+        { clientX: 180, clientY: 180, timeStamp: 2058, pressure: 0.28, tiltX: 38, tiltY: -14 },
+      ],
+    };
+    const recDecision = hoverGuard.onPointerMoveDecision(recMove, 2058);
+    expect(recDecision).toEqual({
+      action: 'recover_start',
+      pointerId: 41,
+      pointerType: 'pen',
+      prior: 'none',
+      priorPointerId: null,
+    });
+    const startedPts = recCapture.beginStroke(recMove, RECT, 2)!;
+    expect(startedPts).toEqual([
+      clientToBoxPoint(60, 60, RECT),
+      clientToBoxPoint(120, 120, RECT),
+      clientToBoxPoint(180, 180, RECT),
+    ]);
+    // Pressure-only recovery (buttons=0, pressure>0) also recovers when idle
+    const pOnlyGuard = new StylusPointerGuard(PALM_REJECT_WINDOW_MS);
+    expect(
+      pOnlyGuard.onPointerMoveDecision(
+        { pointerId: 42, pointerType: 'pen', buttons: 0, pressure: 0.05, tiltX: 30, timeStamp: 2500 },
+        2500
+      )
+    ).toEqual({ action: 'recover_start', pointerId: 42, pointerType: 'pen', prior: 'none', priorPointerId: null });
+
+    // 4. Spurious lostpointercapture while pen still has buttons=1 or pressure>0 does NOT kill the active stroke
+    expect(
+      hoverGuard.onPointerEnd({ pointerId: 41, pointerType: 'pen', buttons: 1, pressure: 0.3, timeStamp: 2062 }, 'lostcapture', 2062)
+    ).toEqual({ action: 'ignore' });
+    expect(
+      hoverGuard.onPointerEnd({ pointerId: 41, pointerType: 'pen', buttons: 0, pressure: 0.002, timeStamp: 2064 }, 'lostcapture', 2064)
+    ).toEqual({ action: 'ignore' });
+    expect(hoverGuard.isActive).toBe(true);
+    // Subsequent move continues tracking seamlessly
+    expect(
+      hoverGuard.onPointerMoveDecision({ pointerId: 41, pointerType: 'pen', buttons: 1, pressure: 0.35, timeStamp: 2070 }, 2070)
+    ).toEqual({ action: 'move', pointerId: 41, pointerType: 'pen' });
+    recCapture.moveStroke({ pointerId: 41, pointerType: 'pen', clientX: 240, clientY: 180, timeStamp: 2070, pressure: 0.35, tiltX: 38, tiltY: -14 }, RECT);
+    // Real pointerup ends & commits the full 4-point stroke
+    expect(
+      hoverGuard.onPointerEnd({ pointerId: 41, pointerType: 'pen', buttons: 0, pressure: 0, timeStamp: 2090 }, 'up', 2090)
+    ).toEqual({ action: 'commit', pointerId: 41, pointerType: 'pen', appendFinalPoint: true });
+    const recEnded = recCapture.endStroke(
+      { pointerId: 41, pointerType: 'pen', clientX: 240, clientY: 180, timeStamp: 2090, pressure: 0 },
+      { rect: RECT, appendFinalPoint: true }
+    )!;
+    expect(recEnded.stroke).toHaveLength(4);
+    expect(recEnded.stroke[0]).toEqual(clientToBoxPoint(60, 60, RECT));
+    expect(recEnded.stroke[3]).toEqual(clientToBoxPoint(240, 180, RECT));
+    // Normal lostpointercapture when pen is NOT physically down (buttons=0, pressure=0 or absent) still commits
+    hoverGuard.onPointerDown({ pointerId: 43, pointerType: 'pen', buttons: 1, pressure: 0.4, timeStamp: 2200 }, 2200);
+    expect(hoverGuard.onPointerEnd({ pointerId: 43, pointerType: 'pen', timeStamp: 2230 }, 'lostcapture', 2230)).toEqual({
+      action: 'commit',
+      pointerId: 43,
+      pointerType: 'pen',
+      appendFinalPoint: false,
+    });
+
+    // 5. Low/zero-pressure tilted first contact still captures full visible stroke (never discarded)
+    const lowPCap = new StrokeCaptureSession();
+    const zeroStart = lowPCap.beginStroke(
+      { pointerId: 50, pointerType: 'touch', clientX: 90, clientY: 90, timeStamp: 3000, pressure: 0, tiltX: 42, tiltY: -15 },
+      RECT,
+      2
+    )!;
+    expect(zeroStart).toEqual([clientToBoxPoint(90, 90, RECT)]);
+    lowPCap.moveStroke(
+      { pointerId: 50, pointerType: 'touch', clientX: 210, clientY: 90, timeStamp: 3020, pressure: 0.001, tiltX: 42, tiltY: -15 },
+      RECT
+    );
+    const lowPEnd = lowPCap.endStroke(
+      { pointerId: 50, pointerType: 'touch', clientX: 210, clientY: 90, timeStamp: 3040, pressure: 0, tiltX: 42, tiltY: -15 },
+      { rect: RECT, appendFinalPoint: true }
+    )!;
+    expect(lowPEnd.stroke).toHaveLength(2);
+    expect(lowPEnd.snapshot.pointerType).toBe('pen');
+
+    // 6. All 3 drawing pads compile cleanly with zero warnings, wire recover_start, and isolate zh-HK QuickDraw region
+    for (const rel of [
+      'src/lib/components/SessionDrawPad.svelte',
+      'src/lib/components/PhraseDrawPad.svelte',
+      'src/lib/components/QuickDrawGlyphModal.svelte',
+    ]) {
+      const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+      expect(compile(src, { filename: path.basename(rel), generate: 'client' }).warnings, `warnings in ${rel}`).toEqual([]);
+      expect(src).toContain('onPointerMoveDecision');
+      expect(src).toContain("'recover_start'");
+      expect(src).toContain('StylusPointerGuard');
+      expect(src).toContain('attachDrawingSurfaceGuards');
+      expect(src).toContain('onlostpointercapture');
+    }
+    const qdSrc = fs.readFileSync(path.join(ROOT, 'src/lib/components/QuickDrawGlyphModal.svelte'), 'utf8');
+    expect(qdSrc).toContain("'zh-HK': 'hk'");
   });
 });

@@ -239,7 +239,7 @@ describe('P0 D1 overload shield, R2 bootstrap snapshot, batch drawing writes & c
     expect(bieupBefore.length).toBe(4);
     expect(shanBefore.length).toBe(3);
 
-    // 1. Single POST /api/drawings with authentic Korean 2-stroke cursive ㅂ -> 201 accepted, persisted, mean untouched
+    // 1. Single POST /api/drawings with authentic Korean 2-stroke cursive ㅂ -> 201 accepted, persisted, gently fused into 4-stroke consensus ([R420]/[R510])
     const singleRes = await handleApiRequest(new Request('https://sinosphere-sans.com/api/drawings', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ glyphId: 'U+3142', strokes: CURSIVE_BIEUP_2, region: 'kr', anonId: 'seir_ari', sessionId: 'sess_cursive', displayName: 'Ari' }),
@@ -250,7 +250,13 @@ describe('P0 D1 overload shield, R2 bootstrap snapshot, batch drawing writes & c
     expect(singleBody.ok && singleBody.accepted).toBe(true);
     expect(singleBody.glyph.drawingCount).toBe(6);
     expect(singleBody.glyph.strokeCount).toBe(4);
-    expect(singleBody.glyph.meanStrokes).toEqual(bieupBefore);
+    expect(singleBody.glyph.meanStrokes.length).toBe(4);
+    for (let s = 0; s < 4; s++) {
+      expect(singleBody.glyph.meanStrokes[s].length).toBeGreaterThanOrEqual(2);
+      const a0 = bieupBefore[s][0];
+      const b0 = singleBody.glyph.meanStrokes[s][0];
+      expect(Math.hypot(a0[0] - b0[0], a0[1] - b0[1])).toBeLessThan(30);
+    }
     expect((db.sqlite.prepare('SELECT drawing_count FROM wall_credits WHERE id = ?').get('anon_seir_ari') as { drawing_count: number }).drawing_count).toBe(1);
     expect((db.sqlite.prepare('SELECT COUNT(*) AS c FROM drawings WHERE owner_id = ?').get('anon_seir_ari') as { c: number }).c).toBe(1);
 
@@ -277,7 +283,12 @@ describe('P0 D1 overload shield, R2 bootstrap snapshot, batch drawing writes & c
     const shanAfter = JSON.parse(
       (db.sqlite.prepare('SELECT mean_strokes_json FROM glyphs WHERE glyph_id = ?').get('U+5C71') as { mean_strokes_json: string }).mean_strokes_json
     ) as Stroke[];
-    expect(bieupAfter).toEqual(bieupBefore);
+    expect(bieupAfter.length).toBe(4);
+    for (let s = 0; s < 4; s++) {
+      const a0 = bieupBefore[s][0];
+      const b0 = bieupAfter[s][0];
+      expect(Math.hypot(a0[0] - b0[0], a0[1] - b0[1])).toBeLessThan(40);
+    }
     expect(shanAfter).toEqual(shanBefore);
 
     // 3. High-stroke Ext-G glyphs: 54-stroke 𰻞 (Biáng, U+30EDE) via POST /api/drawings & 84-stroke 𱁬 (Taito, U+3106C) via POST /api/drawings/batch

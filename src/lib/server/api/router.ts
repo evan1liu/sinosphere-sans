@@ -1,10 +1,17 @@
 import { ARRIVAL_KIND_SET, REFERRER_BUCKETS, REFERRER_BUCKET_SET, classifyReferrerBucket } from '$lib/domain/arrivalMetrics';
+import { FONT_PACK_KEY } from '$lib/domain/fontParts';
 import { resolveGlyphParam } from '$lib/server/catalogQuery';
+import { etagMatchesHeader } from '$lib/server/fontServe';
 import { mergeAtlasMap } from '$lib/state/statsMerge';
 import type { RegionId } from '$lib/types';
-import { isBinaryWriteEnabled, setDbBinaryWrites, type ExecutionCtx, type WorkerEnv } from './d1Types';
+import { isBinaryWriteEnabled, setDbBinaryWrites, type D1Database, type ExecutionCtx, type R2Bucket, type WorkerEnv } from './d1Types';
 import { runAdminImport } from './import';
-import { queryAtlasBatch, queryBootstrapPayload, queryFontPack } from './storeQueries';
+import {
+  FONT_PACK_PAGE_SIZE,
+  createFontPackJsonStream,
+  queryAtlasBatch,
+  queryFontPackPage,
+} from './storeQueries';
 import {
   normalizeGlyphDrawingsRegion,
   parseContributorsCursor,
@@ -50,6 +57,67 @@ export { resetWorkerCachesForTest };
 
 const TRACKED_EVENTS = new Set(['replay_share']);
 const nowMs = (): number => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now());
+
+/**
+ * Memory-bounded handler for `GET/HEAD /api/font-pack`:
+ * zero-copy R2 stream of `font-pack.json` -> pull-based keyset-paginated D1 fallback (never `isoCache`).
+ */
+async function handleFontPackRequest(
+  request: Request,
+  db: D1Database,
+  bucket: R2Bucket | null | undefined,
+  ctx: ExecutionCtx | null,
+  method: string,
+  trackDownload: boolean
+): Promise<Response> {
+  if (method === 'GET' && trackDownload) {
+    const track = bumpMetric(db, 'font_downloads').catch(() => {});
+    if (ctx?.waitUntil) ctx.waitUntil(track);
+    else await track;
+  }
+
+  const makeHeaders = (xCache: string, obj?: { etag?: string; httpEtag?: string; uploaded?: Date; size?: number }, withLength = false): Headers => {
+    const h = new Headers({
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'private, no-cache',
+      'X-Cache': xCache,
+      ...CORS_HEADERS,
+    });
+    const etag = obj?.httpEtag || (obj?.etag ? `"${obj.etag}"` : '');
+    if (etag) h.set('ETag', etag);
+    if (obj?.uploaded instanceof Date) h.set('Last-Modified', obj.uploaded.toUTCString());
+    if (withLength && typeof obj?.size === 'number') h.set('Content-Length', String(obj.size));
+    return h;
+  };
+
+  if (bucket) {
+    const ifNoneMatch = request.headers.get('if-none-match');
+    try {
+      let r2Missing = false;
+      if (method === 'HEAD' || ifNoneMatch) {
+        const head = await bucket.head(FONT_PACK_KEY);
+        if (!head) {
+          r2Missing = true;
+        } else if (etagMatchesHeader(ifNoneMatch, head.httpEtag, head.etag)) {
+          return new Response(null, { status: 304, headers: makeHeaders('R2-HIT', head) });
+        } else if (method === 'HEAD') {
+          return new Response(null, { status: 200, headers: makeHeaders('R2-HIT', head, true) });
+        }
+      }
+      if (method !== 'HEAD' && !r2Missing) {
+        const obj = await bucket.get(FONT_PACK_KEY);
+        if (obj) return new Response(obj.body, { status: 200, headers: makeHeaders('R2-HIT', obj, true) });
+      }
+    } catch { /* non-fatal R2 failure; fall through to streaming D1 */ }
+  }
+
+  if (method === 'HEAD') return new Response(null, { status: 200, headers: makeHeaders('BYPASS') });
+  const firstPage = await queryFontPackPage(db, { cursor: null, pageSize: FONT_PACK_PAGE_SIZE });
+  return new Response(createFontPackJsonStream(db, firstPage, FONT_PACK_PAGE_SIZE), {
+    status: 200,
+    headers: makeHeaders('BYPASS'),
+  });
+}
 
 function resolveGlyphSubrouteParam(
   pathname: string,
@@ -189,11 +257,14 @@ async function routeApiRequest(
     }
   }
   if (pathname === '/api/font-pack' && isRead) {
-    if (method === 'GET' && url.searchParams.get('download') === '1') {
-      const track = bumpMetric(db, 'font_downloads').catch(() => {});
-      if (ctx?.waitUntil) ctx.waitUntil(track); else await track;
-    }
-    return await cachedJson('/api/font-pack', { isoTtlMs: 60000, edgeTtlSec: 60, swrSec: 300 }, ctx, () => queryFontPack(db));
+    return await handleFontPackRequest(
+      request,
+      db,
+      env.FONT_BUCKET,
+      ctx,
+      method,
+      url.searchParams.get('download') === '1'
+    );
   }
   if (pathname === '/api/letters' && method === 'POST') return handleLettersPost(request, db, env, url);
   if (pathname.startsWith('/api/letters/') && isRead) return handleLetterGet(db, pathname.slice('/api/letters/'.length), ctx, method === 'HEAD');
@@ -346,7 +417,13 @@ async function routeApiRequest(
     const edge = getEdgeCache();
     if (edge && ctx?.waitUntil) {
       const updatedIds = Array.isArray(result.updatedGlyphIds) ? (result.updatedGlyphIds as string[]) : [];
-      ctx.waitUntil(Promise.all([edge.delete(edgeKey('/api/bootstrap')), edge.delete(edgeKey('/api/history')), ...updatedIds.slice(0, 60).map((gid) => edge.delete(edgeKey(`/api/glyphs/${encodeURIComponent(gid)}`)))] ));
+      ctx.waitUntil(
+        Promise.all([
+          edge.delete(edgeKey('/api/bootstrap')),
+          edge.delete(edgeKey('/api/history')),
+          ...updatedIds.slice(0, 60).map((gid) => edge.delete(edgeKey(`/api/glyphs/${encodeURIComponent(gid)}`))),
+        ]).catch(() => {})
+      );
     }
     return jsonRes(result);
   }

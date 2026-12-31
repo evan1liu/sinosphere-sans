@@ -51,7 +51,7 @@ const FLAG_RAW_BBOX = 0x01, FLAG_DURATION = 0x02, FLAG_EDITS = 0x04, FLAG_COUNTR
 const FLAG_DT = 0x10, FLAG_PRESSURE = 0x20, FLAG_TILT = 0x40, FLAG_VERTICAL = 0x80;
 
 const POINTERS: readonly PointerTypeCode[] = ['unknown', 'mouse', 'touch', 'pen'];
-const LANGS: readonly UiLangMeta[] = ['unknown', 'en', 'zh-CN', 'zh-TW', 'ja', 'ko'];
+const LANGS: readonly UiLangMeta[] = ['unknown', 'en', 'zh-CN', 'zh-TW', 'ja', 'ko', 'zh-HK'];
 const OS_LIST: readonly OsFamily[] = ['unknown', 'ios', 'ipados', 'android', 'macos', 'windows', 'linux', 'chromeos'];
 const POINTER_ID = new Map<string, number>(POINTERS.map((v, i) => [v, i]));
 const LANG_ID = new Map<string, number>(LANGS.map((v, i) => [v, i]));

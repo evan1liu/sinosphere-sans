@@ -3,6 +3,7 @@
   import { STROKE_WIDTH } from '$lib/domain/strokePath';
   import { validateStrokes } from '$lib/domain/strokeGeometry';
   import type { DrawingSurface } from '$lib/domain/drawingMetaCodec';
+  import { defaultShowTraceGuide, isHistoricalGlyph, isIntricateHistoricalGlyph } from '$lib/domain/catalogRanges';
   import { ensureExtFontLoaded, extFontSliceSlug } from '$lib/domain/tofuGuard';
   import { ORIGIN_CHOICES, ORIGIN_BY_ID } from '$lib/constants';
   import { t, type Dict } from '$lib/i18n';
@@ -11,7 +12,7 @@
   import { buildClientDrawingMeta, StrokeCaptureSession, type CaptureRect } from '$lib/utils/strokeCapture';
   import {
     StylusPointerGuard, attachDrawingSurfaceGuards, getEventTimestamp,
-    tryReleasePointerCapture, trySetPointerCapture,
+    tryReleasePointerCapture, trySetPointerCapture, type StylusPointerType,
   } from '$lib/utils/stylusGuard';
   import { trackEvent } from '$lib/utils/telemetry';
   import { getAppState } from '$lib/state/appState.svelte';
@@ -38,7 +39,7 @@
   }: Props = $props();
 
   const REGION_KEY = 'sinosphere_region';
-  const LANG_REGION: Record<string, RegionId> = { 'zh-CN': 'cn', ja: 'jp', ko: 'kr', 'zh-TW': 'tw' };
+  const LANG_REGION: Record<string, RegionId> = { 'zh-CN': 'cn', 'zh-HK': 'hk', ja: 'jp', ko: 'kr', 'zh-TW': 'tw' };
 
   function resolveInitialRegion(): RegionId {
     const initReg = untrack(() => initialRegion);
@@ -56,18 +57,21 @@
   let strokes = $state.raw<Stroke[]>([]);
   let error = $state('');
   let submitting = $state(false);
-  let showTraceGuide = $state(false);
+  let showTraceGuide = $state(defaultShowTraceGuide(untrack(() => glyphMeta)));
+  let refZoomOpen = $state(false);
   let isPenInput = $state(false);
   let prevIsPenInput = false;
   let padEl = $state<HTMLDivElement | null>(null);
   let canvasEl = $state<HTMLCanvasElement | null>(null);
 
   const appState = getAppState();
-  let cssSize = 340, insideSheet = false, reportedPtr = false;
+  let cssSize = 340, insideSheet = false, reportedPtr = false, syncedGlyphId = '';
   let activeRect: CaptureRect | null = null;
   let pendingRaf = 0;
   const capture = new StrokeCaptureSession();
   const guard = new StylusPointerGuard();
+  const isHistorical = $derived(isHistoricalGlyph(glyphMeta));
+  const isIntricateHistorical = $derived(isIntricateHistoricalGlyph(glyphMeta));
   const liveStrokeBase = $derived(isPenInput ? STROKE_WIDTH.STYLUS_LIVE : STROKE_WIDTH.STANDARD);
   const redraw = () =>
     paintDrawingPad(
@@ -80,7 +84,8 @@
       appState.isDark,
       showTraceGuide,
       liveStrokeBase,
-      true
+      true,
+      isIntricateHistorical
     );
 
   function cancelPendingFrame(): void {
@@ -130,14 +135,17 @@
   }
 
   $effect(() => {
-    void glyphMeta.id;
-    showTraceGuide = false;
+    const id = glyphMeta.id;
+    if (id === syncedGlyphId) return;
+    syncedGlyphId = id;
+    showTraceGuide = defaultShowTraceGuide(untrack(() => glyphMeta));
+    refZoomOpen = false;
     cancelPendingFrame();
     guard.resetActive();
     activeRect = null;
     capture.reset(null);
   });
-  $effect(() => { void strokes; void glyphMeta.char; void expectedStrokeCount; void appState.isDark; void showTraceGuide; void liveStrokeBase; redraw(); });
+  $effect(() => { void strokes; void glyphMeta.char; void expectedStrokeCount; void appState.isDark; void showTraceGuide; void liveStrokeBase; void isIntricateHistorical; redraw(); });
 
   $effect(() => {
     const ch = glyphMeta.char;
@@ -187,8 +195,10 @@
 
   $effect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !submitting) { e.preventDefault(); onClose(); }
-      else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && strokes.length && !submitting) {
+      if (e.key === 'Escape') {
+        if (refZoomOpen) { e.preventDefault(); refZoomOpen = false; return; }
+        if (!submitting) { e.preventDefault(); onClose(); }
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && strokes.length && !submitting) {
         e.preventDefault(); handleUndo();
       }
     };
@@ -203,6 +213,14 @@
       if (decision.reason === 'palm_suppressed') e.preventDefault();
       return;
     }
+    startStrokeFromDecision(e, decision);
+  }
+
+  function startStrokeFromDecision(
+    e: PointerEvent,
+    decision: { pointerId: number; pointerType: StylusPointerType; prior: 'none' | 'commit' | 'discard'; priorPointerId: number | null }
+  ): void {
+    if (submitting || !canvasEl) return;
     e.preventDefault();
     window.getSelection?.()?.removeAllRanges?.();
     if (decision.priorPointerId !== null && decision.priorPointerId !== decision.pointerId) {
@@ -212,10 +230,11 @@
     else if (decision.prior === 'discard') discardActiveStroke();
     prevIsPenInput = isPenInput;
     isPenInput = e.pointerType === 'pen';
+    if (decision.pointerType === 'pen') isPenInput = true;
     trySetPointerCapture(canvasEl, decision.pointerId);
     if (!reportedPtr) {
       reportedPtr = true;
-      trackEvent('drawing_input', { dim: surface === 'letter' ? 'letter' : 'quick_draw', ptr: e.pointerType || 'unknown', lang });
+      trackEvent('drawing_input', { dim: surface === 'letter' ? 'letter' : 'quick_draw', ptr: decision.pointerType, lang });
     }
     const rect = resolveLiveRect()!;
     activeRect = rect;
@@ -225,7 +244,14 @@
   }
 
   function onPointerMove(e: PointerEvent): void {
-    if (!guard.onPointerMove(e) || !capture.isDrawing || !canvasEl) return;
+    if (submitting || !canvasEl) return;
+    const decision = guard.onPointerMoveDecision(e);
+    if (decision.action === 'ignore') return;
+    if (decision.action === 'recover_start') {
+      startStrokeFromDecision(e, decision);
+      return;
+    }
+    if (!capture.isDrawing) return;
     e.preventDefault();
     const rect = activeRect ?? (activeRect = resolveLiveRect());
     if (rect && capture.moveStroke(e, rect)) scheduleRedraw();
@@ -290,7 +316,24 @@
   <div class="modal-sheet modal-sheet-compact quick-draw-modal" onpointerdown={() => (insideSheet = true)} onclick={(e) => { insideSheet = false; e.stopPropagation(); }}>
     <div class="modal-header">
       <div class="quick-draw-target">
-        <span class="quick-draw-char">{glyphMeta.char}</span>
+        {#if isIntricateHistorical}
+          <button
+            type="button"
+            class="quick-draw-ref-btn"
+            aria-expanded={refZoomOpen}
+            aria-label={`Zoom reference: ${glyphMeta.char}`}
+            title="Zoom reference"
+            disabled={submitting}
+            onclick={() => (refZoomOpen = !refZoomOpen)}
+          >
+            <span class="quick-draw-char is-historical is-intricate">{glyphMeta.char}</span>
+            <span class="quick-draw-ref-zoom-badge" aria-hidden="true">
+              <Icon name="zoom-in" size={11} />
+            </span>
+          </button>
+        {:else}
+          <span class="quick-draw-char {isHistorical ? 'is-historical' : ''}">{glyphMeta.char}</span>
+        {/if}
         {#if glyphMeta.flags}<span class="quick-draw-flags">{glyphMeta.flags}</span>{/if}
       </div>
       <button type="button" class="menu-trigger" disabled={submitting} onclick={() => onClose()} aria-label={t(dict, 'close')}>
@@ -314,10 +357,17 @@
         {/each}
       </div>
 
-      <div bind:this={padEl} class="canvas-frame quick-draw-pad">
+      <div
+        bind:this={padEl}
+        class="canvas-frame quick-draw-pad"
+        role="presentation"
+        onpointerenter={(e) => guard.recordPenActivity(e, getEventTimestamp(e))}
+        onpointerdown={(e) => { if (e.target === padEl) onPointerDown(e); }}
+        onpointermove={(e) => { if (e.target === padEl) onPointerMove(e); }}
+      >
         <canvas
           bind:this={canvasEl} class="quick-draw-canvas" aria-label={glyphMeta.char}
-          onpointerenter={(e) => guard.recordPenActivity(e.pointerType, getEventTimestamp(e))}
+          onpointerenter={(e) => guard.recordPenActivity(e, getEventTimestamp(e))}
           onpointerdown={onPointerDown} onpointermove={onPointerMove}
           onpointerup={(e) => handlePointerEnd(e, 'up')}
           onpointercancel={(e) => handlePointerEnd(e, 'cancel')}
@@ -357,4 +407,18 @@
       </button>
     </div>
   </div>
+
+  {#if refZoomOpen && isIntricateHistorical}
+    <button
+      type="button"
+      class="quick-draw-zoom-scrim"
+      aria-label={`${t(dict, 'close')}: ${glyphMeta.char}`}
+      onpointerdown={(e) => e.stopPropagation()}
+      onclick={(e) => { e.preventDefault(); e.stopPropagation(); refZoomOpen = false; }}
+    >
+      <span class="quick-draw-zoom-card">
+        <span class="quick-draw-zoom-char">{glyphMeta.char}</span>
+      </span>
+    </button>
+  {/if}
 </div>

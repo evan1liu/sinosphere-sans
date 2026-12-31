@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { goto, pushState, replaceState } from '$app/navigation';
+  import { pushState, replaceState } from '$app/navigation';
   import { page } from '$app/state';
   import type { PageData } from './$types';
   import { SITE_NAME } from '$lib/constants';
@@ -20,10 +20,9 @@
   } from '$lib/utils/matrixScroll';
   import { recordShallowNavigation } from '$lib/utils/navigation';
   import { trackEvent } from '$lib/utils/telemetry';
-  import type { AtlasEntry, GlyphDetail, GlyphMeta, GroupId, RecentFeedItem, RegionalReading } from '$lib/types';
+  import type { AtlasEntry, GlyphMeta, GroupId, RecentFeedItem } from '$lib/types';
   import SpecimenHero from '$lib/components/SpecimenHero.svelte';
   import MatrixGrid from '$lib/components/MatrixGrid.svelte';
-  import DrawStudioModal from '$lib/components/DrawStudioModal.svelte';
   import SeoHead from '$lib/components/SeoHead.svelte';
 
   let { data }: { data: PageData } = $props();
@@ -44,20 +43,33 @@
   let recentFeed = $state<RecentFeedItem[]>(init.recentFeed);
   let liveUpdateNonce = $state<Record<string, number>>({});
 
-  let initialModalGlyph = $state<GlyphMeta | null>(init.modalGlyph);
-  let studioDetail = $state<GlyphDetail | null>(init.modalDetail);
-  let studioReadings = $state<RegionalReading[]>(init.modalReadings);
-  let studioRelated = $state<GlyphMeta[]>(init.modalRelated || []);
-  let initialModalRegion = $state<string | null>(init.modalRegion);
   let DesktopQrComp = $state<typeof import('$lib/components/DesktopQrDialog.svelte').default | null>(null);
   let qrDismissed = $state(false);
 
-  // Shallow-routed modal driven cleanly by SvelteKit page.state (so Back/Forward preserves scroll!)
-  const studioGlyph = $derived(page.state.modalGlyph !== undefined ? page.state.modalGlyph : initialModalGlyph);
-  const studioRegion = $derived(page.state.modalRegion !== undefined ? page.state.modalRegion : initialModalRegion);
+  // Legacy `/?char=` shared links open the universal floating window (seeded with SSR detail); interactive
+  // opening/closing never changes the URL.
+  function openLegacyCharModal(d: PageData): void {
+    if (!d.modalGlyph) return;
+    appState.openCharModal(d.modalGlyph.char, d.modalGlyph.id, {
+      meta: d.modalGlyph,
+      atlasEntry: d.atlas[d.modalGlyph.id] ?? null,
+      region: d.modalRegion,
+    });
+    appState.charModalSeed = {
+      glyphId: d.modalGlyph.id,
+      detail: d.modalDetail,
+      readings: d.modalReadings,
+      related: d.modalRelated || [],
+    };
+  }
+  openLegacyCharModal(init);
+
+  const legacyGlyph = $derived(
+    data.modalGlyph && appState.charModal?.glyphId === data.modalGlyph.id ? data.modalGlyph : null
+  );
   const pageTitle = $derived(
-    studioGlyph
-      ? `${studioGlyph.char} (${studioGlyph.id}) Stroke Order & Crowd Shape — ${SITE_NAME}`
+    legacyGlyph
+      ? `${legacyGlyph.char} (${legacyGlyph.id}) Stroke Order & Crowd Shape — ${SITE_NAME}`
       : data.homeTitle || data.seo.title
   );
 
@@ -149,11 +161,7 @@
         atlas = mergeAtlasSafe(untrack(() => atlas), currentData.atlas);
         hasMore = currentData.hasMore;
         recentFeed = currentData.recentFeed;
-        initialModalGlyph = currentData.modalGlyph;
-        studioDetail = currentData.modalDetail;
-        studioReadings = currentData.modalReadings;
-        studioRelated = currentData.modalRelated || [];
-        initialModalRegion = currentData.modalRegion;
+        untrack(() => openLegacyCharModal(currentData));
         loadedSliceKey = `${currentData.activeGroup}|${currentData.activeScript}|${currentData.searchQuery.trim()}`;
         scheduleIdlePrewarm();
         return;
@@ -362,94 +370,35 @@
   }
 
   function handleOpenGlyph(meta: GlyphMeta): void {
-    const plainMeta = $state.snapshot(meta);
-    const nextDepth = (studioGlyph ? (page.state.modalDepth ?? (page.state.modalPushed ? 1 : 0)) : 0) + 1;
-    initialModalGlyph = null;
-    studioDetail = null;
-    studioReadings = [];
-    studioRelated = [];
-    initialModalRegion = null;
-    const homeUrl = page.state.homeUrl || buildHomeQueryUrl(activeGroup, searchQuery, activeScript);
-    const targetUrl = `/char/${encodeURIComponent(plainMeta.char)}`;
-    pushState(targetUrl, {
-      modalGlyph: plainMeta,
-      modalRegion: null,
-      modalPushed: true,
-      modalDepth: nextDepth,
-      homeUrl,
-      homeGroup: activeGroup,
-      homeScript: activeScript,
-      homeQuery: searchQuery.trim(),
-    });
-    recordShallowNavigation('push', targetUrl);
+    appState.openCharModal(meta.char, meta.id, { meta, atlasEntry: atlas[meta.id] ?? null });
   }
 
-  async function handleOpenCharById(char: string, glyphId: string): Promise<void> {
+  function handleOpenCharById(char: string, glyphId: string): void {
     const existing = items.find((it) => it.id === glyphId);
-    if (existing) { handleOpenGlyph(existing); return; }
-    try {
-      const res = (await fetch(`/api/glyph-meta?ids=${encodeURIComponent(glyphId)}`).then((r) => r.json())) as { byId?: Record<string, GlyphMeta> };
-      if (res?.byId?.[glyphId]) { handleOpenGlyph(res.byId[glyphId]); return; }
-    } catch { /* fallback below */ }
-    void goto(`/char/${encodeURIComponent(char)}`);
+    appState.openCharModal(char, glyphId, { meta: existing ?? null, atlasEntry: atlas[glyphId] ?? null });
   }
 
-  function handleSelectModalRegion(r: string | null): void {
-    if (!studioGlyph) return;
-    const plainMeta = $state.snapshot(studioGlyph);
-    const prevState = $state.snapshot(page.state);
-    const target = `/char/${encodeURIComponent(plainMeta.char)}${r ? `?region=${encodeURIComponent(r)}` : ''}`;
-    replaceState(target, {
-      ...prevState,
-      modalGlyph: plainMeta,
-      modalRegion: r,
-      homeGroup: activeGroup,
-      homeScript: activeScript,
-      homeQuery: searchQuery.trim(),
+  // Closing a legacy `/?char=` modal strips the stale query so a refresh doesn't reopen it.
+  $effect(() => {
+    if (appState.charModal || typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    if (window.location.pathname !== '/' || (!sp.has('char') && !sp.has('g'))) return;
+    const homeUrl = buildHomeQueryUrl(untrack(() => activeGroup), untrack(() => searchQuery), untrack(() => activeScript));
+    replaceState(homeUrl, {
+      homeGroup: untrack(() => activeGroup),
+      homeScript: untrack(() => activeScript),
+      homeQuery: untrack(() => searchQuery).trim(),
     });
-    recordShallowNavigation('replace', target);
-  }
+    recordShallowNavigation('replace', homeUrl);
+  });
 
-  function handleCloseGlyph(): void {
-    studioDetail = null;
-    studioReadings = [];
-    studioRelated = [];
-    initialModalGlyph = null;
-    initialModalRegion = null;
-    if (page.state.modalPushed) {
-      const depth = page.state.modalDepth ?? 1;
-      if (depth <= 1) window.history.back();
-      else window.history.go(-depth);
-    } else {
-      const homeUrl = buildHomeQueryUrl(activeGroup, searchQuery, activeScript);
-      replaceState(homeUrl, {
-        modalGlyph: null,
-        modalRegion: null,
-        modalPushed: false,
-        modalDepth: 0,
-        homeGroup: activeGroup,
-        homeScript: activeScript,
-        homeQuery: searchQuery.trim(),
-      });
-      recordShallowNavigation('replace', homeUrl);
-    }
-  }
-
-  function handleGlyphLoaded(glyph: GlyphDetail, nextAtlas?: AtlasEntry): void {
-    const entry: AtlasEntry = nextAtlas || {
-      n: glyph.drawingCount, s: glyph.meanStrokes, o: glyph.consensusOrder, sh: glyph.dominantShare, u: glyph.updatedAt ?? null,
-    };
-    if (entry.s?.length || entry.n > 0) {
-      const prevEntry = atlas[glyph.glyphId];
-      const prevN = prevEntry?.n || 0;
-      const merged = mergeAtlasEntry(prevEntry, entry);
-      if (merged && merged !== prevEntry) {
-        atlas = { ...atlas, [glyph.glyphId]: merged };
-      }
-      if ((merged?.n || 0) > prevN) {
-        liveUpdateNonce = { ...liveUpdateNonce, [glyph.glyphId]: (liveUpdateNonce[glyph.glyphId] || 0) + 1 };
-      }
-      appState.mergeLogoAtlas({ [glyph.glyphId]: entry });
+  function handleAtlasEntry(glyphId: string, entry: AtlasEntry): void {
+    const prevEntry = atlas[glyphId];
+    const prevN = prevEntry?.n || 0;
+    const merged = mergeAtlasEntry(prevEntry, entry);
+    if (merged && merged !== prevEntry) atlas = { ...atlas, [glyphId]: merged };
+    if ((merged?.n || 0) > prevN && prevN > 0) {
+      liveUpdateNonce = { ...liveUpdateNonce, [glyphId]: (liveUpdateNonce[glyphId] || 0) + 1 };
     }
   }
 
@@ -481,13 +430,15 @@
       liveUpdateNonce = { ...liveUpdateNonce, [glyphId]: (liveUpdateNonce[glyphId] || 0) + 1 };
     });
 
-    if (handleLegacyHomeHashes((payload) => appState.openReplay(payload))) {
-      return () => unsubDrawings();
+    const unsubAtlas = appState.onAtlasEntry(handleAtlasEntry);
+
+    if (handleLegacyHomeHashes((payload) => appState.openReplay(payload, { href: `/play${window.location.hash}`, replaceState: true }))) {
+      return () => { unsubDrawings(); unsubAtlas(); };
     }
 
     try {
       if (window.sessionStorage.getItem('sinosphere_qr_dismissed') === '1') qrDismissed = true;
-      else if (window.matchMedia('(min-width: 821px) and (pointer: fine)').matches && !studioGlyph) {
+      else if (window.matchMedia('(min-width: 821px) and (pointer: fine)').matches && !appState.charModal) {
         import('$lib/components/DesktopQrDialog.svelte').then((m) => (DesktopQrComp = m.default));
       }
     } catch { /* ignore */ }
@@ -499,6 +450,7 @@
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       unsubDrawings();
+      unsubAtlas();
       cancelPendingPrewarm();
       abortInFlightCatalogFetches();
       clearInterval(poll);
@@ -517,6 +469,7 @@
   <h1 class="sr-only">{data.seo.title}</h1>
   <SpecimenHero
     lang={appState.lang} dict={appState.dict} stats={appState.stats} {recentFeed} {activeGroup} {activeScript} {searchQuery}
+    dockHidden={Boolean(appState.charModal)}
     onSelectGroup={handleSelectGroup} onSelectScript={handleSelectScript} onSearchChange={handleSearchChange}
     onStartDrawing={() => appState.openSession('matrix', activeGroup === 'historical' ? activeScript : null)}
     onStartHistoricalDrawing={() => appState.openSession('historical', activeScript)}
@@ -531,7 +484,7 @@
     onEnsureStrokes={recoverMissingStrokes}
   />
 
-  {#if DesktopQrComp && !qrDismissed && !studioGlyph && !appState.sessionOpen && !appState.sharedReplay}
+  {#if DesktopQrComp && !qrDismissed && !appState.charModal}
     <DesktopQrComp
       dict={appState.dict}
       onDismiss={() => {
@@ -542,16 +495,4 @@
     />
   {/if}
 
-  {#if studioGlyph}
-    <DrawStudioModal
-      lang={appState.lang} dict={appState.dict} glyphMeta={studioGlyph}
-      atlasEntry={atlas[studioGlyph.id] ?? null}
-      atlasMap={atlas}
-      initialGlyphDetail={studioDetail} initialReadings={studioReadings} initialRelated={studioRelated} selectedRegion={studioRegion}
-      onSelectRegion={handleSelectModalRegion}
-      onSelectGlyph={handleOpenGlyph}
-      onAtlasMerge={(incoming) => (atlas = mergeAtlasSafe(atlas, incoming))}
-      onGlyphLoaded={handleGlyphLoaded} onClose={handleCloseGlyph}
-    />
-  {/if}
 </main>

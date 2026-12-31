@@ -116,6 +116,8 @@ async function loadFontFaceUrl(url: string, rangeStart: string, rangeEnd: string
   try {
     const face = new FontFace('SinosphereExt', `url(${url}) format("woff2")`, {
       unicodeRange: `U+${rangeStart}-${rangeEnd}`,
+      weight: '400',
+      style: 'normal',
       display: 'swap',
     });
     const loaded = await face.load();

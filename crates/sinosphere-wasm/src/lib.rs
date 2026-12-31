@@ -12,6 +12,10 @@ use sinosphere_core::font::{
 };
 use sinosphere_core::geometry::Stroke;
 use sinosphere_core::meta_codec::{decode_k1_drawing_meta, encode_k1_drawing_meta, DrawingMeta};
+use sinosphere_core::og_png::{
+    render_letter_og_png as core_render_letter_og_png, render_run_og_png as core_render_run_og_png,
+    LetterOgPngInput, RunOgPngInput,
+};
 use sinosphere_core::stroke_codec::{
     decode_s2_tenths, decode_strokes_bytes_for_export, encode_s2_strokes,
     format_tenths_strokes_json, is_s2_blob,
@@ -248,5 +252,31 @@ pub unsafe extern "C" fn encode_streaming_glyph_bin(ptr: *const u8, len: usize) 
                 out.extend_from_slice(&r.glyf_bytes);
                 out
             }),
+    )
+}
+
+/// Input: JSON `RunOgPngInput`. Output: raw 1200×630 RGB PNG bytes.
+/// # Safety
+/// `ptr..ptr+len` must be valid readable memory.
+#[no_mangle]
+pub unsafe extern "C" fn render_run_og_png(ptr: *const u8, len: usize) -> i32 {
+    let bytes = input_slice(ptr, len);
+    finish_result(
+        serde_json::from_slice::<RunOgPngInput>(bytes)
+            .map_err(|e| format!("render_run_og_png parse error: {e}"))
+            .map(|req| core_render_run_og_png(&req)),
+    )
+}
+
+/// Input: JSON `LetterOgPngInput`. Output: raw 1200×630 RGB PNG bytes.
+/// # Safety
+/// `ptr..ptr+len` must be valid readable memory.
+#[no_mangle]
+pub unsafe extern "C" fn render_letter_og_png(ptr: *const u8, len: usize) -> i32 {
+    let bytes = input_slice(ptr, len);
+    finish_result(
+        serde_json::from_slice::<LetterOgPngInput>(bytes)
+            .map_err(|e| format!("render_letter_og_png parse error: {e}"))
+            .map(|req| core_render_letter_og_png(&req)),
     )
 }
