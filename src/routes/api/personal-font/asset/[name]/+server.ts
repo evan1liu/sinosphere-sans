@@ -10,7 +10,13 @@ const IMMUTABLE_BIN = 'public, max-age=31536000, immutable';
 const MANIFEST_CACHE = 'public, max-age=60, s-maxage=60';
 
 const ALLOWED_ASSETS: Readonly<Record<string, AssetSpec>> = {
-  // V5.1 isolated staging assets (never overwrites personal-font/v4/*)
+  // V5.2 isolated staging assets (never overwrites v5.1 or v4)
+  'manifest_v5_2.json': { r2Key: 'personal-font/v5.2/manifest_v5_2.json', contentType: 'application/json; charset=utf-8', cacheControl: MANIFEST_CACHE },
+  'encoder_v5_2_int8.onnx': { r2Key: 'personal-font/v5.2/encoder_v5_2_int8.onnx', contentType: 'application/octet-stream', cacheControl: IMMUTABLE_BIN },
+  'flow_base_v5_2.onnx': { r2Key: 'personal-font/v5.2/flow_base_v5_2.onnx', contentType: 'application/octet-stream', cacheControl: IMMUTABLE_BIN },
+  'flow_step_v5_2_int8.onnx': { r2Key: 'personal-font/v5.2/flow_step_v5_2_int8.onnx', contentType: 'application/octet-stream', cacheControl: IMMUTABLE_BIN },
+
+  // V5.1 isolated staging assets (retained intact for rollback)
   'manifest_v5_1.json': { r2Key: 'personal-font/v5.1/manifest_v5_1.json', contentType: 'application/json; charset=utf-8', cacheControl: MANIFEST_CACHE },
   'encoder_v5_1_int8.onnx': { r2Key: 'personal-font/v5.1/encoder_v5_1_int8.onnx', contentType: 'application/octet-stream', cacheControl: IMMUTABLE_BIN },
   'flow_base_v5_1.onnx': { r2Key: 'personal-font/v5.1/flow_base_v5_1.onnx', contentType: 'application/octet-stream', cacheControl: IMMUTABLE_BIN },

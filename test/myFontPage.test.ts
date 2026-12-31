@@ -504,16 +504,17 @@ describe('/my-font R545 live write -> overlay-compare -> adapt loop + Letter Stu
     }
     expect(workerSrc).not.toMatch(/strokes: (ref|r|userRef)\.strokes/);
 
-    // V5.1 isolated R2 prefix & manifest/ONNX asset wiring (keeping V4 route intact)
+    // V5.2 isolated R2 prefix & manifest/ONNX asset wiring (keeping V5.1 & V4 routes intact for rollback)
+    expect(assetRouteSrc).toContain("personal-font/v5.2/manifest_v5_2.json");
+    expect(assetRouteSrc).toContain("personal-font/v5.2/encoder_v5_2_int8.onnx");
+    expect(assetRouteSrc).toContain("personal-font/v5.2/flow_base_v5_2.onnx");
+    expect(assetRouteSrc).toContain("personal-font/v5.2/flow_step_v5_2_int8.onnx");
     expect(assetRouteSrc).toContain("personal-font/v5.1/manifest_v5_1.json");
-    expect(assetRouteSrc).toContain("personal-font/v5.1/encoder_v5_1_int8.onnx");
-    expect(assetRouteSrc).toContain("personal-font/v5.1/flow_base_v5_1.onnx");
-    expect(assetRouteSrc).toContain("personal-font/v5.1/flow_step_v5_1_int8.onnx");
     expect(assetRouteSrc).toContain("personal-font/v4/manifest_v4.json");
-    expect(engineSrc).toContain('/api/personal-font/asset/manifest_v5_1.json');
-    expect(workerSrc).toContain("const ENCODER_ASSET = 'encoder_v5_1_int8.onnx';");
-    expect(workerSrc).toContain("const FLOW_BASE_ASSET = 'flow_base_v5_1.onnx';");
-    expect(workerSrc).toContain("const FLOW_STEP_ASSET = 'flow_step_v5_1_int8.onnx';");
+    expect(engineSrc).toContain('/api/personal-font/asset/manifest_v5_2.json');
+    expect(workerSrc).toContain("const ENCODER_ASSET = 'encoder_v5_2_int8.onnx';");
+    expect(workerSrc).toContain("const FLOW_BASE_ASSET = 'flow_base_v5_2.onnx';");
+    expect(workerSrc).toContain("const FLOW_STEP_ASSET = 'flow_step_v5_2_int8.onnx';");
     expect(workerSrc).toContain('await fetchCachedBinary(ENCODER_ASSET, modelVersion)');
     expect(workerSrc).toContain('await fetchCachedBinary(FLOW_BASE_ASSET, modelVersion)');
     expect(workerSrc).toContain('await fetchCachedBinary(FLOW_STEP_ASSET, modelVersion)');

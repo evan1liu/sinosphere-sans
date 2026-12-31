@@ -26,12 +26,12 @@ import {
   type PackedSkeleton,
 } from '$lib/utils/personalFontPack';
 
-const CACHE_NAME = 'sinosphere-personal-font-v5.1';
+const CACHE_NAME = 'sinosphere-personal-font-v5.2';
 const ASSET_BASE = '/api/personal-font/asset';
-const MANIFEST_ASSET = 'manifest_v5_1.json';
-const ENCODER_ASSET = 'encoder_v5_1_int8.onnx';
-const FLOW_BASE_ASSET = 'flow_base_v5_1.onnx';
-const FLOW_STEP_ASSET = 'flow_step_v5_1_int8.onnx';
+const MANIFEST_ASSET = 'manifest_v5_2.json';
+const ENCODER_ASSET = 'encoder_v5_2_int8.onnx';
+const FLOW_BASE_ASSET = 'flow_base_v5_2.onnx';
+const FLOW_STEP_ASSET = 'flow_step_v5_2_int8.onnx';
 /** Letter Studio preview cap (comfortably above the letter composer's MAX_LETTER_LEN). */
 const MAX_PREVIEW_CHARS = 240;
 
@@ -91,7 +91,7 @@ function resolveModelConfig(): Promise<ResolvedModelConfig> {
     resolvedModelConfigPromise = fetch(`${ASSET_BASE}/${MANIFEST_ASSET}`, { cache: 'no-cache' })
       .then((res) => (res.ok ? (res.json() as Promise<Partial<PersonalFontManifest>>) : null))
       .then((data) => ({
-        version: typeof data?.version === 'string' && data.version.trim() ? data.version.trim() : 'v5.1',
+        version: typeof data?.version === 'string' && data.version.trim() ? data.version.trim() : 'v5.2',
         odeSteps:
           typeof data?.odeSteps === 'number' && Number.isInteger(data.odeSteps) && data.odeSteps >= 1 && data.odeSteps <= 8
             ? data.odeSteps
@@ -103,7 +103,7 @@ function resolveModelConfig(): Promise<ResolvedModelConfig> {
             : DEFAULT_STYLE_QUERIES,
       }))
       .catch(() => ({
-        version: 'v5.1',
+        version: 'v5.2',
         odeSteps: DEFAULT_ODE_STEPS,
         dStyle: DEFAULT_D_STYLE,
         numStyleQueries: DEFAULT_STYLE_QUERIES,
@@ -574,8 +574,8 @@ async function buildPersonalFont(
   const ttfBytes = buildTrueTypeFont(glyphEntries, {
     familyName: naming.familyName,
     subfamilyName: 'Regular',
-    version: '5.100',
-    description: `Personal Pan-Sinosphere handwriting typeface generated with Sinosphere Sans V5.1 (${opts.region.toUpperCase()} standard).`,
+    version: '5.200',
+    description: `Personal Pan-Sinosphere handwriting typeface generated with Sinosphere Sans V5.2 (${opts.region.toUpperCase()} standard).`,
     halfWidth: 25,
   });
 
