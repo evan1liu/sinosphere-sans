@@ -26,4 +26,11 @@ describe('Contributors RunCard phrase cleanup & modal click (#3387)', () => {
     expect(src).toContain('isInspectableChar(ch)');
     expect(src).toContain('formatCount(run.charCount)');
   });
+
+  it('distinguishes grouped QuickDraw single-character bursts from /play rounds', () => {
+    const src = readFileSync(resolve(root, 'src/lib/components/RunCard.svelte'), 'utf8');
+    expect(src).toContain('{#if !run.sessionId}');
+    expect(src).toContain('run-quick-draw-badge');
+    expect(src).toContain("t(dict, 'quickDrawGroupLabel')");
+  });
 });

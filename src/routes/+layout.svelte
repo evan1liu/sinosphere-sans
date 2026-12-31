@@ -123,9 +123,13 @@
         recoverFromStaleChunk(pendingNavHref || window.location.href);
       }
     };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') void updated.check().catch(() => {});
+    };
     window.addEventListener('vite:preloadError', onPreloadError);
     window.addEventListener('unhandledrejection', onUnhandledRejection);
     window.addEventListener('popstate', syncNavigationHistory);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     // Reconcile stored language choice if browser lacked/dropped ss_lang cookie
     try {
@@ -168,6 +172,7 @@
       window.removeEventListener('vite:preloadError', onPreloadError);
       window.removeEventListener('unhandledrejection', onUnhandledRejection);
       window.removeEventListener('popstate', syncNavigationHistory);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   });
 </script>

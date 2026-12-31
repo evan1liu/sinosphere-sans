@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
+  import { updated } from '$app/state';
   import { fitBox } from '$lib/domain/strokeGeometry';
   import type { ClientDrawingMetaPayload } from '$lib/domain/drawingMetaCodec';
   import { ensureExtGlyphRenderable } from '$lib/domain/tofuGuard';
@@ -334,6 +335,24 @@
   async function startRoundWithOrigin(chosenId: RegionId): Promise<void> {
     if (loadingRound) return;
     loadingRound = true;
+    // Prevent long-open tabs from starting a stale pre-deploy round (e.g. old 10-single-char flow).
+    if (typeof window !== 'undefined') {
+      let hasNewBuild = updated.current;
+      if (!hasNewBuild) {
+        try {
+          hasNewBuild = await Promise.race([
+            updated.check().catch(() => false),
+            new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 1500)),
+          ]);
+        } catch {
+          hasNewBuild = false;
+        }
+      }
+      if (hasNewBuild) {
+        window.location.href = window.location.href;
+        return;
+      }
+    }
     const chosen = ORIGIN_BY_ID[chosenId] || ORIGIN_BY_ID.other;
     originId = chosen.id; appState.selectedOriginId = chosen.id;
     sessionId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `s-${Date.now()}`;

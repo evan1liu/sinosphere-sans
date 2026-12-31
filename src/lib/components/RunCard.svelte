@@ -55,6 +55,12 @@
       {/if}
       <span class="run-meta-dot">·</span>
       <span style="font-family:var(--font-mono);font-size:12px;color:var(--ink-soft);">{charLabel}</span>
+      {#if !run.sessionId}
+        <span
+          class="run-quick-draw-badge"
+          style="font-size:11px;line-height:1;padding:3px 7px;border-radius:999px;border:1px solid var(--border);color:var(--ink-muted);white-space:nowrap;"
+        >{t(dict, 'quickDrawGroupLabel')}</span>
+      {/if}
     </div>
 
     <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">

@@ -204,7 +204,8 @@
     "lexiconLinkKana": "Kana",
     "saveImageCard": "Save image",
     "shareLinkCopied": "Link copied!",
-    "lexiconRareNoUsage": "Rare or historical character — no common modern phrases or sentences attested."
+    "lexiconRareNoUsage": "Rare or historical character — no common modern phrases or sentences attested.",
+    "quickDrawGroupLabel": "Quick Draw"
   },
   "zh-TW": {
     "brand": "Sinosphere Sans",
@@ -411,7 +412,8 @@
     "lexiconLinkKana": "假名",
     "saveImageCard": "儲存圖片",
     "shareLinkCopied": "已複製連結！",
-    "lexiconRareNoUsage": "罕用字或古字，現代日常用語中較少見常見詞語與例句。"
+    "lexiconRareNoUsage": "罕用字或古字，現代日常用語中較少見常見詞語與例句。",
+    "quickDrawGroupLabel": "單字繪製"
   },
   "zh-HK": {
     "brand": "Sinosphere Sans",
@@ -618,7 +620,8 @@
     "lexiconLinkKana": "假名",
     "saveImageCard": "儲存圖片",
     "shareLinkCopied": "已複製連結！",
-    "lexiconRareNoUsage": "罕用字或古字，現代日常用語中較少見常見詞語與例句。"
+    "lexiconRareNoUsage": "罕用字或古字，現代日常用語中較少見常見詞語與例句。",
+    "quickDrawGroupLabel": "單字繪製"
   },
   "zh-CN": {
     "brand": "Sinosphere Sans",
@@ -825,7 +828,8 @@
     "lexiconLinkKana": "假名",
     "saveImageCard": "保存图片",
     "shareLinkCopied": "已复制链接！",
-    "lexiconRareNoUsage": "罕用字或古字，现代日常用语中较少见常见词语与例句。"
+    "lexiconRareNoUsage": "罕用字或古字，现代日常用语中较少见常见词语与例句。",
+    "quickDrawGroupLabel": "单字绘制"
   },
   "ja": {
     "brand": "Sinosphere Sans",
@@ -1032,7 +1036,8 @@
     "lexiconLinkKana": "仮名",
     "saveImageCard": "画像を保存",
     "shareLinkCopied": "リンクをコピーしました！",
-    "lexiconRareNoUsage": "現代の日常表現では用例が少ない稀用字・古字です。"
+    "lexiconRareNoUsage": "現代の日常表現では用例が少ない稀用字・古字です。",
+    "quickDrawGroupLabel": "単字描き"
   },
   "ko": {
     "brand": "Sinosphere Sans",
@@ -1239,6 +1244,7 @@
     "lexiconLinkKana": "가나",
     "saveImageCard": "이미지 저장",
     "shareLinkCopied": "링크가 복사되었습니다!",
-    "lexiconRareNoUsage": "현대 일상에서는 용례가 드문 희귀자·고자입니다."
+    "lexiconRareNoUsage": "현대 일상에서는 용례가 드문 희귀자·고자입니다.",
+    "quickDrawGroupLabel": "낱자 그리기"
   }
 }
